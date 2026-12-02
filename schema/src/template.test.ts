@@ -37,6 +37,17 @@ describe("TemplateSchema", () => {
     expect(problems(t)).toEqual([]);
   });
 
+  it("takes SMTP for other apps on either port, and refuses it with neither", () => {
+    const withSmtp = (smtp: Record<string, number>) => ({
+      ...fixtureTemplate(),
+      provides: { smtp },
+    });
+    expect(problems(withSmtp({ implicitTls: 465 }))).toEqual([]);
+    expect(problems(withSmtp({ submission: 587 }))).toEqual([]);
+    expect(problems(withSmtp({ submission: 587, implicitTls: 465 }))).toEqual([]);
+    expect(problems(withSmtp({})).join(" ")).toContain("at least one of");
+  });
+
   it("refuses a field it doesn't know", () => {
     expect(problems({ ...fixtureTemplate(), colour: "blue" })).not.toEqual([]);
   });

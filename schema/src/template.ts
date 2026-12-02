@@ -426,10 +426,14 @@ export const TemplateSchema = z
         /** SMTP for other apps. */
         smtp: z
           .strictObject({
-            /** The submission port (STARTTLS), such as 587. */
-            submission: PortSchema,
+            /** The submission port (STARTTLS), such as 587, when the server listens on one. */
+            submission: PortSchema.optional(),
             /** The implicit-TLS port, such as 465. */
             implicitTls: PortSchema.optional(),
+          })
+          // Some servers listen only on implicit TLS by default (Stalwart: 465, no 587).
+          .refine((smtp) => smtp.submission !== undefined || smtp.implicitTls !== undefined, {
+            message: "name at least one of `submission` and `implicitTls`",
           })
           .optional(),
       })
