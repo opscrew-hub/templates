@@ -23,8 +23,8 @@
 #             of the OCI image index. Its manifests: linux/amd64, linux/arm64. The amd64 image's
 #             config: user `root`, working folder `/var/azuracast/www`, exposed 80, 443, 2022 and
 #             9000/tcp, and ten volumes under `/var/azuracast` and `/var/lib/mysql`.)
-# [radiosrv]  RadioSrv's docs/research.md (Day-2 actions start, stop, restart, reload, skip_track,
-#             disconnect_dj, backup, config; mountpoint fields path, codec, bitrateKbps) and
+# [radiosrv]  RadioSrv's docs/research.md (Day-2 actions start, stop, restart, reload, skip-track,
+#             disconnect-dj, backup, config; mountpoint fields path, codec, bitrateKbps) and
 #             docs/plan.md (the stack catalog).
 id: example-radio
 name: AzuraCast
@@ -105,4 +105,4 @@ extensions:
     streamingRoute: unbuffered
     dnsOnlyStreamHost: true
     # RadioSrv's standing bounds: the Day-2 actions its agent may run, in RadioSrv's own names.
-    allowedActions: [start, stop, restart, reload, skip_track, disconnect_dj, backup, config]
+    allowedActions: [start, stop, restart, reload, skip-track, disconnect-dj, backup, config]
