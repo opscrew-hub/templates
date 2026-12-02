@@ -10,7 +10,8 @@
     "test": "vitest run --passWithNoTests",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "validate": "tsx scripts/validate.ts"
+    "validate": "tsx scripts/validate.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm validate"
   },
   "dependencies": {
     "zod": "4.6.7",

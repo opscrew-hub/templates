@@ -62,4 +62,5 @@ template names in `upstream.licence`.
 ## Links
 
 - OpsCrew: https://github.com/opscrew-hub/opscrew
+- OpsCrew's documentation: https://docs.opscrew.dev
 - This catalog: https://github.com/opscrew-hub/templates
