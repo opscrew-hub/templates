@@ -1,0 +1,226 @@
+# mailcow: dockerized, a complete mail server suite with webmail, groupware, antivirus and antispam.
+# Every fact below names the official page it comes from, as read on 2026-12-02.
+#
+# Described only: mailcow runs eighteen containers from eighteen images in its own Compose project,
+# set up by its own installer (`generate_config.sh` writes `mailcow.conf`) [compose]. The core's
+# plan runs one app image behind the edge, so generation reports G1, G3 (the mail ports), G4 (its
+# several kept folders) and G6 (seventeen images that would each be a container of its own). The
+# entry stays so the schema is proven on a large stack (spec, founder question 2) and is taken up
+# again with the core's gaps. No single-container mailcow is made up here.
+#
+# Sources:
+# [release]  https://github.com/mailcow/mailcow-dockerized/releases/tag/2026-11b (latest,
+#            2026-11-19)
+# [compose]  https://github.com/mailcow/mailcow-dockerized/blob/2026-11b/docker-compose.yml (every
+#            service's image and tag, its ports and its volumes)
+# [licence]  https://github.com/mailcow/mailcow-dockerized/blob/2026-11b/README.md#misc ("released
+#            under GNU General Public License, Version 3", no "or later") and its LICENSE
+# [system]   https://docs.mailcow.email/getstarted/prerequisite-system/
+# [dns]      https://docs.mailcow.email/getstarted/prerequisite-dns/
+# [nginx]    https://github.com/mailcow/mailcow-dockerized/blob/2026-11b/data/conf/nginx/templates/nginx.conf.j2
+# [backup]   https://github.com/mailcow/mailcow-dockerized/blob/2026-11b/helper-scripts/backup_and_restore.sh
+# [registry] the Docker-Content-Digest of each image's tag at its registry's manifest API
+#            (https://ghcr.io/v2/<repository>/manifests/<tag> and
+#            https://registry-1.docker.io/v2/<repository>/manifests/<tag>), read 2026-12-02. Each is
+#            an OCI image index with linux/amd64 and linux/arm64 manifests among others. The nginx
+#            image's amd64 config: working folder `/`, exposes 80/tcp.
+id: mailcow
+name: mailcow
+summary: A complete mail server suite for your domains, with webmail, calendars, contacts, antispam and antivirus.
+category: mail
+stage: available
+upstream:
+  homepage: https://mailcow.email
+  source: https://github.com/mailcow/mailcow-dockerized
+  # [licence]
+  licence: GPL-3.0-only
+# [release]: mailcow versions the whole stack by its release tag.
+version: 2026-11b
+# Every service image of [compose], by service, with its tag there and its index digest [registry].
+# Two tags in [compose] float (`memcached:alpine`, `mcuadros/ofelia:latest`); their digests are what
+# those tags named on 2026-12-02.
+images:
+  # nginx-mailcow: the web front, serving the UI, webmail and the autoconfig routes. The starter
+  # Dockerfile runs it, as the one container behind the edge.
+  app:
+    repository: ghcr.io/mailcow/nginx
+    tag: 1.30.7-1
+    digest: sha256:755ea9e05e616c5d6759950eda32f247d661e2c720b319003a36b236ca86a5f1
+  # unbound-mailcow: the stack's own DNS resolver.
+  unbound:
+    repository: ghcr.io/mailcow/unbound
+    tag: 1.26.2-1
+    digest: sha256:988c091f7efaf5ca14a4f9f70e8912ef3718b1b24237ac504bd5131fd3ced026
+  # mysql-mailcow: MariaDB, from the official image.
+  mariadb:
+    repository: docker.io/library/mariadb
+    tag: "10.11"
+    digest: sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+  # redis-mailcow
+  redis:
+    repository: docker.io/library/redis
+    tag: 7.4.12-alpine
+    digest: sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+  # clamd-mailcow: ClamAV, the antivirus.
+  clamd:
+    repository: ghcr.io/mailcow/clamd
+    tag: 1.4.7-1
+    digest: sha256:95d176cb4c066490433a58637ed48eb54915bacae0d3814c0fd93fba29da571d
+  # rspamd-mailcow: the spam filter.
+  rspamd:
+    repository: ghcr.io/mailcow/rspamd
+    tag: 4.2.3-2
+    digest: sha256:11c3c1c7290f6946781cf65185340ecb088e4aa01107a526a4f5955839d5d67e
+  # php-fpm-mailcow: the UI's PHP.
+  php-fpm:
+    repository: ghcr.io/mailcow/phpfpm
+    tag: 8.2.36-1
+    digest: sha256:a922ba78c485f658f8181a552ec009ea35d9a5f448cc13b881835ffb19e7ff9c
+  # sogo-mailcow: SOGo, the webmail and groupware (CalDAV, CardDAV, ActiveSync).
+  sogo:
+    repository: ghcr.io/mailcow/sogo
+    tag: 5.12.13-1
+    digest: sha256:f6b085494f4582ec069f529d9dd367c0d61134576bbf6bfe4103a5f97671901f
+  # dovecot-mailcow: IMAP, POP3 and ManageSieve.
+  dovecot:
+    repository: ghcr.io/mailcow/dovecot
+    tag: 2.3.21.1-5
+    digest: sha256:aaebfecec9b3b5e5dd517c50c8b15abde043e11ad406ee3213dc592b29b6c698
+  # postfix-mailcow: SMTP.
+  postfix:
+    repository: ghcr.io/mailcow/postfix
+    tag: 3.10.13-1
+    digest: sha256:15030eb0806ffddbafb0085b77892c565b7260b8208c7f11c2bccf94cdded072
+  # postfix-tlspol-mailcow: Postfix's TLS policy (MTA-STS, DANE) lookups.
+  postfix-tlspol:
+    repository: ghcr.io/mailcow/postfix-tlspol
+    tag: 1.14.5
+    digest: sha256:c5a1f0ddf348bcd74f5ef7049b1f005fe440e9e83a48ae0e90d7b27637dea209
+  # memcached-mailcow
+  memcached:
+    repository: docker.io/library/memcached
+    tag: alpine
+    digest: sha256:084fb554292d1447bc2c68b80c2331b98834514f56c866bc21a61be3c2ee376d
+  # acme-mailcow: the stack's own Let's Encrypt client.
+  acme:
+    repository: ghcr.io/mailcow/acme
+    tag: "1.99"
+    digest: sha256:eb21b8c7609fa92dc093c0e674e57673a55347d3a2db7fdf78f5792625f51139
+  # netfilter-mailcow: bans abusive addresses in the host's firewall.
+  netfilter:
+    repository: ghcr.io/mailcow/netfilter
+    tag: "1.67"
+    digest: sha256:0a43e9918bff57da13788abe1d69693f77e5e46dfaff2667d97300a1d2aa9d22
+  # watchdog-mailcow: health checks across the stack.
+  watchdog:
+    repository: ghcr.io/mailcow/watchdog
+    tag: "2.13"
+    digest: sha256:0eccc183c4aec13faed8fb335128443b9353574029cee4ec2464dddfad24c727
+  # dockerapi-mailcow: the UI's access to the Docker socket.
+  dockerapi:
+    repository: ghcr.io/mailcow/dockerapi
+    tag: "2.16"
+    digest: sha256:215ca0366a23b326f55d73bc3c25e1cbb7a57de2983146c7f36d19d6efbf4a53
+  # olefy-mailcow: scans Office documents (oletools) for rspamd.
+  olefy:
+    repository: ghcr.io/mailcow/olefy
+    tag: "1.16"
+    digest: sha256:6d1c87ba0d6524b6f9fe138b28034823ef6ba8df09fa3c3b7bd6dbe3cbd0e9b2
+  # ofelia-mailcow: runs the stack's scheduled jobs.
+  ofelia:
+    repository: docker.io/mcuadros/ofelia
+    tag: latest
+    digest: sha256:75c3a3d7ddeb99bc1545a4955155019f0444f6e6d6f812f4e3304bfae8e67304
+# [registry]: the nginx image's working folder. `/` lets the kept folders below, which live in
+# other containers, be named at all; the core would keep only the first.
+workdir: /
+web:
+  # [compose]: nginx listens on HTTP_PORT, 80 by default; [nginx]: with HTTP_REDIRECT off (the
+  # default) that listener serves the site itself.
+  port: 80
+  # mailcow has no dedicated health route; `/` is the UI's login page [nginx], which answers once
+  # nginx and php-fpm are up.
+  healthPath: /
+  # [compose]: NGINX_MAX_BODY_SIZE defaults to 128m.
+  maxBodyMb: 128
+# [system] "Incoming Ports" and [compose]: postfix publishes 25, 465 and 587; dovecot 143, 993,
+# 110, 995 and 4190. nginx's 443 isn't listed: the edge ends TLS for the web.
+ports:
+  - port: 25
+    protocol: tcp
+    purpose: SMTP, mail from other servers.
+  - port: 465
+    protocol: tcp
+    purpose: SMTP submission over implicit TLS.
+  - port: 587
+    protocol: tcp
+    purpose: SMTP submission with STARTTLS.
+  - port: 143
+    protocol: tcp
+    purpose: IMAP.
+  - port: 993
+    protocol: tcp
+    purpose: IMAP over implicit TLS.
+  - port: 110
+    protocol: tcp
+    purpose: POP3.
+  - port: 995
+    protocol: tcp
+    purpose: POP3 over implicit TLS.
+  - port: 4190
+    protocol: tcp
+    purpose: ManageSieve, mail filter rules.
+# The volumes mailcow's backup script saves with `all` [backup] (vmail, crypt, redis, rspamd,
+# postfix, mysql), at the paths their containers mount them [compose]. Each lives in another
+# container than nginx. The installer's `mailcow.conf` and `data/` folder on the host (its
+# configuration and certificates) are bind mounts, not volumes, and aren't listed.
+storage:
+  - path: /var/vmail
+    purpose: Mailboxes (dovecot's vmail volume).
+  - path: /mail_crypt
+    purpose: Mail encryption keys (dovecot's crypt volume).
+  - path: /var/lib/mysql
+    purpose: Accounts, domains and settings (MariaDB's data).
+  - path: /data
+    purpose: Redis's data.
+  - path: /var/lib/rspamd
+    purpose: Spam filter data (rspamd's volume).
+  - path: /var/spool/postfix
+    purpose: The mail queue (postfix's spool).
+resources:
+  memoryMb:
+    # [system]: at least 6 GiB of RAM and 1 GiB of swap with the default configuration; 8 GiB is
+    # recommended for about 5 to 10 users.
+    minimum: 6144
+    recommended: 8192
+  # [system]: 20 GiB of disk, without mail.
+  diskGb: 20
+settings:
+  # [compose]: MAILCOW_HOSTNAME, the server's FQDN, which [dns]'s PTR record must match; asked by
+  # the installer. The mail server's hostname is the domain it is deployed at.
+  - key: hostname
+    label: Mail server's hostname
+    env: MAILCOW_HOSTNAME
+    type: hostname
+    fill: domain
+    required: true
+# No secrets: mailcow's installer generates its own database and Redis passwords into
+# `mailcow.conf`, which its Compose project reads [compose].
+provides:
+  # [system] "Incoming Ports": Postfix Submission on 587 and Postfix SMTPS on 465.
+  smtp:
+    submission: 587
+    implicitTls: 465
+mail:
+  # [system]: 25 in, and outgoing 25 among the outgoing ports. [dns]: A and MX are mandatory, SPF,
+  # DKIM and DMARC recommended (DKIM generated in the UI), and the address's PTR must match
+  # MAILCOW_HOSTNAME, set at the address's provider.
+  inbound: true
+  outbound: true
+  records: [mx, spf, dkim, dmarc, ptr]
+# A server only: [system] supports full virtual machines (KVM, ESX, Hyper-V), and mailcow's installer
+# and update script run on that host, which a Portainer stack doesn't give.
+targets: [server]
+# No `rollback`: mailcow upgrades with its own update script and goes back by its backup script
+# [backup], which `restore` stands for.
+actions: [deploy, upgrade, logs, restore, destroy]
