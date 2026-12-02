@@ -31,9 +31,67 @@ export const GenerationInputsSchema = z.strictObject({
 export type GenerationInputs = z.infer<typeof GenerationInputsSchema>;
 
 /**
- * {@link GenerationInputsSchema} checked against `template` too: every key is one of its settings,
- * every value fits its setting's type, and every required setting has a value, a default, or a fill
- * and a domain to fill it from.
+ * `path` relative to `workdir`, both absolute folders in the container: the folder the core's plan
+ * names relative to the app (`storage.files.dir`). Undefined when `path` isn't inside `workdir`
+ * (`workdir` itself included). Empty parts (`//`, a trailing `/`) don't count.
+ */
+export function relativeToWorkdir(workdir: string, path: string): string | undefined {
+  const parts = (folder: string) => folder.split("/").filter((part) => part !== "");
+  const base = parts(workdir);
+  const inner = parts(path);
+  if (inner.length <= base.length || base.some((part, i) => inner[i] !== part)) return undefined;
+  return inner.slice(base.length).join("/");
+}
+
+/**
+ * The SMTP and storage rules of {@link inputsSchemaFor}: SMTP settings only for a template that takes
+ * SMTP, a login only for one whose app takes it, SMTP settings always for one whose app needs them;
+ * every storage folder inside the template's `workdir`.
+ */
+function smtpAndStorageIssues(
+  template: Template,
+  inputs: GenerationInputs,
+  ctx: z.RefinementCtx,
+): void {
+  const smtp = template.smtp;
+  if (smtp === undefined && inputs.smtp !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["smtp"],
+      message: `is not taken: ${template.name}'s app sends no mail through SMTP; remove it`,
+    });
+  } else if (smtp?.need === "required" && inputs.smtp === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["smtp"],
+      message: `is required: ${template.name} can't run without an SMTP server to send mail through; give its host, port, TLS mode and sender address`,
+    });
+  } else if (smtp?.env.username === undefined && inputs.smtp?.login !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["smtp", "login"],
+      message: `is not taken: ${template.name}'s app takes no SMTP login; remove it`,
+    });
+  }
+  for (const [i, { path }] of (template.storage ?? []).entries()) {
+    if (relativeToWorkdir(template.workdir, path) !== undefined) continue;
+    ctx.addIssue({
+      code: "custom",
+      path: [],
+      message: `the template's \`storage[${i}].path\` (\`${path}\`) isn't inside its \`workdir\` (\`${template.workdir}\`): the core keeps a folder relative to the app, so put the folder under the working folder in template.yaml`,
+    });
+  }
+}
+
+/**
+ * {@link GenerationInputsSchema} checked against `template` too, so generation and the API share
+ * one check:
+ * - every key is one of its settings, every value fits its setting's type, and every required
+ *   setting has a value, a default, or a fill and a domain to fill it from;
+ * - SMTP settings only for a template that takes SMTP, a login only for one whose app takes it, and
+ *   SMTP settings always for one whose app needs them;
+ * - every storage folder of the template is inside its `workdir`, as the core keeps a folder
+ *   relative to the app; a template that breaks it can't be generated with any inputs.
  */
 export function inputsSchemaFor(template: Template) {
   const settings = new Map((template.settings ?? []).map((setting) => [setting.key, setting]));
@@ -59,5 +117,6 @@ export function inputsSchemaFor(template: Template) {
             : "is required: give it a value, or a domain to fill it from",
       });
     }
+    smtpAndStorageIssues(template, inputs, ctx);
   });
 }

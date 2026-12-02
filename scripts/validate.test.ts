@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import { parse, stringify } from "yaml";
+import { bytes, FIXTURE_CATALOG, fixtureTree } from "../schema/src/__fixtures__/catalog";
+import { main, validateTree } from "./validate";
+
+const TEMPLATE = "templates/sample-app/template.yaml";
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+/** The fixture tree with its template's parsed `template.yaml` changed. */
+// biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+async function treeWith(change: (template: any) => void): Promise<Map<string, Uint8Array>> {
+  const tree = await fixtureTree();
+  const template = parse(new TextDecoder().decode(tree.get(TEMPLATE)));
+  change(template);
+  tree.set(TEMPLATE, bytes(stringify(template)));
+  return tree;
+}
+
+/** Runs `main` and keeps what it prints. */
+async function cli(args: string[]): Promise<{ code: number; out: string[] }> {
+  const out: string[] = [];
+  const code = await main(args, {
+    root: FIXTURE_CATALOG,
+    commit: COMMIT,
+    print: (l) => out.push(l),
+  });
+  return { code, out };
+}
+
+describe("validateTree", () => {
+  it("validates, generates and core-checks the fixture template", async () => {
+    const result = validateTree(await fixtureTree(), COMMIT);
+    expect(result.problems).toEqual([]);
+    expect(result.generated).toEqual([
+      { id: "sample-app", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), blockers: ["G1", "G3"] },
+    ]);
+  });
+
+  it("takes a catalog without templates", () => {
+    const result = validateTree(new Map([["catalog.yaml", bytes("schemaVersion: 1\n")]]), COMMIT);
+    expect(result).toEqual({ problems: [], generated: [] });
+  });
+
+  it("reports the catalog's problems with their paths, and generates nothing then", async () => {
+    const tree = await fixtureTree();
+    tree.delete("catalog.yaml");
+    const result = validateTree(tree, COMMIT);
+    expect(result.generated).toEqual([]);
+    expect(result.problems).toEqual([
+      { path: "catalog.yaml", message: expect.stringMatching(/^is missing/) },
+    ]);
+  });
+
+  it("reports a storage folder outside the working folder as a validation problem", async () => {
+    const tree = await treeWith((t) => {
+      t.storage[0].path = "/var/lib/sample";
+    });
+    const result = validateTree(tree, COMMIT);
+    expect(result.problems).toEqual([
+      {
+        path: "templates/sample-app/sample-inputs.yaml",
+        message: expect.stringMatching(/`storage\[0\]\.path` .* isn't inside its `workdir`/),
+      },
+    ]);
+    expect(result.generated).toEqual([]);
+  });
+
+  it("reports a generated plan the core's schema refuses, on the template", async () => {
+    const tree = await treeWith((t) => {
+      t.services[0].kind = "redis";
+    });
+    const result = validateTree(tree, COMMIT);
+    expect(result.problems).toEqual([
+      {
+        path: TEMPLATE,
+        message: expect.stringMatching(
+          /^its generated plan doesn't fit the core's plan \(v0\.2\.13\): services\[0\]\.options: /,
+        ),
+      },
+    ]);
+  });
+});
+
+describe("pnpm validate", () => {
+  it("checks the whole tree and prints each template's result", async () => {
+    const { code, out } = await cli([]);
+    expect(code).toBe(0);
+    expect(out).toEqual([
+      expect.stringMatching(
+        /^templates\/sample-app: generated, sha256 [0-9a-f]{64}, blockers G1, G3$/,
+      ),
+      "1 template checked, no problems.",
+    ]);
+  });
+
+  it("checks one template's folder with catalog.yaml", async () => {
+    const { code, out } = await cli(["templates/sample-app/"]);
+    expect(code).toBe(0);
+    expect(out.at(-1)).toBe("1 template checked, no problems.");
+  });
+
+  it("gives the same SHA-256 for one folder as for the whole tree", async () => {
+    const whole = await cli([]);
+    const one = await cli(["templates/sample-app"]);
+    expect(one.out[0]).toBe(whole.out[0]);
+  });
+
+  it("exits 1 for a folder that isn't a template's", async () => {
+    for (const path of [
+      "templates/missing",
+      "schema",
+      "../outside",
+      "templates/sample-app/files",
+    ]) {
+      const { code, out } = await cli([path]);
+      expect(code, path).toBe(1);
+      expect(out.join("\n"), path).toMatch(/templates\/<id>|has no files/);
+    }
+  });
+
+  it("exits 1 with more than one path", async () => {
+    expect((await cli(["templates/a", "templates/b"])).code).toBe(1);
+  });
+});

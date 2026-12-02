@@ -1,5 +1,14 @@
 // The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
 // same source. It does no I/O: it takes file contents and returns results.
+export {
+  type Blocker,
+  type Generation,
+  type GenerationResult,
+  generate,
+  type ImagePin,
+  type PlanEnvEntry,
+  type PlanFragment,
+} from "./generate";
 export { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
 export { findSecretShapes, type SecretFinding } from "./secrets";
 export { type SmtpSettings, SmtpSettingsSchema, type SmtpUse, SmtpUseSchema } from "./smtp";

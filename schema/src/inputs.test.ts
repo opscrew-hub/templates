@@ -139,3 +139,82 @@ describe("inputsSchemaFor", () => {
     ]);
   });
 });
+
+describe("inputsSchemaFor: SMTP", () => {
+  const smtp = { host: "smtp.example.com", port: 587, tls: "starttls", from: "site@example.com" };
+
+  it("takes SMTP settings with a login for a template that takes both", () => {
+    expect(problems({ ...inputs(), smtp: { ...smtp, login: { username: "site" } } })).toEqual([]);
+  });
+
+  it("takes no SMTP settings for a template whose need is optional", () => {
+    expect(problems(inputs())).toEqual([]);
+  });
+
+  it("refuses SMTP settings for a template that takes no SMTP", () => {
+    const t = structuredClone(template);
+    delete t.smtp;
+    expect(problems({ ...inputs(), smtp }, t)).toEqual([
+      expect.stringMatching(/^smtp: .*sends no mail through SMTP; remove/),
+    ]);
+  });
+
+  it("refuses an SMTP login for a template whose app takes none", () => {
+    const t = structuredClone(template);
+    if (t.smtp === undefined) throw new Error("the fixture takes SMTP");
+    delete t.smtp.env.username;
+    delete t.smtp.env.password;
+    expect(problems({ ...inputs(), smtp: { ...smtp, login: { username: "site" } } }, t)).toEqual([
+      expect.stringMatching(/^smtp\.login: .*takes no SMTP login; remove/),
+    ]);
+  });
+
+  it("refuses missing SMTP settings for a template whose need is required", () => {
+    const t = structuredClone(template);
+    if (t.smtp === undefined) throw new Error("the fixture takes SMTP");
+    t.smtp.need = "required";
+    expect(problems(inputs(), t)).toEqual([
+      expect.stringMatching(/^smtp: is required: Sample app can't run without an SMTP server/),
+    ]);
+    expect(problems({ ...inputs(), smtp }, t)).toEqual([]);
+  });
+});
+
+describe("inputsSchemaFor: storage", () => {
+  function withStorage(workdir: string, ...paths: string[]): Template {
+    const t = structuredClone(template);
+    t.workdir = workdir;
+    t.storage = paths.map((path) => ({ path, purpose: "Data." }));
+    return t;
+  }
+
+  it.each([
+    ["/srv/app", "/srv/app/data"],
+    ["/srv/app", "/srv/app/data/uploads/"],
+    ["/srv/app/", "/srv/app//data"],
+    ["/", "/data"],
+  ])("takes a folder inside the working folder (%s, %s)", (workdir, path) => {
+    expect(problems(inputs(), withStorage(workdir, path))).toEqual([]);
+  });
+
+  it.each([
+    ["/srv/app", "/srv/application/data"],
+    ["/srv/app", "/var/lib/app"],
+    ["/srv/app", "/srv/app"],
+    ["/srv/app", "/srv"],
+    ["/", "/"],
+  ])("refuses a folder outside the working folder (%s, %s)", (workdir, path) => {
+    expect(problems(inputs(), withStorage(workdir, path))).toEqual([
+      expect.stringMatching(/^: the template's `storage\[0\]\.path` .* isn't inside its `workdir`/),
+    ]);
+  });
+
+  it("names every folder outside, by its index", () => {
+    expect(
+      problems(inputs(), withStorage("/srv/app", "/srv/app/data", "/var/a", "/var/b")),
+    ).toEqual([
+      expect.stringMatching(/storage\[1\]\.path/),
+      expect.stringMatching(/storage\[2\]\.path/),
+    ]);
+  });
+});
