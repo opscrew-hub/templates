@@ -1,0 +1,108 @@
+# Flarum, the forum software, built from its own release archive on PHP's official image, with
+# MariaDB. Every fact below names the official page it comes from, as read on 2026-12-02.
+#
+# Sources:
+# [releases]  https://github.com/flarum/framework/releases (v2.0.2, 2026-10-18, the latest stable;
+#             v2.1.0-beta.2 is a pre-release)
+# [licence]   https://github.com/flarum/framework/blob/v2.0.2/LICENSE.md (MIT)
+# [install]   https://docs.flarum.org/install (its source:
+#             https://github.com/flarum/docs/blob/main/docs/install.md)
+# [packages]  https://github.com/flarum/installation-packages/tree/8c23093dea910c2c13b20fae408f458ee50efe5c
+#             ("Installation packages for Flarum v2.0.2", 2026-10-18): the archive for PHP 8.4, its
+#             SHA-256 5de9af0920f09706eff008cce41a96568c78a9bb4b12c7f75b66d86debdb5fef as
+#             downloaded twice, from `main` and from that commit
+# [php]       https://github.com/docker-library/official-images/blob/master/library/php
+#             (`8.4.28-apache-trixie` is `8.4-apache`; its source:
+#             https://github.com/docker-library/php/tree/8f7cce49542f60a52d87a852a46a734cc1de78fc/8.4/trixie/apache)
+# [composer]  https://github.com/docker-library/official-images/blob/master/library/composer
+#             (`2.11.3` is `2` and `latest`)
+# [registry]  https://registry-1.docker.io/v2/library/php/manifests/8.4.28-apache-trixie and
+#             https://registry-1.docker.io/v2/library/composer/manifests/2.11.3 (each the
+#             Docker-Content-Digest of the OCI image index; both list linux/amd64, arm64/v8, arm/v7,
+#             386, ppc64le, riscv64 and s390x, and arm/v5 or arm/v6)
+# [source]    https://github.com/flarum/framework/tree/v2.0.2/framework/core/src (Foundation/Site.php,
+#             Foundation/InstalledApp.php, Mail/MailServiceProvider.php, Settings/, Install/)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the MariaDB entry)
+id: flarum
+name: Flarum
+summary: The open-source forum software for online communities.
+category: forum
+stage: available
+upstream:
+  homepage: https://flarum.org
+  source: https://github.com/flarum/framework
+  licence: MIT
+version: 2.0.2
+images:
+  app:
+    # [install]: "PHP 8.3+"; [packages] has archives for PHP 8.3, 8.4 and 8.5, and this template
+    # builds the one for 8.4 on the php image's 8.4 with Apache, which [install] supports (with
+    # mod_rewrite). [registry]: the digest.
+    repository: docker.io/library/php
+    tag: 8.4.28-apache-trixie
+    digest: sha256:95c1a1dfaaffef4bcfee563838c50620457a3c00196c4bf5ddb66934d707fea2
+  composer:
+    # Only a build stage's binary, to take the extension manager out of the archive (the starter
+    # Dockerfile): it never runs as a container of its own.
+    repository: docker.io/library/composer
+    tag: 2.11.3
+    digest: sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365
+# Flarum publishes no Docker image; the starter Dockerfile builds [packages]'s archive, checked by
+# its SHA-256, without the bundled extension manager, so the pin is the Flarum that runs: Flarum's
+# code belongs to root and only `data` is the web server's to write.
+workdir: /var/www/flarum
+web:
+  # [php]: Apache on 80; the edge forwards plain HTTP to it.
+  port: 80
+  # Flarum has no health route, and every page fails until its install has filled the database
+  # ([source] InstalledApp::needsUpdate() reads the settings table first). The starter
+  # opscrew-health.php checks Flarum's code and asks the database for `SELECT 1` without booting
+  # Flarum: 200 before the install and after, 503 while the database is down.
+  healthPath: /opscrew-health.php
+  # PHP's production settings take requests of up to 8 MB (the starter Dockerfile); Flarum's largest
+  # upload is a 2048 KB image ([source] Foundation/AbstractImageValidator.php).
+  maxBodyMb: 8
+# [install] "Folder Ownership": Flarum writes `storage` (logs, caches, sessions) and `public/assets`
+# (logos, avatars, compiled assets). The starter Dockerfile moves both into `data` and links them
+# back, so one folder holds all Flarum writes. A new volume takes the image's `data` on first use
+# (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container).
+storage:
+  - path: /var/www/flarum/data
+    purpose: Uploaded avatars and logos, compiled assets, caches, sessions and logs.
+services:
+  # [install]: MariaDB 10.3 or later, and MariaDB 11.8 LTS is what Flarum recommends and is "actively
+  # developed and tested against". [core]: MariaDB's memory and licence as OpsCrew's catalog names
+  # them. The starter config.php reads the variables OpsCrew gives the app for it (DATABASE_URL, or
+  # DB_HOST and the others).
+  - kind: mariadb
+    version: "11.8"
+    memoryMb: 384
+    licence: GPL-2.0
+resources:
+  memoryMb:
+    # [install] gives no memory figure: 512 MB as the least and 1024 MB as recommended are this
+    # template's judgement, for 16 Apache processes of about 60 MB (apache-workers.conf).
+    minimum: 512
+    recommended: 1024
+  # [install] gives no disk figure: 5 GB holds Flarum, its database's start and uploaded images.
+  diskGb: 5
+settings:
+  # [source] Foundation/Config.php: config.php must have the forum's `url`.
+  - key: url
+    label: Forum address
+    env: FLARUM_URL
+    type: string
+    fill: url
+    required: true
+# No `smtp`: Flarum reads its mail settings (mail_driver, mail_host, mail_port, mail_encryption,
+# mail_username, mail_password, mail_from) only from its settings repository, which is its database
+# ([source] Mail/MailServiceProvider.php and Settings/SettingsServiceProvider.php), and its installer
+# writes `mail_driver: mail` there (Install/Steps/WriteSettings.php). Mail is set on the admin
+# dashboard's Mail page (https://docs.flarum.org/mail).
+targets: [server, portainer]
+# No `upgrade` yet: a new Flarum needs `php flarum migrate`, `php flarum assets:publish` and
+# `php flarum cache:clear` (https://docs.flarum.org/update), which a release command runs once the
+# template installs Flarum in one (spec open question 11); `migrate` fails on a database Flarum
+# hasn't installed. No `rollback`: migrations change the database one way, so a backup is the way
+# back; `restore` is that way.
+actions: [deploy, logs, restore, destroy]

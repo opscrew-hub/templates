@@ -1,0 +1,219 @@
+import { fileURLToPath } from "node:url";
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  type CatalogEntry,
+  type Generation,
+  generate,
+  validateCatalog,
+} from "../../schema/src/index";
+import { coreCheck } from "../../scripts/core-check";
+import { readTree } from "../../scripts/read-tree";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
+const PHP =
+  "docker.io/library/php@sha256:95c1a1dfaaffef4bcfee563838c50620457a3c00196c4bf5ddb66934d707fea2";
+const COMPOSER =
+  "docker.io/library/composer@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365";
+const ARCHIVE =
+  "https://raw.githubusercontent.com/flarum/installation-packages/8c23093dea910c2c13b20fae408f458ee50efe5c/packages/v2.x/v2.0.2/flarum-v2.0.2-php8.4.tar.gz";
+const ARCHIVE_SHA256 = "5de9af0920f09706eff008cce41a96568c78a9bb4b12c7f75b66d86debdb5fef";
+
+let entry: CatalogEntry;
+let generation: Generation;
+
+/** Generates the template with the sample inputs, changed by `change`. */
+function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
+  const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
+  change(inputs);
+  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
+  return generated.generation;
+}
+
+/** The variables a PHP file reads with `getenv( '<NAME>' )`. */
+function reads(php: string): string[] {
+  return [...php.matchAll(/getenv\(\s*'([A-Z_]+)'\s*\)/g)].map((match) => match[1] ?? "");
+}
+
+/** A Dockerfile's instructions: no comments or blank lines. */
+function instructionLines(dockerfile: string): string[] {
+  return dockerfile.split("\n").filter((line) => line !== "" && !line.startsWith("#"));
+}
+
+beforeAll(async () => {
+  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/flarum"]));
+  if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
+  const [found] = result.templates;
+  if (found === undefined) throw new Error("the catalog has the Flarum template");
+  entry = found;
+  generation = run();
+});
+
+describe("the Flarum template", () => {
+  it("validates as the catalog's only template here, without SMTP", () => {
+    expect(entry.template.id).toBe("flarum");
+    expect(entry.template.stage).toBe("available");
+    expect(entry.template.category).toBe("forum");
+    // Flarum reads its mail settings only from its database (the report's blocker): no SMTP yet.
+    expect(entry.template.smtp).toBeUndefined();
+    expect(entry.template.secrets).toBeUndefined();
+  });
+
+  it("builds Flarum's release archive, checked by its SHA-256, without the extension manager", () => {
+    const lines = instructionLines(generation.files.Dockerfile ?? "");
+    expect(lines.slice(0, 13)).toEqual([
+      `FROM ${PHP} AS flarum`,
+      `COPY --from=${COMPOSER} /usr/bin/composer /usr/local/bin/composer`,
+      "WORKDIR /flarum",
+      "RUN set -eux; \\",
+      `\tcurl -fsSL --proto '=https' -o /tmp/flarum.tar.gz ${ARCHIVE}; \\`,
+      `\techo '${ARCHIVE_SHA256}  /tmp/flarum.tar.gz' | sha256sum -c -; \\`,
+      "\ttar -xzf /tmp/flarum.tar.gz; \\",
+      "\trm /tmp/flarum.tar.gz; \\",
+      "\tCOMPOSER_ALLOW_SUPERUSER=1 composer remove flarum/extension-manager --minimal-changes --update-no-dev --no-interaction --no-scripts --no-plugins --no-audit --no-progress; \\",
+      "\ttest ! -e vendor/flarum/extension-manager; \\",
+      "\tmkdir data; \\",
+      "\tmv storage data/storage; \\",
+      "\tmv public/assets data/assets; \\",
+    ]);
+    expect(lines).toContain("\tln -s data/storage storage; \\");
+    expect(lines).toContain("\tln -s ../data/assets public/assets");
+    expect(lines).toContain(`FROM ${PHP}`);
+    expect(lines).toContain("COPY --from=flarum /flarum /var/www/flarum");
+    expect(lines).toContain("WORKDIR /var/www/flarum");
+    expect(lines).toContain("COPY config.php ./");
+    expect(lines).toContain("COPY opscrew-health.php public/");
+    // Only the kept folder is the web server's to write: Flarum's code can't change itself.
+    expect(lines.join("\n")).toMatch(/chown -R www-data:www-data data\b/);
+    expect(lines.join("\n")).not.toMatch(/chown -R www-data:www-data (?:\.|\/var\/www\/flarum)\b/);
+    expect(lines.join("\n")).toContain(
+      'docker-php-ext-install -j "$(nproc)" \\\n\t\tgd \\\n\t\tpdo_mysql \\\n\t\tzip \\',
+    );
+    expect(lines.join("\n")).toContain(
+      'mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"',
+    );
+    expect(lines.join("\n")).toContain("a2enmod rewrite");
+    expect(lines.join("\n")).toContain(
+      "sed -ri -e 's!/var/www/html!/var/www/flarum/public!g' /etc/apache2/sites-available/*.conf",
+    );
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      "apache-workers.conf",
+      "config.php",
+      "opscrew-health.php",
+    ]);
+    expect(generation.pins).toEqual({
+      app: {
+        repository: "docker.io/library/php",
+        tag: "8.4.28-apache-trixie",
+        digest: PHP.split("@")[1],
+      },
+      composer: {
+        repository: "docker.io/library/composer",
+        tag: "2.11.3",
+        digest: COMPOSER.split("@")[1],
+      },
+    });
+  });
+
+  it("serves port 80 with a health route that needs no install, keeping one data folder", () => {
+    expect(generation.plan.app).toMatchObject({
+      port: 80,
+      healthPath: "/opscrew-health.php",
+      maxBodyMb: 8,
+      memoryMb: 1024,
+      build: { builder: "own-dockerfile", probe: "none", workdir: "/var/www/flarum" },
+    });
+    expect(generation.plan.app).not.toHaveProperty("releaseCommand");
+    expect(generation.plan.storage).toEqual({ files: { dir: "data" } });
+    expect(generation.plan.processes.workers).toEqual([]);
+    expect(generation.plan.services).toEqual([
+      {
+        kind: "mariadb",
+        version: "11.8",
+        memoryMb: 384,
+        reason: "Flarum needs mariadb.",
+        licence: "GPL-2.0",
+      },
+    ]);
+  });
+
+  it("checks the database from config.php in its health route, reading no request value", () => {
+    const health = generation.files["opscrew-health.php"] ?? "";
+    expect(health).toContain("require dirname( __DIR__ ) . '/config.php';");
+    expect(health).toContain("require dirname( __DIR__ ) . '/vendor/autoload.php';");
+    expect(health).toContain("$pdo->query( 'SELECT 1' );");
+    expect(health).toContain("http_response_code( 503 );");
+    expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
+    // It prints only `ok` or `unavailable`, never the error or a setting.
+    expect([...health.matchAll(/\becho\s+([^;]+);/g)].map((match) => match[1])).toEqual([
+      "'unavailable'",
+      "'ok'",
+    ]);
+  });
+
+  it("takes the forum's address from a setting the domain fills", () => {
+    expect(generation.plan.app.env).toEqual([
+      { name: "FLARUM_URL", secret: false, source: "user" },
+    ]);
+    expect(generation.variables).toEqual({ FLARUM_URL: "https://forum.example.com" });
+    const given = run((inputs) => {
+      inputs.settings = { url: "https://community.example.org" };
+    });
+    expect(given.variables).toEqual({ FLARUM_URL: "https://community.example.org" });
+  });
+
+  it("reads the core's database names and the address in config.php, and nothing else", () => {
+    const config = generation.files["config.php"] ?? "";
+    expect([...new Set(reads(config))].sort()).toEqual(
+      [
+        "DATABASE_URL",
+        "DB_HOST",
+        "DB_NAME",
+        "DB_PASSWORD",
+        "DB_PORT",
+        "DB_USER",
+        "FLARUM_URL",
+      ].sort(),
+    );
+    // DB_* only when DB_HOST is set, else only DATABASE_URL: the two never mix.
+    expect(config).toMatch(
+      /if \( '' !== \(string\) getenv\( 'DB_HOST' \) \) \{[^}]*\} else \{[^}]*'DATABASE_URL'/,
+    );
+    expect(config).toContain("'debug'    => false,");
+    expect(config).toContain("'driver'         => 'mariadb',");
+    expect(config).toContain("'url'      => (string) getenv( 'FLARUM_URL' ),");
+    expect(config).not.toMatch(
+      /\beval\s*\(|\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\becho\b|\bprint\b/,
+    );
+  });
+
+  it("caps Apache's workers for its memory", () => {
+    expect(generation.files["apache-workers.conf"]).toMatch(
+      /<IfModule mpm_prefork_module>\s*MaxRequestWorkers 16\s*<\/IfModule>/,
+    );
+  });
+
+  it("refuses SMTP inputs, which it doesn't take yet", () => {
+    const refused = generate(
+      entry.template,
+      entry.files,
+      {
+        ...entry.sampleInputs,
+        smtp: { host: "smtp.example.com", port: 587, tls: "starttls", from: "forum@example.com" },
+      },
+      CATALOG,
+    );
+    expect(refused.ok).toBe(false);
+  });
+
+  it("passes the core check", () => {
+    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+  });
+
+  it("reports exactly blocker G1: one kept folder, and Composer only as a build stage", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.requirements).toEqual({ resources: entry.template.resources });
+  });
+});
