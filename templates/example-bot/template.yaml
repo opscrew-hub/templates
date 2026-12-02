@@ -1,0 +1,99 @@
+# A validation-only example for BotSrv: Eggdrop, the IRC bot, which BotSrv's own docs list
+# (Archetype C, "Eggdrop/Sopel/Limnoria IRC"). It proves the schema and loader carry a bot without
+# a web process and BotSrv's block; it is never offered for deployment (`stage: example`).
+# Every fact below names the official page it comes from, as read on 2026-12-02.
+#
+# Sources:
+# [docs]      https://github.com/docker-library/docs/blob/master/eggdrop/content.md (the official
+#             image's documentation, shown on https://hub.docker.com/_/eggdrop)
+# [library]   https://github.com/docker-library/official-images/blob/master/library/eggdrop
+#             (`1.10, 1.10.2, stable, latest`; architectures amd64, arm32v6, arm64v8)
+# [release]   https://github.com/eggheads/eggdrop/releases/tag/v1.10.2 (latest, 2026-09-06)
+# [licence]   https://github.com/eggheads/eggdrop/blob/v1.10.2/src/main.c (GPL "either version 2
+#             of the License, or (at your option) any later version"; COPYING is the GPL v2)
+# [registry]  https://registry-1.docker.io/v2/library/eggdrop/manifests/1.10.2 (the
+#             Docker-Content-Digest of the OCI image index; `stable` and `latest` resolve to the
+#             same index. Its manifests: linux/amd64, linux/arm/v6, linux/arm64/v8. The amd64
+#             image's config: working folder `/home/eggdrop/eggdrop`, entrypoint
+#             `entrypoint.sh`, command `eggdrop.conf`, exposed `3333/tcp`.)
+# [botsrv]    BotSrv's docs/ARCHITECTURE.md and docs/SPEC.md (archetypes; FR-002's stop grace
+#             period, restart cap and single instance; FR-006's start, stop and restart).
+id: example-bot
+name: Eggdrop
+summary: The long-running open-source IRC bot, extendable with Tcl scripts and C modules.
+category: bot
+stage: example
+upstream:
+  homepage: https://www.eggheads.org
+  source: https://github.com/eggheads/eggdrop
+  licence: GPL-2.0-or-later
+version: 1.10.2
+images:
+  app:
+    # [library]: the Docker official image `eggdrop`; [release]: 1.10.2; [registry]: digest.
+    repository: docker.io/library/eggdrop
+    tag: 1.10.2
+    digest: sha256:36b28efa056a7b8377e1af9a8306b1dc2072f8bf66dcc6f512582ded6d8e59e5
+# The image's own working folder [registry]; the data folder is inside it [docs].
+workdir: /home/eggdrop/eggdrop
+# No `web`: Eggdrop connects out to an IRC server and serves no HTTP, so generation reports G7.
+# No `ports`: the image listens on 3333/tcp for the partyline and botnet links [docs] [registry],
+# but BotSrv keeps DCC and telnet closed [botsrv], so nothing is published.
+storage:
+  # [docs]: "the configuration file, user file and channel file" live in
+  # `/home/eggdrop/eggdrop/data`, which is the folder to keep.
+  - path: /home/eggdrop/eggdrop/data
+    purpose: The generated eggdrop.conf, the user file and the channel file.
+resources:
+  memoryMb:
+    # Upstream gives no figure. BotSrv's docs put a typical bot at 40 to 120 MB [botsrv]; these
+    # are this example's judgement, not upstream's.
+    minimum: 64
+    recommended: 128
+  diskGb: 1
+settings:
+  # [docs]: NICK and SERVER are needed on the first run; after it, the config file holds them.
+  - key: nick
+    label: Bot's nickname
+    env: NICK
+    type: string
+    required: true
+  - key: server
+    label: IRC server (host, then an optional port, `+` before it for TLS)
+    env: SERVER
+    type: string
+    required: true
+  # [docs]: a comma-separated list of channels to create on start.
+  - key: channels
+    label: Channels to join
+    env: CHANNELS
+    type: string
+    required: false
+  # [docs]: the first account handle, with full owner permissions, on the first run only.
+  - key: owner
+    label: Owner's handle
+    env: EGGOWNER
+    type: string
+    required: false
+secrets:
+  # [docs]: EGGOWNER creates the first owner handle and needs EGGOWNER_PASS, its password.
+  - key: owner-login
+    label: Owner handle's password
+    env: EGGOWNER_PASS
+    source: user
+targets: [server, portainer]
+actions: [deploy, upgrade, logs, restore, destroy, botsrv.restart]
+extensions:
+  # BotSrv's own settings: what its renderer and dashboard need beyond the shared schema.
+  botsrv:
+    platform: irc
+    framework: eggdrop
+    runtime: docker
+    archetype: stateful-session
+    # FR-002 [botsrv]: stop-then-start deploys, a 20 s stop grace period, at most 5 restarts.
+    singleInstance: true
+    stopGracePeriodSeconds: 20
+    restartPolicy: on-failure:5
+    # [docs]: "even in daemon mode, the `-i` flag for `docker run` is required".
+    stdinOpen: true
+    telemetryTier: 1

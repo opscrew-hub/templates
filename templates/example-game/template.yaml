@@ -1,0 +1,104 @@
+# A validation-only example for GameSrv: a Factorio dedicated server, which GameSrv's own catalog
+# lists (`factorio`, engine `docker-native`, image `factoriotools/factorio`). It proves the schema
+# and loader carry a game server's UDP port and GameSrv's block; it is never offered for
+# deployment (`stage: example`). Every fact below names the official page it comes from, as read
+# on 2026-12-02.
+#
+# Sources:
+# [readme]    https://github.com/factoriotools/factorio-docker/blob/master/README.md (tags
+#             `2, 2.1, 2.1.25, stable, stable-2.1.25`; `-p 34197:34197/udp`, `-p 27015:27015/tcp`,
+#             `-v /opt/factorio:/factorio`; the environment variables' table; RCON "does not need
+#             to be published"; native linux-arm64 headless builds for Factorio 2.1 and newer)
+# [licence]   https://github.com/factoriotools/factorio-docker/blob/master/LICENSE (the image's
+#             scripts: MIT). The game itself is Wube Software's, under its terms:
+#             https://factorio.com/terms-of-service
+# [stable]    [readme]: `stable` is "the version declared stable on factorio.com" and is 2.1.25
+# [registry]  https://registry-1.docker.io/v2/factoriotools/factorio/manifests/2.1.25 (the
+#             Docker-Content-Digest of the OCI image index; `stable` and `stable-2.1.25` resolve
+#             to the same index. Its manifests: linux/arm64, linux/amd64. The amd64 image's
+#             config: volume `/factorio`, exposed `34197/udp` and `27015/tcp`, `VERSION=2.1.25`,
+#             a Docker health check `/docker-healthcheck.sh` over RCON, no HTTP.)
+# [gamesrv]   GameSrv's packages/schemas/src/catalog.ts (`factorio`: 34197/udp game port, RCON
+#             supported, 2 GB least and 8 GB recommended RAM, 5 GB disk, editable configs) and
+#             protocol.ts/api.ts (Day-2 actions start, stop, restart, update, backup).
+#
+# The image is community-maintained (factoriotools), not Wube's; GameSrv's catalog names it.
+id: example-game
+name: Factorio
+summary: A dedicated server for Factorio, the factory-building game, where friends build together.
+category: game
+stage: example
+upstream:
+  homepage: https://factorio.com
+  source: https://github.com/factoriotools/factorio-docker
+  # [licence]: the game is proprietary (Wube's terms); the image's scripts are MIT.
+  licence: LicenseRef-Factorio-Terms AND MIT
+version: 2.1.25
+images:
+  app:
+    # [readme]: `factoriotools/factorio`; [stable]: 2.1.25; [registry]: digest.
+    repository: docker.io/factoriotools/factorio
+    tag: 2.1.25
+    digest: sha256:edf9f40a4b5fbd549a577448ad4fc9f44a0b0c01087bfd090a327ab9e8b08384
+# The image sets no working folder [registry]; its data volume `/factorio` sits under `/`, so the
+# kept folder is `factorio` relative to it.
+workdir: /
+# No `web`: the server speaks Factorio's UDP protocol and serves no HTTP [registry], so generation
+# reports G7 with G3.
+ports:
+  # [readme]: the game's port; RCON (27015/tcp) stays private: it "does not need to be published".
+  - port: 34197
+    protocol: udp
+    purpose: Game traffic from players.
+storage:
+  # [readme]: saves, config, mods and scenarios all live in `/factorio`.
+  - path: /factorio
+    purpose: Saves, server settings, mods and scenarios.
+resources:
+  memoryMb:
+    # [gamesrv]: 2 GB least, 8 GB recommended. Upstream publishes no figure for the headless server.
+    minimum: 2048
+    recommended: 8192
+  # [gamesrv]: 5 GB least.
+  diskGb: 5
+settings:
+  # [readme]: "Name to use for the save file", default `_autosave1`.
+  - key: save-name
+    label: Save's name
+    env: SAVE_NAME
+    type: string
+    default: world
+    required: true
+  # [readme]: "Generate a new save if one does not exist before starting the server", default
+  # false; true here so a first deploy starts with a world.
+  - key: generate-new-save
+    label: Create a world on the first start
+    env: GENERATE_NEW_SAVE
+    type: boolean
+    default: true
+    required: true
+  # [readme]: "Enables or disables the mods for DLC Space Age", default true. Off here: the base
+  # game doesn't include the expansion.
+  - key: space-age
+    label: Enable the Space Age expansion's mods
+    env: DLC_SPACE_AGE
+    type: boolean
+    default: false
+    required: true
+# No secrets: the image generates the RCON password into `rconpw` when it's missing [readme].
+# Mod updates take a factorio.com username and token [readme]; this example leaves them out.
+targets: [server, portainer]
+actions: [deploy, upgrade, logs, restore, destroy, gamesrv.restart]
+extensions:
+  # GameSrv's own settings: what its game agent and dashboard need beyond the shared schema.
+  gamesrv:
+    gameId: factorio
+    engine: docker-native
+    linuxgsmCode: fctrserver
+    rconSupported: true
+    srvSupported: false
+    a2sQueryProtection: false
+    # [gamesrv]: config files the dashboard may propose edits to, relative to the data folder.
+    editableConfigs: [config/server-settings.json, config/server-whitelist.json]
+    # GameSrv's standing bounds (protocol.ts): the Day-2 actions the agent on the server may run.
+    allowedActions: [start, stop, restart, update, backup, command, config]

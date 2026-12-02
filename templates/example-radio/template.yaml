@@ -1,0 +1,108 @@
+# A validation-only example for RadioSrv: AzuraCast, the self-hosted web radio suite, the default
+# stack RadioSrv's own plan lists (`azuracast`). It proves the schema and loader carry a radio
+# station's stream and DJ ports and RadioSrv's block; it is never offered for deployment
+# (`stage: example`). Every fact below names the official page it comes from, as read on
+# 2026-12-02.
+#
+# Sources:
+# [compose]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/docker-compose.sample.yml (image
+#             `ghcr.io/azuracast/azuracast`; ports 80, 443, 2022 and 8000 to 8500; the volumes)
+# [env]       https://github.com/AzuraCast/AzuraCast/blob/0.24.1/azuracast.sample.env
+#             (`AUTO_ASSIGN_PORT_MIN=8000`, `MYSQL_RANDOM_ROOT_PASSWORD=yes`, `MYSQL_PASSWORD`)
+# [ports]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Configuration.php
+#             (each station takes the first free block of 10 ports from 8000: its broadcast port
+#             is the block's first, its DJ port the first plus 5)
+# [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
+#             (the public `GET /api/status`)
+# [reqs]      https://www.azuracast.com/docs/getting-started/requirements/ (at least 2 GB of RAM
+#             and 20 GB of disk; 4 GB and 40 GB recommended; x86_64 or ARM64)
+# [licence]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/composer.json
+#             (`AGPL-3.0-or-later`)
+# [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the latest tag, 2026-11-19)
+# [registry]  https://ghcr.io/v2/azuracast/azuracast/manifests/0.24.1 (the Docker-Content-Digest
+#             of the OCI image index. Its manifests: linux/amd64, linux/arm64. The amd64 image's
+#             config: user `root`, working folder `/var/azuracast/www`, exposed 80, 443, 2022 and
+#             9000/tcp, and ten volumes under `/var/azuracast` and `/var/lib/mysql`.)
+# [radiosrv]  RadioSrv's docs/research.md (Day-2 actions start, stop, restart, reload, skip_track,
+#             disconnect_dj, backup, config; mountpoint fields path, codec, bitrateKbps) and
+#             docs/plan.md (the stack catalog).
+id: example-radio
+name: AzuraCast
+summary: A self-hosted web radio suite with AutoDJ, live DJs, listener stats and a public player.
+category: radio
+stage: example
+upstream:
+  homepage: https://www.azuracast.com
+  source: https://github.com/AzuraCast/AzuraCast
+  licence: AGPL-3.0-or-later
+version: 0.24.1
+images:
+  app:
+    # [compose]: `ghcr.io/azuracast/azuracast`; [tag]: 0.24.1; [registry]: digest.
+    repository: ghcr.io/azuracast/azuracast
+    tag: 0.24.1
+    digest: sha256:ed517bef827c9f074370d48f61d1cbba5bb05f40dd04b46b031ec107443583a2
+# The kept folders sit under `/var/azuracast` and `/var/lib/mysql` [compose], so the working
+# folder is `/var`, above both. Untested: the image works in `/var/azuracast/www` [registry], and
+# this example, validation only, doesn't prove AzuraCast runs from another folder.
+workdir: /var
+web:
+  # [compose]: the web dashboard, player pages and API on plain HTTP port 80.
+  port: 80
+  # [status]: a public route that answers once the app is up.
+  healthPath: /api/status
+ports:
+  # [ports]: the first station's broadcast (Icecast) port and its live DJ port; [compose]
+  # publishes both, and SFTP for media uploads.
+  - port: 8000
+    protocol: tcp
+    purpose: The first station's stream for listeners.
+  - port: 8005
+    protocol: tcp
+    purpose: The first station's live DJ connection.
+  - port: 2022
+    protocol: tcp
+    purpose: SFTP, uploading media.
+storage:
+  # [compose]: the volumes that hold a station's data; the installers' caches (shoutcast2,
+  # stereo_tool, rsas, geoip), sftpgo and acme are left out of this example.
+  - path: /var/azuracast/stations
+    purpose: Stations' media, playlists and configuration.
+  - path: /var/lib/mysql
+    purpose: The bundled MariaDB's data.
+  - path: /var/azuracast/storage/uploads
+    purpose: Uploaded artwork and files.
+  - path: /var/azuracast/backups
+    purpose: AzuraCast's own backups.
+resources:
+  memoryMb:
+    # [reqs]: at least 2 GB, 4 GB recommended.
+    minimum: 2048
+    recommended: 4096
+  # [reqs]: 20 GB or more.
+  diskGb: 20
+secrets:
+  # [env]: the bundled MariaDB's password for AzuraCast's own user; generated here instead of the
+  # sample's fixed value.
+  - key: database-login
+    label: Bundled database's password
+    env: MYSQL_PASSWORD
+    source: generated
+targets: [server, portainer]
+actions: [deploy, upgrade, logs, restore, destroy, radiosrv.skip-track]
+extensions:
+  # RadioSrv's own settings: what its radio agent and dashboard need beyond the shared schema.
+  radiosrv:
+    stack: azuracast
+    frontend: icecast-kh
+    mountpoints:
+      - path: /radio.mp3
+        codec: mp3
+        bitrateKbps: 128
+    maxListeners: 250
+    publicDirectory: false
+    # [radiosrv]: streams bypass kamal-proxy's buffering, and the stream's host stays DNS-only.
+    streamingRoute: unbuffered
+    dnsOnlyStreamHost: true
+    # RadioSrv's standing bounds: the Day-2 actions its agent may run, in RadioSrv's own names.
+    allowedActions: [start, stop, restart, reload, skip_track, disconnect_dj, backup, config]
