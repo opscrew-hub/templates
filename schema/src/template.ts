@@ -336,8 +336,15 @@ export const TemplateSchema = z
       .strictObject({
         /** The HTTP port the app listens on. */
         port: PortSchema,
-        /** A route that answers 200 once the app is up, such as `/health`. */
-        healthPath: UrlPathSchema,
+        /**
+         * A route that answers 200 once the app is up, such as `/health`: a path only. The core's
+         * deploy (kamal-proxy's `--health-check-path`) joins it to the address as a path, so a `?`
+         * would be sent as `%3F` and a query or fragment never reaches the app.
+         */
+        healthPath: UrlPathSchema.refine((path) => !/[?#]/.test(path), {
+          message:
+            "has `?` or `#`, but the core's health check takes a path only: it sends them encoded as part of the path, so the app never sees a query; use a route that answers 200 without one",
+        }),
         /** The largest request body the edge lets through, in MB. */
         maxBodyMb: z.int().min(1).max(2048).optional(),
       })

@@ -34,15 +34,20 @@ function opscrew_smtp( $phpmailer ) {
 		$phpmailer->Port = $port;
 	}
 
-	// PHPMailer's ENCRYPTION_STARTTLS and ENCRYPTION_SMTPS; with neither, no TLS at all, not even
-	// the STARTTLS PHPMailer tries on its own.
+	// `none`, and only exactly that, turns TLS off, even the STARTTLS PHPMailer tries on its own.
+	// `tls` and `ssl` are PHPMailer's ENCRYPTION_STARTTLS and ENCRYPTION_SMTPS. Any other value keeps
+	// PHPMailer's defaults (STARTTLS whenever the server offers it), so a typo never sends the
+	// password in clear text. The instance is reused across messages, so each case sets both.
 	$secure = (string) getenv( 'SMTP_SECURE' );
-	if ( 'tls' === $secure || 'ssl' === $secure ) {
+	if ( 'none' === $secure ) {
+		$phpmailer->SMTPSecure  = '';
+		$phpmailer->SMTPAutoTLS = false;
+	} elseif ( 'tls' === $secure || 'ssl' === $secure ) {
 		$phpmailer->SMTPSecure  = $secure;
 		$phpmailer->SMTPAutoTLS = true;
 	} else {
 		$phpmailer->SMTPSecure  = '';
-		$phpmailer->SMTPAutoTLS = false;
+		$phpmailer->SMTPAutoTLS = true;
 	}
 
 	$username = (string) getenv( 'SMTP_USERNAME' );

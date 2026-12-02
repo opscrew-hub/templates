@@ -16,7 +16,7 @@
 #             arm/v7, arm64/v8, 386, ppc64le, riscv64, s390x. The amd64 image's config: working
 #             folder `/var/www/html`, exposed `80/tcp`, volume `/var/www/html`, entrypoint
 #             `docker-entrypoint.sh`, command `apache2-foreground`.)
-# [install]   https://github.com/WordPress/WordPress/blob/7.1.5/wp-admin/install.php
+# [settings]  https://github.com/WordPress/WordPress/blob/7.1.5/wp-settings.php
 # [upgrade]   https://github.com/WordPress/WordPress/blob/7.1.5/wp-admin/includes/upgrade.php
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the MariaDB entry)
 id: wordpress
@@ -38,18 +38,25 @@ images:
     tag: 7.1.5-php8.3-apache
     digest: sha256:5514072bf6fadd563e98959724880fbc0afb99455a8644e878d373aabf7706d5
 # [docs] "Static image / updates-via-redeploy": WordPress served from the image's own copy in
-# `/usr/src/wordpress`, so a new pin is a new WordPress. In the image's default layout its
-# entrypoint copies WordPress once into the anonymous volume `/var/www/html` [image] and the
+# `/usr/src/wordpress`. With WordPress's own core updates off (the starter wp-config.php), the
+# pin is the WordPress that runs and new versions come through it. In the image's default layout
+# its entrypoint copies WordPress once into the anonymous volume `/var/www/html` [image] and the
 # site then updates itself there, outside what OpsCrew keeps and pins.
 workdir: /usr/src/wordpress
 web:
   # [registry]: Apache on 80; the edge forwards plain HTTP to it.
   port: 80
-  # WordPress has no health route of its own. Every page redirects to the install wizard until it
-  # has run, except the wizard itself [install] (it sets WP_INSTALLING). `?step=1` shows its form
-  # without step 0's call to WordPress.org's translations API; once installed, the same page answers
-  # "Already Installed". Both load WordPress and its database connection.
-  healthPath: /wp-admin/install.php?step=1
+  # WordPress has no health route of its own, and its pages redirect to the install wizard until
+  # it has run. The starter opscrew-health.php loads WordPress with SHORTINIT: [settings] connects
+  # to the database (require_wp_db(), then wp_set_wpdb_vars(), which calls dead_db() and so answers
+  # 500 when the connection failed) before it returns for SHORTINIT, and so before
+  # wp_not_installed()'s redirect. It answers 200 before and after the install, and fails while
+  # the database is down.
+  healthPath: /opscrew-health.php
+  # The starter uploads.ini lets PHP take uploads of up to 64 MB (the php image reads
+  # `$PHP_INI_DIR/conf.d/`: https://github.com/docker-library/docs/blob/master/php/content.md#configuration);
+  # the edge lets the same through.
+  maxBodyMb: 64
 # [docs]: themes, plugins and uploads live in wp-content. A new volume takes the image's
 # wp-content (its bundled themes and plugins) on first use
 # (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container).

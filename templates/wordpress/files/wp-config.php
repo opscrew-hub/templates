@@ -6,39 +6,33 @@
  * The database: OpsCrew gives the app its MariaDB as DATABASE_URL
  * (`mysql://<user>:<password>@<host>:<port>/<database>`) and, to an app that reads them one by
  * one, as DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD. WordPress's image reads
- * WORDPRESS_DB_* instead, so this file reads OpsCrew's names: each setting from its own variable
- * when that is set, else from DATABASE_URL.
+ * WORDPRESS_DB_* instead, so this file reads OpsCrew's names: the DB_* variables when DB_HOST is
+ * set, else DATABASE_URL, never a mix of the two.
  *
  * Based on the image's wp-config-docker.php and WordPress's wp-config-sample.php:
  * https://github.com/docker-library/wordpress/blob/d38e80ec84af46800d5032344db39351c0bdd5fe/latest/php8.3/apache/wp-config-docker.php
  */
 
-$opscrew_url = parse_url( (string) getenv( 'DATABASE_URL' ) );
-if ( ! is_array( $opscrew_url ) ) {
-	$opscrew_url = array();
+if ( '' !== (string) getenv( 'DB_HOST' ) ) {
+	$opscrew_db = array(
+		'host' => (string) getenv( 'DB_HOST' ),
+		'port' => (string) getenv( 'DB_PORT' ),
+		'path' => (string) getenv( 'DB_NAME' ),
+		'user' => (string) getenv( 'DB_USER' ),
+		'pass' => (string) getenv( 'DB_PASSWORD' ),
+	);
+} else {
+	// Each part URL-decoded; an IPv6 host keeps its brackets, which wpdb::parse_db_host() reads.
+	$opscrew_db = parse_url( (string) getenv( 'DATABASE_URL' ) );
+	$opscrew_db = is_array( $opscrew_db ) ? array_map( 'rawurldecode', array_map( 'strval', $opscrew_db ) ) : array();
+	$opscrew_db['path'] = ltrim( $opscrew_db['path'] ?? '', '/' );
 }
 
-/** A database setting: its own variable when set, else its part of DATABASE_URL, else empty. */
-$opscrew_db = static function ( $part, $name ) use ( $opscrew_url ) {
-	$value = getenv( $name );
-	if ( is_string( $value ) && '' !== $value ) {
-		return $value;
-	}
-	if ( ! isset( $opscrew_url[ $part ] ) ) {
-		return '';
-	}
-	$value = (string) $opscrew_url[ $part ];
-	return rawurldecode( 'path' === $part ? ltrim( $value, '/' ) : $value );
-};
-
-$opscrew_host = $opscrew_db( 'host', 'DB_HOST' );
-$opscrew_port = $opscrew_db( 'port', 'DB_PORT' );
-
-define( 'DB_NAME', $opscrew_db( 'path', 'DB_NAME' ) );
-define( 'DB_USER', $opscrew_db( 'user', 'DB_USER' ) );
-define( 'DB_PASSWORD', $opscrew_db( 'pass', 'DB_PASSWORD' ) );
+define( 'DB_NAME', $opscrew_db['path'] ?? '' );
+define( 'DB_USER', $opscrew_db['user'] ?? '' );
+define( 'DB_PASSWORD', $opscrew_db['pass'] ?? '' );
 // wpdb::parse_db_host() reads a port after the host, as `host:3306`.
-define( 'DB_HOST', '' === $opscrew_port ? $opscrew_host : $opscrew_host . ':' . $opscrew_port );
+define( 'DB_HOST', ( $opscrew_db['host'] ?? '' ) . ( '' === ( $opscrew_db['port'] ?? '' ) ? '' : ':' . $opscrew_db['port'] ) );
 define( 'DB_CHARSET', 'utf8mb4' );
 define( 'DB_COLLATE', '' );
 
@@ -60,7 +54,15 @@ foreach ( array(
 	}
 }
 
+unset( $opscrew_db, $opscrew_constant, $opscrew_variable, $opscrew_value );
+
 $table_prefix = 'wp_';
+
+// No core updates from WordPress itself: one inside the container would upgrade the database, and
+// the next deploy would put the pinned, older code back on top of it. New versions come through
+// the template's pin (https://developer.wordpress.org/advanced-administration/wordpress/wp-config/,
+// WP_AUTO_UPDATE_CORE).
+define( 'WP_AUTO_UPDATE_CORE', false );
 
 // OpsCrew's edge ends TLS and forwards plain HTTP with X-Forwarded-Proto, as the image's own
 // configuration expects (https://developer.wordpress.org/advanced-administration/security/https/#using-a-reverse-proxy).
@@ -69,7 +71,9 @@ if ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) && false !== strpos( $_SERVER['
 	$_SERVER['HTTPS'] = 'on';
 }
 
-// SMTP from the app's variables, hooked on phpmailer_init.
+// SMTP from the app's variables, hooked on phpmailer_init. A direct request for wp-config.php
+// answers an empty 200: ABSPATH isn't defined then, so opscrew-smtp.php stops the script before
+// anything else runs.
 require_once '/usr/src/opscrew-smtp.php';
 
 if ( ! defined( 'ABSPATH' ) ) {

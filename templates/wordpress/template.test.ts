@@ -67,13 +67,20 @@ describe("the WordPress template", () => {
       `FROM ${IMAGE}`,
       "WORKDIR /usr/src/wordpress",
       "RUN set -eux; \\",
-      `\tfind /etc/apache2 -name '*.conf' -type f -exec sed -ri -e "s!/var/www/html!$PWD!g" -e "s!Directory /var/www/!Directory $PWD!g" '{}' +`,
-      "COPY wp-config.php ./",
+      `\tfind /etc/apache2 -name '*.conf' -type f -exec sed -ri -e "s!/var/www/html!$PWD!g" -e "s!Directory /var/www/!Directory $PWD!g" '{}' +; \\`,
+      "\trm -f wp-config-docker.php",
+      "COPY wp-config.php opscrew-health.php ./",
       "COPY opscrew-smtp.php /usr/src/opscrew-smtp.php",
+      "COPY uploads.ini /usr/local/etc/php/conf.d/opscrew-uploads.ini",
+      "COPY apache-workers.conf /etc/apache2/conf-available/opscrew-workers.conf",
+      "RUN a2enconf opscrew-workers",
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
+      "apache-workers.conf",
+      "opscrew-health.php",
       "opscrew-smtp.php",
+      "uploads.ini",
       "wp-config.php",
     ]);
     expect(generation.pins).toEqual({
@@ -88,11 +95,16 @@ describe("the WordPress template", () => {
   it("serves port 80 with a health route that answers before the install wizard, keeping wp-content", () => {
     expect(generation.plan.app).toMatchObject({
       port: 80,
-      healthPath: "/wp-admin/install.php?step=1",
+      healthPath: "/opscrew-health.php",
+      maxBodyMb: 64,
       memoryMb: 512,
       build: { builder: "own-dockerfile", probe: "none", workdir: "/usr/src/wordpress" },
     });
     expect(generation.plan.storage).toEqual({ files: { dir: "wp-content" } });
+    const health = generation.files["opscrew-health.php"] ?? "";
+    expect(health).toContain("define( 'SHORTINIT', true );");
+    expect(health).toContain("require __DIR__ . '/wp-load.php';");
+    expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
     expect(generation.plan.services).toEqual([
       {
         kind: "mariadb",
@@ -147,19 +159,37 @@ describe("the WordPress template", () => {
   it("reads the core's database names and the SMTP and key variables, and nothing else", () => {
     const config = generation.files["wp-config.php"] ?? "";
     const smtp = generation.files["opscrew-smtp.php"] ?? "";
-    expect(reads(config)).toEqual(["DATABASE_URL"]);
-    const parts = { host: "DB_HOST", port: "DB_PORT", path: "DB_NAME", user: "DB_USER" };
-    for (const [part, name] of Object.entries({ ...parts, pass: "DB_PASSWORD" })) {
-      expect(config).toContain(`$opscrew_db( '${part}', '${name}' )`);
-    }
+    expect([...new Set(reads(config))].sort()).toEqual(
+      ["DATABASE_URL", "DB_HOST", "DB_NAME", "DB_PASSWORD", "DB_PORT", "DB_USER"].sort(),
+    );
+    // DB_* only when DB_HOST is set, else only DATABASE_URL: the two never mix.
+    expect(config).toMatch(
+      /if \( '' !== \(string\) getenv\( 'DB_HOST' \) \) \{[^}]*\} else \{[^}]*'DATABASE_URL'/,
+    );
+    expect(config).toContain("define( 'WP_AUTO_UPDATE_CORE', false );");
+    expect(config).toMatch(/\nunset\( \$opscrew_db, /);
     for (const name of KEYS) expect(config).toMatch(new RegExp(`=> '${name}',\\n`));
     expect(config).not.toMatch(/'WORDPRESS_DB_/);
     expect(config).toContain("require_once '/usr/src/opscrew-smtp.php';");
     expect(reads(smtp).sort()).toEqual(Object.values(entry.template.smtp?.env ?? {}).sort());
     expect(smtp).toContain("'phpmailer_init'");
+    // TLS is off only for exactly `none`; an unknown value keeps PHPMailer's automatic STARTTLS.
+    expect(smtp.match(/SMTPAutoTLS = false/g)).toHaveLength(1);
+    expect(smtp).toMatch(
+      /if \( 'none' === \$secure \) \{\s*\$phpmailer->SMTPSecure\s*= '';\s*\$phpmailer->SMTPAutoTLS = false;/,
+    );
     for (const php of [config, smtp]) {
       expect(php).not.toMatch(/\beval\s*\(|\$_(?:GET|POST|REQUEST|COOKIE)|\becho\b|\bprint\b/);
     }
+  });
+
+  it("lets 64 MB uploads through PHP and caps Apache's workers for its memory", () => {
+    const uploads = generation.files["uploads.ini"] ?? "";
+    expect(uploads).toMatch(/^upload_max_filesize = 64M$/m);
+    expect(uploads).toMatch(/^post_max_size = 64M$/m);
+    expect(generation.files["apache-workers.conf"]).toMatch(
+      /<IfModule mpm_prefork_module>\s*MaxRequestWorkers 12\s*<\/IfModule>/,
+    );
   });
 
   it("passes the core check", () => {

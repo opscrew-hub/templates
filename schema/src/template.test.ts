@@ -343,6 +343,19 @@ describe("TemplateSchema", () => {
     expect(problems(t)[0]).toMatch(/^web\.maxBodyMb: /);
   });
 
+  it.each(["/install.php?step=1", "/health#ready"])(
+    "refuses the health route %s: the core's health check takes a path only",
+    (path) => {
+      const t = fixtureTemplate();
+      t.web.healthPath = path;
+      expect(problems(t)).toEqual([
+        expect.stringMatching(
+          /^web\.healthPath: has `\?` or `#`, but the core's health check takes a path only/,
+        ),
+      ]);
+    },
+  );
+
   it.each([
     ["workdir", "srv/app"],
     ["workdir", "/srv/../etc"],
