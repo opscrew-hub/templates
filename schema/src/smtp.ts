@@ -25,6 +25,11 @@ export function plainTextProblem(text: string): string | undefined {
     if (code < 0x20 || code === 0x7f) {
       return "must not hold control characters such as line breaks or tabs";
     }
+    // Half of a surrogate pair on its own (iterating by code point leaves it alone): not text, and
+    // PostgreSQL's jsonb refuses it where the dashboard records the inputs.
+    if (character.length === 1 && code >= 0xd800 && code <= 0xdfff) {
+      return "must be valid text: it holds half of a character pair";
+    }
   }
   return undefined;
 }

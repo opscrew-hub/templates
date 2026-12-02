@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SmtpSettingsSchema, SmtpUseSchema } from "./smtp";
+import { plainTextProblem, SmtpSettingsSchema, SmtpUseSchema } from "./smtp";
 
 function use() {
   return {
@@ -114,5 +114,20 @@ describe("SmtpSettingsSchema", () => {
     const result = SmtpSettingsSchema.safeParse({ ...settings(), login: { username } });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.path).toEqual(["login", "username"]);
+  });
+});
+
+describe("plainTextProblem", () => {
+  it("takes one line of text, emoji included", () => {
+    expect(plainTextProblem("Team notes 📝")).toBeUndefined();
+  });
+
+  it("refuses control characters and half of a character pair", () => {
+    expect(plainTextProblem("a\nb")).toContain("control characters");
+    expect(plainTextProblem(`a${String.fromCharCode(0)}b`)).toContain("control characters");
+    expect(plainTextProblem(`Team ${String.fromCharCode(0xd800)} notes`)).toContain(
+      "character pair",
+    );
+    expect(plainTextProblem(`${String.fromCharCode(0xdc00)}`)).toContain("character pair");
   });
 });
