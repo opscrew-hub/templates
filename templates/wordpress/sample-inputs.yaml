@@ -1,0 +1,10 @@
+domain: blog.example.com
+settings: {}
+# An external relay on STARTTLS, with a login whose password the vault fills (SMTP_PASSWORD).
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: wordpress@example.com
+  login:
+    username: relay-user

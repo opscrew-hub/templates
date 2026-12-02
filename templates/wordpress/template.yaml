@@ -1,0 +1,134 @@
+# WordPress, the content management system, on its official image with MariaDB.
+# Every fact below names the official page it comes from, as read on 2026-12-02.
+#
+# Sources:
+# [version]   https://api.wordpress.org/core/version-check/1.7/ (7.1.5, the current release)
+# [reqs]      https://wordpress.org/about/requirements/
+# [licence]   https://github.com/WordPress/WordPress/blob/7.1.5/license.txt
+# [docs]      https://hub.docker.com/_/wordpress (its source:
+#             https://github.com/docker-library/docs/blob/master/wordpress/content.md)
+# [library]   https://github.com/docker-library/official-images/blob/master/library/wordpress
+#             (`7.1.5-php8.3-apache` is the same image as `7.1.5-apache`, `7.1.5` and `latest`)
+# [image]     https://github.com/docker-library/wordpress/tree/d38e80ec84af46800d5032344db39351c0bdd5fe/latest/php8.3/apache
+#             (its Dockerfile, docker-entrypoint.sh and wp-config-docker.php, the commit [library] names)
+# [registry]  https://registry-1.docker.io/v2/library/wordpress/manifests/7.1.5-php8.3-apache (the
+#             Docker-Content-Digest of the OCI image index; its manifests: linux/amd64, arm/v5,
+#             arm/v7, arm64/v8, 386, ppc64le, riscv64, s390x. The amd64 image's config: working
+#             folder `/var/www/html`, exposed `80/tcp`, volume `/var/www/html`, entrypoint
+#             `docker-entrypoint.sh`, command `apache2-foreground`.)
+# [install]   https://github.com/WordPress/WordPress/blob/7.1.5/wp-admin/install.php
+# [upgrade]   https://github.com/WordPress/WordPress/blob/7.1.5/wp-admin/includes/upgrade.php
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the MariaDB entry)
+id: wordpress
+name: WordPress
+summary: The open-source content management system for websites and blogs.
+category: cms
+stage: available
+upstream:
+  homepage: https://wordpress.org
+  source: https://github.com/WordPress/WordPress
+  # [licence]: GPL version 2, or (at your option) any later version.
+  licence: GPL-2.0-or-later
+version: 7.1.5
+images:
+  app:
+    # [docs]: the official image, `wordpress`; [library]: the tag on PHP 8.3, which [reqs] asks for
+    # ("PHP version 8.3 or greater"), with Apache; [registry]: the digest.
+    repository: docker.io/library/wordpress
+    tag: 7.1.5-php8.3-apache
+    digest: sha256:5514072bf6fadd563e98959724880fbc0afb99455a8644e878d373aabf7706d5
+# [docs] "Static image / updates-via-redeploy": WordPress served from the image's own copy in
+# `/usr/src/wordpress`, so a new pin is a new WordPress. In the image's default layout its
+# entrypoint copies WordPress once into the anonymous volume `/var/www/html` [image] and the
+# site then updates itself there, outside what OpsCrew keeps and pins.
+workdir: /usr/src/wordpress
+web:
+  # [registry]: Apache on 80; the edge forwards plain HTTP to it.
+  port: 80
+  # WordPress has no health route of its own. Every page redirects to the install wizard until it
+  # has run, except the wizard itself [install] (it sets WP_INSTALLING). `?step=1` shows its form
+  # without step 0's call to WordPress.org's translations API; once installed, the same page answers
+  # "Already Installed". Both load WordPress and its database connection.
+  healthPath: /wp-admin/install.php?step=1
+# [docs]: themes, plugins and uploads live in wp-content. A new volume takes the image's
+# wp-content (its bundled themes and plugins) on first use
+# (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container).
+storage:
+  - path: /usr/src/wordpress/wp-content
+    purpose: Themes, plugins and uploads.
+services:
+  # [reqs]: "MariaDB version 10.11 or greater OR MySQL version 8.4 or greater". [core]: MariaDB's
+  # default version, memory and licence as OpsCrew's catalog names them. The starter wp-config.php
+  # reads the variables OpsCrew gives the app for it (DATABASE_URL, or DB_HOST and the others).
+  - kind: mariadb
+    version: "12.3"
+    memoryMb: 384
+    licence: GPL-2.0
+resources:
+  memoryMb:
+    # [reqs] gives no memory figure: 256 MB as the least and 512 MB as recommended are this
+    # template's judgement.
+    minimum: 256
+    recommended: 512
+  # [reqs] gives no disk figure: 5 GB holds WordPress, plugins and a start of uploads.
+  diskGb: 5
+# [image] wp-config-docker.php reads the same eight keys and salts from these variables. Each is
+# generated; without one, WordPress keeps a random value in its database instead
+# (https://github.com/WordPress/WordPress/blob/7.1.5/wp-includes/pluggable.php, `wp_salt()`).
+secrets:
+  - key: auth-key
+    label: Authentication key
+    env: WORDPRESS_AUTH_KEY
+    source: generated
+  - key: secure-auth-key
+    label: Secure authentication key
+    env: WORDPRESS_SECURE_AUTH_KEY
+    source: generated
+  - key: logged-in-key
+    label: Logged-in key
+    env: WORDPRESS_LOGGED_IN_KEY
+    source: generated
+  - key: nonce-key
+    label: Nonce key
+    env: WORDPRESS_NONCE_KEY
+    source: generated
+  - key: auth-salt
+    label: Authentication salt
+    env: WORDPRESS_AUTH_SALT
+    source: generated
+  - key: secure-auth-salt
+    label: Secure authentication salt
+    env: WORDPRESS_SECURE_AUTH_SALT
+    source: generated
+  - key: logged-in-salt
+    label: Logged-in salt
+    env: WORDPRESS_LOGGED_IN_SALT
+    source: generated
+  - key: nonce-salt
+    label: Nonce salt
+    env: WORDPRESS_NONCE_SALT
+    source: generated
+# WordPress sends mail with PHP's mail() unless a plugin points PHPMailer at SMTP on the
+# `phpmailer_init` action, which `wp_mail()` fires before sending
+# (https://github.com/WordPress/WordPress/blob/7.1.5/wp-includes/pluggable.php). The
+# starter opscrew-smtp.php does that from these variables; without SMTP_HOST it changes nothing,
+# so the site runs without mail too. The TLS values are PHPMailer's own `SMTPSecure` values
+# (https://github.com/WordPress/WordPress/blob/7.1.5/wp-includes/PHPMailer/PHPMailer.php:
+# ENCRYPTION_STARTTLS `tls`, ENCRYPTION_SMTPS `ssl`); `none` turns its automatic STARTTLS off.
+smtp:
+  need: optional
+  env:
+    host: SMTP_HOST
+    port: SMTP_PORT
+    tls: SMTP_SECURE
+    from: SMTP_FROM
+    username: SMTP_USERNAME
+    password: SMTP_PASSWORD
+  tlsValues:
+    starttls: tls
+    implicit: ssl
+    none: none
+targets: [server, portainer]
+# No `rollback`: an upgrade raises the database's version in place [upgrade] (`wp_upgrade()`), which
+# an older WordPress doesn't undo, so a backup is the way back; `restore` is that way.
+actions: [deploy, upgrade, logs, restore, destroy]
