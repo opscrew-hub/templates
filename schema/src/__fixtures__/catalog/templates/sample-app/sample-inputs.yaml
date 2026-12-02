@@ -1,0 +1,11 @@
+domain: app.example.com
+settings:
+  admin-email: admin@example.com
+  theme: dark
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: site@example.com
+  login:
+    username: site@example.com

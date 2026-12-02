@@ -1,2 +1,20 @@
-// The shared template schema (@opscrew/templates). Tasks T1301 and T1302 fill it.
-export {};
+// The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
+// same source. It does no I/O: it takes file contents and returns results.
+export { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
+export { findSecretShapes, type SecretFinding } from "./secrets";
+export { type SmtpSettings, SmtpSettingsSchema, type SmtpUse, SmtpUseSchema } from "./smtp";
+export {
+  type CatalogFile,
+  CatalogFileSchema,
+  IMAGE_PLACEHOLDER,
+  SHARED_ACTIONS,
+  TEMPLATE_SCHEMA_VERSION,
+  type Template,
+  TemplateSchema,
+} from "./template";
+export {
+  type CatalogEntry,
+  type CatalogProblem,
+  type CatalogResult,
+  validateCatalog,
+} from "./validate";

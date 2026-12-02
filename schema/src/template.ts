@@ -1,0 +1,477 @@
+/**
+ * The template schema: one product's `templates/<id>/template.yaml`. Each field's TSDoc is the
+ * schema's reference. Rules copied from the core's plan schema (OpsCrew 0.2.13,
+ * `packages/plan-schema/src/enums.ts` and `components.ts`) say so; generation maps the template onto
+ * the core's `opscrew/plan.yaml` with them.
+ */
+import { z } from "zod";
+import { EnvVarNameSchema, PortSchema, SmtpUseSchema } from "./smtp";
+
+/** The schema version `catalog.yaml` declares. A catalog of another version is refused whole. */
+export const TEMPLATE_SCHEMA_VERSION = 1;
+
+/** `catalog.yaml`, at the catalog's root. */
+export const CatalogFileSchema = z.strictObject({
+  /** The template schema version the catalog is written for. */
+  schemaVersion: z.literal(TEMPLATE_SCHEMA_VERSION),
+});
+export type CatalogFile = z.infer<typeof CatalogFileSchema>;
+
+/**
+ * Lifecycle actions every template may list: the core's existing commands. `deploy` provisions,
+ * `upgrade` provisions with a new pin.
+ */
+export const SHARED_ACTIONS = [
+  "deploy",
+  "upgrade",
+  "rollback",
+  "logs",
+  "restore",
+  "destroy",
+] as const;
+
+/**
+ * How a starter file names one of the template's images: `{{image:<name>}}`, which generation
+ * replaces with `<repository>@<digest>`. The only `{{` a starter file may hold.
+ */
+export const IMAGE_PLACEHOLDER = /\{\{image:([a-z][a-z0-9-]*)\}\}/g;
+
+/** A lower-case name: an image's, an extension's, a setting's key, a worker's (the core's rule). */
+const NAME = /^[a-z][a-z0-9-]*$/;
+const NAME_MESSAGE = "must start with a lower-case letter and hold only letters, digits or hyphens";
+const NameSchema = z.string().regex(NAME, { message: NAME_MESSAGE });
+
+/** An extension's action: `<extension id>.<action>`. */
+const EXTENSION_ACTION = /^([a-z][a-z0-9-]*)\.[a-z][a-z0-9-]*$/;
+
+/** The largest an extension's block may be, as JSON. */
+const EXTENSION_BLOCK_BYTES = 8 * 1024;
+
+/** Compose names OpsCrew gives its own containers (the core's `RESERVED_NAMES`). */
+const RESERVED_NAMES: ReadonlySet<string> = new Set([
+  "app",
+  "release",
+  "cron",
+  "proxy",
+  "caddy",
+  "sysctl",
+  "stamp",
+]);
+
+/** A worker's name: its Compose service, never one of OpsCrew's own (the core's `ComponentNameSchema`). */
+const ComponentNameSchema = NameSchema.refine((name) => !RESERVED_NAMES.has(name), {
+  message: `is a name OpsCrew uses itself (${[...RESERVED_NAMES].join(", ")}); choose another`,
+});
+
+/** One shell command on a single line (the core's `CommandLineSchema`). */
+const CommandLineSchema = z.string().regex(/^[^\r\n\0]*\S[^\r\n\0]*$/, {
+  message: "must be one shell command on a single line",
+});
+
+/** A URL path starting with `/` (the core's `UrlPathSchema`). */
+const UrlPathSchema = z
+  .string()
+  .regex(/^\/\S*$/, { message: "must start with `/`, for example `/health`" });
+
+/** A container's memory in MB (the core's `MemoryMbSchema`). */
+const MemoryMbSchema = z.int().positive();
+
+/** Backing services OpsCrew runs next to the app (the core's `SelfHostedServiceKindSchema`). */
+const SelfHostedServiceKindSchema = z.enum([
+  "postgres",
+  "mysql",
+  "mariadb",
+  "mongodb",
+  "valkey",
+  "redis",
+  "dragonfly",
+  "rabbitmq",
+  "nats",
+  "kafka",
+  "redpanda",
+  "garage",
+  "opensearch",
+  "elasticsearch",
+  "meilisearch",
+  "typesense",
+  "clickhouse",
+  "neo4j",
+]);
+
+/** An absolute path inside the container, such as `/var/www/html`. */
+const ContainerPathSchema = z
+  .string()
+  .refine(
+    (path) =>
+      path.startsWith("/") &&
+      !/[\s\\]/.test(path) &&
+      !path.split("/").some((part) => part === "." || part === ".."),
+    {
+      message:
+        "must be an absolute path in the container such as `/var/www/html`, without spaces, backslashes, `.` or `..`",
+    },
+  );
+
+/** A page on the web, over HTTPS. */
+const HttpsUrlSchema = z.url({ protocol: /^https$/, message: "must be an https:// address" });
+
+/** A repository path component, as Docker allows it. */
+const REPOSITORY_PART = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
+
+/** One image, pinned by its digest. */
+const ImageSchema = z.strictObject({
+  /** The image's repository, with its registry, such as `docker.io/library/wordpress`. */
+  repository: z
+    .string()
+    .regex(
+      new RegExp(`^(?:[a-z0-9.-]+(?::[0-9]+)?/)?${REPOSITORY_PART}(?:/${REPOSITORY_PART})*$`),
+      {
+        message: "must be an image repository such as `docker.io/library/wordpress`, without a tag",
+      },
+    ),
+  /** The tag the digest was read from, such as `6.8.3-apache`: for people; the digest is what runs. */
+  tag: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/, {
+    message: "must be an image tag such as `6.8.3-apache`",
+  }),
+  /** The digest that pins it: a multi-architecture image's index digest, so arm64 and amd64 both run it. */
+  digest: z.string().regex(/^sha256:[0-9a-f]{64}$/, {
+    message: "must be `sha256:` and 64 lower-case hex digits",
+  }),
+});
+
+/** What a setting's value is. */
+const SettingTypeSchema = z.enum(["string", "number", "boolean", "email", "hostname", "enum"]);
+
+/** A setting's value as a member gives it, or its default. */
+export const SettingValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+export type SettingValue = z.infer<typeof SettingValueSchema>;
+
+const EMAIL = z.email();
+const HOSTNAME = z.hostname();
+
+/** Why `value` doesn't fit `setting`'s type, or undefined when it fits. */
+export function settingValueProblem(
+  setting: { type: z.infer<typeof SettingTypeSchema>; values?: readonly string[] | undefined },
+  value: SettingValue,
+): string | undefined {
+  switch (setting.type) {
+    case "string":
+      return typeof value === "string" ? undefined : "must be text";
+    case "number":
+      return typeof value === "number" ? undefined : "must be a number";
+    case "boolean":
+      return typeof value === "boolean" ? undefined : "must be true or false";
+    case "email":
+      return EMAIL.safeParse(value).success
+        ? undefined
+        : "must be an email address such as `admin@example.com`";
+    case "hostname":
+      return HOSTNAME.safeParse(value).success
+        ? undefined
+        : "must be a host name such as `cdn.example.com`";
+    case "enum":
+      return typeof value === "string" && setting.values?.includes(value)
+        ? undefined
+        : `must be one of: ${setting.values?.join(", ")}`;
+  }
+}
+
+/** A value the member gives at generation, which the app reads from a variable. Never a secret. */
+const SettingSchema = z
+  .strictObject({
+    /** The key generation inputs name it by, such as `site-title`. */
+    key: NameSchema,
+    /** What the dashboard calls it. */
+    label: z.string().min(1),
+    /** The variable the app reads it from. */
+    env: EnvVarNameSchema,
+    /** What its value is. */
+    type: SettingTypeSchema,
+    /** The values an `enum` setting takes; only for `enum`. */
+    values: z.array(z.string().min(1)).min(1).optional(),
+    /** The value when the member gives none; it must fit the type. */
+    default: SettingValueSchema.optional(),
+    /** Filled from the inputs' domain when the member gives no value: `url` as `https://<domain>`. */
+    fill: z.enum(["url", "domain"]).optional(),
+    /** Whether generation needs a value: given, the default, or filled from the domain. */
+    required: z.boolean(),
+  })
+  .superRefine((setting, ctx) => {
+    if ((setting.type === "enum") !== (setting.values !== undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["values"],
+        message:
+          setting.type === "enum"
+            ? "is needed for an `enum` setting: list the values it takes"
+            : "is only for an `enum` setting",
+      });
+      return;
+    }
+    const problem =
+      setting.default === undefined ? undefined : settingValueProblem(setting, setting.default);
+    if (problem !== undefined)
+      ctx.addIssue({ code: "custom", path: ["default"], message: problem });
+  });
+
+/** A secret the app reads from a variable: only a reference, which the vault fills. */
+const SecretSchema = z.strictObject({
+  /** Its key, such as `auth-key`. */
+  key: NameSchema,
+  /** What the dashboard calls it. */
+  label: z.string().min(1),
+  /** The variable the vault fills. */
+  env: EnvVarNameSchema,
+  /** `user`: the member gives it; `generated`: OpsCrew generates it. */
+  source: z.enum(["user", "generated"]),
+});
+
+/** One product's deployment template. */
+export const TemplateSchema = z
+  .strictObject({
+    /** The template's id and its folder's name, such as `wordpress`. */
+    id: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/, {
+      message:
+        "must be 2 to 41 lower-case letters, digits or hyphens, starting with a letter, such as `wordpress`",
+    }),
+    /** The product's name, such as `WordPress`. */
+    name: z.string().min(1),
+    /** One sentence on what the product is. */
+    summary: z.string().min(1),
+    /** Where the dashboard lists it. */
+    category: z.enum([
+      "cms",
+      "forum",
+      "mail",
+      "media",
+      "files",
+      "automation",
+      "identity",
+      "git",
+      "monitoring",
+      "ai",
+      "bot",
+      "game",
+      "radio",
+    ]),
+    /** `available`: offered in the dashboard; `example`: validation only, never offered. */
+    stage: z.enum(["available", "example"]),
+    /** The upstream project. */
+    upstream: z.strictObject({
+      /** The product's home page. */
+      homepage: HttpsUrlSchema,
+      /** Its source code. */
+      source: HttpsUrlSchema,
+      /** Its licence, as an SPDX id such as `GPL-2.0-or-later`. */
+      licence: z.string().min(1),
+    }),
+    /** The product's version the images carry, such as `6.8.3`. */
+    version: z.string().regex(/^\S+$/, { message: "must be a version such as `6.8.3`" }),
+    /** Its images by name; `app` is required: the image the starter `Dockerfile` runs. */
+    images: z.record(NameSchema, ImageSchema).refine((images) => Object.hasOwn(images, "app"), {
+      message: "needs an `app` image: the one the starter `Dockerfile` runs",
+    }),
+    /** The `app` image's working folder, absolute. */
+    workdir: ContainerPathSchema,
+    /** The web process behind the edge; absent for an app without one. */
+    web: z
+      .strictObject({
+        /** The HTTP port the app listens on. */
+        port: PortSchema,
+        /** A route that answers 200 once the app is up, such as `/health`. */
+        healthPath: UrlPathSchema,
+        /** The largest request body the edge lets through, in MB. */
+        maxBodyMb: z.int().positive().optional(),
+      })
+      .optional(),
+    /** Public ports besides the web process's, such as a mail server's 25 and 587. */
+    ports: z
+      .array(
+        z.strictObject({
+          /** The port number. */
+          port: PortSchema,
+          /** Its protocol. */
+          protocol: z.enum(["tcp", "udp"]),
+          /** What it is for, such as `SMTP submission`. */
+          purpose: z.string().min(1),
+        }),
+      )
+      .optional(),
+    /** Folders kept across deploys. */
+    storage: z
+      .array(
+        z.strictObject({
+          /** The folder, absolute, in the container. */
+          path: ContainerPathSchema,
+          /** What it keeps, such as `uploads`. */
+          purpose: z.string().min(1),
+        }),
+      )
+      .optional(),
+    /** Backing services OpsCrew runs next to the app, from the core's service catalog. */
+    services: z
+      .array(
+        z.strictObject({
+          /** The service's kind (the core's self-hosted kinds), such as `mariadb`. */
+          kind: SelfHostedServiceKindSchema,
+          /** Its version, such as `11.4`, without a tag suffix (the core's rule). */
+          version: z.string().regex(/^\d+(?:\.\d+){0,2}$/, {
+            message: "must be a version such as `17`, `8.4` or `4.1.0`, without a tag suffix",
+          }),
+          /** Its memory in MB. */
+          memoryMb: MemoryMbSchema,
+          /** Its licence, as the core's service catalog names it. */
+          licence: z.string().min(1),
+        }),
+      )
+      .optional(),
+    /** Processes that run from the `app` image beside the web process. */
+    workers: z
+      .array(
+        z.strictObject({
+          /** Its name, never one OpsCrew uses for its own containers. */
+          name: ComponentNameSchema,
+          /** The command it runs, on one line. */
+          command: CommandLineSchema,
+          /** Its memory in MB; the core's default when absent. */
+          memoryMb: MemoryMbSchema.optional(),
+        }),
+      )
+      .optional(),
+    /** What the app needs from its server. */
+    resources: z.strictObject({
+      /** Memory in MB. */
+      memoryMb: z
+        .strictObject({
+          /** The least it runs with. */
+          minimum: MemoryMbSchema,
+          /** What it should have; generation gives the app this much. */
+          recommended: MemoryMbSchema,
+        })
+        .refine((memory) => memory.minimum <= memory.recommended, {
+          path: ["minimum"],
+          message:
+            "is above `recommended`: the least the app runs with can't exceed what it should have",
+        }),
+      /** Disk space in GB, for the app's data. */
+      diskGb: z.number().positive(),
+    }),
+    /** Values the member gives at generation. */
+    settings: z.array(SettingSchema).optional(),
+    /** Secrets the app reads, as references the vault fills. */
+    secrets: z.array(SecretSchema).optional(),
+    /** How the app takes SMTP, when it sends mail. */
+    smtp: SmtpUseSchema.optional(),
+    /** What a mail server offers other apps. */
+    provides: z
+      .strictObject({
+        /** SMTP for other apps. */
+        smtp: z
+          .strictObject({
+            /** The submission port (STARTTLS), such as 587. */
+            submission: PortSchema,
+            /** The implicit-TLS port, such as 465. */
+            implicitTls: PortSchema.optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+    /** What a mail server needs to send and receive mail, for a later preflight. */
+    mail: z
+      .strictObject({
+        /** Whether it receives mail (inbound TCP 25). */
+        inbound: z.boolean(),
+        /** Whether it sends mail directly (outbound TCP 25). */
+        outbound: z.boolean(),
+        /** The DNS records it needs. */
+        records: z.array(z.enum(["mx", "spf", "dkim", "dmarc", "ptr"])),
+      })
+      .optional(),
+    /** Where it can be deployed. */
+    targets: z.array(z.enum(["server", "portainer"])).min(1),
+    /** The lifecycle actions it supports: shared ones, or `<extension id>.<action>`. */
+    actions: z.array(z.string()),
+    /** One block per extension, keyed by the extension's id: its own settings, at most 8 KB as JSON. */
+    extensions: z
+      .record(
+        NameSchema,
+        z
+          .record(z.string(), z.json())
+          .refine(
+            (block) =>
+              new TextEncoder().encode(JSON.stringify(block)).length <= EXTENSION_BLOCK_BYTES,
+            { message: "is over 8 KB as JSON: keep an extension's block small" },
+          ),
+      )
+      .optional(),
+    /** A command the core runs before each release starts, such as the app's migrations. */
+    releaseCommand: CommandLineSchema.optional(),
+  })
+  .superRefine((template, ctx) => {
+    unique(
+      ctx,
+      "variable",
+      [
+        ...(template.settings ?? []).map((s, i) => ({
+          value: s.env,
+          path: ["settings", i, "env"],
+        })),
+        ...(template.secrets ?? []).map((s, i) => ({ value: s.env, path: ["secrets", i, "env"] })),
+        ...Object.entries(template.smtp?.env ?? {}).map(([field, env]) => ({
+          value: env,
+          path: ["smtp", "env", field],
+        })),
+      ],
+      "give each value its own variable",
+    );
+    unique(
+      ctx,
+      "key",
+      [
+        ...(template.settings ?? []).map((s, i) => ({
+          value: s.key,
+          path: ["settings", i, "key"],
+        })),
+        ...(template.secrets ?? []).map((s, i) => ({ value: s.key, path: ["secrets", i, "key"] })),
+      ],
+      "give each setting and secret its own key",
+    );
+    for (const [i, action] of template.actions.entries()) {
+      if ((SHARED_ACTIONS as readonly string[]).includes(action)) continue;
+      const extension = EXTENSION_ACTION.exec(action)?.[1];
+      if (extension === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["actions", i],
+          message: `is neither a shared action (${SHARED_ACTIONS.join(", ")}) nor an extension's (\`<extension id>.<action>\`)`,
+        });
+      } else if (!Object.hasOwn(template.extensions ?? {}, extension)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["actions", i],
+          message: `is an action of the extension \`${extension}\`, which needs an \`extensions.${extension}\` block in this template`,
+        });
+      }
+    }
+  });
+export type Template = z.infer<typeof TemplateSchema>;
+
+/** Adds an issue for each value in `entries` that an earlier entry already has. */
+function unique(
+  ctx: z.RefinementCtx,
+  what: string,
+  entries: { value: string; path: (string | number)[] }[],
+  advice: string,
+): void {
+  const seen = new Set<string>();
+  for (const { value, path } of entries) {
+    if (seen.has(value)) {
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: `uses the ${what} \`${value}\` twice in this template; ${advice}`,
+      });
+    }
+    seen.add(value);
+  }
+}

@@ -1,0 +1,125 @@
+# A fake product for the schema's tests: every field once, and a fake extension (`notes`).
+id: sample-app
+name: Sample app
+summary: A fake web app the schema's tests use.
+category: cms
+stage: example
+upstream:
+  homepage: https://example.org/sample-app
+  source: https://example.org/sample-app/source
+  licence: Apache-2.0
+version: 1.2.3
+images:
+  app:
+    repository: example.org/sample/app
+    tag: 1.2.3
+    digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  builder:
+    repository: example.org/sample/builder
+    tag: 1.2.3-alpine
+    digest: sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+workdir: /srv/app
+web:
+  port: 8080
+  healthPath: /health
+  maxBodyMb: 64
+ports:
+  - port: 2525
+    protocol: tcp
+    purpose: Mail submission for the tests.
+storage:
+  - path: /srv/app/data
+    purpose: Uploads.
+services:
+  - kind: mariadb
+    version: "11.4"
+    memoryMb: 512
+    licence: GPL-2.0-only
+workers:
+  - name: queue
+    command: php worker.php
+    memoryMb: 256
+resources:
+  memoryMb:
+    minimum: 512
+    recommended: 1024
+  diskGb: 5
+settings:
+  - key: site-title
+    label: Site title
+    env: SITE_TITLE
+    type: string
+    default: My site
+    required: true
+  - key: site-url
+    label: Site address
+    env: SITE_URL
+    type: string
+    fill: url
+    required: true
+  - key: page-size
+    label: Posts per page
+    env: PAGE_SIZE
+    type: number
+    default: 10
+    required: false
+  - key: open-signup
+    label: Open sign-up
+    env: OPEN_SIGNUP
+    type: boolean
+    default: false
+    required: false
+  - key: admin-email
+    label: Administrator's email
+    env: ADMIN_EMAIL
+    type: email
+    required: true
+  - key: cdn-host
+    label: CDN host
+    env: CDN_HOST
+    type: hostname
+    required: false
+  - key: theme
+    label: Theme
+    env: THEME
+    type: enum
+    values: [light, dark]
+    default: light
+    required: true
+secrets:
+  - key: app-key
+    label: Application key
+    env: APP_KEY
+    source: generated
+  - key: api-token
+    label: API token
+    env: API_TOKEN
+    source: user
+smtp:
+  need: optional
+  env:
+    host: SMTP_HOST
+    port: SMTP_PORT
+    tls: SMTP_SECURE
+    from: MAIL_FROM
+    username: SMTP_USER
+    password: SMTP_PASSWORD
+  tlsValues:
+    starttls: tls
+    implicit: ssl
+    none: ""
+provides:
+  smtp:
+    submission: 587
+    implicitTls: 465
+mail:
+  inbound: true
+  outbound: true
+  records: [mx, spf, dkim, dmarc, ptr]
+targets: [server, portainer]
+actions: [deploy, upgrade, rollback, logs, restore, destroy, notes.archive]
+extensions:
+  notes:
+    colour: blue
+    pinned: true
+releaseCommand: php migrate.php

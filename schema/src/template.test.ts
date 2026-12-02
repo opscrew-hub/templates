@@ -1,0 +1,269 @@
+import { describe, expect, it } from "vitest";
+import { fixtureTemplate } from "./__fixtures__/catalog";
+import { SHARED_ACTIONS, TemplateSchema } from "./template";
+
+// biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+function problems(template: any): string[] {
+  const result = TemplateSchema.safeParse(template);
+  return result.success
+    ? []
+    : result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+}
+
+describe("TemplateSchema", () => {
+  it("takes the fixture template, every field included", () => {
+    expect(problems(fixtureTemplate())).toEqual([]);
+  });
+
+  it("takes a template with only the required fields", () => {
+    const t = fixtureTemplate();
+    for (const field of [
+      "web",
+      "ports",
+      "storage",
+      "services",
+      "workers",
+      "settings",
+      "secrets",
+      "smtp",
+      "provides",
+      "mail",
+      "extensions",
+      "releaseCommand",
+    ]) {
+      delete t[field];
+    }
+    t.actions = ["deploy"];
+    expect(problems(t)).toEqual([]);
+  });
+
+  it("refuses a field it doesn't know", () => {
+    expect(problems({ ...fixtureTemplate(), colour: "blue" })).not.toEqual([]);
+  });
+
+  describe("the id", () => {
+    it.each(["a", "Sample", "1sample", "sample_app", "sample.app", `s${"a".repeat(41)}`])(
+      "refuses %s",
+      (id) => {
+        expect(problems({ ...fixtureTemplate(), id })[0]).toMatch(/^id: /);
+      },
+    );
+
+    it.each(["ab", "stalwart-mail", `s${"a".repeat(40)}`])("takes %s", (id) => {
+      expect(problems({ ...fixtureTemplate(), id })).toEqual([]);
+    });
+  });
+
+  describe("the images", () => {
+    it("refuses a template without an app image", () => {
+      const t = fixtureTemplate();
+      delete t.images.app;
+      expect(problems(t).join("\n")).toMatch(/^images: .*app/);
+    });
+
+    it.each([
+      ["upper-case hex", `sha256:${"0123456789ABCDEF".repeat(4)}`],
+      ["too short", `sha256:${"0123456789abcdef".repeat(3)}`],
+      ["another algorithm", `sha512:${"0123456789abcdef".repeat(4)}`],
+      ["a tag", "latest"],
+    ])("refuses a digest that is %s", (_, digest) => {
+      const t = fixtureTemplate();
+      t.images.app.digest = digest;
+      expect(problems(t)[0]).toMatch(/^images\.app\.digest: /);
+    });
+
+    it.each(["Example/App", "example.org/app:1.0", "example.org/app@sha256", "app name"])(
+      "refuses the repository %s",
+      (repository) => {
+        const t = fixtureTemplate();
+        t.images.app.repository = repository;
+        expect(problems(t)[0]).toMatch(/^images\.app\.repository: /);
+      },
+    );
+  });
+
+  describe("variable names", () => {
+    it.each([
+      ["a setting's", (t: Record<string, never>, env: string) => setAt(t, "settings.0.env", env)],
+      ["a secret's", (t: Record<string, never>, env: string) => setAt(t, "secrets.0.env", env)],
+      ["SMTP's", (t: Record<string, never>, env: string) => setAt(t, "smtp.env.from", env)],
+    ])("refuses %s name that the core refuses", (_, set) => {
+      for (const env of ["1SITE", "SITE-TITLE", "SITE TITLE", ""]) {
+        const t = fixtureTemplate();
+        set(t, env);
+        expect(problems(t)).not.toEqual([]);
+      }
+    });
+
+    it.each([
+      ["a setting and a secret", "settings.1.env", "secrets.0.env"],
+      ["a setting and SMTP", "settings.1.env", "smtp.env.host"],
+      ["a secret and SMTP", "secrets.1.env", "smtp.env.password"],
+      ["two settings", "settings.1.env", "settings.2.env"],
+    ])("refuses a name used twice by %s", (_, first, second) => {
+      const t = fixtureTemplate();
+      setAt(t, first, "SHARED_NAME");
+      setAt(t, second, "SHARED_NAME");
+      expect(problems(t).join("\n")).toMatch(/SHARED_NAME.*twice/);
+    });
+  });
+
+  describe("services and workers", () => {
+    it.each(["sqlite", "postgresql", "s3", "email"])("refuses the service kind %s", (kind) => {
+      const t = fixtureTemplate();
+      t.services[0].kind = kind;
+      expect(problems(t)[0]).toMatch(/^services\.0\.kind: /);
+    });
+
+    it("refuses a service version with a tag suffix, as the core does", () => {
+      const t = fixtureTemplate();
+      t.services[0].version = "11.4-noble";
+      expect(problems(t)[0]).toMatch(/^services\.0\.version: /);
+    });
+
+    it.each(["app", "release", "cron", "proxy", "caddy", "sysctl", "stamp"])(
+      "refuses the worker name %s, which the core reserves",
+      (name) => {
+        const t = fixtureTemplate();
+        t.workers[0].name = name;
+        expect(problems(t)[0]).toMatch(/^workers\.0\.name: .*OpsCrew uses itself/);
+      },
+    );
+
+    it.each(["Queue", "1queue", "queue_worker"])("refuses the worker name %s", (name) => {
+      const t = fixtureTemplate();
+      t.workers[0].name = name;
+      expect(problems(t)[0]).toMatch(/^workers\.0\.name: /);
+    });
+
+    it("refuses a worker command on two lines", () => {
+      const t = fixtureTemplate();
+      t.workers[0].command = "php worker.php\nrm -rf /";
+      expect(problems(t)[0]).toMatch(/^workers\.0\.command: /);
+    });
+  });
+
+  describe("resources", () => {
+    it("refuses a minimum memory above the recommended one", () => {
+      const t = fixtureTemplate();
+      t.resources.memoryMb.minimum = 2048;
+      expect(problems(t)[0]).toMatch(/^resources\.memoryMb\.minimum: .*recommended/);
+    });
+
+    it("takes a minimum equal to the recommended memory", () => {
+      const t = fixtureTemplate();
+      t.resources.memoryMb.minimum = 1024;
+      expect(problems(t)).toEqual([]);
+    });
+  });
+
+  describe("actions", () => {
+    it.each(SHARED_ACTIONS)("takes the shared action %s", (action) => {
+      expect(problems({ ...fixtureTemplate(), actions: [action] })).toEqual([]);
+    });
+
+    it.each(["start", "Deploy", "notes", "notes.", ".archive", "notes.archive.all"])(
+      "refuses %s, neither shared nor an extension's",
+      (action) => {
+        expect(problems({ ...fixtureTemplate(), actions: ["deploy", action] })[0]).toMatch(
+          /^actions\.1: .*neither a shared action/,
+        );
+      },
+    );
+
+    it("refuses an extension's action without that extension's block", () => {
+      const t = fixtureTemplate();
+      delete t.extensions;
+      expect(problems(t)[0]).toMatch(/^actions\.6: .*extensions\.notes/);
+    });
+
+    it("refuses an action of another extension than the template's", () => {
+      expect(problems({ ...fixtureTemplate(), actions: ["deploy", "other.archive"] })[0]).toMatch(
+        /^actions\.1: .*extensions\.other/,
+      );
+    });
+  });
+
+  describe("extension blocks", () => {
+    it("takes a block of up to 8 KB as JSON", () => {
+      const t = fixtureTemplate();
+      // {"text":"…"} is 11 characters around the text.
+      t.extensions.notes = { text: "x".repeat(8192 - 11) };
+      expect(problems(t)).toEqual([]);
+    });
+
+    it("refuses a block over 8 KB as JSON", () => {
+      const t = fixtureTemplate();
+      t.extensions.notes = { text: "x".repeat(8192 - 10) };
+      expect(problems(t)[0]).toMatch(/^extensions\.notes: .*8 KB/);
+    });
+
+    it("refuses an extension id that isn't a plain name", () => {
+      const t = fixtureTemplate();
+      t.extensions = { Notes: {} };
+      t.actions = ["deploy"];
+      expect(problems(t)).not.toEqual([]);
+    });
+  });
+
+  describe("settings", () => {
+    it("refuses an enum setting without values", () => {
+      const t = fixtureTemplate();
+      delete t.settings[6].values;
+      expect(problems(t)[0]).toMatch(/^settings\.6\.values: /);
+    });
+
+    it("refuses values on a setting that isn't an enum", () => {
+      const t = fixtureTemplate();
+      t.settings[0].values = ["a"];
+      expect(problems(t)[0]).toMatch(/^settings\.0\.values: /);
+    });
+
+    it.each([
+      [0, 3],
+      [2, "ten"],
+      [3, "no"],
+      [4, "not an address"],
+      [6, "blue"],
+    ])("refuses a default that doesn't fit setting %i's type", (index, value) => {
+      const t = fixtureTemplate();
+      t.settings[index].default = value;
+      expect(problems(t)[0]).toMatch(new RegExp(`^settings\\.${index}\\.default: `));
+    });
+
+    it("refuses a key used twice by settings and secrets", () => {
+      const t = fixtureTemplate();
+      t.secrets[0].key = "site-title";
+      expect(problems(t).join("\n")).toMatch(/site-title.*twice/);
+    });
+  });
+
+  it.each([
+    ["workdir", "srv/app"],
+    ["workdir", "/srv/../etc"],
+    ["storage.0.path", "data"],
+    ["web.healthPath", "health"],
+    ["web.port", 0],
+    ["ports.0.protocol", "sctp"],
+    ["category", "blog"],
+    ["stage", "draft"],
+    ["targets.0", "hosting"],
+    ["mail.records.0", "spf2"],
+    ["upstream.homepage", "http://example.org"],
+    ["releaseCommand", "php a.php\nphp b.php"],
+  ])("refuses a bad %s", (path, value) => {
+    const t = fixtureTemplate();
+    setAt(t, path, value);
+    expect(problems(t)[0]).toMatch(new RegExp(`^${path.replaceAll(".", "\\.")}: `));
+  });
+});
+
+/** Sets the value at a dotted path such as `settings.0.env`. */
+function setAt(target: Record<string, never>, path: string, value: unknown): void {
+  const keys = path.split(".");
+  const last = keys.pop() as string;
+  // biome-ignore lint/suspicious/noExplicitAny: walks parsed YAML.
+  let node: any = target;
+  for (const key of keys) node = node[key];
+  node[last] = value;
+}
