@@ -62,15 +62,18 @@ describe("the Flarum template", () => {
 
   it("builds Flarum's release archive, checked by its SHA-256, without the extension manager", () => {
     const lines = instructionLines(generation.files.Dockerfile ?? "");
-    expect(lines.slice(0, 13)).toEqual([
+    expect(lines.slice(0, 14)).toEqual([
       `FROM ${PHP} AS flarum`,
       `COPY --from=${COMPOSER} /usr/bin/composer /usr/local/bin/composer`,
       "WORKDIR /flarum",
       "RUN set -eux; \\",
       `\tcurl -fsSL --proto '=https' -o /tmp/flarum.tar.gz ${ARCHIVE}; \\`,
       `\techo '${ARCHIVE_SHA256}  /tmp/flarum.tar.gz' | sha256sum -c -; \\`,
-      "\ttar -xzf /tmp/flarum.tar.gz; \\",
+      // The archive's entries belong to uid 33 (www-data); extracted as root's, the code is root's.
+      "\ttar --no-same-owner -xzf /tmp/flarum.tar.gz; \\",
       "\trm /tmp/flarum.tar.gz; \\",
+      // Offline, from the archive's own lock: Packagist is never asked.
+      "\tCOMPOSER_ALLOW_SUPERUSER=1 composer config repositories.packagist.org false; \\",
       "\tCOMPOSER_ALLOW_SUPERUSER=1 composer remove flarum/extension-manager --minimal-changes --update-no-dev --no-interaction --no-scripts --no-plugins --no-audit --no-progress; \\",
       "\ttest ! -e vendor/flarum/extension-manager; \\",
       "\tmkdir data; \\",
@@ -87,6 +90,13 @@ describe("the Flarum template", () => {
     // Only the kept folder is the web server's to write: Flarum's code can't change itself.
     expect(lines.join("\n")).toMatch(/chown -R www-data:www-data data\b/);
     expect(lines.join("\n")).not.toMatch(/chown -R www-data:www-data (?:\.|\/var\/www\/flarum)\b/);
+    // Every extraction drops the archive's owners, and nothing but `data` goes to www-data.
+    const dockerfile = lines.join("\n");
+    expect(dockerfile.match(/(?<=\s)tar\s[^;\n]*/g)).toEqual([
+      "tar --no-same-owner -xzf /tmp/flarum.tar.gz",
+    ]);
+    expect(dockerfile.match(/(?:--)?chown\b[^;\n]*/g)).toEqual(["chown -R www-data:www-data data"]);
+    expect(dockerfile).not.toContain("--ignore-platform-req");
     expect(lines.join("\n")).toContain(
       'docker-php-ext-install -j "$(nproc)" \\\n\t\tgd \\\n\t\tpdo_mysql \\\n\t\tzip \\',
     );
@@ -184,12 +194,16 @@ describe("the Flarum template", () => {
     expect(config).toContain("'debug'    => false,");
     expect(config).toContain("'driver'         => 'mariadb',");
     expect(config).toContain("'url'      => (string) getenv( 'FLARUM_URL' ),");
+    expect(config).toContain("'poweredByHeader' => false,");
     expect(config).not.toMatch(
       /\beval\s*\(|\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\becho\b|\bprint\b/,
     );
   });
 
-  it("caps Apache's workers for its memory", () => {
+  it("caps Apache's workers for its memory, saying what fits", () => {
+    expect(generation.files["apache-workers.conf"]).toContain(
+      "16 workers of about 60 MB fit the recommended 1024 MB; the 512 MB minimum assumes light",
+    );
     expect(generation.files["apache-workers.conf"]).toMatch(
       /<IfModule mpm_prefork_module>\s*MaxRequestWorkers 16\s*<\/IfModule>/,
     );

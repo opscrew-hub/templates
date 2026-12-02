@@ -54,7 +54,8 @@ return ( static function (): array {
 			'admin' => 'admin',
 		),
 		'headers'  => array(
-			'poweredByHeader' => true,
+			// Not the installer's default: the forum doesn't announce its software.
+			'poweredByHeader' => false,
 			'referrerPolicy'  => 'same-origin',
 		),
 		// The installer's default: jobs, mail among them, run within the request.

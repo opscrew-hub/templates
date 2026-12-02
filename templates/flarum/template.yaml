@@ -81,7 +81,8 @@ services:
 resources:
   memoryMb:
     # [install] gives no memory figure: 512 MB as the least and 1024 MB as recommended are this
-    # template's judgement, for 16 Apache processes of about 60 MB (apache-workers.conf).
+    # template's judgement, for 16 Apache processes of about 60 MB (apache-workers.conf): 16
+    # workers of about 60 MB fit the recommended 1024 MB; the 512 MB minimum assumes light traffic.
     minimum: 512
     recommended: 1024
   # [install] gives no disk figure: 5 GB holds Flarum, its database's start and uploaded images.

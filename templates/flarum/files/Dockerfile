@@ -16,7 +16,11 @@ WORKDIR /flarum
 #   extension manager allows an admin user to install any composer package"): code changing inside
 #   the container, away from the pin. `composer remove` takes it and the packages only it needs
 #   out; --minimal-changes keeps every other package at the archive's locked version, and neither
-#   scripts nor plugins run.
+#   scripts nor plugins run. With Packagist turned off for this project
+#   (https://getcomposer.org/doc/05-repositories.md#disabling-packagist-org), the removal works
+#   from the archive's own composer.lock alone and asks no server.
+# - Every entry in the archive belongs to uid and gid 33, the image's www-data, which root's `tar`
+#   would keep; --no-same-owner makes Flarum's code root's, so only `data` is www-data's.
 # - Flarum writes to two folders, `storage` and `public/assets`
 #   (https://docs.flarum.org/install#folder-ownership). Both move into `data`, the one folder
 #   OpsCrew keeps, and links put them back where Flarum looks: `site.php` names `storage`, and the
@@ -25,8 +29,9 @@ WORKDIR /flarum
 RUN set -eux; \
 	curl -fsSL --proto '=https' -o /tmp/flarum.tar.gz https://raw.githubusercontent.com/flarum/installation-packages/8c23093dea910c2c13b20fae408f458ee50efe5c/packages/v2.x/v2.0.2/flarum-v2.0.2-php8.4.tar.gz; \
 	echo '5de9af0920f09706eff008cce41a96568c78a9bb4b12c7f75b66d86debdb5fef  /tmp/flarum.tar.gz' | sha256sum -c -; \
-	tar -xzf /tmp/flarum.tar.gz; \
+	tar --no-same-owner -xzf /tmp/flarum.tar.gz; \
 	rm /tmp/flarum.tar.gz; \
+	COMPOSER_ALLOW_SUPERUSER=1 composer config repositories.packagist.org false; \
 	COMPOSER_ALLOW_SUPERUSER=1 composer remove flarum/extension-manager --minimal-changes --update-no-dev --no-interaction --no-scripts --no-plugins --no-audit --no-progress; \
 	test ! -e vendor/flarum/extension-manager; \
 	mkdir data; \
