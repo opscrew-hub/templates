@@ -86,15 +86,17 @@ const UrlPathSchema = z
 /** A container's memory in MB (the core's `MemoryMbSchema`). */
 const MemoryMbSchema = z.int().positive();
 
-/** Backing services OpsCrew runs next to the app (the core's `SelfHostedServiceKindSchema`). */
+/**
+ * Backing services OpsCrew runs next to the app (the core's `SelfHostedServiceKindSchema`), less
+ * `valkey`, `redis` and `dragonfly`: the core (0.2.13) needs `options.mode` (cache or queue) for
+ * them, and a template's service has no `options` yet. They come back with an `options` field when
+ * a template needs one of them.
+ */
 const SelfHostedServiceKindSchema = z.enum([
   "postgres",
   "mysql",
   "mariadb",
   "mongodb",
-  "valkey",
-  "redis",
-  "dragonfly",
   "rabbitmq",
   "nats",
   "kafka",
@@ -108,19 +110,36 @@ const SelfHostedServiceKindSchema = z.enum([
   "neo4j",
 ]);
 
-/** An absolute path inside the container, such as `/var/www/html`. */
+/**
+ * The core's pattern for the app image's working folder (`app.build.workdir`, 0.2.13): absolute,
+ * `/` alone or parts joined by single slashes with no trailing one, and no whitespace, `\` or `$`.
+ */
+const CORE_WORKDIR = /^\/(?:[^/\s\\$]+(?:\/[^/\s\\$]+)*)?$/;
+
+/** An absolute path inside the container, such as `/var/www/html`: the core's rule, and no `.` or `..`. */
 const ContainerPathSchema = z
   .string()
   .refine(
     (path) =>
-      path.startsWith("/") &&
-      !/[\s\\]/.test(path) &&
-      !path.split("/").some((part) => part === "." || part === ".."),
+      CORE_WORKDIR.test(path) && !path.split("/").some((part) => part === "." || part === ".."),
     {
       message:
-        "must be an absolute path in the container such as `/var/www/html`, without spaces, backslashes, `.` or `..`",
+        "must be an absolute path in the container such as `/var/www/html`: parts joined by single `/`, no `/` at the end, and no spaces, backslashes, `$`, `.` or `..`",
     },
   );
+
+/**
+ * `path` relative to `workdir`, both absolute folders in the container: the folder the core's plan
+ * names relative to the app (`storage.files.dir`). Undefined when `path` isn't inside `workdir`
+ * (`workdir` itself included).
+ */
+export function relativeToWorkdir(workdir: string, path: string): string | undefined {
+  const parts = (folder: string) => folder.split("/").filter((part) => part !== "");
+  const base = parts(workdir);
+  const inner = parts(path);
+  if (inner.length <= base.length || base.some((part, i) => inner[i] !== part)) return undefined;
+  return inner.slice(base.length).join("/");
+}
 
 /** A page on the web, over HTTPS. */
 const HttpsUrlSchema = z.url({ protocol: /^https$/, message: "must be an https:// address" });
@@ -447,6 +466,16 @@ export const TemplateSchema = z
     releaseCommand: CommandLineSchema.optional(),
   })
   .superRefine((template, ctx) => {
+    // A bad `workdir` is reported on its own; no folder can be inside it then.
+    const workdirOk = ContainerPathSchema.safeParse(template.workdir).success;
+    for (const [i, { path }] of (workdirOk ? (template.storage ?? []) : []).entries()) {
+      if (relativeToWorkdir(template.workdir, path) !== undefined) continue;
+      ctx.addIssue({
+        code: "custom",
+        path: ["storage", i, "path"],
+        message: `isn't inside the template's \`workdir\` (\`${template.workdir}\`): the core keeps a folder relative to the app, so put it under the working folder`,
+      });
+    }
     unique(
       ctx,
       "variable",

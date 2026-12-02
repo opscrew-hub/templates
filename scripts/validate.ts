@@ -8,6 +8,10 @@ import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CatalogProblem, generate, validateCatalog } from "../schema/src/index";
 import { CORE_TAG, coreCheck } from "./core-check";
+
+/** The core check's shape, so a test can stand in for it. */
+type CoreCheck = (fragment: object) => { ok: true } | { ok: false; problems: string[] };
+
 import { readTree } from "./read-tree";
 
 /** One template generated with its sample inputs. */
@@ -17,10 +21,14 @@ export interface Generated {
   blockers: string[];
 }
 
-/** Checks a tree: every problem, and each template generated when the catalog is valid. */
+/**
+ * Checks a tree: every problem, and each template generated when the catalog is valid. `check` is
+ * the core check; tests replace it.
+ */
 export function validateTree(
   files: ReadonlyMap<string, Uint8Array>,
   commit: string,
+  check: CoreCheck = coreCheck,
 ): { problems: CatalogProblem[]; generated: Generated[] } {
   const catalog = validateCatalog(files);
   if (!catalog.ok) return { problems: catalog.problems, generated: [] };
@@ -32,13 +40,16 @@ export function validateTree(
     const result = generate(template, starter, sampleInputs, { commit });
     if (!result.ok) {
       for (const { path, message } of result.problems) {
-        problems.push({ path: `${base}/sample-inputs.yaml`, message: `${path}: ${message}` });
+        problems.push({
+          path: `${base}/sample-inputs.yaml`,
+          message: path === "" ? message : `${path}: ${message}`,
+        });
       }
       continue;
     }
-    const check = coreCheck(result.generation.plan);
-    if (!check.ok) {
-      for (const problem of check.problems) {
+    const checked = check(result.generation.plan);
+    if (!checked.ok) {
+      for (const problem of checked.problems) {
         problems.push({
           path: `${base}/template.yaml`,
           message: `its generated plan doesn't fit the core's plan (${CORE_TAG}): ${problem}`,

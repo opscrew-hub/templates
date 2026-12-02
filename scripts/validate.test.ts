@@ -51,33 +51,33 @@ describe("validateTree", () => {
     ]);
   });
 
-  it("reports a storage folder outside the working folder as a validation problem", async () => {
+  it("reports a storage folder outside the working folder on the template, before generating", async () => {
     const tree = await treeWith((t) => {
       t.storage[0].path = "/var/lib/sample";
     });
     const result = validateTree(tree, COMMIT);
     expect(result.problems).toEqual([
       {
-        path: "templates/sample-app/sample-inputs.yaml",
-        message: expect.stringMatching(/`storage\[0\]\.path` .* isn't inside its `workdir`/),
+        path: TEMPLATE,
+        message: expect.stringMatching(
+          /^storage\[0\]\.path: isn't inside the template's `workdir`/,
+        ),
       },
     ]);
     expect(result.generated).toEqual([]);
   });
 
   it("reports a generated plan the core's schema refuses, on the template", async () => {
-    const tree = await treeWith((t) => {
-      t.services[0].kind = "redis";
-    });
-    const result = validateTree(tree, COMMIT);
+    const refuse = () => ({ ok: false as const, problems: ["app.port: expected number"] });
+    const result = validateTree(await fixtureTree(), COMMIT, refuse);
     expect(result.problems).toEqual([
       {
         path: TEMPLATE,
-        message: expect.stringMatching(
-          /^its generated plan doesn't fit the core's plan \(v0\.2\.13\): services\[0\]\.options: /,
-        ),
+        message:
+          "its generated plan doesn't fit the core's plan (v0.2.13): app.port: expected number",
       },
     ]);
+    expect(result.generated).toEqual([]);
   });
 });
 

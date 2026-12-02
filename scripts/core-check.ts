@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { fromJSONSchema, type z } from "zod";
-import type { PlanFragment } from "../schema/src/index";
+import { fieldName, type PlanFragment } from "../schema/src/index";
 
 /** The core's tag the copied plan and schema come from. */
 export const CORE_TAG = "v0.2.13";
@@ -32,6 +32,8 @@ function loadCore(): { plan: Record<string, unknown>; schema: z.ZodType } {
  * other replaces the fixture's. The fixture itself is never changed.
  */
 export function mergeIntoCorePlan(fragment: object): Record<string, unknown> {
+  // A fragment without `app.port` and `app.healthPath` (a template without `web`) keeps the
+  // fixture's on purpose: the core requires them, and generation always reports G7 for it.
   const merged = structuredClone(loadCore().plan);
   for (const [section, value] of Object.entries(fragment)) {
     const base = merged[section];
@@ -83,14 +85,4 @@ function explain(issue: Issue, at: readonly PropertyKey[]): string[] {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-/** A field as `app.env[2].name`. */
-function fieldName(path: readonly PropertyKey[]): string {
-  return path
-    .filter((key) => typeof key !== "symbol")
-    .map((key, i) =>
-      typeof key === "number" ? `[${key}]` : i === 0 ? String(key) : `.${String(key)}`,
-    )
-    .join("");
 }

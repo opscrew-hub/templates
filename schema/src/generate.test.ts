@@ -217,23 +217,28 @@ describe("generate: the variables", () => {
 describe("generate: SMTP", () => {
   const relay = { host: "smtp.example.com", port: 587, tls: "starttls", from: "site@example.com" };
 
-  it("maps the SMTP settings to the template's variables, the password as a user's secret", () => {
+  it("maps the SMTP settings to the template's variables, the login as a user's secrets", () => {
     const generation = run();
-    for (const name of ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "MAIL_FROM", "SMTP_USER"]) {
+    for (const name of ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "MAIL_FROM"]) {
       expect(envOf(generation, name)).toEqual({ name, secret: false, source: "user" });
     }
-    expect(envOf(generation, "SMTP_PASSWORD")).toEqual({
-      name: "SMTP_PASSWORD",
-      secret: true,
-      source: "user",
-    });
-    expect(generation.variables).toMatchObject({
-      SMTP_HOST: "smtp.example.com",
-      SMTP_PORT: "587",
-      SMTP_SECURE: "tls",
-      MAIL_FROM: "site@example.com",
-      SMTP_USER: "site@example.com",
-    });
+    for (const name of ["SMTP_USER", "SMTP_PASSWORD"]) {
+      expect(envOf(generation, name)).toEqual({
+        name,
+        secret: true,
+        source: "user",
+        optional: true,
+      });
+    }
+    expect(generation.variables).toEqual(
+      expect.objectContaining({
+        SMTP_HOST: "smtp.example.com",
+        SMTP_PORT: "587",
+        SMTP_SECURE: "tls",
+        MAIL_FROM: "site@example.com",
+      }),
+    );
+    expect(generation.variables).not.toHaveProperty("SMTP_USER");
     expect(generation.variables).not.toHaveProperty("SMTP_PASSWORD");
   });
 
@@ -246,10 +251,33 @@ describe("generate: SMTP", () => {
     expect(generation.variables.SMTP_SECURE).toBe(value);
   });
 
-  it("leaves the login's variables out without a login", () => {
+  it("keeps the login's user name out of the output and its hash: it may be an API token", () => {
+    const username = ["relay", "user", "name"].join("-");
+    const generation = run(template, { ...sampleInputs, smtp: { ...relay, login: { username } } });
+    expect(JSON.stringify(generation)).not.toContain(username);
+    expect(generation.sha256).toBe(run(template, { ...sampleInputs, smtp: relay }).sha256);
+  });
+
+  it("lists the login's variables, optional, whether or not a login is given", () => {
     const generation = run(template, { ...sampleInputs, smtp: relay });
-    expect(envOf(generation, "SMTP_USER")).toBeUndefined();
-    expect(envOf(generation, "SMTP_PASSWORD")).toBeUndefined();
+    expect(envOf(generation, "SMTP_USER")).toEqual({
+      name: "SMTP_USER",
+      secret: true,
+      source: "user",
+      optional: true,
+    });
+    expect(envOf(generation, "SMTP_PASSWORD")?.optional).toBe(true);
+  });
+
+  it("lists no login variables for an app that takes no login", () => {
+    const t = changed((t) => {
+      delete t.smtp?.env.username;
+      delete t.smtp?.env.password;
+    });
+    const generation = run(t, { ...sampleInputs, smtp: relay });
+    expect(generation.plan.app.env.map((entry) => entry.name)).toEqual(
+      expect.not.arrayContaining(["SMTP_USER", "SMTP_PASSWORD"]),
+    );
   });
 
   it("leaves SMTP out when the app's need is optional and no SMTP is given", () => {
@@ -259,13 +287,12 @@ describe("generate: SMTP", () => {
     expect(generation.variables).not.toHaveProperty("SMTP_HOST");
   });
 
-  it("records the SMTP settings, which hold no secret", () => {
+  it("records the SMTP settings without the login", () => {
     expect(run().inputsRecorded.smtp).toEqual({
       host: "smtp.example.com",
       port: 587,
       tls: "starttls",
       from: "site@example.com",
-      login: { username: "site@example.com" },
     });
   });
 
@@ -355,17 +382,73 @@ describe("generate: blockers", () => {
     expect(generation.plan.storage).toEqual({ files: { dir: "data" } });
   });
 
-  it("has G6 for an image no starter file references, and not for a build stage's", () => {
-    const t = changed((t) => {
-      t.images.worker = { ...t.images.app, repository: "example.org/sample/worker" } as never;
+  describe("G6", () => {
+    const withSidecar = (withBuilder = true) =>
+      changed((t) => {
+        t.images.sidecar = { ...t.images.app, repository: "example.org/sample/sidecar" } as never;
+        if (!withBuilder) delete t.images.builder;
+      });
+    const dockerfile = (...lines: string[]) => ({ Dockerfile: `${lines.join("\n")}\n` });
+
+    it("has G6 for an image other than `app` that no starter file references", () => {
+      const generation = run(withSidecar());
+      expect(codes(generation)).toEqual(["G1", "G3", "G6"]);
+      expect(generation.blockers[2]?.message).toMatch(/other image.*`sidecar`/);
+      expect(generation.blockers[2]?.message).not.toMatch(/builder/);
     });
-    const generation = run(t);
-    expect(codes(generation)).toEqual(["G1", "G3", "G6"]);
-    expect(generation.blockers[2]?.message).toMatch(/other image.*`worker`/);
-    expect(generation.blockers[2]?.message).not.toMatch(/builder/);
-    expect(codes(run(template, sampleInputs, { Dockerfile: "FROM {{image:app}}\n" }))).toContain(
-      "G6",
-    );
+
+    it("has G6 for an image only a compose file references", () => {
+      const starter = {
+        ...files,
+        "compose.yaml": "services:\n  side:\n    image: {{image:sidecar}}\n",
+      };
+      expect(codes(run(withSidecar(), sampleInputs, starter))).toEqual(["G1", "G3", "G6"]);
+    });
+
+    it.each([
+      ["a README", { "README.md": "Runs {{image:sidecar}} beside the app.\n" }],
+      ["another Dockerfile", { "Dockerfile.worker": "FROM {{image:sidecar}}\n" }],
+      ["a comment in the Dockerfile", dockerfile("# FROM {{image:sidecar}}", "FROM {{image:app}}")],
+      ["a RUN line", dockerfile("FROM {{image:app}}", "RUN echo {{image:sidecar}}")],
+    ])("has G6 for an image only %s references", (_, extra) => {
+      const starter = { Dockerfile: "FROM {{image:app}}\n", ...extra };
+      expect(codes(run(withSidecar(), sampleInputs, starter))).toContain("G6");
+    });
+
+    it.each([
+      ["a FROM line", dockerfile("FROM {{image:sidecar}} AS side", "FROM {{image:app}}")],
+      [
+        "a continued FROM line",
+        dockerfile("FROM \\", "  {{image:sidecar}} AS side", "FROM {{image:app}}"),
+      ],
+      ["a COPY --from=", dockerfile("FROM {{image:app}}", "COPY --from={{image:sidecar}} /a /b")],
+      [
+        "a mount's from=",
+        dockerfile(
+          "FROM {{image:app}}",
+          "RUN --mount=type=bind,from={{image:sidecar}},target=/s ls",
+        ),
+      ],
+    ])("has no G6 for an image the root Dockerfile uses on %s", (_, starter) => {
+      expect(codes(run(withSidecar(false), sampleInputs, starter))).not.toContain("G6");
+    });
+
+    it("has G6 for every image but `app` when the template has no Dockerfile", () => {
+      expect(codes(run(template, sampleInputs, { "config.php": "<?php\n" }))).toContain("G6");
+    });
+  });
+
+  it("refuses a starter file naming an image the template lacks", () => {
+    const starter = { Dockerfile: "FROM {{image:app}}\nCOPY --from={{image:nope}} /a /b\n" };
+    expect(generate(template, starter, sampleInputs, CATALOG)).toEqual({
+      ok: false,
+      problems: [
+        {
+          path: "files/Dockerfile",
+          message: "line 2: names the image `nope`, which the template's `images` lacks",
+        },
+      ],
+    });
   });
 
   it("has G7 without `web`, leaving the port and health route out", () => {
@@ -400,8 +483,9 @@ describe("generate: what it records", () => {
     expect(run().pins).toEqual(template.images);
   });
 
-  it("records the inputs it was given, which hold no secret", () => {
-    expect(run().inputsRecorded).toEqual(sampleInputs);
+  it("records the inputs it was given, less the SMTP login", () => {
+    const { login: _, ...smtp } = sampleInputs.smtp ?? { login: undefined };
+    expect(run().inputsRecorded).toEqual({ ...sampleInputs, smtp });
   });
 
   it("names the catalog's commit and the template it comes from", () => {

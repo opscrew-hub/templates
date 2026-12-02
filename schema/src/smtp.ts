@@ -53,7 +53,10 @@ export const SmtpUseSchema = z.strictObject({
       tls: EnvVarNameSchema,
       /** The variable for the sender's address. */
       from: EnvVarNameSchema,
-      /** The variable for the login's user name, when the app takes a login. */
+      /**
+       * The variable for the login's user name, when the app takes a login: a secret reference the
+       * vault fills too, as some relays take an API token as the user name.
+       */
       username: EnvVarNameSchema.optional(),
       /** The variable for the login's password: a secret reference the vault fills. */
       password: EnvVarNameSchema.optional(),
@@ -76,8 +79,10 @@ export type SmtpUse = z.infer<typeof SmtpUseSchema>;
 
 /**
  * The SMTP server a member's app sends through: a mail server deployed from a template or a relay
- * the member already uses. A generation input, so it holds no secret: the login's password is the
- * template's `smtp.env.password` variable, which the vault fills.
+ * the member already uses. A generation input that holds no password: the login's password is the
+ * template's `smtp.env.password` variable, which the vault fills. The login's user name may be an
+ * API token, so generation treats it as a secret too: it goes to the vault, never into a
+ * generation's output, record or hash.
  */
 export const SmtpSettingsSchema = z
   .strictObject({
@@ -92,7 +97,7 @@ export const SmtpSettingsSchema = z
     /** The login, when the server asks for one. Its password comes from the vault, never from here. */
     login: z
       .strictObject({
-        /** The login's user name. */
+        /** The login's user name, for the vault only: generation records it nowhere. */
         username: PlainTextSchema.min(1),
       })
       .optional(),

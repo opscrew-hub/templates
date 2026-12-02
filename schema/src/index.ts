@@ -25,5 +25,6 @@ export {
   type CatalogEntry,
   type CatalogProblem,
   type CatalogResult,
+  fieldName,
   validateCatalog,
 } from "./validate";

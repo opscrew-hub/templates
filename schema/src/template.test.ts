@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureTemplate } from "./__fixtures__/catalog";
-import { SHARED_ACTIONS, TemplateSchema } from "./template";
+import { relativeToWorkdir, SHARED_ACTIONS, TemplateSchema } from "./template";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
 function problems(template: any): string[] {
@@ -113,6 +113,21 @@ describe("TemplateSchema", () => {
       const t = fixtureTemplate();
       t.services[0].kind = kind;
       expect(problems(t)[0]).toMatch(/^services\.0\.kind: /);
+    });
+
+    it.each(["valkey", "redis", "dragonfly"])(
+      "refuses the service kind %s until templates can give the core its options",
+      (kind) => {
+        const t = fixtureTemplate();
+        t.services[0].kind = kind;
+        expect(problems(t)[0]).toMatch(/^services.0.kind: /);
+      },
+    );
+
+    it.each(["postgres", "mysql", "mariadb", "mongodb"])("takes the service kind %s", (kind) => {
+      const t = fixtureTemplate();
+      t.services[0].kind = kind;
+      expect(problems(t)).toEqual([]);
     });
 
     it("refuses a service version with a tag suffix, as the core does", () => {
@@ -334,6 +349,94 @@ describe("TemplateSchema", () => {
     const t = fixtureTemplate();
     setAt(t, path, value);
     expect(problems(t)[0]).toMatch(new RegExp(`^${path.replaceAll(".", "\\.")}: `));
+  });
+});
+
+describe("TemplateSchema: container paths", () => {
+  it.each(["/", "/srv/app", "/var/www/html", "/opt/app-1.2_x"])(
+    "takes the workdir %s",
+    (workdir) => {
+      const t = fixtureTemplate();
+      t.workdir = workdir;
+      t.storage[0].path = workdir === "/" ? "/data" : `${workdir}/data`;
+      expect(problems(t)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["/srv/app/", "a trailing"],
+    ["//srv/app", "an empty"],
+    ["/srv//app", "an empty"],
+    ["/srv/$app", "a dollar"],
+    ["/srv/my app", "a space"],
+    ["/srv\\app", "a backslash"],
+    ["/srv/./app", "a dot"],
+    ["srv/app", "relative"],
+  ])("refuses the workdir %s, in a plain sentence, as the core does", (workdir) => {
+    const t = fixtureTemplate();
+    t.workdir = workdir;
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^workdir: must be an absolute path in the container such as/),
+    ]);
+  });
+
+  it.each(["/srv/app/data/", "/srv/app//data", "/srv/app/$data"])(
+    "refuses the storage folder %s",
+    (path) => {
+      const t = fixtureTemplate();
+      t.storage[0].path = path;
+      expect(problems(t)[0]).toMatch(/^storage.0.path: must be an absolute path/);
+    },
+  );
+});
+
+describe("TemplateSchema: storage inside the working folder", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+  function withStorage(workdir: string, ...paths: string[]): any {
+    const t = fixtureTemplate();
+    t.workdir = workdir;
+    t.storage = paths.map((path) => ({ path, purpose: "Data." }));
+    return t;
+  }
+
+  it.each([
+    ["/srv/app", "/srv/app/data"],
+    ["/srv/app", "/srv/app/data/uploads"],
+    ["/", "/data"],
+  ])("takes a folder inside the working folder (%s, %s)", (workdir, path) => {
+    expect(problems(withStorage(workdir, path))).toEqual([]);
+  });
+
+  it.each([
+    ["/srv/app", "/srv/application/data"],
+    ["/srv/app", "/var/lib/app"],
+    ["/srv/app", "/srv/app"],
+    ["/srv/app", "/srv"],
+    ["/", "/"],
+  ])("refuses a folder outside the working folder (%s, %s)", (workdir, path) => {
+    expect(problems(withStorage(workdir, path))).toEqual([
+      expect.stringMatching(/^storage.0.path: isn.t inside the template.s `workdir`/),
+    ]);
+  });
+
+  it("names every folder outside, by its index", () => {
+    expect(problems(withStorage("/srv/app", "/srv/app/data", "/var/a", "/var/b"))).toEqual([
+      expect.stringMatching(/^storage.1.path: /),
+      expect.stringMatching(/^storage.2.path: /),
+    ]);
+  });
+});
+
+describe("relativeToWorkdir", () => {
+  it.each([
+    ["/srv/app", "/srv/app/data", "data"],
+    ["/srv/app", "/srv/app/a/b", "a/b"],
+    ["/", "/data", "data"],
+    ["/srv/app", "/srv/app", undefined],
+    ["/srv/app", "/srv/application", undefined],
+    ["/", "/", undefined],
+  ])("gives %s and %s as %s", (workdir, path, relative) => {
+    expect(relativeToWorkdir(workdir, path)).toBe(relative);
   });
 });
 

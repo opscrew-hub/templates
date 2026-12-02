@@ -12,16 +12,53 @@ function sources(): string[] {
     .filter((path) => !path.split("/").includes("__fixtures__"));
 }
 
+/**
+ * The modules a source imports: its `import` and `export … from` statements, side-effect imports
+ * and dynamic `import()`. A string that merely holds `from "` is no import.
+ */
+function importsOf(text: string): string[] {
+  return [
+    ...text.matchAll(/^\s*(?:import|export)\s[^"'`;]*?\bfrom\s*["']([^"']+)["']/gm),
+    ...text.matchAll(/^\s*import\s*["']([^"']+)["']/gm),
+    ...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']/g),
+  ].map((match) => match[1] ?? "");
+}
+
+describe("importsOf", () => {
+  it("finds import and export statements, on one line or several", () => {
+    const text = [
+      `import { z } from "zod";`,
+      `import type { A } from "./a";`,
+      "import {",
+      "  b,",
+      "  c,",
+      `} from "./b";`,
+      `export { d } from "./d";`,
+      `export * from "./e";`,
+      `import "./side";`,
+      `const f = await import("./f");`,
+    ].join("\n");
+    expect(importsOf(text).sort()).toEqual(["./a", "./b", "./d", "./e", "./f", "./side", "zod"]);
+  });
+
+  it("finds nothing in a string that holds `from` before a quote", () => {
+    const text = [
+      "const message = 'give it a value, or a domain to fill it from';",
+      `  message: "a domain to fill it from",`,
+      `  code: "custom",`,
+      `const other = "./x";`,
+    ].join("\n");
+    expect(importsOf(text)).toEqual([]);
+  });
+});
+
 describe("@opscrew/templates", () => {
   it("does no I/O: its sources import only zod, yaml and each other", () => {
     const files = sources();
     expect(files).toContain("index.ts");
     for (const file of files) {
       const text = readFileSync(new URL(file, SOURCE), "utf8");
-      const imports = [...text.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map(
-        (match) => match[1],
-      );
-      for (const specifier of imports) {
+      for (const specifier of importsOf(text)) {
         expect(`${file}: ${specifier}`).toMatch(/: (?:zod|yaml|\.\/[\w-]+)$/);
       }
       expect(text, file).not.toMatch(/["']node:/);

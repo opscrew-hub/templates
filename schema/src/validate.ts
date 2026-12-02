@@ -318,7 +318,7 @@ function checkDockerfile(lines: readonly string[], path: string, report: Report)
  * A Dockerfile's instructions with their continued lines joined, as Docker reads them: comments
  * and blank lines are left out, inside a continuation too. Each starts at its first line.
  */
-function instructions(lines: readonly string[]): { line: number; text: string }[] {
+export function instructions(lines: readonly string[]): { line: number; text: string }[] {
   const found: { line: number; text: string }[] = [];
   let current: { line: number; text: string } | undefined;
   for (const [index, raw] of lines.entries()) {
@@ -411,14 +411,18 @@ function reportIssues(
   report: Report,
 ): void {
   for (const issue of result.error?.issues ?? []) {
-    const at = issue.path.filter((key) => typeof key !== "symbol") as (string | number)[];
-    report(path, at.length > 0 ? `${fieldName(at)}: ${issue.message}` : issue.message);
+    const field = fieldName(issue.path);
+    report(path, field !== "" ? `${field}: ${issue.message}` : issue.message);
   }
 }
 
-/** A field's name as a template's author reads it, `settings[0].env`, with secret-shaped keys masked. */
-function fieldName(path: readonly (string | number)[]): string {
+/**
+ * A field's name as a template's author reads it, `settings[0].env`, with secret-shaped keys
+ * masked; empty for the whole value. Takes a zod issue's path as it is (symbols are left out).
+ */
+export function fieldName(path: readonly PropertyKey[]): string {
   return path
+    .filter((key): key is string | number => typeof key !== "symbol")
     .map((key, i) => {
       if (typeof key === "number") return `[${key}]`;
       const name = findSecretShapes(key).length > 0 ? "<secret>" : key;
