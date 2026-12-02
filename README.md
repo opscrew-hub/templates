@@ -1,0 +1,65 @@
+# OpsCrew templates
+
+A public catalog of reviewed deployment templates for self-hosted products, and the shared schema
+that checks them.
+
+A template is data. It says which image to run, pinned by its digest, which settings and secret
+references the product takes, and what it needs from its server: ports, storage, backing services,
+memory and disk. Secrets appear only as the names of variables. Their values stay in the user's
+own vault.
+
+## How templates are used
+
+The [OpsCrew](https://github.com/opscrew-hub/opscrew) dashboard and its modules read this catalog.
+A member picks a template and gives a few inputs, such as a domain. OpsCrew then generates the
+starter files and the parts of the app's plan the template decides.
+
+A template never deploys anything by itself. It deploys only through OpsCrew's usual path: a plan,
+policy checks, and the user's approval bound to that plan's SHA-256 hash.
+
+## The templates
+
+| Template | Product | Category | Stage |
+|---|---|---|---|
+| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server | mail | available |
+| [`wordpress`](templates/wordpress) | WordPress, the content management system | cms | available |
+| [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
+| [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | available |
+| [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
+| [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
+| [`example-radio`](templates/example-radio) | AzuraCast, a web radio suite | radio | example |
+
+`available` templates are offered in the dashboard. `example` templates are checked by CI but
+never offered: they prove the schema fits other kinds of apps.
+
+Some templates need features OpsCrew's plan doesn't have yet. Generation reports these as
+blockers, and such a template can't be deployed until OpsCrew supports them.
+[CONTRIBUTING.md](CONTRIBUTING.md#blockers) lists them.
+
+## What's here
+
+- `templates/<id>/` — one template each: `template.yaml`, its starter files and its sample inputs.
+- `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
+  uses a byte-for-byte copy of it.
+- `scripts/` — `pnpm validate`, which CI runs over the whole catalog.
+- `catalog.yaml` — the schema version the catalog is written for.
+
+## Contributing
+
+To add or update a template, read [CONTRIBUTING.md](CONTRIBUTING.md). It covers the folder layout,
+pinning images, citing sources, what CI refuses and what a maintainer checks.
+
+```bash
+pnpm install
+pnpm validate templates/<id>
+```
+
+## Licence
+
+The catalog's licence is in [LICENSE](LICENSE). Each product keeps its own licence, which its
+template names in `upstream.licence`.
+
+## Links
+
+- OpsCrew: https://github.com/opscrew-hub/opscrew
+- This catalog: https://github.com/opscrew-hub/templates

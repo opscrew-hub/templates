@@ -1,0 +1,224 @@
+# Contributing to the OpsCrew template catalog
+
+Thank you for adding to the catalog. A template is data. It says which image to run, pinned by
+digest, which settings and secret references it takes, and what it needs from its server. It never
+runs anything by itself. OpsCrew turns it into a plan, and the user approves that plan's hash
+before anything is deployed.
+
+This guide covers:
+
+- [Adding a template](#adding-a-template)
+- [Pinning an image by its index digest](#pinning-an-image-by-its-index-digest)
+- [Citing official sources](#citing-official-sources)
+- [Blockers](#blockers)
+- [Checking your template locally](#checking-your-template-locally)
+- [What CI refuses](#what-ci-refuses)
+- [Opening the pull request](#opening-the-pull-request)
+- [What a maintainer checks](#what-a-maintainer-checks)
+- [After the merge](#after-the-merge)
+
+## Adding a template
+
+You need Node.js 24 and pnpm (the version in `package.json`'s `packageManager`). Run
+`pnpm install` once.
+
+Each template lives in its own folder, named after its id:
+
+```text
+templates/<id>/
+  template.yaml        # the template
+  sample-inputs.yaml   # the inputs CI generates it with
+  files/               # starter files, copied as text into the user's repository
+    Dockerfile
+    ...
+  template.test.ts     # tests for what this template must keep doing
+```
+
+The templates already here are worked examples. `templates/wordpress` is a good one to start from.
+`templates/example-bot`, `example-game` and `example-radio` are `stage: example`: CI checks them,
+but the dashboard never offers them.
+
+### template.yaml
+
+The fields and their rules are documented in the schema itself, as TSDoc in
+[`schema/src/template.ts`](schema/src/template.ts). Read it before you write. In short:
+
+- **Identity:** `id` (the folder's name), `name`, `summary` (one sentence), `category`, `stage`
+  (`available`, or `example` for validation only), `upstream` (home page, source, SPDX licence)
+  and `version` (the product's version the image carries).
+- **Images:** `images.app` is required. It is the image the starter `Dockerfile` runs. Each image
+  has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
+- **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
+  `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services`, `workers`,
+  `resources` and an optional `releaseCommand`.
+- **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
+  variable's name and whether the member gives it (`user`) or OpsCrew generates it (`generated`).
+  A template never holds a secret's value.
+- **Mail:** `smtp` says whether the app needs SMTP and which variables it reads. A mail server
+  says what it `provides` and what `mail` records it needs.
+- **Lifecycle:** `targets` (`server`, `portainer`) and `actions`. Actions are the shared ones
+  (`deploy`, `upgrade`, `rollback`, `logs`, `restore`, `destroy`) or `<extension id>.<action>`,
+  which needs an `extensions.<extension id>` block in the same template. Leave out an action the
+  product can't do safely. For example, WordPress has no `rollback`, because an upgrade changes
+  its database in place.
+
+### Starter files
+
+Files under `files/` are copied as text into the user's repository. Without a `files/Dockerfile`,
+generation writes one that is just `FROM {{image:app}}`.
+
+- A starter file names an image only as `{{image:<name>}}`, where `<name>` is a key under
+  `images`. Generation replaces it with `<repository>@<digest>`.
+- That is the only `{{` a starter file may hold.
+- In a `Dockerfile`, every `FROM`, every `--from=` and every mount's `from=` names its image this
+  way (or an earlier build stage). A plain `FROM nginx:latest` is refused.
+
+### sample-inputs.yaml
+
+The inputs CI generates your template with, as a member would give them:
+
+```yaml
+domain: blog.example.com
+settings: {}
+smtp:              # only for a template that takes SMTP
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: wordpress@example.com
+```
+
+Use `example.com` addresses only. The fields are documented in
+[`schema/src/inputs.ts`](schema/src/inputs.ts).
+
+### template.test.ts
+
+Test what your template must keep doing: the pinned image in the generated `Dockerfile`, the
+variables the app reads, the blockers it reports. `templates/wordpress/template.test.ts` shows how.
+
+## Pinning an image by its index digest
+
+Every image is pinned by a `sha256` digest. For an image built for several architectures, use the
+digest of its **index** (the list of per-architecture images), not one architecture's. Then the
+same pin runs on amd64 and arm64 servers.
+
+To read it:
+
+```bash
+docker buildx imagetools inspect docker.io/library/wordpress:7.1.5-php8.3-apache
+```
+
+The `Digest:` at the top is the index's. The `Manifests:` below list the platforms it covers.
+Check that `linux/amd64` and `linux/arm64` are among them, and say in the template which ones the
+index lists.
+
+Without Docker, the registry's manifest API gives the same digest in its `Docker-Content-Digest`
+header, for example
+`https://registry-1.docker.io/v2/library/wordpress/manifests/7.1.5-php8.3-apache` with an
+`Accept` header for an OCI image index. Cite that address in the template, as the templates here do.
+
+## Citing official sources
+
+Every fact in a template comes from an official source: the project's own documentation, its
+source repository at a tag or commit, its release page, or the registry. Cite it inline, in a
+comment beside the field it supports. The templates here list their sources at the top of
+`template.yaml` with a short label, such as `[docs]`, and use the label next to each field. Say
+the date you read them.
+
+When a figure isn't in any official source (a memory size, for example), say that the figure is
+the template's own judgement.
+
+## Blockers
+
+Generation reports **blockers**: what OpsCrew's deployment plan can't express for this template
+yet. A blocker means "OpsCrew can't deploy this yet". It does not mean the template is invalid.
+CI accepts a template with blockers, and `pnpm validate` lists them for each template.
+
+| Code | What OpsCrew's plan can't do yet | When it appears |
+|---|---|---|
+| G1 | Take a declared app as the guided setup's input | Every template, until OpsCrew supports it |
+| G3 | Publish a public port other than the web one, TCP or UDP | The template has `ports` |
+| G4 | Keep more than one persistent folder per app | The template has more than one `storage` folder |
+| G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
+| G7 | Run an app without a web process | The template has no `web` |
+
+Write the template the product really needs. Don't bend it to avoid a blocker. If a small, safe
+workaround exists, use it and explain it in a comment. For example, a starter config file can read
+OpsCrew's standard database variables when the product expects other names.
+
+## Checking your template locally
+
+```bash
+pnpm validate templates/<id>   # your template only
+pnpm validate                  # the whole catalog, as CI runs it
+pnpm typecheck
+pnpm lint                      # pnpm format fixes what it can
+pnpm test
+```
+
+`pnpm validate` prints each problem with its file. For each template it passes, it prints the hash
+of the generated output and its blockers.
+
+## What CI refuses
+
+CI runs on every pull request. It runs the four commands above and refuses the change when:
+
+- a template doesn't fit the schema;
+- two templates share an id, or a folder isn't named after its template's id;
+- an action is neither a shared one nor an action of an extension block in that template;
+- an image isn't pinned by a `sha256` digest, or a starter file names an image another way;
+- a file is too large: a `template.yaml` over 64 KB, a file over 256 KB, or more than 50 files in
+  one template;
+- any string looks like a secret (a private key, a token, an API key, a password assignment);
+- generation fails with the sample inputs, or the generated plan doesn't fit OpsCrew's plan schema.
+
+CI uses no secrets. It runs the same way on a pull request from a fork.
+
+## Opening the pull request
+
+Open a pull request into `main` of `opscrew-hub/templates`. Its description gives:
+
+- the product and its version, with a link to the official release;
+- the supported targets, and the architectures the pinned index covers;
+- the official sources you used, if they aren't all cited in the template;
+- the output of `pnpm validate templates/<id>`;
+- anything you weren't sure about.
+
+`main` is protected. A pull request needs one maintainer's approval and a passing CI check before
+it can merge.
+
+## What a maintainer checks
+
+CI checks the shape. A maintainer checks that the template is right and safe. Expect these
+questions:
+
+- **Sources.** Is every fact cited to an official page? Do the version and the targets match the
+  pull request?
+- **Digests.** Does each digest belong to the cited tag? Is it the index's digest, covering amd64
+  and arm64?
+- **Licences.** Does `upstream.licence` match the project's licence file at that version? Do the
+  backing services name their licences?
+- **Secrets.** Are secrets only references, under `secrets`? Is no credential a setting? Is no
+  value or default secret-shaped?
+- **Health route.** Is it a plain path, with no query? Does it answer 200 before the product's
+  install has run and after it? Does it fail while the database is down? A route that always
+  answers 200 hides a broken app. A route that redirects to an install page fails the first deploy.
+- **No self-update drift.** The pin is the version that runs. The product's own updater is off,
+  or it updates only what OpsCrew keeps. New versions come through a new pin, never through an
+  update the product makes to itself.
+- **Code owned by root.** The product's code stays owned by root and read-only to the app's user.
+  Only the `storage` folders and other data are writable.
+- **No open setup wizard.** No public install or setup page stays open for anyone to claim. It is
+  done during deployment, or locked until the owner finishes it.
+- **TLS never silently off.** TLS settings are explicit. "None" is a choice the member makes, never
+  a fallback when something fails.
+- **Examples stay neutral.** Sample inputs and comments use `example.com` addresses. They name no
+  real person, private domain or private project.
+- **Actions.** Is every action listed safe for this product? For example, `rollback` only when an
+  older version runs on the newer data.
+
+A maintainer may ask for changes. Answer each comment with a commit or a reply.
+
+## After the merge
+
+The OpsCrew control plane reads the catalog's `main` regularly. A merged template appears in the
+dashboard after its next refresh. A template with `stage: example` is checked but never offered.
