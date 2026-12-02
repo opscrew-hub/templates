@@ -1,0 +1,74 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.7/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/coverage",
+      "!.specify",
+      "!.claude",
+      "!specs",
+      "!**/fixtures",
+      "!apps/server/src/__fixtures__/spa",
+      "!packages/workflows/src/__fixtures__",
+      "!**/*.md",
+      "!modules",
+      "!opscrew"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/server/src/**", "!apps/server/src/**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@cp/vault": "The server may import only @cp/vault/public: it never decrypts the vault (constitution III).",
+                  "age-encryption": "The server never keys or decrypts the vault (constitution III).",
+                  "@noble/curves": "The server never keys or decrypts the vault (constitution III)."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

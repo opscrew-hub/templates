@@ -1,0 +1,12 @@
+# Its own workspace root, so pnpm never joins it to an enclosing checkout.
+packages: []
+
+# Only versions published at least a day ago, no package whose publishing became less trusted than
+# in its earlier releases, and no dependency of a dependency from a git repository or tarball URL.
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+# @types/node 22.20.5 depends on undici-types 6.21.0, published without the provenance its earlier
+# releases had. The control plane's lockfile already holds this exact version; only it is let in.
+trustPolicyExclude:
+  - undici-types@6.21.0
