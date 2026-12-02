@@ -105,4 +105,14 @@ describe("SmtpSettingsSchema", () => {
     };
     expect(SmtpSettingsSchema.safeParse(value).success).toBe(false);
   });
+
+  it.each([
+    ["a line break", "site\nuser"],
+    ["a NUL", "site\u0000"],
+    ["4097 characters", "x".repeat(4097)],
+  ])("refuses a username with %s", (_, username) => {
+    const result = SmtpSettingsSchema.safeParse({ ...settings(), login: { username } });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["login", "username"]);
+  });
 });

@@ -13,6 +13,11 @@ export const FAKE_SECRET_KINDS = [
   "stripe-key",
   "sk-key",
   "password-assignment",
+  "pgp-private-key",
+  "url-credentials",
+  "gitlab-token",
+  "google-api-key",
+  "npm-token",
 ] as const;
 export type FakeSecretKind = (typeof FAKE_SECRET_KINDS)[number];
 
@@ -65,5 +70,17 @@ export function fakeSecret(kind: FakeSecretKind, seed = "catalog"): string {
       return ["sk", "proj", filler(48, s)].join("-");
     case "password-assignment":
       return [["DB", "PASSWORD"].join("_"), filler(16, s)].join("=");
+    case "pgp-private-key": {
+      const marker = ["PGP PRIVATE", "KEY BLOCK-----"].join(" ");
+      return [`-----BEGIN ${marker}`, filler(64, s, BASE64), `-----END ${marker}`].join("\n");
+    }
+    case "url-credentials":
+      return ["https://deploy:", filler(20, s), "@git.example.com/app.git"].join("");
+    case "gitlab-token":
+      return ["gl", "pat-", filler(20, s)].join("");
+    case "google-api-key":
+      return ["AI", "za", filler(35, s)].join("");
+    case "npm-token":
+      return ["np", "m_", filler(36, s)].join("");
   }
 }

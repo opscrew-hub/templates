@@ -1,8 +1,8 @@
 /**
  * Shared SMTP: how a template maps the shared mail settings to its own variables
  * ({@link SmtpUseSchema}), and the settings a member gives at generation ({@link SmtpSettingsSchema}).
- * The core's rules for variable names and ports live here, the lowest module, and `template.ts`
- * reuses them.
+ * The core's rules for variable names and ports, and the rule for values a member gives, live
+ * here, the lowest module, and `template.ts` reuses them.
  */
 import { z } from "zod";
 
@@ -13,6 +13,27 @@ export const EnvVarNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, {
 
 /** A TCP or UDP port number: the core's `PortSchema`. */
 export const PortSchema = z.int().min(1).max(65535);
+
+/** The longest a value a member gives may be. */
+const MAX_VALUE_LENGTH = 4096;
+
+/** Why `text` can't be a value a member gives, or undefined: at most 4096 characters, no control characters. */
+export function plainTextProblem(text: string): string | undefined {
+  if (text.length > MAX_VALUE_LENGTH) return `must be at most ${MAX_VALUE_LENGTH} characters`;
+  for (const character of text) {
+    const code = character.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) {
+      return "must not hold control characters such as line breaks or tabs";
+    }
+  }
+  return undefined;
+}
+
+/** A value a member gives, such as a setting's or a login's: one line of at most 4096 characters. */
+export const PlainTextSchema = z.string().superRefine((text, ctx) => {
+  const problem = plainTextProblem(text);
+  if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
+});
 
 /** How the app's connection to the SMTP server is encrypted. */
 export const SmtpTlsSchema = z.enum(["starttls", "implicit", "none"]);
@@ -72,7 +93,7 @@ export const SmtpSettingsSchema = z
     login: z
       .strictObject({
         /** The login's user name. */
-        username: z.string().min(1),
+        username: PlainTextSchema.min(1),
       })
       .optional(),
   })

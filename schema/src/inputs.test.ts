@@ -92,6 +92,17 @@ describe("inputsSchemaFor", () => {
     ]);
   });
 
+  it.each([
+    ["a line break", "My\nsite"],
+    ["a carriage return", "My\rsite"],
+    ["an escape character", "My\u001bsite"],
+    ["4097 characters", "x".repeat(4097)],
+  ])("refuses a value with %s", (_, value) => {
+    expect(problems(inputs({ "site-title": value }))).toEqual([
+      expect.stringMatching(/^settings\.site-title: /),
+    ]);
+  });
+
   it("refuses an enum value outside its values", () => {
     expect(problems(inputs({ theme: "blue" }))).toEqual([
       expect.stringMatching(/^settings\.theme: must be one of: light, dark/),

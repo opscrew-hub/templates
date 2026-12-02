@@ -236,6 +236,85 @@ describe("TemplateSchema", () => {
       t.secrets[0].key = "site-title";
       expect(problems(t).join("\n")).toMatch(/site-title.*twice/);
     });
+
+    it.each([
+      ["env", "DB_PASSWORD"],
+      ["env", "SMTP_PASSWD"],
+      ["env", "APP_SECRET"],
+      ["env", "GITHUB_TOKEN"],
+      ["env", "STRIPE_API_KEY"],
+      ["env", "APIKEY"],
+      ["env", "SIGNING_PRIVATE_KEY"],
+      ["key", "admin-password"],
+      ["key", "api-key"],
+      ["key", "private-key"],
+      ["key", "client-secret"],
+    ])("refuses a setting whose %s %s looks like a credential", (field, value) => {
+      const t = fixtureTemplate();
+      t.settings[0][field] = value;
+      expect(problems(t)).toEqual([
+        expect.stringMatching(new RegExp(`^settings\\.0\\.${field}: .*secrets`)),
+      ]);
+    });
+
+    it.each([
+      ["a line break", "My\nsite"],
+      ["a tab", "My\tsite"],
+      ["a NUL", "My\u0000site"],
+      ["a DEL", "My\u007fsite"],
+      ["4097 characters", "x".repeat(4097)],
+    ])("refuses a default with %s", (_, value) => {
+      const t = fixtureTemplate();
+      t.settings[0].default = value;
+      expect(problems(t)[0]).toMatch(/^settings\.0\.default: /);
+    });
+
+    it("takes a default of 4096 characters", () => {
+      const t = fixtureTemplate();
+      t.settings[0].default = "x".repeat(4096);
+      expect(problems(t)).toEqual([]);
+    });
+
+    it.each([
+      ["a line break", "da\nrk"],
+      ["4097 characters", "x".repeat(4097)],
+    ])("refuses an enum value with %s", (_, value) => {
+      const t = fixtureTemplate();
+      t.settings[6].values = ["light", value];
+      expect(problems(t)[0]).toMatch(/^settings\.6\.values\.1: /);
+    });
+
+    it.each([
+      ["url", "hostname", 5],
+      ["url", "number", 2],
+      ["domain", "number", 2],
+      ["domain", "email", 4],
+      ["url", "enum", 6],
+    ])("refuses fill %s on a %s setting", (fill, _, index) => {
+      const t = fixtureTemplate();
+      t.settings[index].fill = fill;
+      expect(problems(t)).toEqual([
+        expect.stringMatching(new RegExp(`^settings\\.${index}\\.fill: `)),
+      ]);
+    });
+
+    it.each([
+      ["url", 0],
+      ["domain", 0],
+      ["domain", 5],
+    ])("takes fill %s on setting %i", (fill, index) => {
+      const t = fixtureTemplate();
+      t.settings[index].fill = fill;
+      expect(problems(t)).toEqual([]);
+    });
+  });
+
+  it("takes a body limit up to the core's 2048 MB and refuses one above", () => {
+    const t = fixtureTemplate();
+    t.web.maxBodyMb = 2048;
+    expect(problems(t)).toEqual([]);
+    t.web.maxBodyMb = 2049;
+    expect(problems(t)[0]).toMatch(/^web\.maxBodyMb: /);
   });
 
   it.each([

@@ -5,10 +5,11 @@
 import { parseDocument } from "yaml";
 import type { z } from "zod";
 import { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
-import { findSecretShapes } from "./secrets";
+import { findSecretShapes, isPasswordField, maskSecretShapes } from "./secrets";
 import {
   CatalogFileSchema,
   IMAGE_PLACEHOLDER,
+  IMAGE_PLACEHOLDERS,
   TEMPLATE_SCHEMA_VERSION,
   type Template,
   TemplateSchema,
@@ -23,7 +24,7 @@ export interface CatalogProblem {
 /** A valid template with what generation needs. */
 export interface CatalogEntry {
   template: Template;
-  /** Its starter files, by path under its `files/` folder, as text. */
+  /** Its starter files, by path under its `files/` folder, as text (a null-prototype object). */
   files: Record<string, string>;
   /** The non-secret inputs CI generates it with. */
   sampleInputs: GenerationInputs;
@@ -42,6 +43,17 @@ const MAX_TEMPLATE_FILES = 50;
 /** A word that is exactly one image placeholder. */
 const WHOLE_PLACEHOLDER = new RegExp(`^${IMAGE_PLACEHOLDER.source}$`);
 
+/** One part of a path under `templates/`: plain characters, never `.` or `..`. */
+const PATH_PART = /^[A-Za-z0-9._-]+$/;
+
+/** A Dockerfile's `--from=` or a mount's `from=`, in any case, quoted or not; its value. */
+const FROM_OPTION = /(?<![A-Za-z0-9_])from=([^\s,]*)/gi;
+
+/** A Dockerfile parser directive that changes how it is read or built: `escape` or `syntax`. */
+const DIRECTIVE = /^\s*#\s*(escape|syntax)\s*=\s*(.*?)\s*$/i;
+
+const UNPINNED = "so every image is pinned by its digest";
+
 const SECRET_ADVICE =
   "a template never holds a secret's value; declare it under `secrets` and let the vault fill its variable";
 
@@ -54,12 +66,23 @@ type Report = (path: string, message: string) => void;
  */
 export function validateCatalog(files: ReadonlyMap<string, Uint8Array>): CatalogResult {
   const problems: CatalogProblem[] = [];
-  const report: Report = (path, message) => problems.push({ path, message });
+  // No problem repeats a secret, whatever a message quotes (a key, a variable, an id).
+  const report: Report = (path, message) =>
+    problems.push({ path: maskSecretShapes(path), message: maskSecretShapes(message) });
 
   checkCatalogFile(files.get("catalog.yaml"), report);
 
   const folders = new Map<string, Map<string, Uint8Array>>();
   for (const path of [...files.keys()].sort()) {
+    if (!path.startsWith("templates/")) continue;
+    const parts = path.slice("templates/".length).split("/");
+    if (!parts.every((part) => PATH_PART.test(part) && part !== "." && part !== "..")) {
+      report(
+        visible(path),
+        "has a name OpsCrew doesn't take: each part of a template's path holds only letters, digits, `.`, `_` or `-`, and isn't `.` or `..`; rename it",
+      );
+      continue;
+    }
     const match = /^templates\/([^/]+)\/(.+)$/.exec(path);
     if (match === null) continue;
     const [, folder = "", inner = ""] = match;
@@ -168,7 +191,8 @@ function checkTemplate(
     );
   }
 
-  const starter: Record<string, string> = {};
+  // Without a prototype, a starter file named `__proto__` is an ordinary entry.
+  const starter: Record<string, string> = Object.create(null);
   for (const [name, text] of texts) {
     if (!name.startsWith("files/")) continue;
     const file = name.slice("files/".length);
@@ -213,7 +237,7 @@ function readYamlFile<T>(
 
 /**
  * Checks a starter file: every `{{` is an image placeholder naming one of the template's images,
- * and a Dockerfile names every image it builds from or copies from by placeholder.
+ * and a Dockerfile takes every image by placeholder.
  */
 function checkStarterFile(
   file: string,
@@ -222,98 +246,138 @@ function checkStarterFile(
   path: string,
   report: Report,
 ): void {
-  const dockerfile = isDockerfile(file);
-  const stages = new Set<string>();
-  for (const [index, line] of text.split(/\r?\n/).entries()) {
+  const lines = text.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
     const at = `line ${index + 1}: `;
-    for (const [, image = ""] of line.matchAll(IMAGE_PLACEHOLDER)) {
+    for (const [, image = ""] of line.matchAll(IMAGE_PLACEHOLDERS)) {
       if (template !== undefined && !Object.hasOwn(template.images, image)) {
         report(path, `${at}names the image \`${image}\`, which the template's \`images\` lacks`);
       }
     }
-    if (line.replace(IMAGE_PLACEHOLDER, "").includes("{{")) {
+    if (line.replace(IMAGE_PLACEHOLDERS, "").includes("{{")) {
       report(
         path,
         `${at}has \`{{\`, but starter files take only \`{{image:<name>}}\` placeholders`,
       );
     }
-    if (!dockerfile) continue;
+  }
+  if (isDockerfile(file)) checkDockerfile(lines, path, report);
+}
 
-    const words = line.trim().split(/\s+/);
-    const instruction = words[0]?.toUpperCase();
-    const named = (image: string) =>
-      WHOLE_PLACEHOLDER.test(image) || stages.has(image.toLowerCase());
-    // `--from=` and a mount's `from=` may also name an earlier stage by its index.
-    const pinned = (image: string) => named(image) || /^\d+$/.test(image);
-    if (instruction === "FROM") {
+/**
+ * Checks that a Dockerfile takes every image by placeholder: its `FROM` lines, and every `--from=`
+ * and mount `from=` on any instruction (`ONBUILD` too), across continued lines. The `escape`
+ * directive is refused, so `\` always continues a line; a `syntax` directive names its image by
+ * placeholder too.
+ */
+function checkDockerfile(lines: readonly string[], path: string, report: Report): void {
+  for (const [index, line] of lines.entries()) {
+    const [, directive = "", value = ""] = DIRECTIVE.exec(line) ?? [];
+    const at = `line ${index + 1}: `;
+    if (directive.toLowerCase() === "escape") {
+      report(
+        path,
+        `${at}the \`escape\` parser directive isn't taken in starter Dockerfiles; continue lines with \`\\\``,
+      );
+    } else if (directive !== "" && !WHOLE_PLACEHOLDER.test(value)) {
+      report(
+        path,
+        `${at}the \`syntax\` parser directive must name its image as \`{{image:<name>}}\`, ${UNPINNED}`,
+      );
+    }
+  }
+
+  const stages = new Set<string>();
+  const named = (image: string) => WHOLE_PLACEHOLDER.test(image) || stages.has(image.toLowerCase());
+  for (const instruction of instructions(lines)) {
+    const at = `line ${instruction.line}: `;
+    const words = instruction.text.split(/\s+/);
+    if (words[0]?.toUpperCase() === "FROM") {
       const [image = "", as, stage] = words.slice(1).filter((word) => !word.startsWith("--"));
       if (!named(image)) {
         report(
           path,
-          `${at}\`FROM\` must name its image as \`{{image:<name>}}\` (or an earlier stage), so every image is pinned by its digest`,
+          `${at}\`FROM\` must name its image as \`{{image:<name>}}\` (or an earlier stage), ${UNPINNED}`,
         );
       }
       if (as?.toUpperCase() === "AS" && stage !== undefined) stages.add(stage.toLowerCase());
-    } else if (instruction === "COPY" || instruction === "ADD") {
-      for (const word of words) {
-        if (word.startsWith("--from=") && !pinned(word.slice("--from=".length))) {
-          report(
-            path,
-            `${at}\`--from=\` must name an earlier stage or an image as \`{{image:<name>}}\`, so every image is pinned by its digest`,
-          );
-        }
-      }
-    } else if (instruction === "RUN") {
-      for (const word of words) {
-        if (!word.startsWith("--mount=")) continue;
-        const from = word
-          .slice("--mount=".length)
-          .split(",")
-          .find((option) => option.startsWith("from="));
-        if (from !== undefined && !pinned(from.slice("from=".length))) {
-          report(
-            path,
-            `${at}a mount's \`from=\` must name an earlier stage or an image as \`{{image:<name>}}\`, so every image is pinned by its digest`,
-          );
-        }
+    }
+    for (const [, value = ""] of instruction.text.matchAll(FROM_OPTION)) {
+      const image = value.replace(/["']/g, "");
+      if (!named(image) && !/^\d+$/.test(image)) {
+        report(
+          path,
+          `${at}\`--from=\` and a mount's \`from=\` must name an earlier stage, its index or an image as \`{{image:<name>}}\`, ${UNPINNED}`,
+        );
       }
     }
   }
 }
 
-/** Whether a starter file is a Dockerfile: `Dockerfile`, `Dockerfile.<name>`, `<name>.Dockerfile` or `Containerfile`. */
+/**
+ * A Dockerfile's instructions with their continued lines joined, as Docker reads them: comments
+ * and blank lines are left out, inside a continuation too. Each starts at its first line.
+ */
+function instructions(lines: readonly string[]): { line: number; text: string }[] {
+  const found: { line: number; text: string }[] = [];
+  let current: { line: number; text: string } | undefined;
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const continued = line.endsWith("\\");
+    const part = continued ? line.slice(0, -1) : line;
+    current =
+      current === undefined
+        ? { line: index + 1, text: part }
+        : { line: current.line, text: `${current.text} ${part}` };
+    if (!continued) {
+      found.push(current);
+      current = undefined;
+    }
+  }
+  if (current !== undefined) found.push(current);
+  return found;
+}
+
+/**
+ * Whether a starter file is a Dockerfile, in any case: `Dockerfile`, `Dockerfile.<name>`,
+ * `Dockerfile-<name>`, `<name>.Dockerfile` or `Containerfile`.
+ */
 function isDockerfile(file: string): boolean {
-  const name = file.slice(file.lastIndexOf("/") + 1);
+  const name = file.slice(file.lastIndexOf("/") + 1).toLowerCase();
   return (
-    name === "Dockerfile" ||
-    name === "Containerfile" ||
-    name.startsWith("Dockerfile.") ||
-    name.endsWith(".Dockerfile")
+    name === "dockerfile" ||
+    name === "containerfile" ||
+    name.startsWith("dockerfile.") ||
+    name.startsWith("dockerfile-") ||
+    name.endsWith(".dockerfile")
   );
 }
 
-/** Reports every secret-shaped key or string in parsed YAML, naming its field. */
+/**
+ * Reports every secret in parsed YAML: a secret-shaped string, a secret-shaped key (naming the
+ * field it is under, never the key), and a password written out under a password's key.
+ */
 function reportSecretFields(
   value: unknown,
   field: (string | number)[],
   path: string,
   report: Report,
 ): void {
-  const check = (text: string, at: (string | number)[]) => {
-    for (const { shape } of findSecretShapes(text)) {
-      report(
-        path,
-        `${at.length > 0 ? fieldName(at) : "the file"} looks like ${shape}: ${SECRET_ADVICE}`,
-      );
-    }
-  };
+  const advise = (subject: string, shape: string) =>
+    report(path, `${subject} looks like ${shape}: ${SECRET_ADVICE}`);
   if (typeof value === "string") {
-    check(value, field);
+    for (const { shape } of findSecretShapes(value)) {
+      advise(field.length > 0 ? fieldName(field) : "the file", shape);
+    }
   } else if (Array.isArray(value)) {
     for (const [i, item] of value.entries()) reportSecretFields(item, [...field, i], path, report);
   } else if (value !== null && typeof value === "object") {
     for (const [key, item] of Object.entries(value)) {
-      check(key, [...field, key]);
+      for (const { shape } of findSecretShapes(key)) {
+        advise(field.length > 0 ? `a key under ${fieldName(field)}` : "a top-level key", shape);
+      }
+      if (isPasswordField(key, item)) advise(fieldName([...field, key]), "a password assignment");
       reportSecretFields(item, [...field, key], path, report);
     }
   }
@@ -352,11 +416,20 @@ function reportIssues(
   }
 }
 
-/** A field's name as a template's author reads it: `settings[0].env`. */
+/** A field's name as a template's author reads it, `settings[0].env`, with secret-shaped keys masked. */
 function fieldName(path: readonly (string | number)[]): string {
   return path
-    .map((key, i) => (typeof key === "number" ? `[${key}]` : i === 0 ? key : `.${key}`))
+    .map((key, i) => {
+      if (typeof key === "number") return `[${key}]`;
+      const name = findSecretShapes(key).length > 0 ? "<secret>" : key;
+      return i === 0 ? name : `.${name}`;
+    })
     .join("");
+}
+
+/** `path` with every character but printable ASCII as its code, such as `\u{202e}`. */
+function visible(path: string): string {
+  return path.replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0)?.toString(16)}}`);
 }
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });

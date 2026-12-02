@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FAKE_SECRET_KINDS, type FakeSecretKind, fakeSecret } from "./__fixtures__/fake-secrets";
-import { findSecretShapes } from "./secrets";
+import { findSecretShapes, maskSecretShapes } from "./secrets";
 
 const SHAPE: Record<FakeSecretKind, RegExp> = {
   "private-key": /private key/,
@@ -12,6 +12,11 @@ const SHAPE: Record<FakeSecretKind, RegExp> = {
   "stripe-key": /Stripe secret key/,
   "sk-key": /`sk-` API key/,
   "password-assignment": /password/,
+  "pgp-private-key": /private key/,
+  "url-credentials": /credentials in a URL/,
+  "gitlab-token": /GitLab token/,
+  "google-api-key": /Google API key/,
+  "npm-token": /npm token/,
 };
 
 /** Joins pieces at runtime, so no line of this file is an assignment the check would flag. */
@@ -50,8 +55,33 @@ describe("findSecretShapes", () => {
       "label: Administrator's password",
       "summary: Ask for a password at sign-up.",
       "scikit-learn and sk-learn are libraries",
+      "homepage: https://example.org:8443/path?a=b",
+      line("url: mysql://$", "{DB_USER}:$", "{DB_PASSWORD}@db:3306/app"),
+      line("url: smtp://mailer:SMTP_", "PASSWORD@mail.example.com"),
     ].join("\n");
     expect(findSecretShapes(text)).toEqual([]);
+  });
+
+  describe("maskSecretShapes", () => {
+    it.each(FAKE_SECRET_KINDS)("masks a %s and keeps the text around it", (kind) => {
+      const secret = fakeSecret(kind);
+      const masked = maskSecretShapes(`before\n${secret}\nafter`);
+      expect(masked).not.toContain(secret.slice(4, 20));
+      expect(masked).toMatch(/^before\n.*<secret>.*\n/);
+      expect(masked).toMatch(/\nafter$/);
+      expect(findSecretShapes(masked)).toEqual([]);
+    });
+
+    it("leaves text without a secret as it is", () => {
+      const text = line("pass", "word: $", "{SMTP_PASSWORD} and sample-app");
+      expect(maskSecretShapes(text)).toBe(text);
+    });
+
+    it("masks only a password's value, not its key", () => {
+      expect(maskSecretShapes(line("DB_PASS", "WORD=", "pass", "word"))).toBe(
+        line("DB_PASS", "WORD=<secret>"),
+      );
+    });
   });
 
   describe("password assignments", () => {
@@ -72,6 +102,12 @@ describe("findSecretShapes", () => {
       ["a command-line flag", line("app --admin-pass", "word=", literal, " --quiet")],
       ["a camel-case key", line("adminPass", "word: ", literal)],
       ["a passwd key", line("pass", "wd=", literal)],
+      ["a value with dollar signs", line("pass", 'word: "pa$$w0rd"')],
+      ["a value with a brace", line("pass", "word: hunt{er2")],
+      ["a value with a reference inside", line("pass", "word: x$", "{SUFFIX}")],
+      ["a Dockerfile ENV in its space form", line("ENV DB_PASS", "WORD ", literal)],
+      ["a quoted Dockerfile ENV in its space form", line("ENV DB_PASS", 'WORD "', literal, '"')],
+      ["a Dockerfile ENV after another pair", line("ENV A=1 DB_PASS", "WORD=", literal)],
     ])("finds a literal in %s", (_, text) => {
       expect(findSecretShapes(text)).toEqual([
         { shape: expect.stringMatching(/password/), line: 1 },
@@ -94,6 +130,9 @@ describe("findSecretShapes", () => {
       ["a minimum length", line("pass", "word_min_length: 12")],
       ["code reading a property", line("const pass", "word = config.password;")],
       ["a YAML block", line("pass", "word: |")],
+      ["a template reference", line("pass", 'word: "{{ vault.db }}"')],
+      ["a Dockerfile ENV reference in its space form", line("ENV DB_PASS", "WORD $DB_SECRET")],
+      ["a Dockerfile ARG without a default", line("ARG DB_PASS", "WORD")],
     ])("finds nothing in %s", (_, text) => {
       expect(findSecretShapes(text)).toEqual([]);
     });

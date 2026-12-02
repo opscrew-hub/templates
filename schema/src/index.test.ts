@@ -45,4 +45,11 @@ describe("@opscrew/templates", () => {
       expect(templates, name).toHaveProperty(name);
     }
   });
+
+  it("exports an image placeholder pattern without lastIndex state", () => {
+    expect(templates.IMAGE_PLACEHOLDER.global).toBe(false);
+    expect(templates.IMAGE_PLACEHOLDER.sticky).toBe(false);
+    expect(templates.IMAGE_PLACEHOLDER.test("FROM {{image:app}}")).toBe(true);
+    expect(templates.IMAGE_PLACEHOLDER.test("FROM {{image:app}}")).toBe(true);
+  });
 });

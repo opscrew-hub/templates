@@ -5,6 +5,8 @@ import { FAKE_SECRET_KINDS, fakeSecret } from "./__fixtures__/fake-secrets";
 import { type CatalogProblem, validateCatalog } from "./validate";
 
 const T = "templates/sample-app";
+/** A password written out, assembled at runtime. */
+const literal = ["hunter", "2x-FAKE"].join("");
 let fixture: Map<string, Uint8Array>;
 
 beforeAll(async () => {
@@ -244,6 +246,113 @@ describe("validateCatalog", () => {
     it("takes {{ in a template folder's other files, such as its test", () => {
       expect(problems(tree({ [`${T}/template.test.ts`]: 'const x = "{{ y }}";\n' }))).toEqual([]);
     });
+
+    it.each([
+      ["a line continuation", "FROM {{image:app}}\nCOPY \\\n  --from=nginx:latest /a /b"],
+      [
+        "a mount on a continued line",
+        "FROM {{image:app}}\nRUN \\\n  --mount=type=bind,from=alpine,target=/x true",
+      ],
+      [
+        "an upper-case mount key",
+        "FROM {{image:app}}\nRUN --mount=type=bind,FROM=alpine,target=/x true",
+      ],
+      [
+        "a quoted mount field",
+        'FROM {{image:app}}\nRUN --mount=type=bind,"from=alpine",target=/x true',
+      ],
+      ["a quoted --from", 'FROM {{image:app}}\nCOPY --from="alpine" /a /b'],
+      ["ONBUILD", "FROM {{image:app}}\nONBUILD COPY --from=alpine /a /b"],
+      [
+        "a comment inside a continuation",
+        "FROM {{image:app}}\nCOPY \\\n# note\n  --from=alpine /a /b",
+      ],
+      ["a continued FROM", "FROM \\\n  alpine"],
+    ])("refuses an image that isn't pinned behind %s", (_, text) => {
+      expect(problems(dockerfile(text))).toEqual([
+        { path: `${T}/files/Dockerfile`, message: expect.stringMatching(/\{\{image:<name>\}\}/) },
+      ]);
+    });
+
+    it.each([
+      [
+        "a continued copy from an earlier stage",
+        "FROM {{image:builder}} AS build\nFROM {{image:app}}\nCOPY \\\n  --from=build /a /b",
+      ],
+      [
+        "a mount without from=",
+        "FROM {{image:app}}\nRUN --mount=type=cache,target=/root/.cache true",
+      ],
+      [
+        "a syntax directive naming an image placeholder",
+        "# syntax={{image:builder}}\nFROM {{image:app}}",
+      ],
+    ])("takes a Dockerfile with %s", (_, text) => {
+      expect(problems(dockerfile(text))).toEqual([]);
+    });
+
+    it.each([
+      ["#escape=`", "#escape=`\nFROM {{image:app}}"],
+      ["# escape=\\", "# escape=\\\nFROM {{image:app}}"],
+      [
+        "# ESCAPE = ` with a backtick continuation",
+        "# ESCAPE = `\nFROM {{image:app}}\nCOPY `\n  --from=alpine /a /b",
+      ],
+    ])("refuses the escape directive: %s", (_, text) => {
+      expect(problems(dockerfile(text))).toContainEqual({
+        path: `${T}/files/Dockerfile`,
+        message: expect.stringMatching(/^line 1: .*escape/),
+      });
+    });
+
+    it("refuses a syntax directive naming an image that isn't pinned", () => {
+      expect(problems(dockerfile("# syntax=docker/dockerfile:1\nFROM {{image:app}}"))).toEqual([
+        { path: `${T}/files/Dockerfile`, message: expect.stringMatching(/^line 1: .*syntax/) },
+      ]);
+    });
+
+    it.each(["dockerfile", "Dockerfile-prod", "app.dockerfile", "DOCKERFILE.dev", "Containerfile"])(
+      "checks %s as a Dockerfile",
+      (name) => {
+        expect(problems(tree({ [`${T}/files/${name}`]: "FROM alpine" }))).toEqual([
+          { path: `${T}/files/${name}`, message: expect.stringMatching(/FROM/) },
+        ]);
+      },
+    );
+  });
+
+  describe("paths", () => {
+    it.each([
+      ["a climb out of the folder", "files/../../.github/workflows/x.yml"],
+      ["backslashes", "files/..\\..\\x.sh"],
+      ["an empty part", "files//etc/passwd"],
+      ["a drive letter", "files/C:/x"],
+      ["a right-to-left override", "files/a\u202Egnp.sh"],
+      ["a space", "files/my file.txt"],
+      ["a lone dot", "files/./x"],
+    ])("refuses a path with %s", (_, name) => {
+      const found = problems(tree({ [`${T}/${name}`]: "x" }));
+      expect(found).toEqual([
+        { path: expect.stringMatching(/^templates\/sample-app\//), message: expect.any(String) },
+      ]);
+      expect(found[0]?.path).toMatch(/^[\x20-\x7e]+$/);
+    });
+
+    it("refuses a folder name with characters outside the plain set", () => {
+      expect(problems(tree({ "templates/bad name/template.yaml": "x" }))).toEqual([
+        { path: "templates/bad name/template.yaml", message: expect.any(String) },
+      ]);
+    });
+
+    it("keeps a starter file named __proto__ as an ordinary file", () => {
+      const result = validateCatalog(tree({ [`${T}/files/__proto__`]: "kept\n" }));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const files = result.templates[0]?.files ?? {};
+      expect(Object.hasOwn(files, "__proto__")).toBe(true);
+      expect(Object.getOwnPropertyDescriptor(files, "__proto__")?.value).toBe("kept\n");
+      expect(Object.keys(files)).toEqual(["Dockerfile", "__proto__", "config.php"]);
+    });
   });
 
   describe("secrets", () => {
@@ -289,6 +398,66 @@ describe("validateCatalog", () => {
         path: `${T}/template.yaml`,
         message: expect.stringMatching(/^extensions\.notes\.token looks like a Slack token/),
       });
+    });
+
+    it.each([
+      ["on the next line", (key: string) => `${key}:\n          ${literal}`],
+      ["in a block scalar", (key: string) => `${key}: |\n          ${literal}`],
+      ["on the key's line", (key: string) => `${key}: ${literal}`],
+    ])("refuses a password written out in a field, %s", (_, value) => {
+      const yaml = stringify(fixtureTemplate()).replace(
+        "    pinned: true",
+        `    pinned: true\n    db:\n      ${value(["pass", "word"].join(""))}`,
+      );
+      const found = problems(tree({ [`${T}/template.yaml`]: yaml }));
+      expect(found).toContainEqual({
+        path: `${T}/template.yaml`,
+        message: expect.stringMatching(/^extensions\.notes\.db\.password looks like a password/),
+      });
+      expect(JSON.stringify(found)).not.toContain(literal);
+    });
+
+    it("names the parent field for a secret-shaped key, never the key", () => {
+      const secret = fakeSecret("github-token");
+      const yaml = templateYaml((t) => {
+        t.extensions.notes[secret] = 1;
+      });
+      const found = problems(tree({ [`${T}/template.yaml`]: yaml }));
+      expect(found).toContainEqual({
+        path: `${T}/template.yaml`,
+        message: expect.stringMatching(/^a key under extensions\.notes looks like a GitHub token/),
+      });
+      expect(JSON.stringify(found)).not.toContain(secret.slice(4, 20));
+    });
+
+    it.each([
+      [
+        "an unknown top-level key",
+        "template.yaml",
+        (secret: string) =>
+          templateYaml((t) => {
+            t[secret] = 1;
+          }),
+      ],
+      [
+        "a variable used twice",
+        "template.yaml",
+        (secret: string) =>
+          templateYaml((t) => {
+            t.settings[1].env = secret;
+            t.settings[2].env = secret;
+          }),
+      ],
+      [
+        "a sample input's key",
+        "sample-inputs.yaml",
+        (secret: string) => `settings:\n  admin-email: admin@example.com\n  ${secret}: x\n`,
+      ],
+    ])("never repeats a secret-shaped name in a problem: %s", (_, file, text) => {
+      const secret = fakeSecret("github-token");
+      const found = problems(tree({ [`${T}/${file}`]: text(secret) }));
+      expect(found.length).toBeGreaterThan(1);
+      expect(JSON.stringify(found)).not.toContain(secret.slice(4, 20));
     });
 
     it("refuses a secret in sample inputs", () => {

@@ -5,7 +5,13 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
-import { EnvVarNameSchema, PortSchema, SmtpUseSchema } from "./smtp";
+import {
+  EnvVarNameSchema,
+  PlainTextSchema,
+  PortSchema,
+  plainTextProblem,
+  SmtpUseSchema,
+} from "./smtp";
 
 /** The schema version `catalog.yaml` declares. A catalog of another version is refused whole. */
 export const TEMPLATE_SCHEMA_VERSION = 1;
@@ -32,9 +38,13 @@ export const SHARED_ACTIONS = [
 
 /**
  * How a starter file names one of the template's images: `{{image:<name>}}`, which generation
- * replaces with `<repository>@<digest>`. The only `{{` a starter file may hold.
+ * replaces with `<repository>@<digest>`. The only `{{` a starter file may hold. Not global, so
+ * `test()` keeps no state; {@link IMAGE_PLACEHOLDERS} finds or replaces every one.
  */
-export const IMAGE_PLACEHOLDER = /\{\{image:([a-z][a-z0-9-]*)\}\}/g;
+export const IMAGE_PLACEHOLDER = /\{\{image:([a-z][a-z0-9-]*)\}\}/;
+
+/** {@link IMAGE_PLACEHOLDER}, global: for `matchAll` and `replace` over a whole file. */
+export const IMAGE_PLACEHOLDERS = new RegExp(IMAGE_PLACEHOLDER.source, "g");
 
 /** A lower-case name: an image's, an extension's, a setting's key, a worker's (the core's rule). */
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -142,12 +152,26 @@ const ImageSchema = z.strictObject({
 /** What a setting's value is. */
 const SettingTypeSchema = z.enum(["string", "number", "boolean", "email", "hostname", "enum"]);
 
-/** A setting's value as a member gives it, or its default. */
-export const SettingValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+/** A setting's value as a member gives it, or its default; text is one line of at most 4096 characters. */
+export const SettingValueSchema = z
+  .union([z.string(), z.number(), z.boolean()])
+  .superRefine((value, ctx) => {
+    const problem = typeof value === "string" ? plainTextProblem(value) : undefined;
+    if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
+  });
 export type SettingValue = z.infer<typeof SettingValueSchema>;
 
 const EMAIL = z.email();
 const HOSTNAME = z.hostname();
+
+/** A setting's key or variable that names a credential, which belongs under `secrets`. */
+const CREDENTIAL = /pass(?:word|wd)|secret|token|api[_-]?key|private[_-]?key/i;
+
+/** The setting types each `fill` suits. */
+const FILL_TYPES: Record<"url" | "domain", readonly z.infer<typeof SettingTypeSchema>[]> = {
+  url: ["string"],
+  domain: ["string", "hostname"],
+};
 
 /** Why `value` doesn't fit `setting`'s type, or undefined when it fits. */
 export function settingValueProblem(
@@ -188,30 +212,45 @@ const SettingSchema = z
     /** What its value is. */
     type: SettingTypeSchema,
     /** The values an `enum` setting takes; only for `enum`. */
-    values: z.array(z.string().min(1)).min(1).optional(),
+    values: z.array(PlainTextSchema.min(1)).min(1).optional(),
     /** The value when the member gives none; it must fit the type. */
     default: SettingValueSchema.optional(),
-    /** Filled from the inputs' domain when the member gives no value: `url` as `https://<domain>`. */
+    /**
+     * Filled from the inputs' domain when the member gives no value: `url` as `https://<domain>`,
+     * only on a `string` setting; `domain` as it is, on a `string` or `hostname` setting.
+     */
     fill: z.enum(["url", "domain"]).optional(),
     /** Whether generation needs a value: given, the default, or filled from the domain. */
     required: z.boolean(),
   })
   .superRefine((setting, ctx) => {
-    if ((setting.type === "enum") !== (setting.values !== undefined)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["values"],
-        message:
-          setting.type === "enum"
-            ? "is needed for an `enum` setting: list the values it takes"
-            : "is only for an `enum` setting",
-      });
-      return;
+    const issue = (path: string, message: string) =>
+      ctx.addIssue({ code: "custom", path: [path], message });
+    for (const field of ["key", "env"] as const) {
+      if (CREDENTIAL.test(setting[field])) {
+        issue(
+          field,
+          "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`",
+        );
+      }
     }
-    const problem =
-      setting.default === undefined ? undefined : settingValueProblem(setting, setting.default);
-    if (problem !== undefined)
-      ctx.addIssue({ code: "custom", path: ["default"], message: problem });
+    if ((setting.type === "enum") !== (setting.values !== undefined)) {
+      issue(
+        "values",
+        setting.type === "enum"
+          ? "is needed for an `enum` setting: list the values it takes"
+          : "is only for an `enum` setting",
+      );
+    } else if (setting.default !== undefined) {
+      const problem = settingValueProblem(setting, setting.default);
+      if (problem !== undefined) issue("default", problem);
+    }
+    if (setting.fill !== undefined && !FILL_TYPES[setting.fill].includes(setting.type)) {
+      issue(
+        "fill",
+        `\`${setting.fill}\` fills only a ${FILL_TYPES[setting.fill].map((type) => `\`${type}\``).join(" or ")} setting`,
+      );
+    }
   });
 
 /** A secret the app reads from a variable: only a reference, which the vault fills. */
@@ -281,7 +320,7 @@ export const TemplateSchema = z
         /** A route that answers 200 once the app is up, such as `/health`. */
         healthPath: UrlPathSchema,
         /** The largest request body the edge lets through, in MB. */
-        maxBodyMb: z.int().positive().optional(),
+        maxBodyMb: z.int().min(1).max(2048).optional(),
       })
       .optional(),
     /** Public ports besides the web process's, such as a mail server's 25 and 587. */
