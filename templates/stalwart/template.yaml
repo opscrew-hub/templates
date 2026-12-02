@@ -1,0 +1,110 @@
+# Stalwart, the all-in-one mail server (SMTP, IMAP, POP3, JMAP, ManageSieve, CalDAV, CardDAV).
+# Every fact below names the official page it comes from, as read on 2026-12-02.
+#
+# Sources:
+# [docker]    https://stalw.art/docs/install/platform/docker/
+# [listeners] https://stalw.art/docs/server/listener#default-listeners
+# [proxy]     https://stalw.art/docs/server/reverse-proxy/
+# [env]       https://stalw.art/docs/configuration/environment-variables/
+# [reqs]      https://stalw.art/docs/install/requirements/
+# [dns]       https://stalw.art/docs/server/dns/records
+# [upgrade]   https://stalw.art/docs/install/upgrade
+# [release]   https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.2 (latest, 2026-11-30)
+# [licence]   https://github.com/stalwartlabs/stalwart/blob/v1.2.2/README.md#license
+# [registry]  https://registry-1.docker.io/v2/stalwartlabs/stalwart/manifests/v1.2.2 (the
+#             Docker-Content-Digest of the OCI image index; `v1` resolves to the same index.
+#             Its manifests: linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6. The amd64
+#             image's config: user `stalwart`, working folder `/var/lib/stalwart`, command
+#             `--config /etc/stalwart/config.json`, volumes `/etc/stalwart` and `/var/lib/stalwart`.)
+id: stalwart
+name: Stalwart
+summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail.
+category: mail
+stage: available
+upstream:
+  homepage: https://stalw.art
+  source: https://github.com/stalwartlabs/stalwart
+  # [licence]: dual-licensed, AGPL-3.0 or the proprietary Stalwart Enterprise License v2.
+  licence: AGPL-3.0-only OR LicenseRef-SEL
+version: 1.2.2
+images:
+  app:
+    # [docker]: the official image, `stalwartlabs/stalwart`; [release]: v1.2.2; [registry]: digest.
+    repository: docker.io/stalwartlabs/stalwart
+    tag: v1.2.2
+    digest: sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2
+# The image works in `/var/lib/stalwart` [registry], which is also its data folder [docker]. The
+# core keeps one folder relative to the app's working folder, never the working folder itself, so
+# the starter Dockerfile works one level up and the whole data folder is the kept one.
+workdir: /var/lib
+web:
+  # [listeners]: the default `http` listener, plain HTTP on 8080, which stays unless deleted.
+  # [proxy]: a proxy that ends TLS forwards plain HTTP to an HTTP listener such as it.
+  port: 8080
+  # [docker]: the image's health check asks `/healthz/live`, which 8080 answers, during the
+  # setup wizard too.
+  healthPath: /healthz/live
+# Public mail ports, besides the web one: the default listeners [listeners] and the ports the
+# official `docker run` publishes [docker]. 587 is the exception: the image exposes it [registry],
+# but the default listeners hold none for it; it is added by hand when needed [listeners], and
+# `provides.smtp` needs a STARTTLS submission port.
+ports:
+  - port: 25
+    protocol: tcp
+    purpose: SMTP, mail from other servers.
+  - port: 465
+    protocol: tcp
+    purpose: SMTP submission over implicit TLS.
+  - port: 587
+    protocol: tcp
+    purpose: SMTP submission with STARTTLS, a listener added by hand.
+  - port: 993
+    protocol: tcp
+    purpose: IMAP over implicit TLS.
+  - port: 995
+    protocol: tcp
+    purpose: POP3 over implicit TLS.
+  - port: 4190
+    protocol: tcp
+    purpose: ManageSieve, mail filter rules.
+storage:
+  # [docker]: `/var/lib/stalwart` holds the data, `/etc/stalwart` holds `config.json`. The starter
+  # Dockerfile points `CONFIG_PATH` [env] into the data folder, so one folder keeps both.
+  - path: /var/lib/stalwart
+    purpose: Mail, accounts and settings, with config.json.
+resources:
+  memoryMb:
+    # [reqs] gives no minimum: with every setting at its default, Stalwart's limits add up to about
+    # 2.4 GiB on a 2 GiB host, and an idle server stays well below them. 2 GB as recommended
+    # follows that example; 1 GB as the least is this template's judgement, not upstream's.
+    minimum: 1024
+    recommended: 2048
+  # [reqs]: RocksDB uses about 0.95 GB of disk per GB of mail. 10 GB is a starting size.
+  diskGb: 10
+settings:
+  # [env]: the node's name, which the setup wizard proposes as the server's hostname. A mail
+  # server's hostname is the domain it is deployed at, such as `mail.example.com`.
+  - key: hostname
+    label: Mail server's hostname
+    env: STALWART_HOSTNAME
+    type: hostname
+    fill: domain
+    required: true
+# No secrets: on its first start Stalwart prints a temporary administrator's random password once
+# to its output [docker], which the member reads with `logs`. Every other setting lives in its
+# data store and is set in its WebUI [env].
+provides:
+  smtp:
+    submission: 587
+    implicitTls: 465
+mail:
+  # [reqs]: port 25 open in both directions, a static public address and a PTR record whose name
+  # matches the server's hostname, set by the address's provider. [dns]: MX, SPF, DKIM and DMARC
+  # are required (Stalwart generates them); PTR is the provider's.
+  inbound: true
+  outbound: true
+  records: [mx, spf, dkim, dmarc, ptr]
+targets: [server, portainer]
+# No `rollback`: a newer release can write data an older one can't read, so a backup is the only
+# way back [upgrade]; `restore` is that way.
+actions: [deploy, upgrade, logs, restore, destroy]
