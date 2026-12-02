@@ -45,9 +45,8 @@ web:
   # setup wizard too.
   healthPath: /healthz/live
 # Public mail ports, besides the web one: the default listeners [listeners] and the ports the
-# official `docker run` publishes [docker]. 587 is the exception: the image exposes it [registry],
-# but the default listeners hold none for it; it is added by hand when needed [listeners], and
-# `provides.smtp` needs a STARTTLS submission port.
+# official `docker run` publishes [docker]. No 587: the image exposes it [registry], but the default
+# listeners hold none for it; it is added by hand when needed [listeners].
 ports:
   - port: 25
     protocol: tcp
@@ -55,9 +54,6 @@ ports:
   - port: 465
     protocol: tcp
     purpose: SMTP submission over implicit TLS.
-  - port: 587
-    protocol: tcp
-    purpose: SMTP submission with STARTTLS, a listener added by hand.
   - port: 993
     protocol: tcp
     purpose: IMAP over implicit TLS.
@@ -95,7 +91,6 @@ settings:
 # data store and is set in its WebUI [env].
 provides:
   smtp:
-    submission: 587
     implicitTls: 465
 mail:
   # [reqs]: port 25 open in both directions, a static public address and a PTR record whose name

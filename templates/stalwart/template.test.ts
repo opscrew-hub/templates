@@ -69,11 +69,9 @@ describe("the Stalwart template", () => {
   });
 
   it("keeps the mail ports, what it provides and its mail needs for the preflight", () => {
-    expect(generation.requirements.ports?.map((p) => p.port)).toEqual([
-      25, 465, 587, 993, 995, 4190,
-    ]);
+    expect(generation.requirements.ports?.map((p) => p.port)).toEqual([25, 465, 993, 995, 4190]);
     expect(generation.requirements.provides).toEqual({
-      smtp: { submission: 587, implicitTls: 465 },
+      smtp: { implicitTls: 465 },
     });
     expect(generation.requirements.mail).toEqual({
       inbound: true,
