@@ -114,5 +114,8 @@ describe("the mailcow template", () => {
     expect(g3?.message).toContain("4190/tcp");
     expect(g4?.message).toContain("needs 6");
     for (const name of OTHER_IMAGES) expect(g6?.message).toContain(`\`${name}\``);
+    expect(g4).toMatchObject({ folders: expect.any(Array) });
+    expect(g4?.code === "G4" && g4.folders).toHaveLength(6);
+    expect(g6).toMatchObject({ images: OTHER_IMAGES });
   });
 });
