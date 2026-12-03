@@ -133,6 +133,7 @@ describe("the WordPress template", () => {
       SMTP_FROM: "wordpress@example.com",
     });
     expect(generation.inputsRecorded.smtp).not.toHaveProperty("login");
+    expect(generation.generatedSecrets).toEqual([...KEYS].sort());
   });
 
   it("maps STARTTLS, implicit TLS and none through tlsValues to what PHPMailer reads", () => {

@@ -71,11 +71,10 @@ storage:
     purpose: Uploaded avatars and logos, compiled assets, caches, sessions and logs.
 services:
   # [install]: MariaDB 10.3 or later, and MariaDB 11.8 LTS is what Flarum recommends and is "actively
-  # developed and tested against". [core]: MariaDB's memory and licence as OpsCrew's catalog names
-  # them. The starter config.php reads the variables OpsCrew gives the app for it (DATABASE_URL, or
-  # DB_HOST and the others).
+  # developed and tested against". [core]: OpsCrew's catalog chooses the version (its default, 12.3,
+  # meets that), and names MariaDB's memory and licence. The starter config.php reads the variables
+  # OpsCrew gives the app for it (DATABASE_URL, or DB_HOST and the others).
   - kind: mariadb
-    version: "11.8"
     memoryMb: 384
     licence: GPL-2.0
 resources:

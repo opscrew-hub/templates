@@ -102,6 +102,12 @@ export interface Generation {
   declared: DeclaredApp;
   /** The value of each non-secret variable that has one, by name: settings and SMTP. */
   variables: Record<string, string>;
+  /**
+   * The variables of the secrets OpsCrew generates (`source: generated`), sorted: the member's
+   * browser generates each and seals it into the vault. The declared app never says where a value
+   * comes from.
+   */
+  generatedSecrets: string[];
   /** What the core can't express yet, by code. */
   blockers: Blocker[];
   /** What the template needs, unchanged, for a later preflight. */
@@ -149,6 +155,10 @@ export function generate(
     files: { ...starterFiles(template, files), [DECLARED_FILE]: stringify(app, { lineWidth: 0 }) },
     declared: app,
     variables,
+    generatedSecrets: (template.secrets ?? [])
+      .filter((secret) => secret.source === "generated")
+      .map((secret) => secret.env)
+      .sort(),
     blockers: blockers(template, files),
     requirements: {
       ...(template.ports && { ports: template.ports }),

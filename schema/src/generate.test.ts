@@ -280,6 +280,17 @@ describe("generate: the variables", () => {
     expect(generation.variables).not.toHaveProperty("API_TOKEN");
   });
 
+  it("names the secrets OpsCrew generates, sorted, outside the declared app and in the hash", () => {
+    expect(run().generatedSecrets).toEqual(["APP_KEY"]);
+    const t = changed((t) => {
+      for (const secret of t.secrets ?? []) secret.source = "generated";
+    });
+    const generation = run(t);
+    expect(generation.generatedSecrets).toEqual(["API_TOKEN", "APP_KEY"]);
+    expect(generation.declared).toEqual(run().declared);
+    expect(generation.sha256).not.toBe(run().sha256);
+  });
+
   it("lists the variables in the template's order: settings, secrets, then SMTP", () => {
     expect(run().declared.app.env.map((entry) => entry.name)).toEqual([
       "SITE_TITLE",

@@ -12,7 +12,8 @@ own vault.
 
 The [OpsCrew](https://github.com/opscrew-hub/opscrew) dashboard and its modules read this catalog.
 A member picks a template and gives a few inputs, such as a domain. OpsCrew then generates the
-starter files and the parts of the app's plan the template decides.
+starter files and `opscrew/declared.yaml`, the declared app: what the template decides about the
+app, which OpsCrew's design plans from.
 
 A template never deploys anything by itself. It deploys only through OpsCrew's usual path: a plan,
 policy checks, and the user's approval bound to that plan's SHA-256 hash.

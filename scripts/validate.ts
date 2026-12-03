@@ -1,7 +1,8 @@
 /**
  * `pnpm validate [templates/<id>]`: the catalog's CI. Reads the tree (or one template's folder
  * with `catalog.yaml`), runs `validateCatalog`, then generates each template with its sample
- * inputs and runs the core check on its `opscrew/declared.yaml`. Prints every problem with its path and exits 1 on any.
+ * inputs and runs the core check on its `opscrew/declared.yaml`. Prints every problem with its
+ * path and exits 1 on any.
  */
 import { execFileSync } from "node:child_process";
 import { relative, resolve } from "node:path";

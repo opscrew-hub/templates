@@ -64,11 +64,11 @@ storage:
   - path: /usr/src/wordpress/wp-content
     purpose: Themes, plugins and uploads.
 services:
-  # [reqs]: "MariaDB version 10.11 or greater OR MySQL version 8.4 or greater". [core]: MariaDB's
-  # default version, memory and licence as OpsCrew's catalog names them. The starter wp-config.php
-  # reads the variables OpsCrew gives the app for it (DATABASE_URL, or DB_HOST and the others).
+  # [reqs]: "MariaDB version 10.11 or greater OR MySQL version 8.4 or greater". [core]: OpsCrew's
+  # catalog chooses the version (its default, 12.3), and names MariaDB's memory and licence. The
+  # starter wp-config.php reads the variables OpsCrew gives the app for it (DATABASE_URL, or DB_HOST
+  # and the others).
   - kind: mariadb
-    version: "12.3"
     memoryMb: 384
     licence: GPL-2.0
 resources:

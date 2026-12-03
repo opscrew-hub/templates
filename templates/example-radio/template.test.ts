@@ -61,6 +61,7 @@ describe("the radio example (AzuraCast)", () => {
       name: "MYSQL_PASSWORD",
       secret: true,
     });
+    expect(generation.generatedSecrets).toEqual(["MYSQL_PASSWORD"]);
   });
 
   it("passes the core check", () => {

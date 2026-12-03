@@ -379,10 +379,13 @@ export const TemplateSchema = z
         z.strictObject({
           /** The service's kind (the core's self-hosted kinds), such as `mariadb`. */
           kind: SelfHostedServiceKindSchema,
-          /** Its version, such as `11.4`, without a tag suffix (the core's rule). */
-          version: z.string().regex(/^\d+(?:\.\d+){0,2}$/, {
-            message: "must be a version such as `17`, `8.4` or `4.1.0`, without a tag suffix",
-          }),
+          /** Refused: the core's service catalog chooses each service's version. */
+          version: z
+            .never({
+              error:
+                "isn't taken: the core's service catalog chooses each service's version; remove it",
+            })
+            .optional(),
           /** Its memory in MB. */
           memoryMb: MemoryMbSchema,
           /** Its licence, as the core's service catalog names it. */
