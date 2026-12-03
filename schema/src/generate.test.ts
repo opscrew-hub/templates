@@ -379,6 +379,11 @@ describe("generate: blockers", () => {
     expect(generation.blockers[2]?.message).toMatch(
       /one persistent folder.*`\/srv\/app\/data`, `\/srv\/app\/cache`/,
     );
+    expect(generation.blockers[2]).toEqual({
+      code: "G4",
+      message: expect.any(String),
+      folders: ["/srv/app/data", "/srv/app/cache"],
+    });
     expect(generation.plan.storage).toEqual({ files: { dir: "data" } });
   });
 
@@ -395,6 +400,11 @@ describe("generate: blockers", () => {
       expect(codes(generation)).toEqual(["G1", "G3", "G6"]);
       expect(generation.blockers[2]?.message).toMatch(/other image.*`sidecar`/);
       expect(generation.blockers[2]?.message).not.toMatch(/builder/);
+      expect(generation.blockers[2]).toEqual({
+        code: "G6",
+        message: expect.any(String),
+        images: ["sidecar"],
+      });
     });
 
     it("has G6 for an image only a compose file references", () => {
@@ -434,7 +444,10 @@ describe("generate: blockers", () => {
     });
 
     it("has G6 for every image but `app` when the template has no Dockerfile", () => {
-      expect(codes(run(template, sampleInputs, { "config.php": "<?php\n" }))).toContain("G6");
+      const generation = run(withSidecar(), sampleInputs, { "config.php": "<?php\n" });
+      expect(generation.blockers.find((b) => b.code === "G6")).toMatchObject({
+        images: ["builder", "sidecar"],
+      });
     });
   });
 

@@ -22,11 +22,24 @@ export type ImagePin = Template["images"][string];
  * declared app as design input, G3 no public port but the web one, G4 one persistent folder only,
  * G6 no container from another image, G7 no app without a web process.
  */
-export interface Blocker {
-  code: "G1" | "G3" | "G4" | "G6" | "G7";
-  /** A plain sentence naming what the core lacks. */
-  message: string;
-}
+export type Blocker =
+  | {
+      code: "G1" | "G3" | "G7";
+      /** A plain sentence naming what the core lacks. */
+      message: string;
+    }
+  | {
+      code: "G4";
+      message: string;
+      /** The template's persistent folders, in its order. */
+      folders: string[];
+    }
+  | {
+      code: "G6";
+      message: string;
+      /** The images that would each run as a container of their own, in name order. */
+      images: string[];
+    };
 
 /** One of `plan.app.env`: a variable's name and where its value comes from, never the value. */
 export interface PlanEnvEntry {
@@ -288,6 +301,7 @@ function blockers(template: Template, files: Readonly<Record<string, string>>): 
     found.push({
       code: "G4",
       message: `The core's plan keeps one persistent folder per app; this template needs ${storage.length}: ${storage.map((s) => `\`${s.path}\``).join(", ")}.`,
+      folders: storage.map((s) => s.path),
     });
   }
   // An image runs inside the app's image only when the root Dockerfile generation emits builds
@@ -308,6 +322,7 @@ function blockers(template: Template, files: Readonly<Record<string, string>>): 
     found.push({
       code: "G6",
       message: `The core's plan runs no container from another image: workers run the app's image and backing services come only from its service catalog; this template's other image${separate.length > 1 ? "s" : ""} ${separate.map((name) => `\`${name}\``).join(", ")} would each run as a container of its own.`,
+      images: separate,
     });
   }
   if (template.web === undefined) {
