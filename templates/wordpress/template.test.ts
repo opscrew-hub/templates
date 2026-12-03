@@ -80,6 +80,7 @@ describe("the WordPress template", () => {
       "apache-workers.conf",
       "opscrew-health.php",
       "opscrew-smtp.php",
+      "opscrew/declared.yaml",
       "uploads.ini",
       "wp-config.php",
     ]);
@@ -93,38 +94,37 @@ describe("the WordPress template", () => {
   });
 
   it("serves port 80 with a health route that answers before the install wizard, keeping wp-content", () => {
-    expect(generation.plan.app).toMatchObject({
+    expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
       maxBodyMb: 64,
       memoryMb: 512,
-      build: { builder: "own-dockerfile", probe: "none", workdir: "/usr/src/wordpress" },
+      build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.plan.storage).toEqual({ files: { dir: "wp-content" } });
+    // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
+    expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /usr/src/wordpress");
+    expect(generation.declared.storage).toEqual({ files: { dir: "wp-content" } });
     const health = generation.files["opscrew-health.php"] ?? "";
     expect(health).toContain("define( 'SHORTINIT', true );");
     expect(health).toContain("require __DIR__ . '/wp-load.php';");
     expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
-    expect(generation.plan.services).toEqual([
+    expect(generation.declared.services).toEqual([
       {
         kind: "mariadb",
-        version: "12.3",
         memoryMb: 384,
-        reason: "WordPress needs mariadb.",
-        licence: "GPL-2.0",
       },
     ]);
   });
 
   it("takes the authentication keys and salts as generated secrets and SMTP from the relay", () => {
-    expect(generation.plan.app.env).toEqual([
-      ...KEYS.map((name) => ({ name, secret: true, source: "generated" })),
-      { name: "SMTP_HOST", secret: false, source: "user" },
-      { name: "SMTP_PORT", secret: false, source: "user" },
-      { name: "SMTP_SECURE", secret: false, source: "user" },
-      { name: "SMTP_FROM", secret: false, source: "user" },
-      { name: "SMTP_USERNAME", secret: true, source: "user", optional: true },
-      { name: "SMTP_PASSWORD", secret: true, source: "user", optional: true },
+    expect(generation.declared.app.env).toEqual([
+      ...KEYS.map((name) => ({ name, secret: true })),
+      { name: "SMTP_HOST", secret: false },
+      { name: "SMTP_PORT", secret: false },
+      { name: "SMTP_SECURE", secret: false },
+      { name: "SMTP_FROM", secret: false },
+      { name: "SMTP_USERNAME", secret: true, optional: true },
+      { name: "SMTP_PASSWORD", secret: true, optional: true },
     ]);
     expect(generation.variables).toEqual({
       SMTP_HOST: "smtp.example.com",
@@ -152,7 +152,7 @@ describe("the WordPress template", () => {
     const without = run((inputs) => {
       delete inputs.smtp;
     });
-    expect(without.plan.app.env.map((variable) => variable.name)).toEqual(KEYS);
+    expect(without.declared.app.env.map((variable) => variable.name)).toEqual(KEYS);
     expect(without.variables).toEqual({});
   });
 
@@ -193,7 +193,7 @@ describe("the WordPress template", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports exactly blocker G1 (no declared app)", () => {

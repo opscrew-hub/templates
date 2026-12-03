@@ -1,52 +1,32 @@
 /**
- * The core check: a generated plan fragment, merged into the core's own fixture plan, against the
- * core's published `plan.schema.json`, both copied from the tag the control plane's workflow pins
- * (`scripts/__fixtures__/core/SOURCE.md`). It proves the fragment uses the core's field names and
- * values. Cross-field rules are the core's zod, which runs when the user's Actions design and
- * provision.
+ * The core check: a generated declared app against the core's published `declared.schema.json`,
+ * copied from the core's revision `scripts/__fixtures__/core/SOURCE.md` names. It proves the
+ * declared app uses the core's field names and values, and none of the fields design sets.
+ * Cross-field rules are the core's zod, which runs when the user's Actions read the file.
  */
 import { readFileSync } from "node:fs";
-import { parse } from "yaml";
 import { fromJSONSchema, type z } from "zod";
-import { fieldName, type PlanFragment } from "../schema/src/index";
-
-/** The core's tag the copied plan and schema come from. */
-export const CORE_TAG = "v0.2.13";
-
-const CORE = new URL("./__fixtures__/core/", import.meta.url);
-
-let core: { plan: Record<string, unknown>; schema: z.ZodType } | undefined;
-
-/** The core's fixture plan and its schema, read once. */
-function loadCore(): { plan: Record<string, unknown>; schema: z.ZodType } {
-  core ??= {
-    plan: parse(readFileSync(new URL("plan.yaml", CORE), "utf8")),
-    schema: fromJSONSchema(JSON.parse(readFileSync(new URL("plan.schema.json", CORE), "utf8"))),
-  };
-  return core;
-}
+import { fieldName } from "../schema/src/index";
 
 /**
- * The core's fixture plan with `fragment`'s sections in place of its own: a section that is an
- * object in both is merged one level deep (the fragment's `app` keeps the fixture's `name`), any
- * other replaces the fixture's. The fixture itself is never changed.
+ * The core's revision the copied schema comes from: its `main` at a commit, until a release tag
+ * carries `declared.schema.json`.
  */
-export function mergeIntoCorePlan(fragment: object): Record<string, unknown> {
-  // A fragment without `app.port` and `app.healthPath` (a template without `web`) keeps the
-  // fixture's on purpose: the core requires them, and generation always reports G7 for it.
-  const merged = structuredClone(loadCore().plan);
-  for (const [section, value] of Object.entries(fragment)) {
-    const base = merged[section];
-    merged[section] = isObject(base) && isObject(value) ? { ...base, ...value } : value;
-  }
-  return merged;
+export const CORE_TAG = "main at 352955a7ba18";
+
+const SCHEMA = new URL("./__fixtures__/core/declared.schema.json", import.meta.url);
+
+let schema: z.ZodType | undefined;
+
+/** The core's declared app schema, read once. */
+function loadSchema(): z.ZodType {
+  schema ??= fromJSONSchema(JSON.parse(readFileSync(SCHEMA, "utf8")));
+  return schema;
 }
 
-/** Whether `fragment` fits the core's plan: every problem, each as `<field>: <message>`. */
-export function coreCheck(
-  fragment: PlanFragment | object,
-): { ok: true } | { ok: false; problems: string[] } {
-  const result = loadCore().schema.safeParse(mergeIntoCorePlan(fragment));
+/** Whether `declared` fits the core's declared app: every problem, each as `<field>: <message>`. */
+export function coreCheck(declared: unknown): { ok: true } | { ok: false; problems: string[] } {
+  const result = loadSchema().safeParse(declared);
   if (result.success) return { ok: true };
   return {
     ok: false,
@@ -81,8 +61,4 @@ function explain(issue: Issue, at: readonly PropertyKey[]): string[] {
   return [...values].map(
     ([field, list]) => `${field}: must be one of ${list.map((v) => JSON.stringify(v)).join(", ")}`,
   );
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

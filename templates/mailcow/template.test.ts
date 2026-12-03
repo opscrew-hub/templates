@@ -66,8 +66,8 @@ describe("the mailcow template", () => {
     const lines = (generation.files.Dockerfile ?? "")
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
-    expect(lines).toEqual([`FROM ${NGINX}`]);
-    expect(Object.keys(generation.files)).toEqual(["Dockerfile"]);
+    expect(lines).toEqual([`FROM ${NGINX}`, "WORKDIR /"]);
+    expect(Object.keys(generation.files)).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
     expect(generation.pins.app).toEqual({
       repository: "ghcr.io/mailcow/nginx",
       tag: "1.30.7-1",
@@ -76,16 +76,16 @@ describe("the mailcow template", () => {
   });
 
   it("serves nginx's HTTP port behind the edge with mailcow's body limit and memory", () => {
-    expect(generation.plan.app).toMatchObject({
+    expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/",
       maxBodyMb: 128,
       memoryMb: 8192,
-      build: { builder: "own-dockerfile", probe: "none", workdir: "/" },
+      build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.plan.app.env).toEqual([
-      { name: "MAILCOW_HOSTNAME", secret: false, source: "user" },
-    ]);
+    // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
+    expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /");
+    expect(generation.declared.app.env).toEqual([{ name: "MAILCOW_HOSTNAME", secret: false }]);
     expect(generation.variables).toEqual({ MAILCOW_HOSTNAME: "mail.example.com" });
   });
 
@@ -104,7 +104,7 @@ describe("the mailcow template", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports blockers G1, G3 (mail ports), G4 (six folders) and G6 (seventeen images)", () => {

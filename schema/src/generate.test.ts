@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { fixtureTree } from "./__fixtures__/catalog";
 import { type Generation, type GenerationResult, generate, sha256Hex } from "./generate";
 import type { GenerationInputs } from "./inputs";
@@ -45,7 +46,7 @@ function run(
 }
 
 function envOf(generation: Generation, name: string) {
-  return generation.plan.app.env.find((entry) => entry.name === name);
+  return generation.declared.app.env.find((entry) => entry.name === name);
 }
 
 describe("generate: the starter files", () => {
@@ -57,6 +58,7 @@ describe("generate: the starter files", () => {
         "COPY config.php /build/config.php",
         "",
         `FROM ${APP}`,
+        "WORKDIR /srv/app",
         "COPY --from=build /build/config.php /srv/app/config.php",
         "",
       ].join("\n"),
@@ -68,9 +70,13 @@ describe("generate: the starter files", () => {
     expect(run().files["config.php"]).toBe(files["config.php"]);
   });
 
-  it("gives a template without its own Dockerfile one that runs its app image", () => {
+  it("gives a template without its own Dockerfile one that runs its app image in its workdir", () => {
     const out = run(template, sampleInputs, { "config.php": "<?php\n" }).files;
-    expect(out).toEqual({ Dockerfile: `FROM ${APP}\n`, "config.php": "<?php\n" });
+    expect(out).toEqual({
+      Dockerfile: `FROM ${APP}\nWORKDIR /srv/app\n`,
+      "config.php": "<?php\n",
+      "opscrew/declared.yaml": expect.any(String),
+    });
   });
 
   it("writes LF line ends", () => {
@@ -80,13 +86,101 @@ describe("generate: the starter files", () => {
 
   it("lists the files in path order", () => {
     const out = run(template, sampleInputs, { "z.txt": "z\n", "a/b.txt": "b\n" }).files;
-    expect(Object.keys(out)).toEqual(["Dockerfile", "a/b.txt", "z.txt"]);
+    expect(Object.keys(out)).toEqual(["Dockerfile", "a/b.txt", "opscrew/declared.yaml", "z.txt"]);
   });
 });
 
-describe("generate: the plan's app", () => {
+describe("generate: the declared app", () => {
+  it("is the core's declared app, schema version 1", () => {
+    expect(run().declared.schemaVersion).toBe(1);
+  });
+
+  it("holds no field that the core's design sets", () => {
+    const keys = new Set<string>();
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value !== null && typeof value === "object") {
+        for (const [key, inner] of Object.entries(value)) {
+          keys.add(key);
+          walk(inner);
+        }
+      }
+    };
+    walk(run().declared);
+    for (const key of ["chosen", "reason", "workdir", "source", "licence", "version", "target"]) {
+      expect(keys, key).not.toContain(key);
+    }
+  });
+
+  it("writes it as opscrew/declared.yaml, its keys in the core's order, with LF line ends", () => {
+    const generation = run();
+    const text = generation.files["opscrew/declared.yaml"] ?? "";
+    expect(parse(text)).toEqual(generation.declared);
+    expect(text).not.toContain("\r");
+    expect(text).toBe(
+      [
+        "schemaVersion: 1",
+        "app:",
+        "  port: 8080",
+        "  healthPath: /health",
+        "  releaseCommand: php migrate.php",
+        "  memoryMb: 1024",
+        "  maxBodyMb: 64",
+        "  env:",
+        ...[
+          ["SITE_TITLE", false],
+          ["SITE_URL", false],
+          ["PAGE_SIZE", false],
+          ["OPEN_SIGNUP", false],
+          ["ADMIN_EMAIL", false],
+          ["CDN_HOST", false, true],
+          ["THEME", false],
+          ["APP_KEY", true],
+          ["API_TOKEN", true],
+          ["SMTP_HOST", false],
+          ["SMTP_PORT", false],
+          ["SMTP_SECURE", false],
+          ["MAIL_FROM", false],
+          ["SMTP_USER", true, true],
+          ["SMTP_PASSWORD", true, true],
+        ].flatMap(([name, secret, optional]) => [
+          `    - name: ${name}`,
+          `      secret: ${secret}`,
+          ...(optional ? ["      optional: true"] : []),
+        ]),
+        "  build:",
+        "    builder: own-dockerfile",
+        "    runtime:",
+        "      language: other",
+        "    probe: none",
+        "processes:",
+        "  workers:",
+        "    - name: queue",
+        "      command: php worker.php",
+        "      memoryMb: 256",
+        "services:",
+        "  - kind: mariadb",
+        "    memoryMb: 512",
+        "storage:",
+        "  files:",
+        "    dir: data",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("writes a long command on one line", () => {
+    const command = `php ${"x".repeat(120)}.php`;
+    const t = changed((t) => {
+      t.releaseCommand = command;
+    });
+    expect(run(t).files["opscrew/declared.yaml"]).toContain(`  releaseCommand: ${command}\n`);
+  });
+});
+
+describe("generate: the declared app's web process", () => {
   it("maps `web` to the app's port, health route and body limit", () => {
-    const { app } = run().plan;
+    const { app } = run().declared;
     expect([app.port, app.healthPath, app.maxBodyMb]).toEqual([8080, "/health", 64]);
   });
 
@@ -94,39 +188,35 @@ describe("generate: the plan's app", () => {
     const t = changed((t) => {
       if (t.web !== undefined) delete t.web.maxBodyMb;
     });
-    expect(run(t).plan.app).not.toHaveProperty("maxBodyMb");
+    expect(run(t).declared.app).not.toHaveProperty("maxBodyMb");
   });
 
   it("gives the app the recommended memory", () => {
-    expect(run().plan.app.memoryMb).toBe(1024);
+    expect(run().declared.app.memoryMb).toBe(1024);
   });
 
-  it("builds from the starter Dockerfile, naming the template", () => {
-    expect(run().plan.app.build).toEqual({
+  it("builds from the starter Dockerfile, whose last stage's WORKDIR gives the core the workdir", () => {
+    expect(run().declared.app.build).toEqual({
       builder: "own-dockerfile",
-      chosen: "user",
-      reason:
-        "The Sample app template (sample-app 1.2.3) runs its pinned image from this starter Dockerfile.",
       runtime: { language: "other" },
       probe: "none",
-      workdir: "/srv/app",
     });
   });
 
   it("maps the release command", () => {
-    expect(run().plan.app.releaseCommand).toBe("php migrate.php");
+    expect(run().declared.app.releaseCommand).toBe("php migrate.php");
     const t = changed((t) => {
       delete t.releaseCommand;
     });
-    expect(run(t).plan.app).not.toHaveProperty("releaseCommand");
+    expect(run(t).declared.app).not.toHaveProperty("releaseCommand");
   });
 });
 
 describe("generate: the variables", () => {
-  it("lists each setting's variable, not secret, from the user", () => {
+  it("lists each setting's variable, not secret", () => {
     const generation = run();
     for (const name of ["SITE_TITLE", "SITE_URL", "PAGE_SIZE", "OPEN_SIGNUP", "ADMIN_EMAIL"]) {
-      expect(envOf(generation, name)).toEqual({ name, secret: false, source: "user" });
+      expect(envOf(generation, name)).toEqual({ name, secret: false });
     }
   });
 
@@ -135,7 +225,6 @@ describe("generate: the variables", () => {
     expect(envOf(generation, "CDN_HOST")).toEqual({
       name: "CDN_HOST",
       secret: false,
-      source: "user",
       optional: true,
     });
     expect(generation.variables).not.toHaveProperty("CDN_HOST");
@@ -177,24 +266,22 @@ describe("generate: the variables", () => {
     expect(generation.variables.APP_HOST).toBe("localhost");
   });
 
-  it("lists each secret's variable as a secret, from its source, with no value", () => {
+  it("lists each secret's variable as a secret, with no value", () => {
     const generation = run();
     expect(envOf(generation, "APP_KEY")).toEqual({
       name: "APP_KEY",
       secret: true,
-      source: "generated",
     });
     expect(envOf(generation, "API_TOKEN")).toEqual({
       name: "API_TOKEN",
       secret: true,
-      source: "user",
     });
     expect(generation.variables).not.toHaveProperty("APP_KEY");
     expect(generation.variables).not.toHaveProperty("API_TOKEN");
   });
 
   it("lists the variables in the template's order: settings, secrets, then SMTP", () => {
-    expect(run().plan.app.env.map((entry) => entry.name)).toEqual([
+    expect(run().declared.app.env.map((entry) => entry.name)).toEqual([
       "SITE_TITLE",
       "SITE_URL",
       "PAGE_SIZE",
@@ -220,13 +307,12 @@ describe("generate: SMTP", () => {
   it("maps the SMTP settings to the template's variables, the login as a user's secrets", () => {
     const generation = run();
     for (const name of ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "MAIL_FROM"]) {
-      expect(envOf(generation, name)).toEqual({ name, secret: false, source: "user" });
+      expect(envOf(generation, name)).toEqual({ name, secret: false });
     }
     for (const name of ["SMTP_USER", "SMTP_PASSWORD"]) {
       expect(envOf(generation, name)).toEqual({
         name,
         secret: true,
-        source: "user",
         optional: true,
       });
     }
@@ -263,7 +349,6 @@ describe("generate: SMTP", () => {
     expect(envOf(generation, "SMTP_USER")).toEqual({
       name: "SMTP_USER",
       secret: true,
-      source: "user",
       optional: true,
     });
     expect(envOf(generation, "SMTP_PASSWORD")?.optional).toBe(true);
@@ -275,7 +360,7 @@ describe("generate: SMTP", () => {
       delete t.smtp?.env.password;
     });
     const generation = run(t, { ...sampleInputs, smtp: relay });
-    expect(generation.plan.app.env.map((entry) => entry.name)).toEqual(
+    expect(generation.declared.app.env.map((entry) => entry.name)).toEqual(
       expect.not.arrayContaining(["SMTP_USER", "SMTP_PASSWORD"]),
     );
   });
@@ -283,7 +368,7 @@ describe("generate: SMTP", () => {
   it("leaves SMTP out when the app's need is optional and no SMTP is given", () => {
     const { smtp: _, ...inputs } = sampleInputs;
     const generation = run(template, inputs);
-    expect(generation.plan.app.env.map((entry) => entry.name)).not.toContain("SMTP_HOST");
+    expect(generation.declared.app.env.map((entry) => entry.name)).not.toContain("SMTP_HOST");
     expect(generation.variables).not.toHaveProperty("SMTP_HOST");
   });
 
@@ -316,21 +401,13 @@ describe("generate: SMTP", () => {
 });
 
 describe("generate: services, workers and storage", () => {
-  it("maps each service with its reason and licence", () => {
-    expect(run().plan.services).toEqual([
-      {
-        kind: "mariadb",
-        version: "11.4",
-        memoryMb: 512,
-        reason: "Sample app needs mariadb.",
-        licence: "GPL-2.0-only",
-      },
-    ]);
+  it("maps each service to its kind and memory: the core picks its version", () => {
+    expect(run().declared.services).toEqual([{ kind: "mariadb", memoryMb: 512 }]);
   });
 
-  it("maps each worker as the user's", () => {
-    expect(run().plan.processes.workers).toEqual([
-      { name: "queue", command: "php worker.php", source: "user", memoryMb: 256 },
+  it("maps each worker", () => {
+    expect(run().declared.processes.workers).toEqual([
+      { name: "queue", command: "php worker.php", memoryMb: 256 },
     ]);
   });
 
@@ -339,16 +416,16 @@ describe("generate: services, workers and storage", () => {
       delete t.services;
       delete t.workers;
     });
-    expect(run(t).plan.services).toEqual([]);
-    expect(run(t).plan.processes.workers).toEqual([]);
+    expect(run(t).declared.services).toEqual([]);
+    expect(run(t).declared.processes.workers).toEqual([]);
   });
 
   it("maps the storage folder relative to the working folder", () => {
-    expect(run().plan.storage).toEqual({ files: { dir: "data" } });
+    expect(run().declared.storage).toEqual({ files: { dir: "data" } });
     const t = changed((t) => {
       delete t.storage;
     });
-    expect(run(t).plan).not.toHaveProperty("storage");
+    expect(run(t).declared).not.toHaveProperty("storage");
   });
 });
 
@@ -384,7 +461,7 @@ describe("generate: blockers", () => {
       message: expect.any(String),
       folders: ["/srv/app/data", "/srv/app/cache"],
     });
-    expect(generation.plan.storage).toEqual({ files: { dir: "data" } });
+    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
   });
 
   describe("G6", () => {
@@ -471,8 +548,8 @@ describe("generate: blockers", () => {
     const generation = run(t);
     expect(codes(generation)).toEqual(["G1", "G3", "G7"]);
     expect(generation.blockers[2]?.message).toMatch(/web process/);
-    expect(generation.plan.app).not.toHaveProperty("port");
-    expect(generation.plan.app).not.toHaveProperty("healthPath");
+    expect(generation.declared.app).not.toHaveProperty("port");
+    expect(generation.declared.app).not.toHaveProperty("healthPath");
   });
 });
 

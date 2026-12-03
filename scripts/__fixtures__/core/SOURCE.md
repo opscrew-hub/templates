@@ -1,13 +1,14 @@
-# The core's plan, copied for the core check
+# The core's declared app schema, copied for the core check
 
-Copied byte for byte from OpsCrew's public repository at tag `v0.2.13` (commit
-`3ae4164f638bd7ecb2601908072e99d2bf754037`), the CLI version the control plane's workflow pins:
+Copied byte for byte from OpsCrew's public repository at its `main` branch, commit
+`352955a7ba185300012d329eec3dc294fcc38e7d` (core feature 066, the declared app). No release tag
+carries the file yet:
 
-| File here | Path in the core at `v0.2.13` | Git blob |
+| File here | Path in the core at that commit | Git blob |
 |---|---|---|
-| `plan.yaml` | `packages/plan-schema/src/__fixtures__/plan.yaml` | `b1a0975fa89ce0e7a12eec3bb409440ac92d0bbd` |
-| `plan.schema.json` | `packages/plan-schema/schemas/plan.schema.json` | `61e8909ae9976947d26762b2d9b045e284aaa00a` |
+| `declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `138408993e1598f6864f5d9b383e222a26ad6597` |
 
-`scripts/core-check.ts` merges a generated plan fragment into `plan.yaml` and validates the result
-against `plan.schema.json`. Never edit these files by hand: when the control plane pins a newer
-CLI, copy both again from that tag and update this table (`git hash-object <file>` gives the blob).
+`scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
+`declared.schema.json`. Never edit it by hand: once a core release tag carries the file, copy it
+again from that tag (the CLI version the control plane's workflow pins), update this table
+(`git hash-object <file>` gives the blob) and `CORE_TAG` in `scripts/core-check.ts`.

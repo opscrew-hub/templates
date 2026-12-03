@@ -51,7 +51,7 @@ describe("the game server example (Factorio)", () => {
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(from[0]).toBe(`FROM ${IMAGE}`);
-    expect(generation.plan.storage).toEqual({ files: { dir: "factorio" } });
+    expect(generation.declared.storage).toEqual({ files: { dir: "factorio" } });
     expect(generation.variables).toEqual({
       SAVE_NAME: "world",
       GENERATE_NEW_SAVE: "true",
@@ -60,7 +60,7 @@ describe("the game server example (Factorio)", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports G3 for the game's UDP port, and G7 (no web process)", () => {

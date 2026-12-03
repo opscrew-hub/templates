@@ -54,6 +54,9 @@ const DIRECTIVE = /^\s*#\s*(escape|syntax)\s*=\s*(.*?)\s*$/i;
 
 const UNPINNED = "so every image is pinned by its digest";
 
+/** The core's declared app among the starter files generation emits; a template never has it. */
+export const DECLARED_FILE = "opscrew/declared.yaml";
+
 const SECRET_ADVICE =
   "a template never holds a secret's value; declare it under `secrets` and let the vault fill its variable";
 
@@ -196,8 +199,17 @@ function checkTemplate(
   for (const [name, text] of texts) {
     if (!name.startsWith("files/")) continue;
     const file = name.slice("files/".length);
+    if (file === DECLARED_FILE) {
+      report(
+        `${base}/${name}`,
+        "is written by generation: it is the core's declared app, made from template.yaml; remove it",
+      );
+    }
     checkStarterFile(file, text, template, `${base}/${name}`, report);
     starter[file] = text;
+  }
+  if (template !== undefined && texts.has("files/Dockerfile")) {
+    checkWorkdir(template, texts.get("files/Dockerfile") ?? "", `${base}/files/Dockerfile`, report);
   }
 
   if (!files.has("sample-inputs.yaml")) {
@@ -312,6 +324,55 @@ function checkDockerfile(lines: readonly string[], path: string, report: Report)
       }
     }
   }
+}
+
+/**
+ * Checks that the root Dockerfile's last stage works in the template's `workdir` when the template
+ * keeps `storage`: the core reads the app's folder from that `WORKDIR` and keeps `storage.files.dir`
+ * relative to it, so the declared app's folder means what the template's does.
+ */
+function checkWorkdir(template: Template, text: string, path: string, report: Report): void {
+  if ((template.storage ?? []).length === 0) return;
+  const found = lastStageWorkdir(text.split(/\r?\n/));
+  if (found === template.workdir) return;
+  const fix = `add \`WORKDIR ${template.workdir}\`, the template's \`workdir\`, to the last stage`;
+  report(
+    path,
+    found === undefined
+      ? `its last stage sets no \`WORKDIR\` the core can read (an absolute path, or one relative to an earlier \`WORKDIR\` of that stage, without variables), and the core keeps \`storage\` relative to it: ${fix}`
+      : `its last stage's \`WORKDIR\` is \`${found}\`, but the template's \`workdir\` is \`${template.workdir}\`, and the core keeps \`storage\` relative to that \`WORKDIR\`: ${fix}, or correct \`workdir\``,
+  );
+}
+
+/**
+ * The working folder of a Dockerfile's last stage, as the core's detection reads it (core 066,
+ * `dockerfileWorkdir`): its last `WORKDIR`, a relative one resolved against the one before it in
+ * that stage. Undefined when the stage sets none, when a relative one has nothing before it, or
+ * when the value holds a variable or a space.
+ */
+function lastStageWorkdir(lines: readonly string[]): string | undefined {
+  const texts = instructions(lines).map(({ text }) => text);
+  const stage = texts.slice(texts.findLastIndex((text) => /^FROM\s/i.test(text)) + 1);
+  let parts: string[] | undefined;
+  for (const text of stage) {
+    const match = /^WORKDIR\s+(.+)$/i.exec(text);
+    if (match === null) continue;
+    const value = (match[1] ?? "").trim().replace(/^(["'])(.*)\1$/, "$2");
+    if (value.includes("$") || /\s/.test(value)) parts = undefined;
+    else if (value.startsWith("/")) parts = resolvePath([], value);
+    else parts = parts && resolvePath(parts, value);
+  }
+  return parts && `/${parts.join("/")}`;
+}
+
+/** `path`'s parts resolved against `base`'s, as POSIX resolves them: `.` and `..` folded in. */
+function resolvePath(base: readonly string[], path: string): string[] {
+  const parts = [...base];
+  for (const part of path.split("/")) {
+    if (part === ".." && parts.length > 0) parts.pop();
+    else if (part !== "" && part !== "." && part !== "..") parts.push(part);
+  }
+  return parts;
 }
 
 /**

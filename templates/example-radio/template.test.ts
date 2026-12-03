@@ -50,21 +50,21 @@ describe("the radio example (AzuraCast)", () => {
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(from[0]).toBe(`FROM ${IMAGE}`);
-    expect(generation.plan.app).toMatchObject({
+    expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/api/status",
       memoryMb: 4096,
-      build: { workdir: "/var" },
     });
-    expect(generation.plan.app.env).toContainEqual({
+    // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
+    expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var");
+    expect(generation.declared.app.env).toContainEqual({
       name: "MYSQL_PASSWORD",
       secret: true,
-      source: "generated",
     });
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports G3 for the stream, DJ and SFTP ports and G4 for its kept folders", () => {

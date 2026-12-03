@@ -2,12 +2,12 @@
 // same source. It does no I/O: it takes file contents and returns results.
 export {
   type Blocker,
+  type DeclaredApp,
+  type DeclaredVariable,
   type Generation,
   type GenerationResult,
   generate,
   type ImagePin,
-  type PlanEnvEntry,
-  type PlanFragment,
 } from "./generate";
 export { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
 export { findSecretShapes, type SecretFinding } from "./secrets";
@@ -25,6 +25,7 @@ export {
   type CatalogEntry,
   type CatalogProblem,
   type CatalogResult,
+  DECLARED_FILE,
   fieldName,
   validateCatalog,
 } from "./validate";

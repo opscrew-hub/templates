@@ -112,6 +112,7 @@ describe("the Flarum template", () => {
       "apache-workers.conf",
       "config.php",
       "opscrew-health.php",
+      "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
       app: {
@@ -128,23 +129,22 @@ describe("the Flarum template", () => {
   });
 
   it("serves port 80 with a health route that needs no install, keeping one data folder", () => {
-    expect(generation.plan.app).toMatchObject({
+    expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
       maxBodyMb: 8,
       memoryMb: 1024,
-      build: { builder: "own-dockerfile", probe: "none", workdir: "/var/www/flarum" },
+      build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.plan.app).not.toHaveProperty("releaseCommand");
-    expect(generation.plan.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.plan.processes.workers).toEqual([]);
-    expect(generation.plan.services).toEqual([
+    // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
+    expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/www/flarum");
+    expect(generation.declared.app).not.toHaveProperty("releaseCommand");
+    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
+    expect(generation.declared.processes.workers).toEqual([]);
+    expect(generation.declared.services).toEqual([
       {
         kind: "mariadb",
-        version: "11.8",
         memoryMb: 384,
-        reason: "Flarum needs mariadb.",
-        licence: "GPL-2.0",
       },
     ]);
   });
@@ -164,9 +164,7 @@ describe("the Flarum template", () => {
   });
 
   it("takes the forum's address from a setting the domain fills", () => {
-    expect(generation.plan.app.env).toEqual([
-      { name: "FLARUM_URL", secret: false, source: "user" },
-    ]);
+    expect(generation.declared.app.env).toEqual([{ name: "FLARUM_URL", secret: false }]);
     expect(generation.variables).toEqual({ FLARUM_URL: "https://forum.example.com" });
     const given = run((inputs) => {
       inputs.settings = { url: "https://community.example.org" };
@@ -223,7 +221,7 @@ describe("the Flarum template", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports exactly blocker G1: one kept folder, and Composer only as a build stage", () => {

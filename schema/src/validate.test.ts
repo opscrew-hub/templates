@@ -161,7 +161,72 @@ describe("validateCatalog", () => {
   });
 
   describe("starter files", () => {
-    const dockerfile = (text: string) => tree({ [`${T}/files/Dockerfile`]: text });
+    /** The fixture with `text` as its root Dockerfile, its last stage in the template's workdir. */
+    const dockerfile = (text: string) =>
+      tree({ [`${T}/files/Dockerfile`]: `${text}\nWORKDIR /srv/app\n` });
+
+    describe("the root Dockerfile's working folder, which the core reads `storage` relative to", () => {
+      const root = (text: string) => tree({ [`${T}/files/Dockerfile`]: text });
+
+      it.each([
+        ["the workdir", "FROM {{image:app}}\nWORKDIR /srv/app"],
+        [
+          "a relative WORKDIR resolved in the stage",
+          "FROM {{image:app}}\nWORKDIR /srv\nWORKDIR app",
+        ],
+        ["a trailing slash and a quoted path", 'FROM {{image:app}}\nWORKDIR "/srv/app/"'],
+        [
+          "the last stage's own WORKDIR, not an earlier stage's",
+          "FROM {{image:builder}} AS build\nWORKDIR /build\nFROM {{image:app}}\nWORKDIR /srv/app",
+        ],
+      ])("takes %s", (_, text) => {
+        expect(problems(root(text))).toEqual([]);
+      });
+
+      it.each([
+        ["no WORKDIR", "FROM {{image:app}}", /sets no `WORKDIR` the core can read/],
+        [
+          "a WORKDIR in an earlier stage only",
+          "FROM {{image:builder}} AS build\nWORKDIR /srv/app\nFROM {{image:app}}",
+          /sets no `WORKDIR`/,
+        ],
+        ["a variable", "FROM {{image:app}}\nENV D=/srv/app\nWORKDIR $D", /sets no `WORKDIR`/],
+        ["another folder", "FROM {{image:app}}\nWORKDIR /srv", /`WORKDIR` is `\/srv`/],
+      ])("refuses %s, naming the WORKDIR to add", (_, text, message) => {
+        expect(problems(root(text))).toEqual([
+          {
+            path: `${T}/files/Dockerfile`,
+            message: expect.stringMatching(message),
+          },
+        ]);
+        expect(problems(root(text))[0]?.message).toMatch(/add `WORKDIR \/srv\/app`/);
+      });
+
+      it("leaves a template without storage to its image's own working folder", () => {
+        const files = tree({
+          [`${T}/template.yaml`]: templateYaml((t) => {
+            delete t.storage;
+          }),
+          [`${T}/files/Dockerfile`]: "FROM {{image:app}}",
+        });
+        expect(problems(files)).toEqual([]);
+      });
+
+      it("takes a template without its own Dockerfile: generation's sets the workdir", () => {
+        expect(problems(tree({ [`${T}/files/Dockerfile`]: undefined }))).toEqual([]);
+      });
+    });
+
+    it("refuses a starter file at opscrew/declared.yaml, which generation writes", () => {
+      expect(
+        problems(tree({ [`${T}/files/opscrew/declared.yaml`]: "schemaVersion: 1\n" })),
+      ).toEqual([
+        {
+          path: `${T}/files/opscrew/declared.yaml`,
+          message: expect.stringMatching(/^is written by generation/),
+        },
+      ]);
+    });
 
     it.each([
       ["a tag", "FROM nginx:1.27"],
