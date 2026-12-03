@@ -67,14 +67,14 @@ describe("validateTree", () => {
     expect(result.generated).toEqual([]);
   });
 
-  it("reports a generated plan the core's schema refuses, on the template", async () => {
+  it("reports a generated declared app the core's schema refuses, on the template", async () => {
     const refuse = () => ({ ok: false as const, problems: ["app.port: expected number"] });
     const result = validateTree(await fixtureTree(), COMMIT, refuse);
     expect(result.problems).toEqual([
       {
         path: TEMPLATE,
         message:
-          "its generated plan doesn't fit the core's plan (v0.2.13): app.port: expected number",
+          "its generated opscrew/declared.yaml doesn't fit the core's declared.schema.json (main at 352955a7ba18): app.port: expected number",
       },
     ]);
     expect(result.generated).toEqual([]);

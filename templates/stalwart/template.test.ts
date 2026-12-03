@@ -44,7 +44,7 @@ describe("the Stalwart template", () => {
       "ENV CONFIG_PATH=/var/lib/stalwart/config.json",
       "WORKDIR /var/lib",
     ]);
-    expect(Object.keys(generation.files)).toEqual(["Dockerfile"]);
+    expect(Object.keys(generation.files)).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
     expect(generation.pins).toEqual({
       app: {
         repository: "docker.io/stalwartlabs/stalwart",
@@ -55,16 +55,16 @@ describe("the Stalwart template", () => {
   });
 
   it("serves the plain HTTP listener behind the edge and keeps the data folder", () => {
-    expect(generation.plan.app).toMatchObject({
+    expect(generation.declared.app).toMatchObject({
       port: 8080,
       healthPath: "/healthz/live",
       memoryMb: 2048,
-      build: { builder: "own-dockerfile", probe: "none", workdir: "/var/lib" },
+      build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.plan.storage).toEqual({ files: { dir: "stalwart" } });
-    expect(generation.plan.app.env).toEqual([
-      { name: "STALWART_HOSTNAME", secret: false, source: "user" },
-    ]);
+    // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
+    expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/lib");
+    expect(generation.declared.storage).toEqual({ files: { dir: "stalwart" } });
+    expect(generation.declared.app.env).toEqual([{ name: "STALWART_HOSTNAME", secret: false }]);
     expect(generation.variables).toEqual({ STALWART_HOSTNAME: "mail.example.com" });
   });
 
@@ -81,7 +81,7 @@ describe("the Stalwart template", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports exactly blockers G1 (no declared app) and G3 (the mail ports)", () => {

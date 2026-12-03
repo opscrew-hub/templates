@@ -52,21 +52,20 @@ describe("the bot example (Eggdrop)", () => {
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(from[0]).toBe(`FROM ${IMAGE}`);
-    expect(generation.plan.storage).toEqual({ files: { dir: "data" } });
+    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.variables).toEqual({ NICK: "examplebot", SERVER: "irc.example.net" });
-    expect(generation.plan.app.env).toContainEqual({
+    expect(generation.declared.app.env).toContainEqual({
       name: "EGGOWNER_PASS",
       secret: true,
-      source: "user",
     });
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.plan)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("reports exactly G1 and G7 (no web process)", () => {
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G7"]);
-    expect(generation.plan.app).not.toHaveProperty("port");
+    expect(generation.declared.app).not.toHaveProperty("port");
   });
 });

@@ -1,15 +1,22 @@
 /**
- * Generation: a template and a member's inputs into the starter files, the parts of the core's
- * `opscrew/plan.yaml` the template decides (with the core's own field names, OpsCrew 0.2.13), the
- * blockers the core can't express yet, and the requirements kept for a later preflight. Pure and
- * deterministic: the same template, files and inputs give the same bytes and the same SHA-256.
+ * Generation: a template and a member's inputs into the starter files, the core's declared app
+ * (`opscrew/declared.yaml`, schema v1, core feature 066: what the template decides, in the core's
+ * own field names), the blockers the core can't express yet, and the requirements kept for a later
+ * preflight. Pure and deterministic: the same template, files and inputs give the same bytes and
+ * the same SHA-256.
  */
+import { stringify } from "yaml";
 import { type GenerationInputs, inputsSchemaFor } from "./inputs";
 import { IMAGE_PLACEHOLDERS, relativeToWorkdir, type Template } from "./template";
-import { fieldName, instructions } from "./validate";
+import { DECLARED_FILE, fieldName, instructions } from "./validate";
 
-/** The `Dockerfile` a template without its own gets. */
-const DEFAULT_DOCKERFILE = "FROM {{image:app}}\n";
+/**
+ * The `Dockerfile` a template without its own gets: its app image in its `workdir`, which the core
+ * reads from the last stage's `WORKDIR` and keeps `storage` relative to.
+ */
+function defaultDockerfile(template: Template): string {
+  return `FROM {{image:app}}\nWORKDIR ${template.workdir}\n`;
+}
 
 /** An image placeholder as a Dockerfile's `--from=` or a mount's `from=` value, quoted or not. */
 const FROM_OPTION_IMAGE = /(?<![A-Za-z0-9_])from=["']?\{\{image:([a-z][a-z0-9-]*)\}\}/gi;
@@ -41,11 +48,13 @@ export type Blocker =
       images: string[];
     };
 
-/** One of `plan.app.env`: a variable's name and where its value comes from, never the value. */
-export interface PlanEnvEntry {
+/**
+ * One of the declared app's variables: its name and whether it is secret, never its value. Where a
+ * value comes from (the member, or generated in the member's browser) is never declared.
+ */
+export interface DeclaredVariable {
   name: string;
   secret: boolean;
-  source: "user" | "generated";
   /**
    * True when provision may leave it unset: a setting that isn't required and has no value, and an
    * SMTP login's variables (a relay without a login needs neither).
@@ -53,29 +62,30 @@ export interface PlanEnvEntry {
   optional?: true;
 }
 
-/** The parts of the core's `opscrew/plan.yaml` a template decides. */
-export interface PlanFragment {
+/**
+ * The core's declared app (`DeclaredAppSchema`, schema v1): what a template decides about the app,
+ * with none of the fields design sets (a build's `chosen`, `reason` and `workdir`, a variable's
+ * `source`, a service's `version`, `reason` and `licence`, the target, the cost, ...).
+ */
+export interface DeclaredApp {
+  schemaVersion: 1;
   app: {
     port?: number;
     healthPath?: string;
-    maxBodyMb?: number;
-    memoryMb: number;
-    env: PlanEnvEntry[];
-    build: {
-      builder: "own-dockerfile";
-      chosen: "user";
-      reason: string;
-      runtime: { language: "other" };
-      probe: "none";
-      /** The app image's working folder, which `storage.files.dir` is relative to. */
-      workdir: string;
-    };
     releaseCommand?: string;
+    memoryMb: number;
+    maxBodyMb?: number;
+    env: DeclaredVariable[];
+    /**
+     * The starter Dockerfile. The core reads the app's folder from its last stage's `WORKDIR`,
+     * which validation holds to the template's `workdir` when the template keeps `storage`.
+     */
+    build: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
   };
-  processes: {
-    workers: { name: string; command: string; source: "user"; memoryMb?: number }[];
-  };
-  services: { kind: string; version: string; memoryMb: number; reason: string; licence: string }[];
+  processes: { workers: { name: string; command: string; memoryMb?: number }[] };
+  /** Each backing service by kind; the core's service catalog picks its version. */
+  services: { kind: string; memoryMb: number }[];
+  /** The first `storage` folder, relative to the app's folder: the template's `workdir`. */
   storage?: { files: { dir: string } };
 }
 
@@ -83,12 +93,21 @@ export interface PlanFragment {
 export interface Generation {
   /** The catalog commit and the template it comes from. */
   source: { commit: string; template: string; version: string };
-  /** The starter files by path, images pinned, with LF line ends; always a `Dockerfile`. */
+  /**
+   * The starter files by path, images pinned, with LF line ends; always a `Dockerfile`, and
+   * `opscrew/declared.yaml`: {@link Generation.declared} as YAML.
+   */
   files: Record<string, string>;
-  /** The parts of the core's plan the template decides. */
-  plan: PlanFragment;
+  /** The core's declared app: what the template decides about the app. */
+  declared: DeclaredApp;
   /** The value of each non-secret variable that has one, by name: settings and SMTP. */
   variables: Record<string, string>;
+  /**
+   * The variables of the secrets OpsCrew generates (`source: generated`), sorted: the member's
+   * browser generates each and seals it into the vault. The declared app never says where a value
+   * comes from.
+   */
+  generatedSecrets: string[];
   /** What the core can't express yet, by code. */
   blockers: Blocker[];
   /** What the template needs, unchanged, for a later preflight. */
@@ -129,11 +148,17 @@ export function generate(
   const given = parsed.data;
 
   const { env, variables } = environment(template, given);
+  const app = declared(template, env);
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },
-    files: starterFiles(template, files),
-    plan: plan(template, env),
+    // In the declared app's key order, the core's; a long command stays on one line.
+    files: { ...starterFiles(template, files), [DECLARED_FILE]: stringify(app, { lineWidth: 0 }) },
+    declared: app,
     variables,
+    generatedSecrets: (template.secrets ?? [])
+      .filter((secret) => secret.source === "generated")
+      .map((secret) => secret.env)
+      .sort(),
     blockers: blockers(template, files),
     requirements: {
       ...(template.ports && { ports: template.ports }),
@@ -190,24 +215,21 @@ function starterFiles(
       return image === undefined ? placeholder : `${image.repository}@${image.digest}`;
     });
   const entries = Object.keys(files).map((path) => [path, pin(files[path] ?? "")]);
-  if (!Object.hasOwn(files, "Dockerfile")) entries.push(["Dockerfile", pin(DEFAULT_DOCKERFILE)]);
+  if (!Object.hasOwn(files, "Dockerfile")) {
+    entries.push(["Dockerfile", pin(defaultDockerfile(template))]);
+  }
   return Object.fromEntries(entries);
 }
 
-/** `plan.app.env` and the values of the non-secret variables. */
+/** The declared app's variables and the values of the non-secret ones. */
 function environment(
   template: Template,
   inputs: GenerationInputs,
-): { env: PlanEnvEntry[]; variables: Record<string, string> } {
-  const env: PlanEnvEntry[] = [];
+): { env: DeclaredVariable[]; variables: Record<string, string> } {
+  const env: DeclaredVariable[] = [];
   const variables: [string, string][] = [];
   const user = (name: string, value: string | undefined) => {
-    env.push({
-      name,
-      secret: false,
-      source: "user",
-      ...(value === undefined && { optional: true }),
-    });
+    env.push({ name, secret: false, ...(value === undefined && { optional: true }) });
     if (value !== undefined) variables.push([name, value]);
   };
 
@@ -222,7 +244,7 @@ function environment(
     user(setting.env, value === undefined ? undefined : String(value));
   }
   for (const secret of template.secrets ?? []) {
-    env.push({ name: secret.env, secret: true, source: secret.source });
+    env.push({ name: secret.env, secret: true });
   }
   const smtp = template.smtp;
   if (smtp !== undefined && inputs.smtp !== undefined) {
@@ -234,46 +256,36 @@ function environment(
     // the vault. They are listed whether or not the inputs have a login, so a record, which keeps
     // no login, regenerates to the same bytes.
     for (const name of [smtp.env.username, smtp.env.password]) {
-      if (name !== undefined) env.push({ name, secret: true, source: "user", optional: true });
+      if (name !== undefined) env.push({ name, secret: true, optional: true });
     }
   }
   return { env, variables: Object.fromEntries(variables) };
 }
 
-/** The parts of the core's plan the template decides. */
-function plan(template: Template, env: PlanEnvEntry[]): PlanFragment {
+/** The core's declared app for `template`, its keys in the order of the core's schema. */
+function declared(template: Template, env: DeclaredVariable[]): DeclaredApp {
   const [storage] = template.storage ?? [];
   const dir = storage && relativeToWorkdir(template.workdir, storage.path);
   return {
+    schemaVersion: 1,
     app: {
       ...(template.web && { port: template.web.port, healthPath: template.web.healthPath }),
-      ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
-      memoryMb: template.resources.memoryMb.recommended,
-      env,
-      build: {
-        builder: "own-dockerfile",
-        chosen: "user",
-        reason: `The ${template.name} template (${template.id} ${template.version}) runs its pinned image from this starter Dockerfile.`,
-        runtime: { language: "other" },
-        probe: "none",
-        workdir: template.workdir,
-      },
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
+      memoryMb: template.resources.memoryMb.recommended,
+      ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
+      env,
+      build: { builder: "own-dockerfile", runtime: { language: "other" }, probe: "none" },
     },
     processes: {
       workers: (template.workers ?? []).map((worker) => ({
         name: worker.name,
         command: worker.command,
-        source: "user",
         ...(worker.memoryMb !== undefined && { memoryMb: worker.memoryMb }),
       })),
     },
     services: (template.services ?? []).map((service) => ({
       kind: service.kind,
-      version: service.version,
       memoryMb: service.memoryMb,
-      reason: `${template.name} needs ${service.kind}.`,
-      licence: service.licence,
     })),
     ...(dir !== undefined && { storage: { files: { dir } } }),
   };
@@ -285,7 +297,7 @@ function blockers(template: Template, files: Readonly<Record<string, string>>): 
     {
       code: "G1",
       message:
-        "OpsCrew's guided setup can't take a declared app as design input yet: it designs a plan only by analysing a repository, so a generated plan can't be deployed until the core supports it.",
+        "OpsCrew's released guided setup can't take a declared app as design input yet: it designs a plan only by analysing a repository, so the generated `opscrew/declared.yaml` can't be deployed until a core release reads it.",
     },
   ];
   const ports = template.ports ?? [];
@@ -309,7 +321,7 @@ function blockers(template: Template, files: Readonly<Record<string, string>>): 
   // compose file, another Dockerfile, a comment, a `RUN` line) means a container of its own.
   const dockerfile = Object.hasOwn(files, "Dockerfile")
     ? (files.Dockerfile ?? "")
-    : DEFAULT_DOCKERFILE;
+    : defaultDockerfile(template);
   const used = new Set<string>();
   for (const { text } of instructions(dockerfile.split(/\r?\n/))) {
     const pattern = /^FROM\s/i.test(text) ? IMAGE_PLACEHOLDERS : FROM_OPTION_IMAGE;

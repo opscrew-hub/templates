@@ -32,7 +32,6 @@ storage:
     purpose: Uploads.
 services:
   - kind: mariadb
-    version: "11.4"
     memoryMb: 512
     licence: GPL-2.0-only
 workers:

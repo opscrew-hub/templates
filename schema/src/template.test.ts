@@ -141,11 +141,16 @@ describe("TemplateSchema", () => {
       expect(problems(t)).toEqual([]);
     });
 
-    it("refuses a service version with a tag suffix, as the core does", () => {
-      const t = fixtureTemplate();
-      t.services[0].version = "11.4-noble";
-      expect(problems(t)[0]).toMatch(/^services\.0\.version: /);
-    });
+    it.each(["11.4", "11.4-noble"])(
+      "refuses a service version (%s), in a plain sentence: the core chooses it",
+      (version) => {
+        const t = fixtureTemplate();
+        t.services[0].version = version;
+        expect(problems(t)).toEqual([
+          expect.stringMatching(/^services\.0\.version: .*the core's service catalog chooses/),
+        ]);
+      },
+    );
 
     it.each(["app", "release", "cron", "proxy", "caddy", "sysctl", "stamp"])(
       "refuses the worker name %s, which the core reserves",

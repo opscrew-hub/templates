@@ -49,8 +49,8 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Images:** `images.app` is required. It is the image the starter `Dockerfile` runs. Each image
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
-  `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services`, `workers`,
-  `resources` and an optional `releaseCommand`.
+  `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
+  memory, licence), `workers`, `resources` and an optional `releaseCommand`.
 - **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
   variable's name and whether the member gives it (`user`) or OpsCrew generates it (`generated`).
   A template never holds a secret's value.
@@ -65,13 +65,18 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 ### Starter files
 
 Files under `files/` are copied as text into the user's repository. Without a `files/Dockerfile`,
-generation writes one that is just `FROM {{image:app}}`.
+generation writes one that runs `FROM {{image:app}}` in the template's `workdir`. Generation also
+writes `opscrew/declared.yaml` from `template.yaml`: the declared app, in the shape of OpsCrew's
+`declared.schema.json`. A template never has its own copy of it.
 
 - A starter file names an image only as `{{image:<name>}}`, where `<name>` is a key under
   `images`. Generation replaces it with `<repository>@<digest>`.
 - That is the only `{{` a starter file may hold.
 - In a `Dockerfile`, every `FROM`, every `--from=` and every mount's `from=` names its image this
   way (or an earlier build stage). A plain `FROM nginx:latest` is refused.
+- A template that keeps `storage` ends its root `Dockerfile` in its `workdir`: the last stage sets
+  `WORKDIR <workdir>`. OpsCrew reads the app's folder from that `WORKDIR` and keeps `storage`
+  relative to it.
 
 ### sample-inputs.yaml
 
@@ -135,7 +140,7 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 
 | Code | What OpsCrew's plan can't do yet | When it appears |
 |---|---|---|
-| G1 | Take a declared app as the guided setup's input | Every template, until OpsCrew supports it |
+| G1 | Take a declared app as the guided setup's input | Every template, until an OpsCrew release reads it |
 | G3 | Publish a public port other than the web one, TCP or UDP | The template has `ports` |
 | G4 | Keep more than one persistent folder per app | The template has more than one `storage` folder |
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
@@ -166,10 +171,15 @@ CI runs on every pull request. It runs the four commands above and refuses the c
 - two templates share an id, or a folder isn't named after its template's id;
 - an action is neither a shared one nor an action of an extension block in that template;
 - an image isn't pinned by a `sha256` digest, or a starter file names an image another way;
+- a template keeps `storage`, but its root `Dockerfile`'s last stage doesn't set `WORKDIR` to its
+  `workdir`;
+- a starter file is `opscrew/declared.yaml`;
+- a service names a `version`: OpsCrew's service catalog chooses it;
 - a file is too large: a `template.yaml` over 64 KB, a file over 256 KB, or more than 50 files in
   one template;
 - any string looks like a secret (a private key, a token, an API key, a password assignment);
-- generation fails with the sample inputs, or the generated plan doesn't fit OpsCrew's plan schema.
+- generation fails with the sample inputs, or the generated `opscrew/declared.yaml` doesn't fit
+  OpsCrew's `declared.schema.json` (copied into `scripts/__fixtures__/core/`).
 
 CI uses no secrets. It runs the same way on a pull request from a fork.
 
