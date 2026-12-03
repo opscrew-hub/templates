@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { stringify } from "yaml";
+import { bytes, fixtureTemplate, fixtureTree } from "./__fixtures__/catalog";
 import { FAKE_SECRET_KINDS, type FakeSecretKind, fakeSecret } from "./__fixtures__/fake-secrets";
 import { findSecretShapes, maskSecretShapes } from "./secrets";
+import { validateCatalog } from "./validate";
 
 const SHAPE: Record<FakeSecretKind, RegExp> = {
   "private-key": /private key/,
@@ -135,6 +138,48 @@ describe("findSecretShapes", () => {
       ["a Dockerfile ARG without a default", line("ARG DB_PASS", "WORD")],
     ])("finds nothing in %s", (_, text) => {
       expect(findSecretShapes(text)).toEqual([]);
+    });
+  });
+});
+
+/**
+ * An Azure DevOps token's shape, built at runtime: `before` letters and digits, `AZDO`, then
+ * `after` more. The real shape is 76 before and 4 after.
+ */
+function azureToken(before = 76, after = 4, marker = ["AZ", "DO"].join("")): string {
+  const filler = (length: number) => `FAKE${"x7".repeat(length)}`.slice(0, length);
+  return `${filler(before)}${marker}${filler(after)}`;
+}
+
+describe("Azure DevOps tokens", () => {
+  it("finds one alone and inside other text, and masks it", () => {
+    const token = azureToken();
+    expect(token).toHaveLength(84);
+    expect(findSecretShapes(token)).toEqual([{ shape: "an Azure DevOps token", line: 1 }]);
+    expect(findSecretShapes(`token: "${token}" # here`)).toHaveLength(1);
+    expect(maskSecretShapes(`pat=${token};`)).toBe("pat=<secret>;");
+  });
+
+  it.each([
+    ["a character short", azureToken(75)],
+    ["a character long", azureToken(77)],
+    ["one more character after the marker", azureToken(76, 5)],
+    ["the marker in lower case", azureToken(76, 4, "azdo")],
+    ["another marker", azureToken(76, 4, "AZDX")],
+  ])("finds nothing in %s", (_, text) => {
+    expect(findSecretShapes(text)).toEqual([]);
+  });
+
+  it("refuses a template holding one, naming the field", async () => {
+    const template = fixtureTemplate();
+    template.settings[0].default = azureToken();
+    const files = await fixtureTree();
+    files.set("templates/sample-app/template.yaml", bytes(stringify(template)));
+    const result = validateCatalog(files);
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : result.problems).toContainEqual({
+      path: "templates/sample-app/template.yaml",
+      message: expect.stringMatching(/^settings\[0\]\.default looks like an Azure DevOps token/),
     });
   });
 });

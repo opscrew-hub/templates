@@ -32,6 +32,11 @@ const SHAPES: readonly { shape: string; pattern: RegExp }[] = [
   { shape: "a Google API key", pattern: /\bAIza[0-9A-Za-z_-]{35}/g },
   { shape: "a Stripe secret key", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}/g },
   { shape: "an npm token", pattern: /\bnpm_[A-Za-z0-9]{36}/g },
+  // 84 letters and digits with `AZDO` at offset 76, as the core's `azure-devops-token` rule finds it.
+  {
+    shape: "an Azure DevOps token",
+    pattern: /(?<![A-Za-z0-9])[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4}(?![A-Za-z0-9])/g,
+  },
   // A run of 20 letters and digits keeps out hyphenated words such as `sk-learn`.
   { shape: "an `sk-` API key", pattern: /\bsk-[A-Za-z0-9_-]*[A-Za-z0-9]{20}/g },
 ];
