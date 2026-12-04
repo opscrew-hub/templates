@@ -1,0 +1,96 @@
+# Counter-Strike 2's overlay: what LinuxGSM doesn't publish for its `cs2` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-cs2 from it.
+shortname: cs2
+summary: A dedicated server for Counter-Strike 2, Valve's team-based tactical shooter.
+homepage: https://www.counter-strike.net
+licence:
+  id: LicenseRef-Counter-Strike-2-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_cs2 lists Game `port` udp and Query `queryport` tcp; info_game.sh
+      (fn_info_game_cs2) sets the query port to the game port.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/cs2server/_default.cfg
+    says: >-
+      port="27015"; systemdir="${serverfiles}/game/csgo", servercfgdir="${systemdir}/cfg" and
+      servercfg="${selfname}.cfg", so the server's config is serverfiles/game/csgo/cfg/cs2server.cfg;
+      querymode 2 with querytype "protocol-valve" (Steam's A2S); "GSLT is required for running a
+      public server" (gslt=""); SteamCMD appid 730.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  readme:
+    url: https://github.com/GameServerManagers/docker-gameserver/blob/27c264790625db2d2b06b70151046d38172a95b9/README.md
+    says: >-
+      The image's own CS2 example publishes 27015 (TCP), 27015/udp, 27020/udp and 27005/udp.
+  valve:
+    url: https://developer.valvesoftware.com/wiki/Counter-Strike_2/Dedicated_Servers
+    says: >-
+      Valve's page recommends at least 2 GB of memory and 65 GB of storage (the download is about
+      60 GB), and names `-port 27015` as the game and query port. Read through a web search's
+      extract of the page on 2026-12-04: the page refuses automated reads.
+  steam-ports:
+    url: https://help.steampowered.com/en/faqs/view/2EA8-4D75-DA21-31EB
+    says: >-
+      Steam Support's ports page: TCP 27015 is the SRCDS RCON port, UDP 27015 gameplay traffic.
+      Read through a web search's extract on 2026-12-04: the page renders its text by script.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 730, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and Valve's own terms for the game.
+  sizes:
+    url: https://developer.valvesoftware.com/wiki/Counter-Strike_2/Dedicated_Servers
+    says: >-
+      Valve gives only the least memory (2 GB, see valve). The recommended 4 GB is the overlay's own
+      judgement: twice the least.
+  no-srv:
+    url: https://docs.linuxgsm.com/game-servers/counter-strike-2
+    says: >-
+      Not published: neither LinuxGSM's CS2 page nor the sources above name a DNS SRV lookup;
+      players join by address and port. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 27015
+    protocol: udp
+    purpose: Game traffic from players, and Steam's server queries.
+    source: [lgsm-ports, lgsm-config, valve, steam-ports, readme]
+memoryMb:
+  minimum: 2048
+  recommended: 4096
+  source: [valve, sizes]
+diskGb:
+  value: 65
+  source: [valve]
+saves:
+  path: serverfiles/game/csgo/cfg
+  source: [lgsm-config, lgsm-image]
+editableConfigs:
+  - path: serverfiles/game/csgo/cfg/cs2server.cfg
+    source: [lgsm-config, lgsm-image]
+rconSupported:
+  value: true
+  source: [steam-ports, lgsm-ports]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: true
+  source: [lgsm-config]
+notes:
+  - >-
+    CS2 keeps no world save: a match starts from its map. The overlay's saves folder is the server's
+    config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping.
+  - >-
+    RCON's TCP 27015 (steam-ports; LinuxGSM's "Query" tcp) stays private, though the image's
+    example publishes it (readme): GameSrv reaches RCON on the server itself. SourceTV's 27020/udp
+    and the client port 27005/udp aren't published either.
+  - >-
+    A public server needs a Game Server Login Token (lgsm-config), a secret the template doesn't
+    carry: it goes in LinuxGSM's instance config, config-lgsm/cs2server/cs2server.cfg.
+  - >-
+    The 65 GB disk is Valve's figure for the server alone (valve). LinuxGSM's backups of the server
+    need room of their own.

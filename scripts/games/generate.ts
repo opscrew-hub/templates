@@ -1,0 +1,489 @@
+/**
+ * `pnpm games:generate`: game templates from LinuxGSM's own data plus a curated overlay per game.
+ *
+ * Reads LinuxGSM's game list (`lgsm/data/serverlist.csv`) at the release tag
+ * `overlays/games/LINUXGSM.md` names, and the OCI index digest of each game's image
+ * (`ghcr.io/gameservermanagers/gameserver:<shortname>`) from the registry with an anonymous token.
+ * Writes `templates/game-<shortname>/` only for the games with an overlay in
+ * `overlays/games/<shortname>.yaml`, so it never guesses a port. Fetching is injected: the tests
+ * run on fixtures.
+ */
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Document, isMap, isScalar, parse, type Scalar } from "yaml";
+import { z } from "zod";
+import { fieldName } from "../../schema/src/index";
+import { type Overlay, OverlaySchema } from "./overlay";
+
+/** The subset of `fetch` the generator uses, so a test can stand in for it. */
+export type Fetch = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string> },
+) => Promise<Response>;
+
+/** The file naming LinuxGSM's release tag, and the overlays' folder. */
+export const LINUXGSM_FILE = "overlays/games/LINUXGSM.md";
+export const OVERLAY_DIR = "overlays/games";
+
+/** LinuxGSM's images: one rolling tag per game, named by its shortname. */
+export const IMAGE_REPOSITORY = "ghcr.io/gameservermanagers/gameserver";
+const REGISTRY = "https://ghcr.io";
+const REGISTRY_PATH = "gameservermanagers/gameserver";
+
+/** GameSrv's Day-2 actions, each a `gamesrv.<action>` and allowed by its standing bounds. */
+export const GAME_ACTIONS = [
+  "start",
+  "stop",
+  "restart",
+  "update",
+  "backup",
+  "command",
+  "config",
+] as const;
+
+/**
+ * The shared actions a LinuxGSM game takes. No `rollback`: a game's update changes its saves in
+ * place, so an older build may not read them.
+ */
+const SHARED_GAME_ACTIONS = ["deploy", "upgrade", "logs", "restore", "destroy"] as const;
+
+/**
+ * The stage of a generated template. The schema's stages are `available` (offered) and `example`
+ * (never offered); a generated game isn't offered until GameSrv can deploy it, so it is `example`
+ * until the schema has a stage for a real template not offered yet.
+ */
+const STAGE = "example";
+
+/** The columns of LinuxGSM's `serverlist.csv`. */
+const SERVERLIST_HEADER = "shortname,gameservername,gamename,os";
+
+/** One game in LinuxGSM's list. */
+export interface ServerListRow {
+  /** Its shortname, such as `vh`: the image's tag. */
+  shortname: string;
+  /** Its server script, such as `vhserver`. */
+  gameservername: string;
+  /** The game's name, such as `Valheim`. */
+  gamename: string;
+  /** The distribution LinuxGSM builds it on. */
+  os: string;
+}
+
+/** An image's index: its digest and the platforms its manifests are for. */
+export interface ImageIndex {
+  digest: string;
+  platforms: string[];
+}
+
+/** The release tag `LINUXGSM.md` names on its `Tag:` line. */
+export function readTag(text: string): string {
+  const tag = /^Tag: `(v\d+\.\d+\.\d+)`$/m.exec(text)?.[1];
+  if (tag === undefined) {
+    throw new Error(
+      `${LINUXGSM_FILE} names no LinuxGSM release tag: add a line such as "Tag: \`v26.6.0\`"`,
+    );
+  }
+  return tag;
+}
+
+/** Where LinuxGSM's game list is at `tag`. */
+export function serverListUrl(tag: string): string {
+  return `https://raw.githubusercontent.com/GameServerManagers/LinuxGSM/${tag}/lgsm/data/serverlist.csv`;
+}
+
+/** LinuxGSM's game list, by shortname. */
+export function parseServerList(text: string): Map<string, ServerListRow> {
+  const [header, ...rows] = text.split(/\r?\n/);
+  if (header?.trim() !== SERVERLIST_HEADER) {
+    throw new Error(
+      `LinuxGSM's serverlist.csv has the columns \`${header ?? ""}\`, not \`${SERVERLIST_HEADER}\`: check the tag in ${LINUXGSM_FILE}`,
+    );
+  }
+  const games = new Map<string, ServerListRow>();
+  for (const [i, row] of rows.entries()) {
+    if (row.trim() === "") continue;
+    const [shortname, gameservername, gamename, os, ...rest] = row.split(",");
+    if (os === undefined || rest.length > 0 || !shortname || !gameservername || !gamename) {
+      throw new Error(`LinuxGSM's serverlist.csv line ${i + 2} doesn't hold four fields: ${row}`);
+    }
+    games.set(shortname, { shortname, gameservername, gamename, os });
+  }
+  return games;
+}
+
+/** The media types of an image index: OCI's, and Docker's manifest list. */
+const INDEX_TYPES = [
+  "application/vnd.oci.image.index.v1+json",
+  "application/vnd.docker.distribution.manifest.list.v2+json",
+];
+
+const TokenSchema = z.object({ token: z.string().min(1) });
+const IndexSchema = z.object({
+  manifests: z.array(
+    z.object({
+      platform: z
+        .object({ os: z.string(), architecture: z.string(), variant: z.string().optional() })
+        .optional(),
+    }),
+  ),
+});
+
+/** An anonymous pull token for LinuxGSM's images. */
+export async function registryToken(fetch: Fetch): Promise<string> {
+  const response = await fetch(`${REGISTRY}/token?scope=repository:${REGISTRY_PATH}:pull`);
+  if (!response.ok) {
+    throw new Error(
+      `The registry refused an anonymous token (HTTP ${response.status}); try again later`,
+    );
+  }
+  return TokenSchema.parse(await response.json()).token;
+}
+
+/**
+ * The index digest of the image tagged `tag`, and its platforms (attestations left out). Reads the
+ * index itself, so its bytes are checked against the digest the registry names.
+ */
+export async function readImageIndex(
+  fetch: Fetch,
+  token: string,
+  tag: string,
+): Promise<ImageIndex> {
+  const url = `${REGISTRY}/v2/${REGISTRY_PATH}/manifests/${tag}`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}`, Accept: INDEX_TYPES.join(", ") },
+  });
+  if (!response.ok) {
+    throw new Error(
+      `${url} answered HTTP ${response.status}: check that LinuxGSM builds \`${tag}\``,
+    );
+  }
+  const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
+  if (!INDEX_TYPES.includes(type)) {
+    throw new Error(
+      `${url} is \`${type}\`, not an image index: a template pins an index's digest only`,
+    );
+  }
+  const body = new Uint8Array(await response.arrayBuffer());
+  const digest = response.headers.get("docker-content-digest") ?? "";
+  const actual = `sha256:${createHash("sha256").update(body).digest("hex")}`;
+  if (digest !== actual) {
+    throw new Error(
+      `${url}'s bytes are ${actual}, which doesn't match the digest the registry names (${digest || "none"})`,
+    );
+  }
+  const index = IndexSchema.parse(JSON.parse(new TextDecoder().decode(body)));
+  const platforms = new Set<string>();
+  for (const { platform } of index.manifests) {
+    if (platform === undefined || platform.os === "unknown") continue;
+    const variant = platform.variant ? `/${platform.variant}` : "";
+    platforms.add(`${platform.os}/${platform.architecture}${variant}`);
+  }
+  return { digest, platforms: [...platforms].sort() };
+}
+
+/** `text` broken into lines of at most `width` characters, at spaces. */
+function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter((w) => w !== "")) {
+    if (line !== "" && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else line = line === "" ? word : `${line} ${word}`;
+  }
+  if (line !== "") lines.push(line);
+  return lines;
+}
+
+/** A YAML comment's text (each line led by a space), wrapped to fit `indent` within 100 columns. */
+function comment(text: string, indent = 0): string {
+  return wrap(text, 97 - indent)
+    .map((line) => ` ${line}`)
+    .join("\n");
+}
+
+/** `[a], [b]`: the labels a fact cites. */
+const cite = (labels: readonly string[]) => labels.map((label) => `[${label}]`).join(", ");
+
+/** One game's generated files, by path under `templates/game-<shortname>/`. */
+export function renderGame(input: {
+  tag: string;
+  row: ServerListRow;
+  overlay: Overlay;
+  overlayPath: string;
+  image: ImageIndex;
+}): Record<string, string> {
+  const { tag, row, overlay, overlayPath, image } = input;
+  const { shortname } = row;
+  const arm64 = image.platforms.includes("linux/arm64");
+  const generated = `Generated by \`pnpm games:generate\` from ${overlayPath} and LinuxGSM ${tag}'s game list; don't edit it by hand: change the overlay and run the generator again.`;
+
+  const sources: [string, string, string][] = [
+    [
+      "serverlist",
+      `https://github.com/GameServerManagers/LinuxGSM/blob/${tag}/lgsm/data/serverlist.csv`,
+      `The row \`${[row.shortname, row.gameservername, row.gamename, row.os].join(",")}\`: the game's name, its server script and the image's tag.`,
+    ],
+    [
+      "registry",
+      `${REGISTRY}/v2/${REGISTRY_PATH}/manifests/${shortname}`,
+      `The Docker-Content-Digest of the OCI image index, its bytes checked against it. Its manifests: ${image.platforms.join(", ") || "none named"}.`,
+    ],
+    [
+      "image",
+      "https://github.com/GameServerManagers/docker-gameserver/blob/27c264790625db2d2b06b70151046d38172a95b9/README.md",
+      "README: `/data` is the `linuxgsm` user's home and holds every game server file; `UPDATE_CHECK=0` turns off LinuxGSM's scheduled update checks and `UPDATE_ON_START=false` skips the update at each start. LICENSE.md: MIT.",
+    ],
+    [
+      "base",
+      "https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint.sh",
+      "The image's entrypoint is `./entrypoint.sh` in its working folder `/app`; the script changes to `/app` itself and sets the `linuxgsm` user's home to `/data`.",
+    ],
+    ...Object.entries(overlay.sources).map(
+      ([label, source]) => [label, source.url, source.says] as [string, string, string],
+    ),
+  ];
+  const header = [
+    comment(generated),
+    "",
+    comment(`Sources, read on ${overlay.read} (the overlay's) and at generation (the registry's):`),
+    ...sources.map(([label, url, says]) =>
+      [` [${label}] ${url}`, ...wrap(says, 93).map((line) => `   ${line}`)].join("\n"),
+    ),
+    ...(overlay.notes ?? []).flatMap((note) => ["", comment(`Note: ${note}`)]),
+  ].join("\n");
+
+  const template = {
+    id: `game-${shortname}`,
+    name: row.gamename,
+    summary: overlay.summary,
+    category: "game",
+    stage: STAGE,
+    upstream: {
+      homepage: overlay.homepage,
+      source: "https://github.com/GameServerManagers/docker-gameserver",
+      licence: `${overlay.licence.id} AND MIT`,
+    },
+    version: tag,
+    images: {
+      app: { repository: IMAGE_REPOSITORY, tag: shortname, digest: image.digest },
+    },
+    workdir: "/",
+    ports: overlay.ports.map(({ port, protocol, purpose }) => ({ port, protocol, purpose })),
+    storage: [
+      {
+        path: "/data",
+        purpose: `LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in \`${overlay.saves.path}\`.`,
+      },
+    ],
+    resources: {
+      memoryMb: { minimum: overlay.memoryMb.minimum, recommended: overlay.memoryMb.recommended },
+      diskGb: overlay.diskGb.value,
+    },
+    settings: [
+      {
+        key: "update-check",
+        label: "LinuxGSM's scheduled update checks (off: GameSrv updates the game)",
+        env: "UPDATE_CHECK",
+        type: "enum",
+        values: ["0"],
+        default: "0",
+        required: true,
+      },
+      {
+        key: "update-on-start",
+        label: "Update the game at each start (off: GameSrv updates the game)",
+        env: "UPDATE_ON_START",
+        type: "enum",
+        values: ["false"],
+        default: "false",
+        required: true,
+      },
+    ],
+    targets: ["server", "portainer"],
+    actions: [...SHARED_GAME_ACTIONS, ...GAME_ACTIONS.map((action) => `gamesrv.${action}`)],
+    extensions: {
+      gamesrv: {
+        gameId: shortname,
+        engine: "linuxgsm",
+        linuxgsmCode: row.gameservername,
+        rconSupported: overlay.rconSupported.value,
+        srvSupported: overlay.srvSupported.value,
+        a2sQueryProtection: overlay.a2sQueryProtection.value,
+        editableConfigs: overlay.editableConfigs.map((config) => config.path),
+        allowedActions: [...GAME_ACTIONS],
+      },
+    },
+  };
+
+  const doc = new Document(template);
+  doc.commentBefore = header;
+  /** Puts `text` above the key at `path`. */
+  const note = (path: (string | number)[], text: string) => {
+    const parent = path.length === 1 ? doc.contents : doc.getIn(path.slice(0, -1), true);
+    const key = path.at(-1);
+    if (typeof key === "number") {
+      const node = doc.getIn(path, true) as Scalar | undefined;
+      if (node) node.commentBefore = comment(text, 2 * path.length);
+      return;
+    }
+    if (!isMap(parent)) return;
+    const pair = parent.items.find((item) => isScalar(item.key) && item.key.value === key);
+    if (pair && isScalar(pair.key)) pair.key.commentBefore = comment(text, 2 * (path.length - 1));
+  };
+  note(["name"], "[serverlist]: the game's name.");
+  note(
+    ["upstream", "licence"],
+    `[image]: the image's scripts are MIT; ${cite(overlay.licence.source)}: the game itself is under its own terms.`,
+  );
+  note(
+    ["version"],
+    "LinuxGSM's release the game list was read at. The image is a weekly build pinned by its digest; LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the game's version: `gamesrv.update` moves it.",
+  );
+  note(
+    ["images", "app"],
+    `[serverlist]: the tag is the shortname; [registry]: the digest.${arm64 ? "" : " The index has no linux/arm64 image, so the template doesn't run on arm64 servers."}`,
+  );
+  note(
+    ["workdir"],
+    "[image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to `/app` itself.",
+  );
+  note(["ports"], "No `web`: a game server serves no HTTP, so generation reports G7 with G3.");
+  for (const [i, port] of overlay.ports.entries()) note(["ports", i], `${cite(port.source)}.`);
+  note(["storage"], `[image]: \`/data\`; ${cite(overlay.saves.source)}: the saves' folder.`);
+  note(["resources", "memoryMb"], `${cite(overlay.memoryMb.source)}.`);
+  note(["resources", "diskGb"], `${cite(overlay.diskGb.source)}.`);
+  note(
+    ["settings"],
+    "[image]: LinuxGSM's own updates stay off, and each setting takes only that value: a game update is GameSrv's bounded `gamesrv.update`, with a backup first.",
+  );
+  note(
+    ["actions"],
+    "No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its standing bounds.",
+  );
+  note(["extensions", "gamesrv", "linuxgsmCode"], "[serverlist]: the server script.");
+  for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
+    note(["extensions", "gamesrv", flag], `${cite(overlay[flag].source)}.`);
+  }
+  note(
+    ["extensions", "gamesrv", "editableConfigs"],
+    `Relative to \`/data\`: ${overlay.editableConfigs.map((c) => `\`${c.path}\` ${cite(c.source)}`).join("; ")}.`,
+  );
+
+  const dockerfile = [
+    `#${comment(generated).split("\n").join("\n#")}`,
+    "#",
+    `# LinuxGSM's ${row.gamename} image, pinned by its index digest. Its entrypoint is`,
+    "# `./entrypoint.sh` in `/app`; OpsCrew keeps `/data` relative to the working folder `/`, so the",
+    "# entrypoint is named by its full path (the script changes to `/app` itself).",
+    "FROM {{image:app}}",
+    'ENTRYPOINT ["/bin/bash", "/app/entrypoint.sh"]',
+    "WORKDIR /",
+    "",
+  ].join("\n");
+
+  return {
+    "template.yaml": doc.toString({ lineWidth: 100 }),
+    "sample-inputs.yaml": `#${comment(generated).split("\n").join("\n#")}\nsettings: {}\n`,
+    "files/Dockerfile": dockerfile,
+  };
+}
+
+/**
+ * The generated files, by path from the catalog's root, for each overlay in `overlays` (its path
+ * to its YAML). Fetches nothing when there is no overlay.
+ */
+export async function generateGames(input: {
+  tag: string;
+  overlays: ReadonlyMap<string, string>;
+  fetch: Fetch;
+}): Promise<Map<string, string>> {
+  const { tag, fetch } = input;
+  const overlays: { path: string; overlay: Overlay }[] = [];
+  const problems: string[] = [];
+  for (const [path, text] of [...input.overlays].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const result = OverlaySchema.safeParse(parse(text));
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        problems.push(`${path}: ${fieldName(issue.path)}: ${issue.message}`);
+      }
+      continue;
+    }
+    const expected = `${OVERLAY_DIR}/${result.data.shortname}.yaml`;
+    if (path !== expected) {
+      problems.push(
+        `${path}: its shortname is \`${result.data.shortname}\`, so the file must be ${expected}`,
+      );
+      continue;
+    }
+    overlays.push({ path, overlay: result.data });
+  }
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  const files = new Map<string, string>();
+  if (overlays.length === 0) return files;
+
+  const response = await fetch(serverListUrl(tag));
+  if (!response.ok) {
+    throw new Error(
+      `LinuxGSM's game list at ${tag} answered HTTP ${response.status}: check the tag in ${LINUXGSM_FILE}`,
+    );
+  }
+  const games = parseServerList(await response.text());
+  for (const { overlay } of overlays) {
+    if (!games.has(overlay.shortname)) {
+      problems.push(
+        `\`${overlay.shortname}\` isn't in LinuxGSM ${tag}'s game list: check the overlay's shortname`,
+      );
+    }
+  }
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+
+  const token = await registryToken(fetch);
+  for (const { path, overlay } of overlays) {
+    const row = games.get(overlay.shortname) as ServerListRow;
+    const image = await readImageIndex(fetch, token, overlay.shortname);
+    const rendered = renderGame({ tag, row, overlay, overlayPath: path, image });
+    for (const [file, text] of Object.entries(rendered)) {
+      files.set(`templates/game-${overlay.shortname}/${file}`, text);
+    }
+  }
+  return files;
+}
+
+/** The catalog's root: two folders above this script. */
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+
+/** Generates the game templates under `root`; returns the exit code. */
+export async function main(
+  options: { root?: string; fetch?: Fetch; print?: (line: string) => void } = {},
+): Promise<number> {
+  const root = options.root ?? ROOT;
+  const print = options.print ?? ((line: string) => console.log(line));
+  try {
+    const tag = readTag(await readFile(join(root, LINUXGSM_FILE), "utf8"));
+    const overlays = new Map<string, string>();
+    for (const name of (await readdir(join(root, OVERLAY_DIR))).sort()) {
+      if (!name.endsWith(".yaml")) continue;
+      overlays.set(`${OVERLAY_DIR}/${name}`, await readFile(join(root, OVERLAY_DIR, name), "utf8"));
+    }
+    const files = await generateGames({ tag, overlays, fetch: options.fetch ?? fetch });
+    for (const [path, text] of files) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+    const ids = new Set([...files.keys()].map((path) => path.split("/")[1]));
+    print(
+      `LinuxGSM ${tag}: wrote ${ids.size} game template${ids.size === 1 ? "" : "s"} (${[...ids].join(", ")}).`,
+    );
+    return 0;
+  } catch (error) {
+    print(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main();
+}
