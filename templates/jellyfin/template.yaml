@@ -1,0 +1,92 @@
+# Jellyfin, the free and open-source media server, on its official multi-arch image.
+# Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://github.com/jellyfin/jellyfin/releases/tag/v12.4 (2026-10-26, latest)
+# [licence]   https://github.com/jellyfin/jellyfin/blob/v12.4/LICENSE (GPL-2.0-only)
+# [image]     https://github.com/jellyfin/jellyfin-packaging/blob/master/docker/Dockerfile
+#             (`debian:trixie-slim`, `EXPOSE 8096`, `ENTRYPOINT ["/jellyfin/jellyfin"]`,
+#             `JELLYFIN_DATA_DIR`, `JELLYFIN_CONFIG_DIR`, `JELLYFIN_LOG_DIR`, `JELLYFIN_CACHE_DIR`,
+#             `XDG_CACHE_HOME`, `HEALTHCHECK` calling `curl ... http://localhost:8096/health`)
+# [registry]  https://registry-1.docker.io/v2/jellyfin/jellyfin/manifests/12.4 (the
+#             Docker-Content-Digest of the multi-arch manifest list; manifests: linux/amd64,
+#             linux/arm64; OCI config confirms `/jellyfin/jellyfin` and `8096/tcp`)
+# [health]    https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server/Startup.cs
+#             (`AddHealthChecks().AddCheck<DbContextFactoryHealthCheck<JellyfinDbContext>>` and
+#             `endpoints.MapHealthChecks("/health")`)
+# [setup]     https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/StartupController.cs
+#             and Jellyfin.Api/Auth/FirstTimeSetupPolicy/FirstTimeSetupHandler.cs (`GET /Startup/FirstUser`,
+#             `POST /Startup/User`, `POST /Startup/Complete` persist `IsStartupWizardCompleted=true`
+#             in `system.xml` and close the first-time setup policy)
+# [config]    https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Extensions/ConfigurationExtensions.cs
+#             (`AddressOverrideKey = "PublishedServerUrl"`, read via `JELLYFIN_PublishedServerUrl`)
+id: jellyfin
+name: Jellyfin
+summary: Free and open-source media server for streaming movies, shows, music and photos.
+category: media
+stage: available
+upstream:
+  homepage: https://jellyfin.org
+  source: https://github.com/jellyfin/jellyfin
+  # [licence]: GNU General Public License v2.0 only.
+  licence: GPL-2.0-only
+version: "12.4"
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
+    repository: docker.io/jellyfin/jellyfin
+    tag: "12.4"
+    digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+# [image]: OpsCrew keeps folders relative to `WORKDIR`, never `WORKDIR` itself. The starter
+# Dockerfile redirects `JELLYFIN_DATA_DIR`, `JELLYFIN_CONFIG_DIR`, `JELLYFIN_LOG_DIR` and
+# `JELLYFIN_CACHE_DIR` under `/srv/jellyfin/data` so config, database, cache and media stay inside
+# one kept folder (`data` relative to `WORKDIR /srv/jellyfin`) while `/jellyfin` stays root-owned.
+workdir: /srv/jellyfin
+web:
+  # [image]: Jellyfin serves its web client and API on HTTP port 8096 behind OpsCrew's TLS edge.
+  port: 8096
+  # [health]: `GET /health` runs `DbContextFactoryHealthCheck<JellyfinDbContext>` and returns 200
+  # "Healthy" when the server and SQLite database are ready.
+  healthPath: /health
+  # Metadata, cover art and subtitle uploads benefit from a 100 MB edge body limit.
+  maxBodyMb: 100
+# [image]: keeps `config/` (SQLite database, XML settings, logs), `cache/` and `media/` together.
+storage:
+  - path: /srv/jellyfin/data
+    purpose: Jellyfin configuration, SQLite database, metadata, transcode cache, logs and media library.
+resources:
+  memoryMb:
+    # Template's own judgement: .NET media server with ffmpeg transcoding benefits from >= 1 GB RAM.
+    minimum: 512
+    recommended: 1024
+  # Template's own judgement: 20 GB holds metadata, transcode cache and starter media.
+  diskGb: 20
+settings:
+  # [config]: public HTTPS URL advertised to Jellyfin clients.
+  - key: published-url
+    label: Published server URL
+    env: JELLYFIN_PublishedServerUrl
+    type: string
+    fill: url
+    required: true
+  # [setup]: initial administrator username created once during the release command.
+  - key: admin-user
+    label: Admin username
+    env: JELLYFIN_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+secrets:
+  # [setup]: initial administrator password sealed in the member's vault and applied once by the
+  # release command so no public first-run setup wizard stays open.
+  - key: admin-password
+    label: Admin password
+    env: JELLYFIN_ADMIN_PASSWORD
+    source: generated
+targets: [server, portainer]
+# [setup]: completes Jellyfin's first-run wizard once against localhost during deploy without ever
+# printing or passing the admin password in process arguments.
+releaseCommand: /usr/local/bin/opscrew-release.sh
+# No `rollback`: Jellyfin runs forward-only EF Core SQLite migrations on startup; restore a snapshot
+# (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]
