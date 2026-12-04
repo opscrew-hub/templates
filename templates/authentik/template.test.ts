@@ -55,7 +55,7 @@ describe("the authentik template", () => {
       "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
       "USER 1000",
       "WORKDIR /",
-      'ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]',
+      'ENTRYPOINT ["dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]',
       'CMD ["server"]',
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([

@@ -8,5 +8,5 @@ USER 1000
 
 # OpsCrew keeps `/data` relative to `WORKDIR /`, never `WORKDIR` itself.
 WORKDIR /
-ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]
+ENTRYPOINT ["dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]
 CMD ["server"]
