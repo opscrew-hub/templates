@@ -1,0 +1,8 @@
+domain: files.example.com
+settings:
+  admin-user: admin
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: nextcloud@example.com

@@ -1,0 +1,124 @@
+# Nextcloud, the self-hosted file sync and collaboration platform, on its official Apache image
+# with PostgreSQL.
+# Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://github.com/nextcloud/server/releases/tag/v35.0.3 (2026-11-12, latest)
+# [licence]   https://github.com/nextcloud/server/blob/v35.0.3/README.md and COPYING
+#             (`AGPL-3.0-or-later`)
+# [image]     https://github.com/nextcloud/docker/blob/master/35/apache/Dockerfile
+#             (`VOLUME /var/www/html`, `ENTRYPOINT ["/entrypoint.sh"]`,
+#             `CMD ["apache2-foreground"]`, Apache listens on port 80)
+# [registry]  https://registry-1.docker.io/v2/library/nextcloud/manifests/35.0.3-apache (the
+#             Docker-Content-Digest of the OCI image index; manifests include linux/amd64 and
+#             linux/arm64/v8)
+# [install]   https://github.com/nextcloud/docker/blob/master/35/apache/entrypoint.sh
+#             (automated first-boot install when `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD`,
+#             `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
+#             `NEXTCLOUD_TRUSTED_DOMAINS` are set; leaves no open setup wizard)
+# [status]    https://github.com/nextcloud/server/blob/v35.0.3/status.php
+#             (public `GET /status.php` returning 200 JSON when healthy and 500 on error)
+# [proxy]     https://github.com/nextcloud/docker/blob/master/35/apache/config/reverse-proxy.config.php
+#             (`OVERWRITEHOST`, `OVERWRITEPROTOCOL`, `OVERWRITECLIURL`, `TRUSTED_PROXIES`)
+# [redis]     https://github.com/nextcloud/docker/blob/master/35/apache/config/redis.config.php
+#             (`REDIS_HOST`, `REDIS_HOST_PORT`, `REDIS_HOST_PASSWORD` for distributed cache and
+#             transactional file locking)
+# [smtp]      https://github.com/nextcloud/docker/blob/master/35/apache/config/smtp.config.php and
+#             https://github.com/nextcloud/server/blob/v35.0.3/lib/private/Mail/Mailer.php
+#             (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`=`ssl` for implicit TLS else empty,
+#             `MAIL_FROM_ADDRESS`, `MAIL_DOMAIN`, `SMTP_NAME`, `SMTP_PASSWORD`)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL and Valkey)
+id: nextcloud
+name: Nextcloud
+summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL.
+category: files
+stage: available
+upstream:
+  homepage: https://nextcloud.com
+  source: https://github.com/nextcloud/server
+  # [licence]: GNU Affero General Public License v3.0 or later.
+  licence: AGPL-3.0-or-later
+version: 35.0.3
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch Nextcloud Apache image (amd64 + arm64).
+    repository: docker.io/library/nextcloud
+    tag: 35.0.3-apache
+    digest: sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+# [image]: the image keeps installation files, config and user data in `/var/www/html`. OpsCrew
+# keeps folders relative to `WORKDIR`, never `WORKDIR` itself, so the starter Dockerfile sets
+# `WORKDIR /var/www`, keeps `/var/www/html`, and `opscrew-entrypoint.sh` runs `cd /var/www/html`.
+workdir: /var/www
+web:
+  # [image]: Apache serves HTTP on port 80 behind OpsCrew's TLS edge.
+  port: 80
+  # [status]: `GET /status.php` returns 200 JSON once Nextcloud is ready and 500 on failure.
+  healthPath: /status.php
+  # Large file uploads benefit from a 512 MB edge body limit (chunked uploads handle larger files).
+  maxBodyMb: 512
+# [image]: holds Nextcloud's web root, `config/config.php`, installed apps and user data.
+storage:
+  - path: /var/www/html
+    purpose: Nextcloud files, configuration, installed apps and user data.
+services:
+  # [install], [core]: PostgreSQL backend bridged from OpsCrew's DB_* / DATABASE_URL. Valkey/Redis
+  # cache can be added alongside it once the template schema supports cache service `options.mode`.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # Nextcloud recommends at least 512 MB per PHP-FPM/Apache instance; 1 GB recommended for
+    # smooth previews, sync and background jobs.
+    minimum: 512
+    recommended: 1024
+  # 20 GB minimum starting disk for synced files and previews.
+  diskGb: 20
+settings:
+  # [install], [proxy]: public host name added to `trusted_domains` and `overwritehost`.
+  - key: domain
+    label: Nextcloud domain
+    env: NEXTCLOUD_TRUSTED_DOMAINS
+    type: hostname
+    fill: domain
+    required: true
+  # [proxy]: full public https:// URL written to `overwrite.cli.url`.
+  - key: url
+    label: Nextcloud URL
+    env: OVERWRITECLIURL
+    type: string
+    fill: url
+    required: true
+  # [install]: initial administrator username provisioned automatically on first boot.
+  - key: admin-user
+    label: Admin username
+    env: NEXTCLOUD_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+secrets:
+  # [install]: initial administrator password sealed in the vault and applied on first boot so no
+  # public setup wizard is left open.
+  - key: admin-password
+    label: Admin password
+    env: NEXTCLOUD_ADMIN_PASSWORD
+    source: generated
+# [smtp]: optional outbound email; `opscrew-entrypoint.sh` splits `SMTP_FROM` into
+# `MAIL_FROM_ADDRESS` and `MAIL_DOMAIN` and maps `SMTP_TLS` into Nextcloud's `SMTP_SECURE`.
+smtp:
+  need: optional
+  env:
+    host: SMTP_HOST
+    port: SMTP_PORT
+    tls: SMTP_TLS
+    from: SMTP_FROM
+    username: SMTP_NAME
+    password: SMTP_PASSWORD
+  tlsValues:
+    starttls: starttls
+    implicit: implicit
+    none: none
+targets: [server, portainer]
+# No `rollback`: Nextcloud upgrades run forward-only database and app migrations; restore a snapshot
+# (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]
