@@ -51,6 +51,15 @@ export const ModFolderSchema = z
       "must be a folder relative to `/data`, such as `serverfiles/mods`: up to 8 parts of letters, digits and `._-` joined by single `/`, none starting with a dot",
   });
 
+/**
+ * Whether `path` is in one of LinuxGSM's own folders, `lgsm` (its scripts, data and default
+ * configs) or `config-lgsm` (its instance configs), at any depth. LinuxGSM sources its `.cfg`
+ * files there as Bash, so this covers every `.cfg` in a LinuxGSM config folder too.
+ */
+export function isLinuxGsmConfig(path: string): boolean {
+  return path.split("/").some((part) => part === "lgsm" || part === "config-lgsm");
+}
+
 /** A yes-or-no fact about the game, with its sources. */
 const FlagSchema = z.strictObject({ value: z.boolean(), source: CitesSchema });
 
@@ -110,8 +119,20 @@ export const OverlaySchema = z
     diskGb: z.strictObject({ value: z.number().positive(), source: CitesSchema }),
     /** The folder the game keeps its saves in, relative to `/data`. */
     saves: z.strictObject({ path: DataPathSchema, source: CitesSchema }),
-    /** The config files the dashboard may propose edits to, relative to `/data`. */
-    editableConfigs: z.array(z.strictObject({ path: DataPathSchema, source: CitesSchema })).min(1),
+    /**
+     * The config files the dashboard may propose edits to, relative to `/data`. GameSrv's editor
+     * shows and writes a whole file, so a file that holds a password isn't one, nor is LinuxGSM's
+     * own config ({@link isLinuxGsmConfig}). None when no file is left; a note then says why.
+     */
+    editableConfigs: z.array(
+      z.strictObject({
+        path: DataPathSchema.refine((path) => !isLinuxGsmConfig(path), {
+          message:
+            "is LinuxGSM's own config, which LinuxGSM sources as Bash: a free edit there runs code, so it is never an editable config (GameSrv renders LinuxGSM's settings from a checked schema)",
+        }),
+        source: CitesSchema,
+      }),
+    ),
     /**
      * The folders under `/data` the game's mod loader reads mods from, from the loader's or the
      * game's own documentation; none when the server takes no mods or no source names the folder

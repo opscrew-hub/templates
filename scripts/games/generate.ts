@@ -370,7 +370,9 @@ export function renderGame(input: {
   }
   note(
     ["extensions", "gamesrv", "editableConfigs"],
-    `Relative to \`/data\`: ${overlay.editableConfigs.map((c) => `\`${c.path}\` ${cite(c.source)}`).join("; ")}.`,
+    overlay.editableConfigs.length > 0
+      ? `Relative to \`/data\`: ${overlay.editableConfigs.map((c) => `\`${c.path}\` ${cite(c.source)}`).join("; ")}.`
+      : "None: the overlay names no config file the dashboard may edit; its notes say why.",
   );
   note(
     ["extensions", "gamesrv", "modFolders"],
