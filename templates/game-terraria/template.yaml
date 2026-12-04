@@ -59,6 +59,11 @@
 # UDP 7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game
 # uses it.
 
+# Note: No mod folders: LinuxGSM's terraria installs Re-Logic's own server (appid 105600,
+# lgsm-config), which has no mod loader, and LinuxGSM's mods list at v26.6.0
+# (lgsm/modules/mods_list.sh) offers no loader for it. Terraria's mods run on tModLoader, a
+# separate server this image doesn't install.
+
 id: game-terraria
 # [serverlist]: the game's name.
 name: Terraria
@@ -156,6 +161,8 @@ extensions:
     # Relative to `/data`: `serverfiles/terrariaserver.txt` [lgsm-config], [lgsm-image].
     editableConfigs:
       - serverfiles/terrariaserver.txt
+    # None: the overlay names no folder the server reads mods from; its notes say why.
+    modFolders: []
     allowedActions:
       - start
       - stop

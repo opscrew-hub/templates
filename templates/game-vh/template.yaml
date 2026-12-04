@@ -34,6 +34,18 @@
 #   The base image sets LGSM_CONFIG=/data/config-lgsm and LGSM_SERVERFILES=/data/serverfiles; its
 #   entrypoint.sh moves the linuxgsm user's home to /data (usermod -d /data, HOME=/data), so "~"
 #   and "$HOME" are /data.
+# [lgsm-mods] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/mods_list.sh
+#   LinuxGSM's mods list: mod_info_bepinexvh ("BepInEx Valheim", the Thunderstore pack
+#   denikson-BepInExPack_Valheim.zip, its BepInExPack_Valheim subfolder) installs into
+#   "${systemdir}", the server's own folder, for Valheim only.
+# [bepinex-pack] https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/
+#   The loader's Valheim pack: "Move the contents of `BepInExPack_Valheim` folder into" the
+#   game's folder; a Linux dedicated server then starts through the pack's
+#   start_server_bepinex.sh, and BepInEx loads "custom code (hereafter plugins)" at launch.
+# [bepinex] https://github.com/BepInEx/BepInEx/blob/v5-lts/BepInEx/Paths.cs
+#   BepInEx's own paths: BepInExRootPath = Path.Combine(GameRootPath, "BepInEx"); PluginPath =
+#   Path.Combine(BepInExRootPath, "plugins"), "The path to the plugin folder which resides in the
+#   BepInEx folder." So plugins load from BepInEx/plugins under the game's folder.
 # [steam] https://store.steampowered.com/subscriber_agreement/
 #   LinuxGSM installs the server through SteamCMD (appid 896660, lgsm-config), so it comes under
 #   Steam's Subscriber Agreement and Iron Gate's own terms for the game.
@@ -51,6 +63,10 @@
 
 # Note: LinuxGSM's start parameters turn Crossplay on (-crossplay, lgsm-config): players then join
 # through a relay, and the ports still tell servers on one address apart (guide).
+
+# Note: The vanilla server loads no mods. Its mod folder, serverfiles/BepInEx/plugins, is read only
+# once BepInEx is in the server's folder (LinuxGSM's bepinexvh mod, lgsm-mods) and the server
+# starts through the pack's start_server_bepinex.sh (bepinex-pack).
 
 id: game-vh
 # [serverlist]: the game's name.
@@ -158,6 +174,10 @@ extensions:
       - .config/unity3d/IronGate/Valheim/adminlist.txt
       - .config/unity3d/IronGate/Valheim/bannedlist.txt
       - .config/unity3d/IronGate/Valheim/permittedlist.txt
+    # Where the mod loader reads mods, relative to `/data`: `serverfiles/BepInEx/plugins`
+    # [lgsm-mods], [bepinex-pack], [bepinex], [lgsm-image].
+    modFolders:
+      - serverfiles/BepInEx/plugins
     allowedActions:
       - start
       - stop

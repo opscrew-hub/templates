@@ -77,6 +77,7 @@ saves:
 editableConfigs:
   - path: serverfiles/terrariaserver.txt
     source: [lgsm-config, lgsm-image]
+modFolders: []
 rconSupported:
   value: false
   source: [wiki]
@@ -96,3 +97,8 @@ notes:
     Only TCP 7777 is published, the port LinuxGSM and the wiki name; the wiki's advice to open UDP
     7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game uses
     it.
+  - >-
+    No mod folders: LinuxGSM's terraria installs Re-Logic's own server (appid 105600, lgsm-config),
+    which has no mod loader, and LinuxGSM's mods list at v26.6.0 (lgsm/modules/mods_list.sh) offers
+    no loader for it. Terraria's mods run on tModLoader, a separate server this image doesn't
+    install.

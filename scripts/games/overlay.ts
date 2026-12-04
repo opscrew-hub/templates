@@ -1,7 +1,7 @@
 /**
  * A game's curated overlay, `overlays/games/<shortname>.yaml`: what LinuxGSM doesn't publish for a
  * game (ports with their protocols and purposes, memory and disk, the saves folder, the editable
- * configs and GameSrv's flags), each fact citing the sources it comes from. `pnpm games:generate`
+ * configs, the mod folders and GameSrv's flags), each fact citing the sources it comes from. `pnpm games:generate`
  * writes a game's template only when its overlay exists, so it never guesses a port.
  */
 import { z } from "zod";
@@ -36,6 +36,20 @@ export const DataPathSchema = z
         "must be a path relative to `/data`, such as `serverfiles/server.cfg`: no leading or trailing `/`, no `.` or `..`",
     },
   );
+
+/**
+ * A folder under `/data` that the game's mod loader reads mods from, such as
+ * `serverfiles/BepInEx/plugins`. GameSrv's own rule for a `modFolders` entry: a relative path of up
+ * to 8 parts of at most 64 letters, digits or `._-` each, none starting with a dot (so no `.`, `..`
+ * or hidden folder), joined by single `/`; at most 200 characters.
+ */
+export const ModFolderSchema = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}){0,7}$/, {
+    message:
+      "must be a folder relative to `/data`, such as `serverfiles/mods`: up to 8 parts of letters, digits and `._-` joined by single `/`, none starting with a dot",
+  });
 
 /** A yes-or-no fact about the game, with its sources. */
 const FlagSchema = z.strictObject({ value: z.boolean(), source: CitesSchema });
@@ -98,6 +112,15 @@ export const OverlaySchema = z
     saves: z.strictObject({ path: DataPathSchema, source: CitesSchema }),
     /** The config files the dashboard may propose edits to, relative to `/data`. */
     editableConfigs: z.array(z.strictObject({ path: DataPathSchema, source: CitesSchema })).min(1),
+    /**
+     * The folders under `/data` the game's mod loader reads mods from, from the loader's or the
+     * game's own documentation; none when the server takes no mods or no source names the folder
+     * (a note then says why). GameSrv installs a mod only into one of them.
+     */
+    modFolders: z
+      .array(z.strictObject({ path: ModFolderSchema, source: CitesSchema }))
+      .max(16)
+      .default([]),
     /** Whether the server takes remote console commands over RCON. */
     rconSupported: FlagSchema,
     /** Whether the game's client finds the server through a DNS SRV record. */
@@ -133,6 +156,7 @@ export const OverlaySchema = z
     for (const [i, config] of overlay.editableConfigs.entries()) {
       cites(["editableConfigs", i], config.source);
     }
+    for (const [i, folder] of overlay.modFolders.entries()) cites(["modFolders", i], folder.source);
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }
@@ -149,6 +173,11 @@ export const OverlaySchema = z
     for (const [i, { path }] of overlay.editableConfigs.entries()) {
       if (configs.has(path)) issue(["editableConfigs", i, "path"], `lists \`${path}\` twice`);
       configs.add(path);
+    }
+    const folders = new Set<string>();
+    for (const [i, { path }] of overlay.modFolders.entries()) {
+      if (folders.has(path)) issue(["modFolders", i, "path"], `lists \`${path}\` twice`);
+      folders.add(path);
     }
   });
 export type Overlay = z.infer<typeof OverlaySchema>;
