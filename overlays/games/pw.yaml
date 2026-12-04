@@ -1,0 +1,112 @@
+# Palworld's overlay: what LinuxGSM doesn't publish for its `pw` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-pw from it.
+shortname: pw
+summary: A dedicated server for Palworld, the creature-collecting survival game, where friends explore and build together.
+homepage: https://www.pocketpair.jp/palworld
+licence:
+  id: LicenseRef-Palworld-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  requirements:
+    url: https://docs.palworldgame.com/getting-started/requirements
+    says: >-
+      Pocketpair's server requirements: CPU "4 Core +", memory "16GB" and "Recommended for larger
+      than 32GB", and "8GB is also bootable, but increases the possibility of server crashes due to
+      out of memory"; storage "Recommended for faster SSD", with no size; ports "UDP Port 8211
+      (Default, Changeable)".
+  arguments:
+    url: https://docs.palworldgame.com/settings-and-operation/arguments
+    says: >-
+      Pocketpair's server arguments: -port "Change the port number used to listen to the server";
+      -publiclobby "Setup server as a community server". The page lists no query port argument.
+  configuration:
+    url: https://docs.palworldgame.com/settings-and-operation/configuration
+    says: >-
+      Pocketpair's configuration parameters: the settings are in
+      "steamapps/common/PalServer/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini", and "editing
+      DefaultPalWorldSettings.ini will not affect the changes". RCONEnabled "Enable RCON." and
+      RCONPort "Port number used for RCON."; RESTAPIEnabled and RESTAPIPort, the REST API's; no
+      defaults are listed.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_pw lists Game `port` udp, Steam `steamport` udp and Unknown `unknownport`
+      tcp; info_game.sh (fn_info_game_pw) sets the query port to the game port and unknownport to
+      1985.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/pwserver/_default.cfg
+    says: >-
+      port="8211", steamport="27015"; startparameters="-publiclobby ... -port='${port}'
+      -queryport='${steamport}'"; systemdir="${serverfiles}/Pal" and
+      servercfgdir="${serverfiles}/Pal/Saved/Config/LinuxServer" with
+      servercfg="PalWorldSettings.ini"; querymode 1 (session only) with querytype "palworld", not
+      Steam's A2S; SteamCMD appid 2394010, with no Steam login.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 2394010, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and Pocketpair's own terms for the game.
+  sizes:
+    url: https://docs.palworldgame.com/getting-started/requirements
+    says: >-
+      Pocketpair gives 16 GB memory, 32 GB or more recommended, and no disk size (see
+      requirements). The 20 GB disk is the overlay's own judgement: room for the server's files,
+      the world and LinuxGSM's backups.
+  no-srv:
+    url: https://docs.palworldgame.com/settings-and-operation/arguments
+    says: >-
+      Not published: Pocketpair's server pages name no DNS SRV lookup; players join by address and
+      port, or through the community server list. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 8211
+    protocol: udp
+    purpose: Game traffic from players.
+    source: [requirements, arguments, lgsm-ports, lgsm-config]
+memoryMb:
+  minimum: 16384
+  recommended: 32768
+  source: [requirements]
+diskGb:
+  value: 20
+  source: [sizes]
+saves:
+  path: serverfiles/Pal/Saved
+  source: [configuration, lgsm-config, lgsm-image]
+editableConfigs:
+  - path: serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
+    source: [configuration, lgsm-config, lgsm-image]
+modFolders: []
+rconSupported:
+  value: true
+  source: [configuration]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: false
+  source: [lgsm-config]
+notes:
+  - >-
+    The saves folder is Pal/Saved, the folder the server's settings live in (configuration); its
+    worlds are kept beside them. Pocketpair's pages read here don't name the save folder itself,
+    so the overlay keeps all of Pal/Saved.
+  - >-
+    Only UDP 8211 is published, the one port Pocketpair names (requirements). LinuxGSM also passes
+    -queryport 27015 and lists it as a Steam port (lgsm-config, lgsm-ports), and an unnamed TCP
+    1985; Pocketpair's pages list neither, so both stay closed until a source says players need
+    them.
+  - >-
+    RCON (RCONEnabled, RCONPort) and the REST API (RESTAPIEnabled, RESTAPIPort) are set in
+    PalWorldSettings.ini (configuration) and stay private: GameSrv reaches RCON on the server
+    itself.
+  - >-
+    The 16 GB least memory is Pocketpair's figure (requirements); 8 GB boots but risks crashes.
+  - >-
+    No mod folders: Pocketpair's guide to mods on a server
+    (https://docs.palworldgame.com/settings-and-operation/mod) says "At this time, server-side mods
+    work only on the dedicated server with Windows edition", and LinuxGSM's mods list at v26.6.0 (lgsm/modules/mods_list.sh) offers no loader for
+    Palworld.
