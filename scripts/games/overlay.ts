@@ -1,0 +1,154 @@
+/**
+ * A game's curated overlay, `overlays/games/<shortname>.yaml`: what LinuxGSM doesn't publish for a
+ * game (ports with their protocols and purposes, memory and disk, the saves folder, the editable
+ * configs and GameSrv's flags), each fact citing the sources it comes from. `pnpm games:generate`
+ * writes a game's template only when its overlay exists, so it never guesses a port.
+ */
+import { z } from "zod";
+
+/** A source's label, such as `guide`: what a fact cites it by. */
+const LABEL = /^[a-z][a-z0-9-]*$/;
+
+/** Labels the generator gives its own sources; an overlay's sources take other names. */
+export const GENERATOR_LABELS: readonly string[] = ["serverlist", "registry", "image"];
+
+/** The labels of the sources a fact comes from: at least one. */
+const CitesSchema = z
+  .array(z.string().regex(LABEL, { message: "must be a source's label" }))
+  .min(1);
+
+/** A page on the web, over HTTPS. */
+const HttpsUrlSchema = z.url({ protocol: /^https$/, message: "must be an https:// address" });
+
+/**
+ * A path relative to `/data`, LinuxGSM's home in the container, such as `serverfiles/game.cfg`:
+ * parts of letters, digits, `.`, `_` or `-` joined by single `/`, never `.` or `..`.
+ */
+export const DataPathSchema = z
+  .string()
+  .refine(
+    (path) =>
+      path
+        .split("/")
+        .every((part) => /^[A-Za-z0-9._-]+$/.test(part) && part !== "." && part !== ".."),
+    {
+      message:
+        "must be a path relative to `/data`, such as `serverfiles/server.cfg`: no leading or trailing `/`, no `.` or `..`",
+    },
+  );
+
+/** A yes-or-no fact about the game, with its sources. */
+const FlagSchema = z.strictObject({ value: z.boolean(), source: CitesSchema });
+
+/** One game's overlay. */
+export const OverlaySchema = z
+  .strictObject({
+    /** LinuxGSM's shortname, such as `vh`: the file's name and the `shortname` in its game list. */
+    shortname: z.string().regex(/^[a-z][a-z0-9]{0,30}$/, {
+      message: "must be LinuxGSM's shortname, such as `vh`: lower-case letters and digits",
+    }),
+    /** One sentence on what the server is. */
+    summary: z.string().min(1),
+    /** The game's home page. */
+    homepage: HttpsUrlSchema,
+    /** The game's own terms, as an SPDX `LicenseRef-`; the image's scripts are MIT. */
+    licence: z.strictObject({
+      id: z.string().regex(/^LicenseRef-[A-Za-z0-9.-]+$/, {
+        message:
+          "must be a `LicenseRef-` id naming the game's terms, such as `LicenseRef-Game-EULA`",
+      }),
+      source: CitesSchema,
+    }),
+    /** The date the sources were read. */
+    read: z.iso.date(),
+    /**
+     * Every page a fact comes from, by label: its address and what it says. A fact no official page
+     * publishes cites the page that was checked, whose `says` says so and why the figure was chosen.
+     */
+    sources: z.record(
+      z.string().regex(LABEL, { message: "must be a label such as `guide`" }),
+      z.strictObject({ url: HttpsUrlSchema, says: z.string().min(1) }),
+    ),
+    /** The public ports players and server lists reach. */
+    ports: z
+      .array(
+        z.strictObject({
+          port: z.int().min(1).max(65535),
+          protocol: z.enum(["tcp", "udp"]),
+          /** What it is for, such as `Game traffic from players.` */
+          purpose: z.string().min(1),
+          source: CitesSchema,
+        }),
+      )
+      .min(1),
+    /** Memory in MB. */
+    memoryMb: z
+      .strictObject({
+        minimum: z.int().positive(),
+        recommended: z.int().positive(),
+        source: CitesSchema,
+      })
+      .refine((memory) => memory.minimum <= memory.recommended, {
+        path: ["minimum"],
+        message: "is above `recommended`",
+      }),
+    /** Disk space in GB: the game's files, its saves and LinuxGSM's backups. */
+    diskGb: z.strictObject({ value: z.number().positive(), source: CitesSchema }),
+    /** The folder the game keeps its saves in, relative to `/data`. */
+    saves: z.strictObject({ path: DataPathSchema, source: CitesSchema }),
+    /** The config files the dashboard may propose edits to, relative to `/data`. */
+    editableConfigs: z.array(z.strictObject({ path: DataPathSchema, source: CitesSchema })).min(1),
+    /** Whether the server takes remote console commands over RCON. */
+    rconSupported: FlagSchema,
+    /** Whether the game's client finds the server through a DNS SRV record. */
+    srvSupported: FlagSchema,
+    /** Whether the server answers Steam's A2S queries, which GameSrv rate-limits. */
+    a2sQueryProtection: FlagSchema,
+    /** What else a reader of the template must know, such as a login the install needs. */
+    notes: z.array(z.string().min(1)).optional(),
+  })
+  .superRefine((overlay, ctx) => {
+    const issue = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: "custom", path, message });
+    const labels = Object.keys(overlay.sources);
+    for (const label of labels) {
+      if (GENERATOR_LABELS.includes(label)) {
+        issue(["sources", label], `is a label the generator uses itself; choose another`);
+      }
+    }
+    const used = new Set<string>();
+    const cites = (path: (string | number)[], source: readonly string[]) => {
+      for (const [i, label] of source.entries()) {
+        used.add(label);
+        if (!labels.includes(label)) {
+          issue([...path, "source", i], `cites \`${label}\`, which \`sources\` doesn't list`);
+        }
+      }
+    };
+    cites(["licence"], overlay.licence.source);
+    for (const [i, port] of overlay.ports.entries()) cites(["ports", i], port.source);
+    cites(["memoryMb"], overlay.memoryMb.source);
+    cites(["diskGb"], overlay.diskGb.source);
+    cites(["saves"], overlay.saves.source);
+    for (const [i, config] of overlay.editableConfigs.entries()) {
+      cites(["editableConfigs", i], config.source);
+    }
+    for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
+      cites([flag], overlay[flag].source);
+    }
+    for (const label of labels) {
+      if (!used.has(label)) issue(["sources", label], "is cited by no fact; remove it");
+    }
+    const ports = new Set<string>();
+    for (const [i, { port, protocol }] of overlay.ports.entries()) {
+      const key = `${port}/${protocol}`;
+      if (ports.has(key)) issue(["ports", i], `lists ${key} twice`);
+      ports.add(key);
+    }
+    const configs = new Set<string>();
+    for (const [i, { path }] of overlay.editableConfigs.entries()) {
+      if (configs.has(path)) issue(["editableConfigs", i, "path"], `lists \`${path}\` twice`);
+      configs.add(path);
+    }
+  });
+export type Overlay = z.infer<typeof OverlaySchema>;

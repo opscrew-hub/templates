@@ -1,0 +1,98 @@
+# Terraria's overlay: what LinuxGSM doesn't publish for its `terraria` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-terraria from it.
+shortname: terraria
+summary: A dedicated server for Terraria, the 2D sandbox adventure game, where friends dig and build together.
+homepage: https://terraria.org
+licence:
+  id: LicenseRef-Terraria-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  wiki:
+    url: https://terraria.wiki.gg/wiki/Server
+    says: >-
+      The official Terraria Wiki: "The server runs on TCP port 7777 by default"; for a cloud host it
+      says to keep "port 7777 on TCP and UDP" open. "500 MB free RAM for a small world (RAM depends
+      on world size and number of players)". Linux worlds live in "~/.local/share/Terraria/Worlds/".
+      serverconfig.txt holds the server's parameters, loaded with -config. It names no RCON and no
+      disk figure.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_terraria lists Game `port` tcp and Query `queryport` tcp; info_game.sh
+      (fn_info_game_terraria) reads the port from the server's config and sets the query port to it.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/terrariaserver/_default.cfg
+    says: >-
+      startparameters="-config ${servercfgfullpath}"; servercfgdir="${systemdir}" with
+      systemdir="${serverfiles}" and servercfg="${selfname}.txt", so the server's config is
+      serverfiles/terrariaserver.txt; querymode 5 (tcp); SteamCMD appid 105600 with a Steam login
+      (steamuser, steampass).
+  lgsm-servercfg:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/terraria/serverconfig.txt
+    says: >-
+      LinuxGSM's default server config: port=7777, and
+      world=~/.local/share/Terraria/Worlds/world1.wld, the folder worldpath defaults to.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: >-
+      The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
+      user's home to /data (usermod -d /data, HOME=/data), so "~" is /data.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 105600, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and Re-Logic's own terms for the game.
+  sizes:
+    url: https://terraria.wiki.gg/wiki/Server
+    says: >-
+      The wiki gives 500 MB free memory for a small world and no disk figure. The overlay's own
+      judgement, chosen high for large worlds and more players: 1 GB least and 2 GB recommended
+      memory, and 5 GB disk for the server's files, the worlds and LinuxGSM's backups.
+  no-query:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/terrariaserver/_default.cfg
+    says: >-
+      querymode 5 (tcp) and no querytype: LinuxGSM checks the server with a TCP connection to its
+      game port, not Steam's A2S query. False.
+  no-srv:
+    url: https://terraria.wiki.gg/wiki/Server
+    says: >-
+      Not published: the wiki names no DNS SRV lookup; players join by address and port. False, so
+      GameSrv publishes no SRV record.
+ports:
+  - port: 7777
+    protocol: tcp
+    purpose: Game traffic from players.
+    source: [wiki, lgsm-ports, lgsm-servercfg]
+memoryMb:
+  minimum: 1024
+  recommended: 2048
+  source: [wiki, sizes]
+diskGb:
+  value: 5
+  source: [sizes]
+saves:
+  path: .local/share/Terraria/Worlds
+  source: [wiki, lgsm-servercfg, lgsm-image]
+editableConfigs:
+  - path: serverfiles/terrariaserver.txt
+    source: [lgsm-config, lgsm-image]
+rconSupported:
+  value: false
+  source: [wiki]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: false
+  source: [no-query]
+notes:
+  - >-
+    LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser and steampass,
+    lgsm-config), so the install needs a Steam account that owns the game. The template carries no
+    such login: it goes in LinuxGSM's instance config, config-lgsm/terrariaserver/terrariaserver.cfg,
+    which is left out of the editable configs because it holds that password.
+  - >-
+    Only TCP 7777 is published, the port LinuxGSM and the wiki name; the wiki's advice to open UDP
+    7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game uses
+    it.

@@ -1,0 +1,355 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { parse, stringify } from "yaml";
+import { generate, validateCatalog } from "../../schema/src/index";
+import { coreCheck } from "../core-check";
+import {
+  type Fetch,
+  GAME_ACTIONS,
+  generateGames,
+  IMAGE_REPOSITORY,
+  parseServerList,
+  readImageIndex,
+  readTag,
+  registryToken,
+} from "./generate";
+import { OverlaySchema } from "./overlay";
+
+const TAG = "v26.6.0";
+const SERVERLIST = [
+  "shortname,gameservername,gamename,os",
+  "tg,tgserver,Test Game,ubuntu-26.04",
+  "og,ogserver,Other Game,ubuntu-26.04",
+  "",
+].join("\n");
+const INDEX = JSON.stringify({
+  schemaVersion: 2,
+  mediaType: "application/vnd.oci.image.index.v1+json",
+  manifests: [
+    {
+      mediaType: "application/vnd.oci.image.manifest.v1+json",
+      digest: `sha256:${"1".repeat(64)}`,
+      platform: { os: "linux", architecture: "amd64" },
+    },
+    {
+      mediaType: "application/vnd.oci.image.manifest.v1+json",
+      digest: `sha256:${"2".repeat(64)}`,
+      platform: { os: "unknown", architecture: "unknown" },
+    },
+  ],
+});
+const INDEX_DIGEST = `sha256:${createHash("sha256").update(INDEX).digest("hex")}`;
+const TOKEN = "anonymous-pull";
+
+/** A test game's overlay, as its YAML would hold it. */
+function overlay(changes: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    shortname: "tg",
+    summary: "A dedicated server for Test Game.",
+    homepage: "https://game.example.com",
+    licence: { id: "LicenseRef-Test-Game-EULA", source: ["terms"] },
+    read: "2026-12-04",
+    sources: {
+      guide: { url: "https://game.example.com/server", says: "Port 7777 over UDP." },
+      terms: { url: "https://game.example.com/terms", says: "The game's terms." },
+      sizes: {
+        url: "https://game.example.com/server",
+        says: "Publishes no memory or disk figure; the overlay's own judgement.",
+      },
+    },
+    ports: [
+      { port: 7777, protocol: "udp", purpose: "Game traffic from players.", source: ["guide"] },
+    ],
+    memoryMb: { minimum: 1024, recommended: 2048, source: ["sizes"] },
+    diskGb: { value: 5, source: ["sizes"] },
+    saves: { path: "serverfiles/saves", source: ["guide"] },
+    editableConfigs: [{ path: "serverfiles/server.cfg", source: ["guide"] }],
+    rconSupported: { value: false, source: ["guide"] },
+    srvSupported: { value: false, source: ["guide"] },
+    a2sQueryProtection: { value: true, source: ["guide"] },
+    ...changes,
+  };
+}
+
+interface Call {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+}
+
+/** A fetch that answers LinuxGSM's list, the registry's token and the index, and records calls. */
+function fakeFetch(
+  options: { contentType?: string; digest?: string; body?: string } = {},
+): Fetch & { calls: Call[] } {
+  const calls: Call[] = [];
+  const fetch = async (
+    url: string,
+    init?: { method?: string; headers?: Record<string, string> },
+  ) => {
+    calls.push({ url, method: init?.method ?? "GET", headers: init?.headers ?? {} });
+    if (
+      url ===
+      `https://raw.githubusercontent.com/GameServerManagers/LinuxGSM/${TAG}/lgsm/data/serverlist.csv`
+    ) {
+      return new Response(SERVERLIST);
+    }
+    if (url === "https://ghcr.io/token?scope=repository:gameservermanagers/gameserver:pull") {
+      return Response.json({ token: TOKEN });
+    }
+    if (url.startsWith("https://ghcr.io/v2/gameservermanagers/gameserver/manifests/")) {
+      return new Response(options.body ?? INDEX, {
+        headers: {
+          "content-type": options.contentType ?? "application/vnd.oci.image.index.v1+json",
+          "docker-content-digest": options.digest ?? INDEX_DIGEST,
+        },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  return Object.assign(fetch, { calls });
+}
+
+/** The generated catalog, run through the catalog's own checks. */
+function checked(files: ReadonlyMap<string, string>) {
+  const tree = new Map<string, Uint8Array>([
+    ["catalog.yaml", new TextEncoder().encode("schemaVersion: 1\n")],
+  ]);
+  for (const [path, text] of files) tree.set(path, new TextEncoder().encode(text));
+  const result = validateCatalog(tree);
+  if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
+  return result.templates;
+}
+
+describe("readTag", () => {
+  it("reads the release tag LINUXGSM.md names", () => {
+    expect(readTag("# LinuxGSM\n\nTag: `v26.6.0`\n")).toBe("v26.6.0");
+  });
+
+  it("refuses a file without a tag", () => {
+    expect(() => readTag("# LinuxGSM\n")).toThrow(/names no LinuxGSM release tag/);
+  });
+});
+
+describe("parseServerList", () => {
+  it("reads each row by shortname", () => {
+    expect(parseServerList(SERVERLIST).get("tg")).toEqual({
+      shortname: "tg",
+      gameservername: "tgserver",
+      gamename: "Test Game",
+      os: "ubuntu-26.04",
+    });
+  });
+
+  it("refuses a list with other columns", () => {
+    expect(() => parseServerList("shortname,name\ntg,Test\n")).toThrow(/columns/);
+  });
+
+  it("refuses a row without four fields", () => {
+    expect(() => parseServerList("shortname,gameservername,gamename,os\ntg,tgserver\n")).toThrow(
+      /line 2/,
+    );
+  });
+});
+
+describe("readImageIndex", () => {
+  it("reads the index digest and its platforms with an anonymous token", async () => {
+    const fetch = fakeFetch();
+    const token = await registryToken(fetch);
+    expect(await readImageIndex(fetch, token, "tg")).toEqual({
+      digest: INDEX_DIGEST,
+      platforms: ["linux/amd64"],
+    });
+    expect(fetch.calls[1]).toMatchObject({
+      url: "https://ghcr.io/v2/gameservermanagers/gameserver/manifests/tg",
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        Accept: expect.stringContaining("application/vnd.oci.image.index.v1+json"),
+      },
+    });
+  });
+
+  it("refuses a single image's manifest: it pins an index only", async () => {
+    const fetch = fakeFetch({ contentType: "application/vnd.oci.image.manifest.v1+json" });
+    await expect(readImageIndex(fetch, TOKEN, "tg")).rejects.toThrow(/not an image index/);
+  });
+
+  it("refuses an index whose bytes don't match the digest the registry names", async () => {
+    const fetch = fakeFetch({ digest: `sha256:${"0".repeat(64)}` });
+    await expect(readImageIndex(fetch, TOKEN, "tg")).rejects.toThrow(/doesn't match/);
+  });
+});
+
+describe("OverlaySchema", () => {
+  it("takes the test overlay", () => {
+    expect(OverlaySchema.safeParse(overlay()).success).toBe(true);
+  });
+
+  it("refuses a fact that cites a source the overlay doesn't list", () => {
+    const result = OverlaySchema.safeParse(overlay({ diskGb: { value: 5, source: ["nowhere"] } }));
+    expect(result.error?.issues.map((issue) => issue.message)).toContain(
+      "cites `nowhere`, which `sources` doesn't list",
+    );
+  });
+
+  it("refuses a source no fact cites", () => {
+    const sources = {
+      ...(overlay().sources as object),
+      spare: { url: "https://game.example.com/x", says: "Nothing used." },
+    };
+    const result = OverlaySchema.safeParse(overlay({ sources }));
+    expect(result.error?.issues.map((issue) => issue.message)).toContain(
+      "is cited by no fact; remove it",
+    );
+  });
+
+  it("refuses a config path outside /data", () => {
+    const result = OverlaySchema.safeParse(
+      overlay({ editableConfigs: [{ path: "../etc/passwd", source: ["guide"] }] }),
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses a label the generator uses itself", () => {
+    const sources = {
+      ...(overlay().sources as object),
+      registry: { url: "https://a.example.com", says: "x" },
+    };
+    const result = OverlaySchema.safeParse(overlay({ sources }));
+    expect(result.error?.issues.map((issue) => issue.message)).toContain(
+      "is a label the generator uses itself; choose another",
+    );
+  });
+});
+
+describe("generateGames", () => {
+  const overlays = new Map([["overlays/games/tg.yaml", stringify(overlay())]]);
+
+  it("writes a template only for the games with an overlay", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    expect([...files.keys()].sort()).toEqual([
+      "templates/game-tg/files/Dockerfile",
+      "templates/game-tg/sample-inputs.yaml",
+      "templates/game-tg/template.yaml",
+    ]);
+  });
+
+  it("fetches nothing without an overlay", async () => {
+    const fetch = fakeFetch();
+    expect((await generateGames({ tag: TAG, overlays: new Map(), fetch })).size).toBe(0);
+    expect(fetch.calls).toEqual([]);
+  });
+
+  it("says at the top that the template is generated, from which overlay and tag", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    const text = files.get("templates/game-tg/template.yaml") ?? "";
+    expect(text.split("\n")[0]).toMatch(/^# Generated by `pnpm games:generate`/);
+    expect(text.slice(0, 400)).toContain("overlays/games/tg.yaml");
+    expect(text.slice(0, 400)).toContain(`LinuxGSM ${TAG}`);
+    expect(files.get("templates/game-tg/files/Dockerfile")).toMatch(/^# Generated by/);
+  });
+
+  it("writes a template the catalog validates, generates and the core check takes", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    const [entry] = checked(files);
+    if (entry === undefined) throw new Error("the generated template is in the catalog");
+    const template = entry.template;
+    expect(template).toMatchObject({
+      id: "game-tg",
+      name: "Test Game",
+      category: "game",
+      stage: "example",
+      version: TAG,
+      upstream: { licence: "LicenseRef-Test-Game-EULA AND MIT" },
+      images: { app: { repository: IMAGE_REPOSITORY, tag: "tg", digest: INDEX_DIGEST } },
+      workdir: "/",
+      storage: [{ path: "/data", purpose: expect.stringContaining("`serverfiles/saves`") }],
+      ports: [{ port: 7777, protocol: "udp", purpose: "Game traffic from players." }],
+      resources: { memoryMb: { minimum: 1024, recommended: 2048 }, diskGb: 5 },
+    });
+    expect(template.web).toBeUndefined();
+    expect(template.actions).toEqual([
+      "deploy",
+      "upgrade",
+      "logs",
+      "restore",
+      "destroy",
+      ...GAME_ACTIONS.map((action) => `gamesrv.${action}`),
+    ]);
+    expect(template.extensions?.gamesrv).toEqual({
+      gameId: "tg",
+      engine: "linuxgsm",
+      linuxgsmCode: "tgserver",
+      rconSupported: false,
+      srvSupported: false,
+      a2sQueryProtection: true,
+      editableConfigs: ["serverfiles/server.cfg"],
+      allowedActions: [...GAME_ACTIONS],
+    });
+
+    const result = generate(template, entry.files, entry.sampleInputs, { commit: "0".repeat(40) });
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    expect(result.generation.variables).toEqual({ UPDATE_CHECK: "0", UPDATE_ON_START: "false" });
+    expect(result.generation.declared.storage).toEqual({ files: { dir: "data" } });
+    expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G3", "G7"]);
+    expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
+  });
+
+  it("keeps LinuxGSM's own updates off: the settings take no other value", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    const template = parse(files.get("templates/game-tg/template.yaml") ?? "");
+    expect(template.settings).toEqual([
+      expect.objectContaining({ env: "UPDATE_CHECK", type: "enum", values: ["0"], default: "0" }),
+      expect.objectContaining({
+        env: "UPDATE_ON_START",
+        type: "enum",
+        values: ["false"],
+        default: "false",
+      }),
+    ]);
+  });
+
+  it("names LinuxGSM's entrypoint by its full path, since the working folder is /", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    const lines = (files.get("templates/game-tg/files/Dockerfile") ?? "")
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    expect(lines).toEqual([
+      "FROM {{image:app}}",
+      'ENTRYPOINT ["/bin/bash", "/app/entrypoint.sh"]',
+      "WORKDIR /",
+    ]);
+  });
+
+  it("says when the index has no arm64 image", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    expect(files.get("templates/game-tg/template.yaml")).toContain("doesn't run on arm64 servers");
+  });
+
+  it("cites the overlay's sources by label", async () => {
+    const files = await generateGames({ tag: TAG, overlays, fetch: fakeFetch() });
+    const text = files.get("templates/game-tg/template.yaml") ?? "";
+    expect(text).toContain("# [guide] https://game.example.com/server");
+    expect(text).toMatch(/# \[sizes\][^\n]*\n\s*diskGb: 5/);
+  });
+
+  it("refuses an overlay for a game LinuxGSM's list doesn't have", async () => {
+    const missing = new Map([["overlays/games/zz.yaml", stringify(overlay({ shortname: "zz" }))]]);
+    await expect(
+      generateGames({ tag: TAG, overlays: missing, fetch: fakeFetch() }),
+    ).rejects.toThrow(/`zz` isn't in LinuxGSM v26.6.0's game list/);
+  });
+
+  it("refuses an overlay whose file isn't named after its shortname", async () => {
+    const misnamed = new Map([["overlays/games/og.yaml", stringify(overlay())]]);
+    await expect(
+      generateGames({ tag: TAG, overlays: misnamed, fetch: fakeFetch() }),
+    ).rejects.toThrow(/overlays\/games\/og.yaml: its shortname is `tg`/);
+  });
+
+  it("reports every problem in an overlay with its file", async () => {
+    const bad = new Map([["overlays/games/tg.yaml", stringify(overlay({ ports: [] }))]]);
+    await expect(generateGames({ tag: TAG, overlays: bad, fetch: fakeFetch() })).rejects.toThrow(
+      /overlays\/games\/tg.yaml: ports:/,
+    );
+  });
+});

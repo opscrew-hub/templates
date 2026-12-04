@@ -1,0 +1,98 @@
+# Valheim's overlay: what LinuxGSM doesn't publish for its `vh` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-vh from it.
+shortname: vh
+summary: A dedicated server for Valheim, the Viking survival game, where friends explore together.
+homepage: https://www.valheimgame.com
+licence:
+  id: LicenseRef-Valheim-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  guide:
+    url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
+    says: >-
+      Iron Gate's guide: "Valheim uses the specified Port AND specified Port+1. Default Ports are
+      2456-2457." It names no protocol. The default save path on Linux is
+      "~/.config/unity3d/IronGate/Valheim", where worlds and the permission files adminlist.txt,
+      bannedlist.txt and permittedlist.txt are kept. Admin commands are in-game only (the F5
+      console); the guide names no RCON. It gives no memory, CPU or disk figure, only GLIBC_2.29 and
+      GLIBCXX_3.4.26.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_vh lists Game `port` udp and Query `queryport` udp; info_game.sh
+      (fn_info_game_vh) sets the query port to port + 1 for a public server.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/vhserver/_default.cfg
+    says: >-
+      port="2456"; savedir="$HOME/.config/unity3d/IronGate/Valheim"; the server's name, password,
+      world, public flag and world modifiers are start parameters, copied into common.cfg or the
+      instance's own [instance].cfg; querymode 1 (session only), with querytype "protocol-valve"
+      (Steam's A2S) suggested for a public server without Crossplay; SteamCMD appid 896660.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: >-
+      The base image sets LGSM_CONFIG=/data/config-lgsm and LGSM_SERVERFILES=/data/serverfiles;
+      its entrypoint.sh moves the linuxgsm user's home to /data (usermod -d /data, HOME=/data), so
+      "~" and "$HOME" are /data.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 896660, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and Iron Gate's own terms for the game.
+  sizes:
+    url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
+    says: >-
+      Not published: neither Iron Gate's guide nor LinuxGSM gives a memory or disk figure. The
+      overlay's own judgement, chosen high: 4 GB least and 8 GB recommended memory, and 10 GB disk
+      for the server's files, the worlds and LinuxGSM's backups.
+  no-srv:
+    url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
+    says: >-
+      Not published: the guide names no DNS SRV lookup; players join by address and port, or
+      through the server list. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 2456
+    protocol: udp
+    purpose: Game traffic from players.
+    source: [guide, lgsm-ports, lgsm-config]
+  - port: 2457
+    protocol: udp
+    purpose: Steam's server queries, for the public server list.
+    source: [guide, lgsm-ports]
+memoryMb:
+  minimum: 4096
+  recommended: 8192
+  source: [sizes]
+diskGb:
+  value: 10
+  source: [sizes]
+saves:
+  path: .config/unity3d/IronGate/Valheim
+  source: [guide, lgsm-config, lgsm-image]
+editableConfigs:
+  - path: config-lgsm/vhserver/vhserver.cfg
+    source: [lgsm-config, lgsm-image]
+  - path: .config/unity3d/IronGate/Valheim/adminlist.txt
+    source: [guide, lgsm-image]
+  - path: .config/unity3d/IronGate/Valheim/bannedlist.txt
+    source: [guide, lgsm-image]
+  - path: .config/unity3d/IronGate/Valheim/permittedlist.txt
+    source: [guide, lgsm-image]
+rconSupported:
+  value: false
+  source: [guide]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: true
+  source: [lgsm-config, lgsm-ports]
+notes:
+  - >-
+    The server's name and password are start parameters in LinuxGSM's instance config,
+    config-lgsm/vhserver/vhserver.cfg (lgsm-config); the template carries no password. LinuxGSM's
+    default sets none, and Valheim takes one of at least 5 characters.
+  - >-
+    LinuxGSM's start parameters turn Crossplay on (-crossplay, lgsm-config): players then join
+    through a relay, and the ports still tell servers on one address apart (guide).
