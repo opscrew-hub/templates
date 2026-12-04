@@ -1,0 +1,218 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const execFileAsync = promisify(execFile);
+
+import {
+  type CatalogEntry,
+  type Generation,
+  generate,
+  validateCatalog,
+} from "../../schema/src/index";
+import { coreCheck } from "../../scripts/core-check";
+import { readTree } from "../../scripts/read-tree";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
+const IMAGE =
+  "docker.io/jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771";
+
+let entry: CatalogEntry;
+let generation: Generation;
+
+function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
+  const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
+  change(inputs);
+  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
+  return generated.generation;
+}
+
+beforeAll(async () => {
+  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/jellyfin"]));
+  if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
+  const [found] = result.templates;
+  if (found === undefined) throw new Error("the catalog has the Jellyfin template");
+  entry = found;
+  generation = run();
+});
+
+describe("the Jellyfin template", () => {
+  it("validates as an available media template with GPL-2.0-only licence", () => {
+    expect(entry.template.id).toBe("jellyfin");
+    expect(entry.template.stage).toBe("available");
+    expect(entry.template.category).toBe("media");
+    expect(entry.template.version).toBe("12.4");
+    expect(entry.template.upstream.licence).toBe("GPL-2.0-only");
+  });
+
+  it("generates a rootless Dockerfile pinned to the multi-arch Jellyfin image at WORKDIR /srv/jellyfin", () => {
+    const dockerfile = generation.files.Dockerfile ?? "";
+    expect(dockerfile).toContain(`FROM ${IMAGE}`);
+    expect(dockerfile).toContain("USER jellyfin");
+    expect(dockerfile).toContain("WORKDIR /srv/jellyfin");
+    expect(dockerfile).toContain('ENTRYPOINT ["/usr/local/bin/opscrew-entrypoint.sh"]');
+    expect(dockerfile).toContain('CMD ["/jellyfin/jellyfin"]');
+    expect(dockerfile).toContain("JELLYFIN_DATA_DIR=/srv/jellyfin/data/config");
+    expect(dockerfile).toContain("JELLYFIN_CONFIG_DIR=/srv/jellyfin/data/config/config");
+    expect(dockerfile).toContain("JELLYFIN_CACHE_DIR=/srv/jellyfin/data/cache");
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      "opscrew-entrypoint.sh",
+      "opscrew-release.sh",
+      "opscrew/declared.yaml",
+    ]);
+    expect(generation.pins).toEqual({
+      app: {
+        repository: "docker.io/jellyfin/jellyfin",
+        tag: "12.4",
+        digest: IMAGE.split("@")[1],
+      },
+    });
+  });
+
+  it("serves port 8096 with /health, keeps /srv/jellyfin/data, and reports only G1", () => {
+    expect(generation.declared.app).toMatchObject({
+      port: 8096,
+      healthPath: "/health",
+      maxBodyMb: 100,
+      memoryMb: 1024,
+      releaseCommand: "/usr/local/bin/opscrew-release.sh",
+      build: { builder: "own-dockerfile", probe: "none" },
+    });
+    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
+    expect(generation.declared.services).toEqual([]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+  });
+
+  it("generates the vaulted admin password and fills JELLYFIN_PublishedServerUrl", () => {
+    expect(generation.generatedSecrets).toEqual(["JELLYFIN_ADMIN_PASSWORD"]);
+    expect(generation.variables).toEqual({
+      JELLYFIN_PublishedServerUrl: "https://media.example.com",
+      JELLYFIN_ADMIN_USER: "admin",
+    });
+  });
+
+  it("releaseCommand completes the startup wizard once with JSON escaping and never prints the password", async () => {
+    const releaseScript = generation.files["opscrew-release.sh"] ?? "";
+    expect(releaseScript).not.toMatch(/set\s+-[a-z]*x/);
+
+    const shBin =
+      process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
+        ? "C:\\Program Files\\Git\\bin\\sh.exe"
+        : "sh";
+
+    const dir = mkdtempSync(join(tmpdir(), "jellyfin-release-"));
+    const configDir = join(dir, "config", "config");
+    const calls: string[] = [];
+    let postedUser: { Name?: string; Password?: string } | undefined;
+
+    const server = createServer((req, res) => {
+      const url = req.url ?? "";
+      calls.push(`${req.method ?? "GET"} ${url}`);
+      if (req.method === "GET" && url === "/health") {
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("Healthy");
+        return;
+      }
+      if (req.method === "GET" && url === "/Startup/FirstUser") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ Name: "jellyfin" }));
+        return;
+      }
+      if (req.method === "POST" && url === "/Startup/User") {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+        });
+        req.on("end", () => {
+          postedUser = JSON.parse(body) as { Name?: string; Password?: string };
+          res.writeHead(204);
+          res.end();
+        });
+        return;
+      }
+      if (req.method === "POST" && url === "/Startup/Complete") {
+        writeFileSync(
+          join(configDir, "system.xml"),
+          "<ServerConfiguration><IsStartupWizardCompleted>true</IsStartupWizardCompleted></ServerConfiguration>\n",
+          "utf8",
+        );
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      const fakeBin = join(dir, "fake-jellyfin.sh");
+      writeFileSync(
+        fakeBin,
+        "#!/bin/sh\ntrap 'exit 0' TERM INT\nwhile :; do sleep 1; done\n",
+        "utf8",
+      );
+      chmodSync(fakeBin, 0o755);
+
+      const releasePath = join(dir, "opscrew-release.sh");
+      writeFileSync(releasePath, releaseScript, "utf8");
+      chmodSync(releasePath, 0o755);
+
+      const secretValue = `pw"${randomBytes(12).toString("hex")}\\end`;
+      const runEnv = {
+        ...process.env,
+        JELLYFIN_BIN: fakeBin,
+        JELLYFIN_BOOTSTRAP_URL: `http://127.0.0.1:${port}`,
+        JELLYFIN_BOOTSTRAP_WAIT_SECONDS: "10",
+        JELLYFIN_DATA_DIR: join(dir, "config"),
+        JELLYFIN_CONFIG_DIR: configDir,
+        JELLYFIN_LOG_DIR: join(dir, "config", "log"),
+        JELLYFIN_CACHE_DIR: join(dir, "cache"),
+        JELLYFIN_MEDIA_DIR: join(dir, "media"),
+        JELLYFIN_ADMIN_USER: "admin",
+        JELLYFIN_ADMIN_PASSWORD: secretValue,
+      };
+
+      const { stdout: firstOut, stderr: firstErr } = await execFileAsync(shBin, [releasePath], {
+        env: runEnv,
+        encoding: "utf8",
+      });
+      expect(firstOut).toContain("Completed initial Jellyfin setup for admin user: admin");
+      expect(firstOut + firstErr).not.toContain(secretValue);
+      expect(postedUser).toEqual({ Name: "admin", Password: secretValue });
+      expect(calls).toEqual([
+        "GET /health",
+        "GET /Startup/FirstUser",
+        "POST /Startup/User",
+        "POST /Startup/Complete",
+      ]);
+
+      const { stdout: secondOut, stderr: secondErr } = await execFileAsync(shBin, [releasePath], {
+        env: runEnv,
+        encoding: "utf8",
+      });
+      expect(secondOut).toBe("");
+      expect(secondOut + secondErr).not.toContain(secretValue);
+      expect(calls).toHaveLength(4);
+      expect(readFileSync(join(configDir, "system.xml"), "utf8")).toContain(
+        "<IsStartupWizardCompleted>true</IsStartupWizardCompleted>",
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+});

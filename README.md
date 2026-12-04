@@ -32,6 +32,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | available |
 | [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
+| [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
 | [`example-radio`](templates/example-radio) | AzuraCast, a web radio suite | radio | example |
