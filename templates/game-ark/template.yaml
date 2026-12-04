@@ -63,8 +63,11 @@
 # (AltSaveDirectoryName, lgsm-config).
 
 # Note: RCON's TCP 27020 (wiki, lgsm-ports) stays private: GameSrv reaches RCON on the server
-# itself. GameUserSettings.ini holds the admin password RCON uses, and the join password, so the
-# dashboard's edits to it must keep those values out of view.
+# itself. serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini (lgsm-config,
+# lgsm-ports) isn't an editable config: it holds the admin password RCON uses and the join
+# password, which come from the vault, and GameSrv's config editor shows and writes the whole file.
+# Its single settings that aren't secret, such as ActiveMods, are edited through GameSrv's settings
+# editor.
 
 # Note: The server takes mods from Steam's Workshop: LinuxGSM starts it with -AutoManagedMods
 # (lgsm-config), which installs the mods Game.ini's [ModInstaller] lists into
@@ -177,12 +180,9 @@ extensions:
     srvSupported: false
     # [wiki], [lgsm-config].
     a2sQueryProtection: true
-    # Relative to `/data`: `serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini`
-    # [config], [lgsm-config], [lgsm-image];
-    # `serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini` [config], [lgsm-config],
-    # [lgsm-image].
+    # Relative to `/data`: `serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini` [config],
+    # [lgsm-config], [lgsm-image].
     editableConfigs:
-      - serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
       - serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini
     # Where the mod loader reads mods, relative to `/data`: `serverfiles/ShooterGame/Content/Mods`
     # [forum], [config], [lgsm-config], [lgsm-image].

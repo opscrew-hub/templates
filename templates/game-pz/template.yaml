@@ -63,8 +63,12 @@
 # settings) and the mods, so a backup keeps them together.
 
 # Note: RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON
-# is off until pzserver.ini sets an RCON password (settings); that file also holds the join
-# password, so the dashboard's edits to it must keep those values out of view.
+# is off until pzserver.ini sets an RCON password (settings).
+
+# Note: Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the
+# RCON and join passwords, which come from the vault, and GameSrv's config editor shows and writes
+# the whole file. Its single settings that aren't secret are edited through GameSrv's settings
+# editor.
 
 # Note: The admin password is a start parameter in LinuxGSM's instance config,
 # config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
@@ -171,10 +175,9 @@ extensions:
     srvSupported: false
     # [devblog], [lgsm-config].
     a2sQueryProtection: true
-    # Relative to `/data`: `Zomboid/Server/pzserver.ini` [settings], [lgsm-config], [lgsm-image];
-    # `Zomboid/Server/pzserver_SandboxVars.lua` [settings], [lgsm-config], [lgsm-image].
+    # Relative to `/data`: `Zomboid/Server/pzserver_SandboxVars.lua` [settings], [lgsm-config],
+    # [lgsm-image].
     editableConfigs:
-      - Zomboid/Server/pzserver.ini
       - Zomboid/Server/pzserver_SandboxVars.lua
     # Where the mod loader reads mods, relative to `/data`: `Zomboid/mods` [mods], [lgsm-image].
     modFolders:

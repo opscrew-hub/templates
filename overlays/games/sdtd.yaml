@@ -54,11 +54,13 @@ sources:
       executabledir="${serverfiles}"; servercfgdir="${systemdir}" with systemdir="${serverfiles}"
       and servercfg="${selfname}.xml", so the server's config is serverfiles/sdtdserver.xml;
       querymode 2 with querytype "protocol-valve" (Steam's A2S); SteamCMD appid 294420, with no
-      Steam login.
+      Steam login. Its header: "DO NOT EDIT"; copy settings into common.cfg or the instance's own
+      [instance].cfg.
   lgsm-image:
     url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
     says: >-
-      The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
+      The base image sets LGSM_CONFIG=/data/config-lgsm and LGSM_SERVERFILES=/data/serverfiles; its
+      entrypoint.sh moves the linuxgsm
       user's home to /data (usermod -d /data, HOME=/data), so "~" and "$HOME" are /data.
   steam:
     url: https://store.steampowered.com/subscriber_agreement/
@@ -111,7 +113,7 @@ saves:
   path: .local/share/7DaysToDie
   source: [saves, lgsm-image]
 editableConfigs:
-  - path: serverfiles/sdtdserver.xml
+  - path: config-lgsm/sdtdserver/sdtdserver.cfg
     source: [lgsm-config, lgsm-image]
 modFolders:
   - path: serverfiles/Mods
@@ -128,9 +130,12 @@ a2sQueryProtection:
 notes:
   - >-
     The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by default,
-    and telnet without a password listens only on the server itself. sdtdserver.xml holds the join,
-    control panel and telnet passwords, so the dashboard's edits to it must keep those values out
-    of view.
+    and telnet without a password listens only on the server itself. The server's config,
+    serverfiles/sdtdserver.xml (lgsm-config, wiki), isn't an editable config: it holds the join,
+    control panel and telnet passwords, which come from the vault, and GameSrv's config editor
+    shows and writes the whole file. Its single settings that aren't secret are edited through
+    GameSrv's settings editor. LinuxGSM's instance config, config-lgsm/sdtdserver/sdtdserver.cfg,
+    holds no game password by default and stays editable.
   - >-
     26903/udp isn't published: The Fun Pimps call it "currently unused" (ports).
   - >-

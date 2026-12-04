@@ -89,8 +89,6 @@ saves:
   path: Zomboid
   source: [wiki, settings, lgsm-config, lgsm-image]
 editableConfigs:
-  - path: Zomboid/Server/pzserver.ini
-    source: [settings, lgsm-config, lgsm-image]
   - path: Zomboid/Server/pzserver_SandboxVars.lua
     source: [settings, lgsm-config, lgsm-image]
 modFolders:
@@ -112,8 +110,12 @@ notes:
     and the mods, so a backup keeps them together.
   - >-
     RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON is
-    off until pzserver.ini sets an RCON password (settings); that file also holds the join password,
-    so the dashboard's edits to it must keep those values out of view.
+    off until pzserver.ini sets an RCON password (settings).
+  - >-
+    Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the RCON
+    and join passwords, which come from the vault, and GameSrv's config editor shows and writes
+    the whole file. Its single settings that aren't secret are edited through GameSrv's settings
+    editor.
   - >-
     The admin password is a start parameter in LinuxGSM's instance config,
     config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
