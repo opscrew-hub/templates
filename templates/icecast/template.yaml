@@ -1,0 +1,150 @@
+# Icecast 2.5.0, the Xiph.org open-source audio streaming server, built from its official
+# release tarballs on Debian Trixie with one HTTP port and one kept folder so OpsCrew core 066
+# can deploy it without extra ports or volumes (RadioSrv Wave 2 task R102).
+# Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz (Icecast 2.5.0
+#             official source tarball, SHA-256 verified in the starter Dockerfile)
+# [igloo]     https://downloads.xiph.org/releases/igloo/libigloo-0.9.5.tar.gz (libigloo 0.9.5
+#             official source tarball; configure.ac requires igloo >= 0.9.4)
+# [source]    https://gitlab.xiph.org/xiph/icecast-server/-/tree/v2.5.0 (tag v2.5.0)
+# [licence]   https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/COPYING (GPL-2.0-only)
+# [configure] https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/configure.ac (requires
+#             igloo >= 0.9.4, libxml-2.0, libxslt, vorbis >= 1.0, librhash; optional theora,
+#             speex, libcurl, openssl >= 1.1.0)
+# [config]    https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/conf/icecast.xml.in
+#             (port 8000, <limits>, <authentication>, <http-headers>, <paths>, <logging>,
+#             <yp-directory> https://dir.xiph.org/cgi-bin/yp-cgi)
+# [status]    https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/web/status-json.xsl
+#             (public JSON status route `GET /status-json.xsl`)
+# [registry]  https://registry-1.docker.io/v2/library/debian/manifests/trixie-slim (the
+#             Docker-Content-Digest of the OCI image index; manifests include linux/amd64 and
+#             linux/arm64/v8)
+# [debian]    https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.gz (ships
+#             icecast2 2.4.4 and libigloo-dev 0.9.2, so 2.5.0 is compiled from upstream tarballs;
+#             runtime libs: libxml2, libxml2-utils, libxslt1.1, libvorbis0a, libtheora0,
+#             libspeex1, libcurl4t64, libssl3t64, librhash1)
+# [radiosrv]  RadioSrv docs/plan.md and docs/research.md (Icecast 2.5.0 alone; streamingRoute
+#             unbuffered, dnsOnlyStreamHost true, kebab-case Day-2 actions)
+id: icecast
+name: Icecast
+summary: The Xiph.org open-source audio streaming server (Icecast 2.5.0) for live internet radio streams.
+category: radio
+stage: available
+upstream:
+  homepage: https://icecast.org
+  source: https://gitlab.xiph.org/xiph/icecast-server
+  # [licence]: GNU General Public License v2.0 only.
+  licence: GPL-2.0-only
+version: 2.5.0
+images:
+  app:
+    # [registry]: official Debian Trixie slim multi-arch OCI index (amd64 + arm64); compiles
+    # official Xiph libigloo 0.9.5 and Icecast 2.5.0 tarballs verified by SHA-256.
+    repository: docker.io/library/debian
+    tag: trixie-slim
+    digest: sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# OpsCrew keeps `/var/lib/icecast` relative to `WORKDIR /var/lib`, never `WORKDIR` itself.
+workdir: /var/lib
+web:
+  # [config]: Icecast's default HTTP listen socket serves listener streams, `/status-json.xsl`,
+  # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it).
+  port: 8000
+  # [status]: public XSL status endpoint returning JSON once Icecast is up.
+  healthPath: /status-json.xsl
+# One kept folder under `workdir: /var/lib` so no G4 multi-volume blocker applies.
+storage:
+  - path: /var/lib/icecast
+    purpose: Icecast access and error logs, plus optional intro or fallback audio files.
+resources:
+  memoryMb:
+    # Icecast is a lightweight C daemon with low baseline memory; 128 MB minimum and 256 MB
+    # recommended are this template's judgement for small-to-medium listener pools.
+    minimum: 128
+    recommended: 256
+  # 5 GB holds logs and optional fallback audio clips without a large media library.
+  diskGb: 5
+settings:
+  # [config]: public hostname Icecast writes into generated playlist URLs and YP metadata.
+  - key: hostname
+    label: Stream hostname
+    env: ICECAST_HOSTNAME
+    type: hostname
+    fill: domain
+    required: true
+  # [config]: server location shown in `/status-json.xsl` and server metadata.
+  - key: location
+    label: Station location
+    env: ICECAST_LOCATION
+    type: string
+    default: Earth
+    required: true
+  # [config]: station administrator email written to `<admin>`.
+  - key: admin-email
+    label: Admin email
+    env: ICECAST_ADMIN_EMAIL
+    type: email
+    required: true
+  # [config]: administrator login username written to `<admin-user>`.
+  - key: admin-user
+    label: Admin username
+    env: ICECAST_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+  # [config]: maximum concurrent clients (`<limits><clients>`).
+  - key: max-clients
+    label: Maximum concurrent clients
+    env: ICECAST_MAX_CLIENTS
+    type: number
+    default: 250
+    required: true
+  # [config]: maximum concurrent sources (`<limits><sources>`).
+  - key: max-sources
+    label: Maximum concurrent sources
+    env: ICECAST_MAX_SOURCES
+    type: number
+    default: 2
+    required: true
+  # [config]: stays off by default so private stations do not announce to Xiph's YP directory.
+  - key: public-directory
+    label: Announce to Xiph YP directory
+    env: ICECAST_PUBLIC_DIRECTORY
+    type: boolean
+    default: false
+    required: true
+secrets:
+  # [config]: generated password for encoder/source clients (BUTT, Mixxx, Liquidsoap); rendered
+  # into an ephemeral `0600` runtime config, never stored in an editable file.
+  - key: source-password
+    label: Source encoder password
+    env: ICECAST_SOURCE_PASSWORD
+    source: generated
+  # [config]: generated password for secondary relay servers.
+  - key: relay-password
+    label: Relay password
+    env: ICECAST_RELAY_PASSWORD
+    source: generated
+  # [config]: generated password for Icecast's `/admin/` interface and stats API.
+  - key: admin-password
+    label: Admin password
+    env: ICECAST_ADMIN_PASSWORD
+    source: generated
+targets: [server, portainer]
+actions: [deploy, upgrade, rollback, logs, restore, destroy]
+extensions:
+  # [radiosrv]: RadioSrv metadata for this standalone Icecast 2.5.0 station. No secrets here.
+  radiosrv:
+    stack: icecast
+    frontend: icecast
+    mountpoints:
+      - path: /radio.mp3
+        codec: mp3
+        bitrateKbps: 128
+    maxListeners: 250
+    publicDirectory: false
+    streamingRoute: unbuffered
+    dnsOnlyStreamHost: true
+    # Icecast alone has no AutoDJ or live DJ harbor, so skip-track and disconnect-dj are omitted.
+    allowedActions: [start, stop, restart, reload, backup, config]
