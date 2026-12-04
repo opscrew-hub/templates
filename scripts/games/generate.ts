@@ -313,6 +313,7 @@ export function renderGame(input: {
         srvSupported: overlay.srvSupported.value,
         a2sQueryProtection: overlay.a2sQueryProtection.value,
         editableConfigs: overlay.editableConfigs.map((config) => config.path),
+        modFolders: overlay.modFolders.map((folder) => folder.path),
         allowedActions: [...GAME_ACTIONS],
       },
     },
@@ -370,6 +371,12 @@ export function renderGame(input: {
   note(
     ["extensions", "gamesrv", "editableConfigs"],
     `Relative to \`/data\`: ${overlay.editableConfigs.map((c) => `\`${c.path}\` ${cite(c.source)}`).join("; ")}.`,
+  );
+  note(
+    ["extensions", "gamesrv", "modFolders"],
+    overlay.modFolders.length > 0
+      ? `Where the mod loader reads mods, relative to \`/data\`: ${overlay.modFolders.map((f) => `\`${f.path}\` ${cite(f.source)}`).join("; ")}.`
+      : "None: the overlay names no folder the server reads mods from; its notes say why.",
   );
 
   const dockerfile = [

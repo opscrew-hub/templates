@@ -209,6 +209,78 @@ describe("OverlaySchema", () => {
     expect(result.success).toBe(false);
   });
 
+  it("takes no mod folders by default", () => {
+    expect(OverlaySchema.parse(overlay()).modFolders).toEqual([]);
+  });
+
+  it("takes mod folders that are relative paths under /data", () => {
+    for (const path of [
+      "mods",
+      "BepInEx/plugins",
+      "serverfiles/game/csgo/addons/counterstrikesharp/plugins",
+      "a_b/c-d.e",
+      "_x/y.z",
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ modFolders: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(true);
+    }
+  });
+
+  it("refuses a mod folder outside /data, hidden, or not a plain relative path", () => {
+    for (const path of [
+      "",
+      "/data/mods",
+      "mods/",
+      "a//b",
+      ".",
+      "..",
+      "../mods",
+      "serverfiles/../mods",
+      "./mods",
+      ".config/mods",
+      "serverfiles/.hidden",
+      "mods\\plugins",
+      "mods plugins",
+      "a/b/c/d/e/f/g/h/i",
+      "x".repeat(65),
+      Array.from({ length: 4 }, () => "x".repeat(60)).join("/"),
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ modFolders: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(false);
+    }
+  });
+
+  it("refuses a mod folder listed twice, one without a source, or more than 16", () => {
+    const twice = OverlaySchema.safeParse(
+      overlay({
+        modFolders: [
+          { path: "mods", source: ["guide"] },
+          { path: "mods", source: ["guide"] },
+        ],
+      }),
+    );
+    expect(twice.error?.issues.map((issue) => issue.message)).toContain("lists `mods` twice");
+    const uncited = OverlaySchema.safeParse(
+      overlay({ modFolders: [{ path: "mods", source: [] }] }),
+    );
+    expect(uncited.success).toBe(false);
+    const many = Array.from({ length: 17 }, (_, i) => ({ path: `mods${i}`, source: ["guide"] }));
+    expect(OverlaySchema.safeParse(overlay({ modFolders: many })).success).toBe(false);
+  });
+
+  it("refuses a mod folder that cites a source the overlay doesn't list", () => {
+    const result = OverlaySchema.safeParse(
+      overlay({ modFolders: [{ path: "mods", source: ["nowhere"] }] }),
+    );
+    expect(result.error?.issues.map((issue) => issue.message)).toContain(
+      "cites `nowhere`, which `sources` doesn't list",
+    );
+  });
+
   it("refuses a label the generator uses itself", () => {
     const sources = {
       ...(overlay().sources as object),
@@ -283,6 +355,7 @@ describe("generateGames", () => {
       srvSupported: false,
       a2sQueryProtection: true,
       editableConfigs: ["serverfiles/server.cfg"],
+      modFolders: [],
       allowedActions: [...GAME_ACTIONS],
     });
 
@@ -330,6 +403,30 @@ describe("generateGames", () => {
     const text = files.get("templates/game-tg/template.yaml") ?? "";
     expect(text).toContain("# [guide] https://game.example.com/server");
     expect(text).toMatch(/# \[sizes\][^\n]*\n\s*diskGb: 5/);
+  });
+
+  it("writes the overlay's mod folders into the gamesrv block, citing their sources", async () => {
+    const modded = new Map([
+      [
+        "overlays/games/tg.yaml",
+        stringify(
+          overlay({
+            modFolders: [
+              { path: "serverfiles/mods", source: ["guide"] },
+              { path: "serverfiles/plugins", source: ["guide", "sizes"] },
+            ],
+          }),
+        ),
+      ],
+    ]);
+    const files = await generateGames({ tag: TAG, overlays: modded, fetch: fakeFetch() });
+    const [entry] = checked(files);
+    expect(entry?.template.extensions?.gamesrv).toMatchObject({
+      modFolders: ["serverfiles/mods", "serverfiles/plugins"],
+    });
+    expect(files.get("templates/game-tg/template.yaml")).toMatch(
+      /`serverfiles\/plugins` \[guide\], \[sizes\]\.\n\s*modFolders:/,
+    );
   });
 
   it("refuses an overlay for a game LinuxGSM's list doesn't have", async () => {

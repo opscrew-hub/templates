@@ -79,6 +79,7 @@ describe("the generated game templates", () => {
           srvSupported: overlay.srvSupported.value,
           a2sQueryProtection: overlay.a2sQueryProtection.value,
           editableConfigs: overlay.editableConfigs.map((config) => config.path),
+          modFolders: overlay.modFolders.map((folder) => folder.path),
           allowedActions: [...GAME_ACTIONS],
         });
         for (const action of GAME_ACTIONS) expect(template.actions).toContain(`gamesrv.${action}`);
