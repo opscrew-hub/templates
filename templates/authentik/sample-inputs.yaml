@@ -1,0 +1,8 @@
+domain: id.example.com
+settings:
+  bootstrap-email: admin@example.com
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: auth@example.com
