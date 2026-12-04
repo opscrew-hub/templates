@@ -238,6 +238,35 @@ describe("OverlaySchema", () => {
     }
   });
 
+  it("refuses a file the game runs as code as an editable config", () => {
+    for (const path of [
+      "Zomboid/Server/pzserver_SandboxVars.lua",
+      "serverfiles/start.sh",
+      "serverfiles/config.js",
+      "serverfiles/settings.py",
+      "serverfiles/plugin.rb",
+      "serverfiles/SETTINGS.LUA",
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ editableConfigs: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.message).join("\n"), path).toMatch(
+        /runs as code/,
+      );
+    }
+    for (const path of [
+      "serverfiles/lua.ini",
+      "serverfiles/game.json",
+      "serverfiles/notes.shtml",
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ editableConfigs: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(true);
+    }
+  });
+
   it("takes no mod folders by default", () => {
     expect(OverlaySchema.parse(overlay()).modFolders).toEqual([]);
   });

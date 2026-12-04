@@ -60,6 +60,15 @@ export function isLinuxGsmConfig(path: string): boolean {
   return path.split("/").some((part) => part === "lgsm" || part === "config-lgsm");
 }
 
+/** Endings of a file a game runs as code, such as Project Zomboid's SandboxVars `.lua`. */
+const CODE_ENDINGS = [".lua", ".sh", ".js", ".py", ".rb"];
+
+/** Whether `path` is a file a game runs as code, by its ending in any case. */
+export function isCode(path: string): boolean {
+  const lower = path.toLowerCase();
+  return CODE_ENDINGS.some((ending) => lower.endsWith(ending));
+}
+
 /** A yes-or-no fact about the game, with its sources. */
 const FlagSchema = z.strictObject({ value: z.boolean(), source: CitesSchema });
 
@@ -122,13 +131,17 @@ export const OverlaySchema = z
     /**
      * The config files the dashboard may propose edits to, relative to `/data`. GameSrv's editor
      * shows and writes a whole file, so a file that holds a password isn't one, nor is LinuxGSM's
-     * own config ({@link isLinuxGsmConfig}). None when no file is left; a note then says why.
+     * own config ({@link isLinuxGsmConfig}) or a file the game runs as code ({@link isCode}).
+     * None when no file is left; a note then says why.
      */
     editableConfigs: z.array(
       z.strictObject({
         path: DataPathSchema.refine((path) => !isLinuxGsmConfig(path), {
           message:
             "is LinuxGSM's own config, which LinuxGSM sources as Bash: a free edit there runs code, so it is never an editable config (GameSrv renders LinuxGSM's settings from a checked schema)",
+        }).refine((path) => !isCode(path), {
+          message:
+            "is a file the game runs as code (`.lua`, `.sh`, `.js`, `.py` or `.rb`): a free edit there runs code, so it is never an editable config (its settings come through GameSrv's settings editor)",
         }),
         source: CitesSchema,
       }),

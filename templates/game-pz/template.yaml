@@ -73,9 +73,9 @@
 # the whole file. Its single settings that aren't secret are edited through GameSrv's settings
 # editor.
 
-# Note: Zomboid/Server/pzserver_SandboxVars.lua stays editable: it holds the world's sandbox
-# settings (settings), and the server's passwords are in pzserver.ini and LinuxGSM's instance
-# config instead. The wiki's default was read only in part, through a search extract.
+# Note: No editable configs. Zomboid/Server/pzserver_SandboxVars.lua (settings) is Lua the game
+# loads, so a free edit there would run code; its sandbox settings come with GameSrv's settings
+# editor.
 
 # Note: The admin password is a start parameter in LinuxGSM's instance config,
 # config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
@@ -182,10 +182,8 @@ extensions:
     srvSupported: false
     # [devblog], [lgsm-config].
     a2sQueryProtection: true
-    # Relative to `/data`: `Zomboid/Server/pzserver_SandboxVars.lua` [settings], [lgsm-config],
-    # [lgsm-image].
-    editableConfigs:
-      - Zomboid/Server/pzserver_SandboxVars.lua
+    # None: the overlay names no config file the dashboard may edit; its notes say why.
+    editableConfigs: []
     # Where the mod loader reads mods, relative to `/data`: `Zomboid/mods` [mods], [lgsm-image].
     modFolders:
       - Zomboid/mods

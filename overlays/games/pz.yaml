@@ -91,9 +91,7 @@ diskGb:
 saves:
   path: Zomboid
   source: [wiki, settings, lgsm-config, lgsm-image]
-editableConfigs:
-  - path: Zomboid/Server/pzserver_SandboxVars.lua
-    source: [settings, lgsm-config, lgsm-image]
+editableConfigs: []
 modFolders:
   - path: Zomboid/mods
     source: [mods, lgsm-image]
@@ -120,9 +118,8 @@ notes:
     the whole file. Its single settings that aren't secret are edited through GameSrv's settings
     editor.
   - >-
-    Zomboid/Server/pzserver_SandboxVars.lua stays editable: it holds the world's sandbox settings
-    (settings), and the server's passwords are in pzserver.ini and LinuxGSM's instance config
-    instead. The wiki's default was read only in part, through a search extract.
+    No editable configs. Zomboid/Server/pzserver_SandboxVars.lua (settings) is Lua the game loads,
+    so a free edit there would run code; its sandbox settings come with GameSrv's settings editor.
   - >-
     The admin password is a start parameter in LinuxGSM's instance config,
     config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
