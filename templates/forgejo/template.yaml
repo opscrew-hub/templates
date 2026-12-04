@@ -1,0 +1,129 @@
+# Forgejo, the self-hosted Git forge, on its official rootless image with PostgreSQL.
+# Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://codeberg.org/forgejo/forgejo/releases/tag/v17.0.2 (2026-11-18, latest)
+# [licence]   https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/LICENSE (GPL-3.0-or-later)
+# [image]     https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/Dockerfile.rootless
+#             (runs as `USER 1000:1000` (`git:git`), binaries owned by `root:root`, `EXPOSE 2222
+#             3000`, `GITEA_WORK_DIR=/var/lib/gitea`, `GITEA_CUSTOM=/var/lib/gitea/custom`,
+#             `GITEA_APP_INI=/var/lib/gitea/custom/conf/app.ini`, `VOLUME ["/var/lib/gitea"]`,
+#             `ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/docker-entrypoint.sh"]`)
+# [registry]  https://codeberg.org/v2/forgejo/forgejo/manifests/17.0.2-rootless (the
+#             Docker-Content-Digest of the OCI image index; its manifests: linux/amd64,
+#             linux/arm64, linux/arm/v6)
+# [setup]     https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/docker/rootless/usr/local/bin/docker-setup.sh
+#             and docker/rootless/etc/templates/app.ini (`environment-to-ini` applies
+#             `FORGEJO__SECTION__KEY` overrides on every start)
+# [security]  https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/modules/setting/security.go
+#             (`INSTALL_LOCK`, `SECRET_KEY`; when `INSTALL_LOCK=true` and `INTERNAL_TOKEN` is
+#             unset, Forgejo generates and saves a valid `INTERNAL_TOKEN` in `app.ini`)
+# [health]    https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/routers/web/healthcheck/check.go
+#             (`GET /api/healthz` checks `database:ping` and `cache:ping` when `INSTALL_LOCK=true`,
+#             returning 200 on pass and 424 on failure)
+# [mailer]    https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/modules/setting/mailer.go
+#             (`ENABLED`, `PROTOCOL` in `"smtp+starttls" | "smtps" | "smtp"`, `SMTP_ADDR`,
+#             `SMTP_PORT`, `FROM`, `USER`, `PASSWD`)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
+id: forgejo
+name: Forgejo
+summary: A lightweight, self-hosted Git forge with pull requests, issues, packages and Actions.
+category: git
+stage: available
+upstream:
+  homepage: https://forgejo.org
+  source: https://codeberg.org/forgejo/forgejo
+  # [licence]: GNU General Public License v3.0 or later.
+  licence: GPL-3.0-or-later
+version: 17.0.2
+images:
+  app:
+    # [image], [release], [registry]: official rootless image (`USER 1000:1000`, root-owned binary).
+    repository: codeberg.org/forgejo/forgejo
+    tag: 17.0.2-rootless
+    digest: sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
+# [image]: the image keeps all writable state in `/var/lib/gitea`. OpsCrew keeps folders relative
+# to `WORKDIR`, never `WORKDIR` itself, so the starter Dockerfile sets `WORKDIR /var/lib` and keeps
+# `/var/lib/gitea` (matching Stalwart's layout).
+workdir: /var/lib
+web:
+  # [image], [setup]: Forgejo listens on HTTP port 3000; Git works over HTTPS behind the edge.
+  # Built-in SSH (port 2222) stays disabled (`DISABLE_SSH=true`) until OpsCrew publishes non-web
+  # TCP ports (G3).
+  port: 3000
+  # [health]: `GET /api/healthz` pings PostgreSQL and the cache once `INSTALL_LOCK=true` is set,
+  # answering 200 when healthy and 424 while the database is unreachable.
+  healthPath: /api/healthz
+  # Git pushes, release assets and package uploads benefit from a 100 MB edge body limit.
+  maxBodyMb: 100
+# [image]: repositories, LFS objects, avatars, attachments, logs and `custom/conf/app.ini` all live
+# under `/var/lib/gitea`.
+storage:
+  - path: /var/lib/gitea
+    purpose: Git repositories, LFS objects, attachments, logs and app.ini.
+services:
+  # [setup]: the starter `opscrew-entrypoint.sh` bridges OpsCrew's PostgreSQL variables
+  # (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `DATABASE_URL`) into
+  # `FORGEJO__database__*` so `environment-to-ini` keeps `app.ini` in sync on every boot.
+  # [core]: OpsCrew chooses the version (default 17), memory and licence.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # Upstream gives no fixed memory floor: Forgejo is a single Go binary; 256 MB minimum and
+    # 512 MB recommended are this template's judgement for small teams.
+    minimum: 256
+    recommended: 512
+  # 10 GB holds Git repositories, LFS objects and database growth for a small team.
+  diskGb: 10
+settings:
+  # [setup]: public host name written to `[server] DOMAIN`.
+  - key: domain
+    label: Forge domain
+    env: FORGEJO__server__DOMAIN
+    type: hostname
+    fill: domain
+    required: true
+  # [setup]: full public https:// URL written to `[server] ROOT_URL`.
+  - key: root-url
+    label: Forge URL
+    env: FORGEJO__server__ROOT_URL
+    type: string
+    fill: url
+    required: true
+  # [setup]: defaults to `true` here so no open registration page is exposed on the public web.
+  # With `INSTALL_LOCK=true` enforced by the entrypoint, the owner creates the first admin account
+  # with `forgejo admin user create --admin` and invites or creates further users from there.
+  - key: disable-registration
+    label: Disable public registration
+    env: FORGEJO__service__DISABLE_REGISTRATION
+    type: boolean
+    default: true
+    required: true
+secrets:
+  # [security]: encrypts stored secrets (such as webhooks and 2FA keys) in the database; also
+  # ensures `INSTALL_LOCK=true` on first boot.
+  - key: secret-key
+    label: Encryption secret key
+    env: FORGEJO_SECRET_KEY
+    source: generated
+# [mailer]: when `SMTP_HOST` is set, the starter entrypoint enables `[mailer]` and maps these
+# variables to `FORGEJO__mailer__*`. Without `SMTP_HOST`, Forgejo runs without outbound mail.
+smtp:
+  need: optional
+  env:
+    host: SMTP_HOST
+    port: SMTP_PORT
+    tls: SMTP_PROTOCOL
+    from: SMTP_FROM
+    username: SMTP_USERNAME
+    password: SMTP_PASSWORD
+  tlsValues:
+    starttls: smtp+starttls
+    implicit: smtps
+    none: smtp
+targets: [server, portainer]
+# No `rollback`: Forgejo runs forward-only database schema migrations on startup; a backup
+# (`restore`) is the way back.
+actions: [deploy, upgrade, logs, restore, destroy]

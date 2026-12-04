@@ -1,0 +1,7 @@
+domain: vault.example.com
+settings: {}
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: vaultwarden@example.com
