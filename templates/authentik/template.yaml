@@ -1,0 +1,128 @@
+# authentik, the open-source identity provider (SSO, OAuth2/OIDC, SAML, LDAP, passkeys), on its
+# official multi-arch image with PostgreSQL and a companion background worker from the same image.
+# Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://github.com/goauthentik/authentik/releases/tag/version/2026.11.0 (2026-12-03,
+#             latest)
+# [licence]   https://github.com/goauthentik/authentik/blob/version/2026.11.0/LICENSE (core
+#             platform is MIT; optional `authentik/enterprise/` and `website/` have separate terms)
+# [registry]  https://ghcr.io/v2/goauthentik/server/manifests/2026.11.0 (the Docker-Content-Digest
+#             of the OCI image index; manifests: linux/amd64, linux/arm64; image config: `USER 1000`,
+#             `WORKDIR /`, `ENTRYPOINT ["dumb-init", "--", "ak"]`)
+# [defaults]  https://github.com/goauthentik/authentik/blob/version/2026.11.0/authentik/lib/default.yml
+#             (`listen.http` port 9000, `trusted_proxy_cidrs` includes private Docker ranges,
+#             `postgresql.*`, `email.*`, `storage.file.path: ./data`, no Redis required)
+# [config]    https://github.com/goauthentik/authentik/blob/version/2026.11.0/authentik/lib/config.py
+#             (`AUTHENTIK_<SECTION>__<KEY>` env mapping) and
+#             website/docs/install-config/configuration/configuration.mdx (`AUTHENTIK_SECRET_KEY`,
+#             `AUTHENTIK_STORAGE__FILE__PATH`, `AUTHENTIK_EMAIL__*`, `AUTHENTIK_WEB__BASE_URL`)
+# [bootstrap] https://github.com/goauthentik/authentik/blob/version/2026.11.0/website/docs/install-config/automated-install.mdx
+#             and blueprints/system/bootstrap.yaml (`AUTHENTIK_WEB__BASE_URL`,
+#             `AUTHENTIK_BOOTSTRAP_EMAIL`, `AUTHENTIK_BOOTSTRAP_PASSWORD` skip the initial setup
+#             wizard and create `akadmin` on first startup)
+# [health]    https://github.com/goauthentik/authentik/blob/version/2026.11.0/authentik/root/urls.py
+#             and authentik/root/monitoring.py (`GET /-/health/ready/` checks PostgreSQL live,
+#             returning 200 when ready and 503 on database error)
+# [commands]  https://github.com/goauthentik/authentik/blob/version/2026.11.0/lifecycle/ak.py
+#             (`server` web process and `worker` background process from the same image)
+# [reqs]      https://github.com/goauthentik/authentik/blob/version/2026.11.0/website/docs/install-config/install/docker-compose.mdx
+#             (at least 2 CPU cores and 2 GB of RAM for the host)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL) and
+#             packages/iac-templates/src/runtime/components.ts (plain-word worker command keeps
+#             the image's ENTRYPOINT)
+id: authentik
+name: authentik
+summary: Open-source identity provider supporting OIDC, SAML, LDAP, passkeys and SSO flows.
+category: identity
+stage: available
+upstream:
+  homepage: https://goauthentik.io
+  source: https://github.com/goauthentik/authentik
+  # [licence]: core authentik is MIT (enterprise-only directory is licensed separately).
+  licence: MIT
+version: 2026.11.0
+images:
+  app:
+    # [release], [registry]: official multi-arch image (`USER 1000`, amd64 + arm64).
+    repository: ghcr.io/goauthentik/server
+    tag: 2026.11.0
+    digest: sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+# [registry], [defaults]: the image runs at `WORKDIR /` and defaults file storage to `./data`
+# (`/data`), so OpsCrew keeps `/data` relative to `WORKDIR /` (matching Vaultwarden's layout).
+workdir: /
+web:
+  # [defaults]: authentik serves HTTP on port 9000 behind OpsCrew's TLS edge.
+  port: 9000
+  # [health]: `GET /-/health/ready/` tests PostgreSQL connectivity and answers 200 or 503.
+  healthPath: /-/health/ready/
+  maxBodyMb: 50
+# [defaults]: uploaded icons, media and local reports live under `/data`.
+storage:
+  - path: /data
+    purpose: Uploaded application icons, media assets and generated reports.
+services:
+  # [defaults], [core]: PostgreSQL stores all state, queues and cache (no Redis required).
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+# [commands], [bootstrap], [core]: the background worker runs blueprints, first-boot `akadmin`
+# bootstrap, tasks and outposts from the same `app` image; plain-word `worker` passes directly to
+# the image's `ENTRYPOINT` (`opscrew-entrypoint.sh`).
+workers:
+  - name: worker
+    command: worker
+    memoryMb: 512
+resources:
+  memoryMb:
+    # [reqs]: 2 GB total across server, worker and PostgreSQL; 768 MB minimum / 1024 MB recommended
+    # for the web process beside the 512 MB worker and 512 MB PostgreSQL.
+    minimum: 768
+    recommended: 1024
+  # 10 GB starting disk for database, icons and reports.
+  diskGb: 10
+settings:
+  # [bootstrap]: public https:// URL required for automated first-boot install.
+  - key: base-url
+    label: authentik URL
+    env: AUTHENTIK_WEB__BASE_URL
+    type: string
+    fill: url
+    required: true
+  # [bootstrap]: email address for the initial `akadmin` superuser created on first startup.
+  - key: bootstrap-email
+    label: Admin email (akadmin)
+    env: AUTHENTIK_BOOTSTRAP_EMAIL
+    type: email
+    required: true
+secrets:
+  # [config]: cryptographic signing and encryption key, generated and sealed in the vault.
+  - key: secret-key
+    label: Signing secret key
+    env: AUTHENTIK_SECRET_KEY
+    source: generated
+  # [bootstrap]: initial `akadmin` password read once on first startup by `bootstrap.yaml` so the
+  # public Out-of-Box setup wizard is never exposed.
+  - key: bootstrap-password
+    label: Initial admin password (akadmin)
+    env: AUTHENTIK_BOOTSTRAP_PASSWORD
+    source: generated
+# [defaults], [config]: optional outbound email for recovery, invitations and enrollment flows;
+# `opscrew-entrypoint.sh` maps `SMTP_TLS` into `AUTHENTIK_EMAIL__USE_TLS` / `USE_SSL`.
+smtp:
+  need: optional
+  env:
+    host: AUTHENTIK_EMAIL__HOST
+    port: AUTHENTIK_EMAIL__PORT
+    tls: SMTP_TLS
+    from: AUTHENTIK_EMAIL__FROM
+    username: AUTHENTIK_EMAIL__USERNAME
+    password: AUTHENTIK_EMAIL__PASSWORD
+  tlsValues:
+    starttls: starttls
+    implicit: implicit
+    none: none
+targets: [server, portainer]
+# No `rollback`: authentik runs forward-only Django database migrations on startup; restore a
+# snapshot (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]

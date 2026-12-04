@@ -30,6 +30,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | available |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | available |
+| [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
 | [`example-radio`](templates/example-radio) | AzuraCast, a web radio suite | radio | example |
