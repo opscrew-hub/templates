@@ -1,5 +1,6 @@
 domain: git.example.com
-settings: {}
+settings:
+  admin-email: admin@example.com
 smtp:
   host: smtp.example.com
   port: 587

@@ -86,7 +86,9 @@ settings:
     required: true
 secrets:
   # [config]: enables `/admin` protected by a generated vault secret so the owner can invite the
-  # first user while public signups remain off.
+  # first user while public signups remain off. Vaultwarden prints a startup notice recommending an
+  # Argon2 PHC hash (`vaultwarden hash`) in place of a plain token; the generated high-entropy
+  # secret works out of the box and can be replaced with a PHC hash later if desired.
   - key: admin-token
     label: Admin panel token
     env: ADMIN_TOKEN

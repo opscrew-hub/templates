@@ -24,6 +24,9 @@
 # [mailer]    https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/modules/setting/mailer.go
 #             (`ENABLED`, `PROTOCOL` in `"smtp+starttls" | "smtps" | "smtp"`, `SMTP_ADDR`,
 #             `SMTP_PORT`, `FROM`, `USER`, `PASSWD`)
+# [cli]       https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/cmd/admin_user_create.go and
+#             cmd/admin_user_list.go (`forgejo migrate`, `forgejo admin user list --admin`,
+#             `forgejo admin user create --admin` with username, email and vaulted password)
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
 id: forgejo
 name: Forgejo
@@ -92,14 +95,28 @@ settings:
     type: string
     fill: url
     required: true
-  # [setup]: defaults to `true` here so no open registration page is exposed on the public web.
-  # With `INSTALL_LOCK=true` enforced by the entrypoint, the owner creates the first admin account
-  # with `forgejo admin user create --admin` and invites or creates further users from there.
+  # [setup], [cli]: defaults to `true` here so no open registration page is exposed on the public
+  # web. With `INSTALL_LOCK=true`, the release command idempotently creates the first admin user
+  # from `FORGEJO_ADMIN_USERNAME`, `FORGEJO_ADMIN_EMAIL` and the generated `FORGEJO_ADMIN_PASSWORD`
+  # when no admin exists yet.
   - key: disable-registration
     label: Disable public registration
     env: FORGEJO__service__DISABLE_REGISTRATION
     type: boolean
     default: true
+    required: true
+  # [cli]: initial administrator username created on first deploy when no admin account exists.
+  - key: admin-username
+    label: Admin username
+    env: FORGEJO_ADMIN_USERNAME
+    type: string
+    default: admin
+    required: true
+  # [cli]: initial administrator email address required by `forgejo admin user create`.
+  - key: admin-email
+    label: Admin email
+    env: FORGEJO_ADMIN_EMAIL
+    type: email
     required: true
 secrets:
   # [security]: encrypts stored secrets (such as webhooks and 2FA keys) in the database; also
@@ -107,6 +124,12 @@ secrets:
   - key: secret-key
     label: Encryption secret key
     env: FORGEJO_SECRET_KEY
+    source: generated
+  # [cli]: initial administrator password sealed in the member's vault and applied by the release
+  # command only when no admin user exists yet.
+  - key: admin-password
+    label: Admin password
+    env: FORGEJO_ADMIN_PASSWORD
     source: generated
 # [mailer]: when `SMTP_HOST` is set, the starter entrypoint enables `[mailer]` and maps these
 # variables to `FORGEJO__mailer__*`. Without `SMTP_HOST`, Forgejo runs without outbound mail.
@@ -124,6 +147,9 @@ smtp:
     implicit: smtps
     none: smtp
 targets: [server, portainer]
+# [cli]: runs database migrations and creates the initial admin user once (only when no admin
+# exists yet) before each release starts, without ever printing the password.
+releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Forgejo runs forward-only database schema migrations on startup; a backup
 # (`restore`) is the way back.
 actions: [deploy, upgrade, logs, restore, destroy]

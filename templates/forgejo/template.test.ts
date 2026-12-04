@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -50,7 +55,7 @@ describe("the Forgejo template", () => {
     expect(lines).toEqual([
       `FROM ${IMAGE}`,
       "USER root",
-      "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
+      "COPY --chown=root:root --chmod=0755 opscrew-env.sh opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/",
       "USER 1000:1000",
       "WORKDIR /var/lib",
       'ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]',
@@ -59,6 +64,8 @@ describe("the Forgejo template", () => {
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "opscrew-entrypoint.sh",
+      "opscrew-env.sh",
+      "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -70,34 +77,125 @@ describe("the Forgejo template", () => {
     });
   });
 
-  it("serves port 3000 with /api/healthz, persists /var/lib/gitea, and pairs with PostgreSQL", () => {
+  it("serves port 3000 with /api/healthz, persists /var/lib/gitea, sets releaseCommand, and pairs with PostgreSQL", () => {
     expect(generation.declared.app).toMatchObject({
       port: 3000,
       healthPath: "/api/healthz",
       maxBodyMb: 100,
       memoryMb: 512,
+      releaseCommand: "/usr/local/bin/opscrew-release.sh",
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(generation.declared.storage).toEqual({ files: { dir: "gitea" } });
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
   });
 
-  it("locks the installer, disables public registration by default, and bridges PostgreSQL and SMTP", () => {
+  it("locks the installer, disables public registration, generates admin password and bridges PostgreSQL and SMTP", () => {
     expect(generation.variables).toEqual({
       FORGEJO__server__DOMAIN: "git.example.com",
       FORGEJO__server__ROOT_URL: "https://git.example.com",
       FORGEJO__service__DISABLE_REGISTRATION: "true",
+      FORGEJO_ADMIN_USERNAME: "admin",
+      FORGEJO_ADMIN_EMAIL: "admin@example.com",
       SMTP_HOST: "smtp.example.com",
       SMTP_PORT: "587",
       SMTP_PROTOCOL: "smtp+starttls",
       SMTP_FROM: "forgejo@example.com",
     });
-    expect(generation.generatedSecrets).toEqual(["FORGEJO_SECRET_KEY"]);
-    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
-    expect(entrypoint).toContain("export FORGEJO__security__INSTALL_LOCK=true");
-    expect(entrypoint).toContain("export FORGEJO__server__DISABLE_SSH=true");
-    expect(entrypoint).toContain("export FORGEJO__database__DB_TYPE=postgres");
-    expect(entrypoint).toContain("export FORGEJO__mailer__ENABLED=true");
+    expect(generation.generatedSecrets).toEqual(["FORGEJO_ADMIN_PASSWORD", "FORGEJO_SECRET_KEY"]);
+    const envScript = generation.files["opscrew-env.sh"] ?? "";
+    expect(envScript).toContain("export FORGEJO__security__INSTALL_LOCK=true");
+    expect(envScript).toContain("export FORGEJO__server__DISABLE_SSH=true");
+    expect(envScript).toContain("export FORGEJO__database__DB_TYPE=postgres");
+    expect(envScript).toContain("export FORGEJO__mailer__ENABLED=true");
+  });
+
+  it("releaseCommand creates the initial admin once and never prints the admin password", () => {
+    const releaseScript = generation.files["opscrew-release.sh"] ?? "";
+    const envScript = generation.files["opscrew-env.sh"] ?? "";
+    expect(releaseScript).not.toMatch(/set\s+-[a-z]*x|--random-password/);
+    expect(envScript).not.toMatch(/set\s+-[a-z]*x/);
+
+    const dir = mkdtempSync(join(tmpdir(), "forgejo-release-"));
+    try {
+      const envPath = join(dir, "opscrew-env.sh");
+      const releasePath = join(dir, "opscrew-release.sh");
+      const setupPath = join(dir, "docker-setup.sh");
+      const forgejoPath = join(dir, "fake-forgejo.sh");
+      const statePath = join(dir, "admins.txt");
+      const logPath = join(dir, "calls.log");
+
+      writeFileSync(envPath, envScript, "utf8");
+      writeFileSync(releasePath, releaseScript, "utf8");
+      writeFileSync(setupPath, '#!/bin/sh\necho setup >> "$CALLS_LOG"\n', "utf8");
+      // Stub Forgejo CLI: records calls without printing any password, writes admin row on create.
+      writeFileSync(
+        forgejoPath,
+        [
+          "#!/bin/sh",
+          "set -eu",
+          "shift 2 # -c <ini>",
+          'cmd="$1"',
+          'if [ "$cmd" = "migrate" ]; then',
+          '  echo "migrate" >> "$CALLS_LOG"',
+          "  exit 0",
+          "fi",
+          'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "list" ]; then',
+          '  echo "list" >> "$CALLS_LOG"',
+          '  printf "ID\\tUsername\\tEmail\\tIsActive\\tIsAdmin\\t2FA\\n"',
+          '  if [ -f "$ADMINS_STATE" ]; then cat "$ADMINS_STATE"; fi',
+          "  exit 0",
+          "fi",
+          'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "create" ]; then',
+          '  echo "create" >> "$CALLS_LOG"',
+          '  printf "1\\tadmin\\tadmin@example.com\\ttrue\\ttrue\\tfalse\\n" > "$ADMINS_STATE"',
+          "  echo \"New user 'admin' has been successfully created!\"",
+          "  exit 0",
+          "fi",
+          "exit 2",
+        ].join("\n"),
+        "utf8",
+      );
+      chmodSync(envPath, 0o755);
+      chmodSync(releasePath, 0o755);
+      chmodSync(setupPath, 0o755);
+      chmodSync(forgejoPath, 0o755);
+
+      const secretValue = `pw-${randomBytes(16).toString("hex")}`;
+      const runEnv = {
+        ...process.env,
+        OPSCREW_ENV_SCRIPT: envPath,
+        DOCKER_SETUP_BIN: setupPath,
+        FORGEJO_BIN: forgejoPath,
+        GITEA_APP_INI: join(dir, "app.ini"),
+        ADMINS_STATE: statePath,
+        CALLS_LOG: logPath,
+        FORGEJO_ADMIN_USERNAME: "admin",
+        FORGEJO_ADMIN_EMAIL: "admin@example.com",
+        FORGEJO_ADMIN_PASSWORD: secretValue,
+      };
+
+      const firstOut = execFileSync("sh", [releasePath], {
+        env: runEnv,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      expect(firstOut).toContain("Created initial Forgejo admin user: admin");
+      expect(firstOut).not.toContain(secretValue);
+
+      const secondOut = execFileSync("sh", [releasePath], {
+        env: runEnv,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      expect(secondOut).toBe("");
+      expect(secondOut).not.toContain(secretValue);
+
+      const calls = readFileSync(logPath, "utf8").trim().split(/\r?\n/);
+      expect(calls).toEqual(["setup", "migrate", "list", "create", "setup", "migrate", "list"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("maps STARTTLS, implicit TLS and none to Forgejo's mailer PROTOCOL values", () => {
@@ -120,6 +218,8 @@ describe("the Forgejo template", () => {
       FORGEJO__server__DOMAIN: "git.example.com",
       FORGEJO__server__ROOT_URL: "https://git.example.com",
       FORGEJO__service__DISABLE_REGISTRATION: "true",
+      FORGEJO_ADMIN_USERNAME: "admin",
+      FORGEJO_ADMIN_EMAIL: "admin@example.com",
     });
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
