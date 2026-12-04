@@ -1,0 +1,114 @@
+# Vaultwarden, an unofficial Bitwarden-compatible password manager server, on its official image
+# with PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://github.com/dani-garcia/vaultwarden/releases/tag/1.37.5 (2026-11-01, latest)
+# [licence]   https://github.com/dani-garcia/vaultwarden/blob/1.37.5/LICENSE.txt (AGPL-3.0-only)
+# [image]     https://github.com/dani-garcia/vaultwarden/blob/1.37.5/docker/Dockerfile.debian
+#             (compiles with `DB=sqlite,mysql,postgresql`, sets `ROCKET_PORT=80`, `WORKDIR /`,
+#             `VOLUME /data`, `EXPOSE 80`, `CMD ["/start.sh"]`; runtime image owns `/vaultwarden`
+#             and `/web-vault` as root)
+# [registry]  https://registry-1.docker.io/v2/vaultwarden/server/manifests/1.37.5 (the
+#             Docker-Content-Digest of the OCI image index; its manifests: linux/amd64,
+#             linux/arm64, linux/arm/v7, linux/arm/v6)
+# [config]    https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/config.rs (`DATA_FOLDER`
+#             defaults to `data` relative to `WORKDIR /`; `DATABASE_URL` accepts `postgresql://…`;
+#             `DOMAIN`, `SIGNUPS_ALLOWED`, `ADMIN_TOKEN`; `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`,
+#             `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY` in `"starttls" | "force_tls" |
+#             "off"`)
+# [env]       https://github.com/dani-garcia/vaultwarden/blob/1.37.5/.env.template
+# [health]    https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/api/web.rs (`GET /alive`
+#             takes `DbConn`, verifying the database connection before and after first user setup)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
+id: vaultwarden
+name: Vaultwarden
+summary: A lightweight, Bitwarden-compatible password manager server for individuals and teams.
+category: identity
+stage: available
+upstream:
+  homepage: https://github.com/dani-garcia/vaultwarden
+  source: https://github.com/dani-garcia/vaultwarden
+  # [licence]: GNU Affero General Public License v3.0.
+  licence: AGPL-3.0-only
+version: 1.37.5
+images:
+  app:
+    # [image], [release], [registry]: official Debian-based server image with embedded web-vault.
+    repository: docker.io/vaultwarden/server
+    tag: 1.37.5
+    digest: sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+# [image]: the image works in `/` and stores attachments, RSA keys and caches in `/data` (`data`
+# relative to `/`). The compiled binary `/vaultwarden` and `/web-vault` stay owned by root with no
+# self-updater.
+workdir: /
+web:
+  # [image]: Rocket listens on HTTP port 80; the edge terminates TLS and forwards HTTP to it.
+  port: 80
+  # [health]: `GET /alive` acquires a database connection (`DbConn`), answering 200 before and
+  # after the first account exists and failing while PostgreSQL is unreachable.
+  healthPath: /alive
+  # Vault attachments and Sends can carry files up to 100 MB; the edge lets the same through.
+  maxBodyMb: 100
+# [config]: attachments, Sends, icon cache, and RSA signing keys live under `/data`.
+storage:
+  - path: /data
+    purpose: Vault attachments, Sends, icon cache and RSA signing keys.
+services:
+  # [image], [config]: Vaultwarden natively reads `DATABASE_URL` (`postgresql://…`), which OpsCrew
+  # injects for a PostgreSQL service. [core]: OpsCrew chooses the version (default 17), memory and
+  # licence.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # [image] gives no fixed memory floor: Vaultwarden is a single Rust binary that idles under
+    # 64 MB; 128 MB minimum and 256 MB recommended are this template's judgement.
+    minimum: 128
+    recommended: 256
+  # Vault data lives in PostgreSQL; 2 GB holds attachments, Sends and icon cache.
+  diskGb: 2
+settings:
+  # [env], [config]: full https:// URL, required for WebAuthn/passkeys, email links and invites.
+  - key: domain
+    label: Vault address
+    env: DOMAIN
+    type: string
+    fill: url
+    required: true
+  # [config]: defaults to `true` upstream; this template defaults it to `false` so no public
+  # registration page stays open. Owners invite users through `/admin` with `ADMIN_TOKEN`.
+  - key: signups-allowed
+    label: Allow public signups
+    env: SIGNUPS_ALLOWED
+    type: boolean
+    default: false
+    required: true
+secrets:
+  # [config]: enables `/admin` protected by a generated vault secret so the owner can invite the
+  # first user while public signups remain off. Vaultwarden prints a startup notice recommending an
+  # Argon2 PHC hash (`vaultwarden hash`) in place of a plain token; the generated high-entropy
+  # secret works out of the box and can be replaced with a PHC hash later if desired.
+  - key: admin-token
+    label: Admin panel token
+    env: ADMIN_TOKEN
+    source: generated
+# [config], [env]: Vaultwarden sends invitations, email verification and 2FA codes when
+# `SMTP_HOST` and `SMTP_FROM` are set; without them, the vault runs without outbound mail.
+smtp:
+  need: optional
+  env:
+    host: SMTP_HOST
+    port: SMTP_PORT
+    tls: SMTP_SECURITY
+    from: SMTP_FROM
+    username: SMTP_USERNAME
+    password: SMTP_PASSWORD
+  tlsValues:
+    starttls: starttls
+    implicit: force_tls
+    none: off
+targets: [server, portainer]
+# No `rollback`: Vaultwarden runs forward-only Diesel database migrations on startup; a backup
+# (`restore`) is the way back.
+actions: [deploy, upgrade, logs, restore, destroy]
