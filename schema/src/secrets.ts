@@ -37,6 +37,12 @@ const SHAPES: readonly { shape: string; pattern: RegExp }[] = [
     shape: "an Azure DevOps token",
     pattern: /(?<![A-Za-z0-9])[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4}(?![A-Za-z0-9])/g,
   },
+  // Bitbucket Cloud Access Token (`ATCTT…`, as core 062's `bitbucket-token` rule finds it);
+  // excludes preceding `+` and `/` so base64 payloads containing `/ATCTT…` don't match.
+  {
+    shape: "a Bitbucket Cloud token",
+    pattern: /(?<![A-Za-z0-9_+/-])ATCTT[A-Za-z0-9_=:-]{20,}(?![A-Za-z0-9_-])/g,
+  },
   // A run of 20 letters and digits keeps out hyphenated words such as `sk-learn`.
   { shape: "an `sk-` API key", pattern: /\bsk-[A-Za-z0-9_-]*[A-Za-z0-9]{20}/g },
 ];

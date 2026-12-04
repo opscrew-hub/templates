@@ -183,3 +183,40 @@ describe("Azure DevOps tokens", () => {
     });
   });
 });
+
+/** A Bitbucket Cloud Access Token's shape, built at runtime: `ATCTT` + `len` base64url chars. */
+function bitbucketToken(len = 32, prefix = ["AT", "CTT"].join("")): string {
+  const filler = `FAKE${"x7_=".repeat(len)}`.slice(0, len);
+  return `${prefix}${filler}`;
+}
+
+describe("Bitbucket Cloud tokens", () => {
+  it("finds one alone and inside other text, and masks it", () => {
+    const token = bitbucketToken();
+    expect(findSecretShapes(token)).toEqual([{ shape: "a Bitbucket Cloud token", line: 1 }]);
+    expect(findSecretShapes(`token: "${token}" # here`)).toHaveLength(1);
+    expect(maskSecretShapes(`BITBUCKET_TOKEN=${token};`)).toBe("BITBUCKET_TOKEN=<secret>;");
+  });
+
+  it.each([
+    ["too short", bitbucketToken(19)],
+    ["preceded by a slash in base64", `abc/${bitbucketToken()}`],
+    ["preceded by a plus in base64", `abc+${bitbucketToken()}`],
+    ["retired/other prefix", bitbucketToken(32, "ATBBT")],
+  ])("finds nothing in %s", (_, text) => {
+    expect(findSecretShapes(text)).toEqual([]);
+  });
+
+  it("refuses a template holding one, naming the field", async () => {
+    const template = fixtureTemplate();
+    template.settings[0].default = bitbucketToken();
+    const files = await fixtureTree();
+    files.set("templates/sample-app/template.yaml", bytes(stringify(template)));
+    const result = validateCatalog(files);
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : result.problems).toContainEqual({
+      path: "templates/sample-app/template.yaml",
+      message: expect.stringMatching(/^settings\[0\]\.default looks like a Bitbucket Cloud token/),
+    });
+  });
+});
