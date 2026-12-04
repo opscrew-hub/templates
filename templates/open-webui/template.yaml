@@ -1,0 +1,117 @@
+# Open WebUI, the self-hosted AI chat interface, on its official slim multi-arch image backed by
+# PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://github.com/open-webui/open-webui/releases/tag/v0.13.5 (2026-11-25, latest)
+# [licence]   https://github.com/open-webui/open-webui/blob/v0.13.5/LICENSE (Open WebUI License:
+#             BSD-3-Clause-style terms plus a branding preservation clause for deployments over 50
+#             end users in any rolling 30-day window)
+# [image]     https://github.com/open-webui/open-webui/blob/v0.13.5/Dockerfile and
+#             backend/start.sh (`WORKDIR /app/backend`, `EXPOSE 8080`, `CMD ["bash", "start.sh"]`,
+#             `USE_SLIM_DOCKER=true` on the `-slim` tag, `DATA_DIR=/app/backend/data`)
+# [registry]  https://ghcr.io/v2/open-webui/open-webui/manifests/v0.13.5-slim (the
+#             Docker-Content-Digest of the OCI image index; manifests: linux/amd64, linux/arm64;
+#             OCI config confirms `WorkingDir: /app/backend`, `8080/tcp`, Python 3.12.16)
+# [env]       https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/env.py and
+#             backend/open_webui/config.py (`DATABASE_URL`, `WEBUI_SECRET_KEY`, `WEBUI_URL`,
+#             `WEBUI_AUTH`, `WEBUI_SESSION_COOKIE_SECURE`, `ENABLE_SIGNUP`,
+#             `ENABLE_VERSION_UPDATE_CHECK`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`,
+#             `WEBUI_ADMIN_PASSWORD`)
+# [admin]     https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/main.py and
+#             backend/open_webui/utils/auth.py (`create_admin_user` creates the initial admin once
+#             when `Users.has_users()` is false, disables signup, and never logs the password)
+# [health]    https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/main.py
+#             (`GET /health/db` executes `async_db_ping()` against PostgreSQL and returns 200 JSON)
+# [deps]      https://github.com/open-webui/open-webui/blob/v0.13.5/backend/requirements.txt
+#             (`psycopg[binary]`, `psycopg2-binary`, `sqlalchemy[asyncio]`, `alembic`)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
+id: open-webui
+name: Open WebUI
+summary: Self-hosted AI chat interface supporting OpenAI-compatible APIs and Ollama, backed by PostgreSQL.
+category: ai
+stage: available
+upstream:
+  homepage: https://openwebui.com
+  source: https://github.com/open-webui/open-webui
+  # [licence]: custom "Open WebUI License" (BSD-3-Clause terms with a >50-user branding clause).
+  licence: LicenseRef-Open-WebUI
+version: 0.13.5
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch slim image (linux/amd64 + linux/arm64),
+    # omitting bundled local ML model weights so it runs cleanly on standard VPS instances.
+    repository: ghcr.io/open-webui/open-webui
+    tag: v0.13.5-slim
+    digest: sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
+# [image]: the image works in `/app/backend` and keeps writable state in `/app/backend/data` (`data`
+# relative to `WORKDIR /app/backend`).
+workdir: /app/backend
+web:
+  # [image]: uvicorn serves HTTP on port 8080 behind OpsCrew's TLS edge (`--forwarded-allow-ips`).
+  port: 8080
+  # [health]: `GET /health/db` pings PostgreSQL via `async_db_ping()` and returns 200 when healthy.
+  healthPath: /health/db
+  # Document uploads for RAG benefit from a 50 MB edge body limit.
+  maxBodyMb: 50
+# [image], [env]: holds uploaded files, caches and optional audit logs.
+storage:
+  - path: /app/backend/data
+    purpose: Open WebUI uploads, caches and runtime data directory.
+services:
+  # [env], [deps], [core]: Open WebUI reads OpsCrew's `DATABASE_URL` directly and runs Alembic
+  # migrations on startup.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # Template's own judgement: Python/FastAPI slim image without local model weights runs in
+    # 512 MB minimum and 1024 MB recommended for document parsing and concurrent chats.
+    minimum: 512
+    recommended: 1024
+  # Template's own judgement: 10 GB holds uploaded documents, caches and PostgreSQL growth.
+  diskGb: 10
+settings:
+  # [env]: public HTTPS URL of the Open WebUI instance.
+  - key: webui-url
+    label: WebUI URL
+    env: WEBUI_URL
+    type: string
+    fill: url
+    required: true
+  # [env], [admin]: initial administrator email created once on first boot when no users exist.
+  - key: admin-email
+    label: Admin email
+    env: WEBUI_ADMIN_EMAIL
+    type: email
+    required: true
+  # [env], [admin]: display name of the initial administrator account.
+  - key: admin-name
+    label: Admin name
+    env: WEBUI_ADMIN_NAME
+    type: string
+    default: Admin
+    required: true
+  # [env]: closed by default so no public signup stays open after first boot.
+  - key: enable-signup
+    label: Allow public signup
+    env: ENABLE_SIGNUP
+    type: boolean
+    default: false
+    required: true
+secrets:
+  # [env]: signing and encryption secret required by Open WebUI when authentication is enabled.
+  - key: secret-key
+    label: Session and encryption secret key
+    env: WEBUI_SECRET_KEY
+    source: generated
+  # [admin]: initial administrator password sealed in the member's vault and applied once on first
+  # boot so no open registration wizard is exposed.
+  - key: admin-password
+    label: Admin password
+    env: WEBUI_ADMIN_PASSWORD
+    source: generated
+targets: [server, portainer]
+# No `rollback`: Open WebUI runs forward-only Alembic migrations on startup; restore a snapshot
+# (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]
