@@ -1,0 +1,3 @@
+domain: status.example.com
+settings:
+  admin-user: admin
