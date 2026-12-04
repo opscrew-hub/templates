@@ -1,0 +1,144 @@
+# 7 Days to Die's overlay: what LinuxGSM doesn't publish for its `sdtd` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-sdtd from it.
+shortname: sdtd
+summary: A dedicated server for 7 Days to Die, the open-world zombie survival and crafting game.
+homepage: https://7daystodie.com
+licence:
+  id: LicenseRef-7-Days-to-Die-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  ports:
+    url: https://support.7daystodie.com/hc/en-us/articles/48451426400916-Opening-Ports-in-Firewall
+    says: >-
+      The Fun Pimps' support article: BasePort 26900 TCP (game details query port), BasePort+0
+      26900 UDP (Steam's master server list interface), BasePort+1 26901 UDP (Steam
+      communication), BasePort+2 26902 UDP (networking via LiteNetLib); "Port 26903 UDP is
+      currently unused". Read through a web search's extract on 2026-12-04.
+  wiki:
+    url: https://7daystodie.wiki.gg/wiki/Server
+    says: >-
+      The official 7 Days to Die wiki's server page: ServerPort defaults to 26900;
+      ControlPanelEnabled (the web control panel) defaults to false, ControlPanelPort to 8080 and
+      TelnetPort to 8081; for telnet, "If no password is set the server will only listen on the
+      local loopback interface". It names no RCON and gives no memory or disk figure.
+  saves:
+    url: https://support.7daystodie.com/hc/en-us/articles/48520694260628-Locating-or-moving-your-save-file
+    says: >-
+      The Fun Pimps' support article: on Linux the saves are in
+      /home/%USER%/.local/share/7DaysToDie. Read through a web search's extract on 2026-12-04.
+  modding:
+    url: https://7daystodie.wiki.gg/wiki/Mod_Interface
+    says: >-
+      The official wiki: "All mods have to be put in a folder Mods within the game root folder,
+      next to the executable files." Its Mod Structure and How to Install Modlets pages say mods
+      are installed the same way on a dedicated server, each a folder with its ModInfo.xml, and that
+      item icons and asset bundles aren't pushed to players. Read through a web search's extract on
+      2026-12-04.
+  mod-use:
+    url: https://support.7daystodie.com/hc/en-us/articles/48742752648212-Mod-Use
+    says: >-
+      The Fun Pimps support article on mods: mods go in the game folder's "Mods" folder; "Do not
+      move, edit, or delete the "0_TFP_Harmony" folder. This is a mod that comes with the game."
+      Read through a web search's extract on 2026-12-04.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_sdtd lists Game `port` udp, Game+2 `port3` udp, Query `queryport` tcp, Web
+      Interface `httpport` tcp and Telnet `telnetport` tcp; info_game.sh (fn_info_game_sdtd) reads
+      the port from the config's ServerPort, sets port3 to port + 2 and the query port to the port.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/sdtdserver/_default.cfg
+    says: >-
+      startparameters="-quit -batchmode -nographics -dedicated -configfile=${servercfgfullpath}";
+      executabledir="${serverfiles}"; servercfgdir="${systemdir}" with systemdir="${serverfiles}"
+      and servercfg="${selfname}.xml", so the server's config is serverfiles/sdtdserver.xml;
+      querymode 2 with querytype "protocol-valve" (Steam's A2S); SteamCMD appid 294420, with no
+      Steam login.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: >-
+      The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
+      user's home to /data (usermod -d /data, HOME=/data), so "~" and "$HOME" are /data.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 294420, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and The Fun Pimps' own terms for the game.
+  sizes:
+    url: https://7daystodie.wiki.gg/wiki/Server
+    says: >-
+      Not published: neither the wiki, The Fun Pimps' support articles read here nor LinuxGSM gives
+      a memory or disk figure; the wiki says only that the view distance and the mesh cache use
+      more memory when raised. The overlay's own judgement, chosen high: 8 GB least and 16 GB
+      recommended memory, and 40 GB disk for the server's files, generated worlds, the saves and
+      LinuxGSM's backups.
+  no-rcon:
+    url: https://7daystodie.wiki.gg/wiki/Server
+    says: >-
+      The wiki names no RCON: the server's remote console is telnet (TelnetPort 8081), a different
+      protocol. False.
+  no-srv:
+    url: https://7daystodie.wiki.gg/wiki/Server
+    says: >-
+      Not published: the wiki names no DNS SRV lookup; players join by address and port, or
+      through the server list. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 26900
+    protocol: tcp
+    purpose: The game's details query.
+    source: [ports, wiki, lgsm-ports]
+  - port: 26900
+    protocol: udp
+    purpose: Game traffic from players, and Steam's master server list.
+    source: [ports, wiki, lgsm-ports]
+  - port: 26901
+    protocol: udp
+    purpose: Steam communication.
+    source: [ports]
+  - port: 26902
+    protocol: udp
+    purpose: Game networking (LiteNetLib).
+    source: [ports, lgsm-ports]
+memoryMb:
+  minimum: 8192
+  recommended: 16384
+  source: [sizes]
+diskGb:
+  value: 40
+  source: [sizes]
+saves:
+  path: .local/share/7DaysToDie
+  source: [saves, lgsm-image]
+editableConfigs: []
+modFolders:
+  - path: serverfiles/Mods
+    source: [modding, mod-use, lgsm-config, lgsm-image]
+rconSupported:
+  value: false
+  source: [no-rcon]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: true
+  source: [lgsm-config]
+notes:
+  - >-
+    The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by default,
+    and telnet without a password listens only on the server itself.
+  - >-
+    No editable configs. The server's config, serverfiles/sdtdserver.xml (lgsm-config, wiki), holds
+    the join, control panel and telnet passwords, which come from the vault, and GameSrv's config
+    editor shows and writes the whole file; its single settings that aren't secret are edited
+    through GameSrv's settings editor. LinuxGSM's instance config,
+    config-lgsm/sdtdserver/sdtdserver.cfg, is sourced as Bash, so a free edit there would run code:
+    GameSrv renders LinuxGSM's settings from a checked schema instead.
+  - >-
+    26903/udp isn't published: The Fun Pimps call it "currently unused" (ports).
+  - >-
+    The server reads mods from serverfiles/Mods, next to its executable (modding, mod-use, lgsm-config); a
+    mod is a folder with its ModInfo.xml, and players need the same mods' icons and assets. The
+    game ships its own 0_TFP_Harmony mod there, which must stay (mod-use). LinuxGSM also offers Oxide (uMod)
+    for 7 Days to Die (sdtdoxide, lgsm/modules/mods_list.sh), an unsigned community loader whose
+    plugins folder no source read here names, so it isn't listed.

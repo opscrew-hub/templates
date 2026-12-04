@@ -1,0 +1,130 @@
+# Project Zomboid's overlay: what LinuxGSM doesn't publish for its `pz` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-pz from it.
+shortname: pz
+summary: A dedicated server for Project Zomboid, the open-world zombie survival game, where friends hold out together.
+homepage: https://projectzomboid.com
+licence:
+  id: LicenseRef-Project-Zomboid-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  wiki:
+    url: https://pzwiki.net/wiki/Dedicated_server
+    says: >-
+      The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
+      Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
+      the world saves are in ~/Zomboid/Saves/Multiplayer/<server name>. Read through a web search's
+      extract on 2026-12-04: the page refuses automated reads.
+  devblog:
+    url: https://projectzomboid.com/blog/news/2022/09/the-good-life/
+    says: >-
+      The Indie Stone's blog: the game port (16261 by default) "is used to handle Steam queries",
+      and the additional port (16262 by default) "is used to handle the direct connection". Read
+      through a web search's extract on 2026-12-04.
+  settings:
+    url: https://pzwiki.net/wiki/Server_settings
+    says: >-
+      The wiki's server settings: DefaultPort 16261, UDPPort 16262; Mods lists the mods to load by ID and WorkshopItems the Steam Workshop items the server downloads; RCONPort, "the port for the
+      RCON (Remote Console)", default 27015; an empty RCON password turns RCON off, and when it is
+      on the server takes console commands over TCP. A server's settings are <name>.ini and
+      <name>_SandboxVars.lua in Zomboid/Server. The default SandboxVars file is one SandboxVars
+      table of sandbox settings, such as Zombies, Distribution, ZombieRespawn, DayLength and
+      StartMonth. Read through a web search's extract on 2026-12-04, which showed parts of that
+      default.
+  mods:
+    url: https://pzwiki.net/wiki/Mod_structure
+    says: >-
+      The wiki's mod structure: Zomboid/mods/ is the place to put mods installed by hand, without
+      the Steam Workshop; a server lists them by mod ID on its Mods line. Read through a web
+      search's extract on 2026-12-04.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_pz lists Game `port` udp and Query `queryport` udp; info_game.sh
+      (fn_info_game_pz) reads the port from the server's DefaultPort and sets the query port to it.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/pzserver/_default.cfg
+    says: >-
+      startparameters="-servername ${selfname} ..." with the admin password as a start parameter;
+      servercfgdir="${HOME}/Zomboid/Server" and servercfg="${selfname}.ini", so the server's
+      settings are Zomboid/Server/pzserver.ini; querymode 2 with querytype "protocol-valve"
+      (Steam's A2S); SteamCMD appid 380870, with no Steam login.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: >-
+      The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
+      user's home to /data (usermod -d /data, HOME=/data), so "~" and "$HOME" are /data.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 380870, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and The Indie Stone's own terms for the game.
+  sizes:
+    url: https://pzwiki.net/wiki/Startup_Parameters
+    says: >-
+      Not published: the wiki's startup parameters give -Xmx, the Java server's largest memory,
+      with the example -Xmx8192m, but no requirement; neither the wiki nor LinuxGSM gives a memory
+      or disk figure. The overlay's own judgement, chosen high: 4 GB least and 8 GB recommended
+      memory (the wiki's example), and 20 GB disk for the server's files, the world, mods and
+      LinuxGSM's backups.
+  no-srv:
+    url: https://pzwiki.net/wiki/Dedicated_server
+    says: >-
+      Not published: the wiki names no DNS SRV lookup; players join by address and port. False,
+      so GameSrv publishes no SRV record.
+ports:
+  - port: 16261
+    protocol: udp
+    purpose: Game traffic from players, and Steam's server queries.
+    source: [wiki, devblog, settings, lgsm-ports]
+  - port: 16262
+    protocol: udp
+    purpose: Direct connections from players, outside Steam's network.
+    source: [wiki, devblog, settings]
+memoryMb:
+  minimum: 4096
+  recommended: 8192
+  source: [sizes]
+diskGb:
+  value: 20
+  source: [sizes]
+saves:
+  path: Zomboid
+  source: [wiki, settings, lgsm-config, lgsm-image]
+editableConfigs: []
+modFolders:
+  - path: Zomboid/mods
+    source: [mods, lgsm-image]
+rconSupported:
+  value: true
+  source: [settings]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: true
+  source: [devblog, lgsm-config]
+notes:
+  - >-
+    The saves folder is all of Zomboid, the game's folder in LinuxGSM's home: it holds the world
+    (Zomboid/Saves/Multiplayer/pzserver, wiki), the server's settings (Zomboid/Server, settings)
+    and the mods, so a backup keeps them together.
+  - >-
+    RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON is
+    off until pzserver.ini sets an RCON password (settings).
+  - >-
+    Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the RCON
+    and join passwords, which come from the vault, and GameSrv's config editor shows and writes
+    the whole file. Its single settings that aren't secret are edited through GameSrv's settings
+    editor.
+  - >-
+    No editable configs. Zomboid/Server/pzserver_SandboxVars.lua (settings) is Lua the game loads,
+    so a free edit there would run code; its sandbox settings come with GameSrv's settings editor.
+  - >-
+    The admin password is a start parameter in LinuxGSM's instance config,
+    config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
+    because it holds that password.
+  - >-
+    The server loads only the mods its Mods line names (settings). Mods from the Steam Workshop are
+    listed by ID on the WorkshopItems line and downloaded by the server itself (settings);
+    Zomboid/mods (mods) is for mods installed by hand.

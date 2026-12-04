@@ -32,7 +32,8 @@
 #   (steamuser, steampass).
 # [lgsm-servercfg] https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/terraria/serverconfig.txt
 #   LinuxGSM's default server config: port=7777, and
-#   world=~/.local/share/Terraria/Worlds/world1.wld, the folder worldpath defaults to.
+#   world=~/.local/share/Terraria/Worlds/world1.wld, the folder worldpath defaults to. Its "Set
+#   the server password" setting, a `password` line, is empty by default.
 # [lgsm-image] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
 #   The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
 #   user's home to /data (usermod -d /data, HOME=/data), so "~" is /data.
@@ -49,6 +50,11 @@
 # [no-srv] https://terraria.wiki.gg/wiki/Server
 #   Not published: the wiki names no DNS SRV lookup; players join by address and port. False, so
 #   GameSrv publishes no SRV record.
+
+# Note: No editable configs. The server's config, serverfiles/terrariaserver.txt (lgsm-config),
+# holds the server's join password (lgsm-servercfg). GameSrv's config editor shows and writes the
+# whole file, so the passwords come from the vault and its single settings that aren't secret are
+# edited through GameSrv's settings editor.
 
 # Note: LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser and steampass,
 # lgsm-config), so the install needs a Steam account that owns the game. The template carries no
@@ -74,7 +80,8 @@ stage: example
 upstream:
   homepage: https://terraria.org
   source: https://github.com/GameServerManagers/docker-gameserver
-  # [image]: the image's scripts are MIT; [steam]: the game itself is under its own terms.
+  # [image]: the image's scripts are MIT; [steam], [lgsm-config]: the game itself is under its own
+  # terms.
   licence: LicenseRef-Terraria-Terms AND MIT
 # LinuxGSM's release the game list was read at. The image is a weekly build pinned by its digest;
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
@@ -158,9 +165,8 @@ extensions:
     srvSupported: false
     # [no-query].
     a2sQueryProtection: false
-    # Relative to `/data`: `serverfiles/terrariaserver.txt` [lgsm-config], [lgsm-image].
-    editableConfigs:
-      - serverfiles/terrariaserver.txt
+    # None: the overlay names no config file the dashboard may edit; its notes say why.
+    editableConfigs: []
     # None: the overlay names no folder the server reads mods from; its notes say why.
     modFolders: []
     allowedActions:

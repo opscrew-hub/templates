@@ -1,0 +1,127 @@
+# Rust's overlay: what LinuxGSM doesn't publish for its `rust` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-rust from it.
+shortname: rust
+summary: A dedicated server for Rust, Facepunch's multiplayer survival game, where players build, raid and survive.
+homepage: https://rust.facepunch.com
+licence:
+  id: LicenseRef-Rust-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  facepunch:
+    url: https://wiki.facepunch.com/rust/Creating-a-server
+    says: >-
+      Facepunch's own guide: server.port defaults to 28015, "This port is UDP"; "server.port and
+      server.queryport both need to be open and accessible, these ports are UDP"; rcon.port "is
+      TCP" and "RCON clients connect to this for admin configuration/control"; "The Rust Server has
+      4 ports total; server and query ports are UDP protocol, RCON and Rust+ are TCP." It asks for
+      "12 GB free RAM (6k map will use more)" and "15 GB free disc space (SSD/NVMe highly
+      preferred)". server.identity names the folder "for all of your server files", and a
+      server.cfg in "rust/server/server.identity/cfg/" is read at startup and "takes priority over
+      anything set on the command line".
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_rust lists Game `port` udp, Query `queryport` udp, RCON `rconport` tcp and
+      App `appport` tcp.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/rustserver/_default.cfg
+    says: >-
+      port="28015", queryport="28017", rconport="28016", appport="28082"; rconweb="1" (the web
+      RCON); the start parameters pass +server.identity "${selfname}", so the server's folder is
+      serverfiles/server/rustserver, and servercfgdir="${serveridentitydir}/cfg" with
+      servercfg="server.cfg"; querymode 2 with querytype "protocol-valve" (Steam's A2S); SteamCMD
+      appid 258550, with no Steam login. The RCON password is a start parameter in LinuxGSM's
+      instance config.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  lgsm-mods:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/mods_list.sh
+    says: >-
+      LinuxGSM's mods list: mod_info_rustoxide ("Oxide for Rust", "https://umod.org/games/rust",
+      "Allows for the use of plugins") and mod_info_rustcarbon ("Carbon for Rust") install into
+      "${systemdir}", the server's own folder (serverfiles), for Rust only.
+  umod:
+    url: https://umod.org/documentation/plugins/installation
+    says: >-
+      uMod's plugin installation guide: "The plugins folder is located by default at oxide/plugins
+      if it has not been changed by the server host", and a plugin uploaded there "will be loaded
+      automatically if Oxide is currently installed". Read through a web search's extract on
+      2026-12-04.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 258550, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and Facepunch's own terms for the game.
+  sizes:
+    url: https://wiki.facepunch.com/rust/Creating-a-server
+    says: >-
+      Facepunch gives 12 GB free memory and 15 GB free disk (see facepunch), and says "These values
+      are not fixed and highly depend on the use case and population of the server". The
+      recommended 16 GB memory is the overlay's own judgement, for larger maps and more players.
+  no-srv:
+    url: https://wiki.facepunch.com/rust/Creating-a-server
+    says: >-
+      Not published: Facepunch's guide names no DNS SRV lookup; players join by address and port,
+      or through the server list. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 28015
+    protocol: udp
+    purpose: Game traffic from players.
+    source: [facepunch, lgsm-ports, lgsm-config]
+  - port: 28017
+    protocol: udp
+    purpose: Steam's server queries, for the public server list.
+    source: [facepunch, lgsm-ports, lgsm-config]
+  - port: 28082
+    protocol: tcp
+    purpose: Rust+, the companion app players pair with the server.
+    source: [facepunch, lgsm-ports, lgsm-config]
+memoryMb:
+  minimum: 12288
+  recommended: 16384
+  source: [facepunch, sizes]
+diskGb:
+  value: 15
+  source: [facepunch]
+saves:
+  path: serverfiles/server/rustserver
+  source: [facepunch, lgsm-config, lgsm-image]
+editableConfigs: []
+modFolders:
+  - path: serverfiles/oxide/plugins
+    source: [umod, lgsm-mods, lgsm-image]
+rconSupported:
+  value: true
+  source: [facepunch, lgsm-ports, lgsm-config]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: true
+  source: [lgsm-config]
+notes:
+  - >-
+    RCON's TCP 28016 (facepunch, lgsm-ports) stays private: GameSrv reaches RCON on the server
+    itself. LinuxGSM turns on the web RCON (rcon.web 1, lgsm-config), a WebSocket console, not
+    Valve's Source RCON protocol, and Facepunch's web console "is not HTTPS".
+  - >-
+    The RCON password is a start parameter in LinuxGSM's instance config,
+    config-lgsm/rustserver/rustserver.cfg (lgsm-config), which is left out of the editable configs:
+    it holds that password, and LinuxGSM sources it as Bash.
+  - >-
+    No editable configs. The server's config, serverfiles/server/rustserver/cfg/server.cfg
+    (facepunch, lgsm-config), sets the same server variables as the command line and takes
+    priority over it (facepunch), so it can hold rcon.password, which LinuxGSM passes as a start
+    parameter (lgsm-config). GameSrv's config editor shows and writes the whole file, so the passwords come from the vault and
+    its single settings that aren't secret are edited through GameSrv's settings editor.
+  - >-
+    The 15 GB disk is Facepunch's figure for the server (facepunch). Larger maps need more, and
+    LinuxGSM's backups of the server need room of their own.
+  - >-
+    The vanilla server loads no plugins. Its mod folder, serverfiles/oxide/plugins, is read only once
+    Oxide (uMod) is in the server's folder (LinuxGSM's rustoxide mod, lgsm-mods). Oxide is an
+    unsigned community loader, not Facepunch's: its plugins are code that runs inside the server,
+    so install only plugins you trust. LinuxGSM also offers Carbon
+    (rustcarbon), whose plugins folder no source read here names, so it isn't listed.

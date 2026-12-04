@@ -89,8 +89,6 @@ saves:
   path: .config/unity3d/IronGate/Valheim
   source: [guide, lgsm-config, lgsm-image]
 editableConfigs:
-  - path: config-lgsm/vhserver/vhserver.cfg
-    source: [lgsm-config, lgsm-image]
   - path: .config/unity3d/IronGate/Valheim/adminlist.txt
     source: [guide, lgsm-image]
   - path: .config/unity3d/IronGate/Valheim/bannedlist.txt
@@ -113,7 +111,13 @@ notes:
   - >-
     The server's name and password are start parameters in LinuxGSM's instance config,
     config-lgsm/vhserver/vhserver.cfg (lgsm-config); the template carries no password. LinuxGSM's
-    default sets none, and Valheim takes one of at least 5 characters.
+    default sets none, and Valheim takes one of at least 5 characters. That file isn't an editable
+    config: LinuxGSM sources it as Bash, so a free edit there would run code, and GameSrv renders
+    LinuxGSM's settings from a checked schema instead.
+  - >-
+    The three permission lists stay editable: Iron Gate's guide names them as the server's
+    permission files (guide), and the server's password is a start parameter (lgsm-config), not
+    a line in them.
   - >-
     LinuxGSM's start parameters turn Crossplay on (-crossplay, lgsm-config): players then join
     through a relay, and the ports still tell servers on one address apart (guide).

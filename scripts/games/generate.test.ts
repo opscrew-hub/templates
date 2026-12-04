@@ -209,6 +209,64 @@ describe("OverlaySchema", () => {
     expect(result.success).toBe(false);
   });
 
+  it("takes no editable configs: a game whose every config holds a password or is Bash", () => {
+    expect(OverlaySchema.safeParse(overlay({ editableConfigs: [] })).success).toBe(true);
+  });
+
+  it("refuses LinuxGSM's own config as an editable config: its .cfg files are sourced as Bash", () => {
+    for (const path of [
+      "config-lgsm/vhserver/vhserver.cfg",
+      "config-lgsm/vhserver/common.cfg",
+      "lgsm/config-default/config-lgsm/vhserver/_default.cfg",
+      "lgsm/data/notes.txt",
+      "serverfiles/lgsm/config-lgsm/vhserver/vhserver.cfg",
+      "serverfiles/config-lgsm/vhserver/vhserver.cfg",
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ editableConfigs: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.message).join("\n"), path).toMatch(
+        /LinuxGSM's own config/,
+      );
+    }
+    for (const path of ["serverfiles/game/csgo/cfg/cs2server.cfg", "serverfiles/server.cfg"]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ editableConfigs: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(true);
+    }
+  });
+
+  it("refuses a file the game runs as code as an editable config", () => {
+    for (const path of [
+      "Zomboid/Server/pzserver_SandboxVars.lua",
+      "serverfiles/start.sh",
+      "serverfiles/config.js",
+      "serverfiles/settings.py",
+      "serverfiles/plugin.rb",
+      "serverfiles/SETTINGS.LUA",
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ editableConfigs: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.message).join("\n"), path).toMatch(
+        /runs as code/,
+      );
+    }
+    for (const path of [
+      "serverfiles/lua.ini",
+      "serverfiles/game.json",
+      "serverfiles/notes.shtml",
+    ]) {
+      const result = OverlaySchema.safeParse(
+        overlay({ editableConfigs: [{ path, source: ["guide"] }] }),
+      );
+      expect(result.success, path).toBe(true);
+    }
+  });
+
   it("takes no mod folders by default", () => {
     expect(OverlaySchema.parse(overlay()).modFolders).toEqual([]);
   });
@@ -426,6 +484,16 @@ describe("generateGames", () => {
     });
     expect(files.get("templates/game-tg/template.yaml")).toMatch(
       /`serverfiles\/plugins` \[guide\], \[sizes\]\.\n\s*modFolders:/,
+    );
+  });
+
+  it("writes an empty editable configs list, saying the notes tell why", async () => {
+    const bare = new Map([["overlays/games/tg.yaml", stringify(overlay({ editableConfigs: [] }))]]);
+    const files = await generateGames({ tag: TAG, overlays: bare, fetch: fakeFetch() });
+    const [entry] = checked(files);
+    expect(entry?.template.extensions?.gamesrv).toMatchObject({ editableConfigs: [] });
+    expect(files.get("templates/game-tg/template.yaml")).toMatch(
+      /# None: the overlay names no config file the dashboard may edit; its notes say why\.\n\s*editableConfigs: \[\]/,
     );
   });
 

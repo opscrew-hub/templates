@@ -1,0 +1,134 @@
+# ARK: Survival Evolved's overlay: what LinuxGSM doesn't publish for its `ark` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-ark from it.
+shortname: ark
+summary: A dedicated server for ARK Survival Evolved, the dinosaur survival game, where tribes tame, build and survive.
+homepage: https://survivetheark.com
+licence:
+  id: LicenseRef-ARK-Survival-Evolved-Terms
+  source: [steam]
+read: "2026-12-04"
+sources:
+  wiki:
+    url: https://ark.wiki.gg/wiki/Dedicated_server_setup
+    says: >-
+      The official ARK wiki's server setup: UDP 7777 the game port; UDP 7778 the "Peer port
+      (always Game port +1)"; UDP 27015 the query port, for Steam's server browser only; TCP 27020
+      "RCON for remote console server access (optional)". On ARK: Survival Evolved an empty world
+      takes about 3.5-4.5 GiB of memory (The Island), and "with each player connected the memory
+      requirements may rise by an average of 50-150MiB"; "Each ARK: Survival Evolved server
+      installation takes around 18 GiB of drive space", with more for mods. The server creates "a
+      folder named ShooterGame/Saved containing various configuration and save files", and a
+      backup copies that folder.
+  config:
+    url: https://ark.wiki.gg/wiki/Server_configuration
+    says: >-
+      The official ARK wiki's server configuration: -automanagedmods (Survival Evolved only)
+      downloads, installs and updates mods from the Steam Workshop; their IDs go in Game.ini's
+      [ModInstaller] section, and ActiveMods in GameUserSettings.ini's [ServerSettings] chooses
+      which load. Its password settings, ServerAdminPassword, ServerPassword and
+      SpectatorPassword, are GameUserSettings.ini's; its Game.ini options (engram points, XP,
+      creature, item and stat settings, [ModInstaller]) name no password, token or key. The mod
+      settings were read through a web search's extract on 2026-12-04, the password and Game.ini
+      settings from the page itself.
+  forum:
+    url: https://survivetheark.com/index.php?/forums/topic/497784-help-installing-ark-mods-on-linux-server/
+    says: >-
+      Studio Wildcard's official forums, installing mods on a Linux server: by hand, copy the
+      mod's "*.mod" file and folder into "/arkserver/ShooterGame/Content/Mods/" and add the mod's
+      ID to ActiveMods; the reply recommends -automanagedmods instead. Read through a web search's
+      extract on 2026-12-04.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_ark lists Game `port` udp, RAW UDP Socket `rawport` udp, Query `queryport`
+      udp and RCON `rconport` tcp; info_game.sh (fn_info_game_ark) sets rawport to port + 1 and
+      reads the RCON port and the admin password from GameUserSettings.ini.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/arkserver/_default.cfg
+    says: >-
+      port="7777", queryport="27015"; the start parameters add -AutoManagedMods and -Crossplay, and
+      set AltSaveDirectoryName to the map (defaultmap="TheIsland");
+      systemdir="${serverfiles}/ShooterGame", servercfgdir="${systemdir}/Saved/Config/LinuxServer"
+      and servercfg="GameUserSettings.ini"; querymode 2 with querytype "protocol-valve" (Steam's
+      A2S); SteamCMD appid 376030, with no Steam login.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  steam:
+    url: https://store.steampowered.com/subscriber_agreement/
+    says: >-
+      LinuxGSM installs the server through SteamCMD (appid 376030, lgsm-config), so it comes under
+      Steam's Subscriber Agreement and Studio Wildcard's own terms for the game.
+  sizes:
+    url: https://ark.wiki.gg/wiki/Dedicated_server_setup
+    says: >-
+      The wiki gives about 3.5-4.5 GiB for an empty world plus 50-150 MiB per player, and 18 GiB
+      for the server's files (see wiki). The overlay's own judgement from those: 6 GB least memory
+      (an empty world and about ten players) and 8 GB recommended, and 30 GB disk for the server,
+      mods, the saves and LinuxGSM's backups.
+  no-srv:
+    url: https://ark.wiki.gg/wiki/Dedicated_server_setup
+    says: >-
+      Not published: the wiki names no DNS SRV lookup; players join through Steam's server
+      browser or by address. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 7777
+    protocol: udp
+    purpose: Game traffic from players.
+    source: [wiki, lgsm-ports, lgsm-config]
+  - port: 7778
+    protocol: udp
+    purpose: The game's peer port (raw UDP socket), always the game port plus one.
+    source: [wiki, lgsm-ports]
+  - port: 27015
+    protocol: udp
+    purpose: Steam's server queries, for the server browser.
+    source: [wiki, lgsm-ports, lgsm-config]
+memoryMb:
+  minimum: 6144
+  recommended: 8192
+  source: [wiki, sizes]
+diskGb:
+  value: 30
+  source: [wiki, sizes]
+saves:
+  path: serverfiles/ShooterGame/Saved
+  source: [wiki, lgsm-config, lgsm-image]
+editableConfigs:
+  - path: serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini
+    source: [config, lgsm-config, lgsm-image]
+modFolders:
+  - path: serverfiles/ShooterGame/Content/Mods
+    source: [forum, config, lgsm-config, lgsm-image]
+rconSupported:
+  value: true
+  source: [wiki, lgsm-ports]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: true
+  source: [wiki, lgsm-config]
+notes:
+  - >-
+    The saves folder is ShooterGame/Saved (wiki): the worlds, the players' data and the server's
+    config together. LinuxGSM names each world's save folder after its map
+    (AltSaveDirectoryName, lgsm-config).
+  - >-
+    RCON's TCP 27020 (wiki, lgsm-ports) stays private: GameSrv reaches RCON on the server itself.
+    serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini (lgsm-config, lgsm-ports)
+    isn't an editable config: it holds the admin password RCON uses and the join password, which
+    come from the vault, and GameSrv's config editor shows and writes the whole file. Its single
+    settings that aren't secret, such as ActiveMods, are edited through GameSrv's settings editor.
+  - >-
+    serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini stays editable: none of its options
+    is a password, token or key (config).
+  - >-
+    The server takes mods from Steam's Workshop: LinuxGSM starts it with -AutoManagedMods
+    (lgsm-config), which installs the mods Game.ini's [ModInstaller] lists into
+    serverfiles/ShooterGame/Content/Mods, and ActiveMods in GameUserSettings.ini chooses which
+    load (config). The mods folder is named only on Studio Wildcard's forums (forum), not on the
+    wiki's pages read here.
+  - >-
+    This is ARK: Survival Evolved, LinuxGSM's `ark`. ARK: Survival Ascended is a different game and
+    server.

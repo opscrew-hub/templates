@@ -81,9 +81,7 @@ diskGb:
 saves:
   path: serverfiles/game/csgo/cfg
   source: [lgsm-config, lgsm-image]
-editableConfigs:
-  - path: serverfiles/game/csgo/cfg/cs2server.cfg
-    source: [lgsm-config, lgsm-image]
+editableConfigs: []
 modFolders:
   - path: serverfiles/game/csgo/addons/counterstrikesharp/plugins
     source: [cssharp, lgsm-mods, lgsm-config, lgsm-image]
@@ -97,6 +95,12 @@ a2sQueryProtection:
   value: true
   source: [lgsm-config]
 notes:
+  - >-
+    No editable configs. The server's config, serverfiles/game/csgo/cfg/cs2server.cfg (lgsm-config),
+    starts from LinuxGSM's default
+    (https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/cs2/server.cfg),
+    which sets sv_password, the join password. GameSrv's config editor shows and writes the whole file, so the passwords come from the vault and
+    its single settings that aren't secret are edited through GameSrv's settings editor.
   - >-
     CS2 keeps no world save: a match starts from its map. The overlay's saves folder is the server's
     config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping.
