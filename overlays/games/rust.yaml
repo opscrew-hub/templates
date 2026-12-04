@@ -88,9 +88,7 @@ diskGb:
 saves:
   path: serverfiles/server/rustserver
   source: [facepunch, lgsm-config, lgsm-image]
-editableConfigs:
-  - path: serverfiles/server/rustserver/cfg/server.cfg
-    source: [facepunch, lgsm-config, lgsm-image]
+editableConfigs: []
 modFolders:
   - path: serverfiles/oxide/plugins
     source: [umod, lgsm-mods, lgsm-image]
@@ -110,9 +108,14 @@ notes:
     Valve's Source RCON protocol, and Facepunch's web console "is not HTTPS".
   - >-
     The RCON password is a start parameter in LinuxGSM's instance config,
-    config-lgsm/rustserver/rustserver.cfg (lgsm-config), which is left out of the editable configs
-    because it holds that password. The server's name, world size and other settings can go in
-    server.cfg instead, which takes priority over the command line (facepunch).
+    config-lgsm/rustserver/rustserver.cfg (lgsm-config), which is left out of the editable configs:
+    it holds that password, and LinuxGSM sources it as Bash.
+  - >-
+    No editable configs. The server's config, serverfiles/server/rustserver/cfg/server.cfg
+    (facepunch, lgsm-config), sets the same server variables as the command line and takes
+    priority over it (facepunch), so it can hold rcon.password, which LinuxGSM passes as a start
+    parameter (lgsm-config). GameSrv's config editor shows and writes the whole file, so the passwords come from the vault and
+    its single settings that aren't secret are edited through GameSrv's settings editor.
   - >-
     The 15 GB disk is Facepunch's figure for the server (facepunch). Larger maps need more, and
     LinuxGSM's backups of the server need room of their own.

@@ -5,7 +5,7 @@ summary: A dedicated server for Terraria, the 2D sandbox adventure game, where f
 homepage: https://terraria.org
 licence:
   id: LicenseRef-Terraria-Terms
-  source: [steam]
+  source: [steam, lgsm-config]
 read: "2026-12-04"
 sources:
   wiki:
@@ -32,7 +32,8 @@ sources:
     url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/terraria/serverconfig.txt
     says: >-
       LinuxGSM's default server config: port=7777, and
-      world=~/.local/share/Terraria/Worlds/world1.wld, the folder worldpath defaults to.
+      world=~/.local/share/Terraria/Worlds/world1.wld, the folder worldpath defaults to. Its
+      "Set the server password" setting, a `password` line, is empty by default.
   lgsm-image:
     url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
     says: >-
@@ -74,9 +75,7 @@ diskGb:
 saves:
   path: .local/share/Terraria/Worlds
   source: [wiki, lgsm-servercfg, lgsm-image]
-editableConfigs:
-  - path: serverfiles/terrariaserver.txt
-    source: [lgsm-config, lgsm-image]
+editableConfigs: []
 modFolders: []
 rconSupported:
   value: false
@@ -88,6 +87,10 @@ a2sQueryProtection:
   value: false
   source: [no-query]
 notes:
+  - >-
+    No editable configs. The server's config, serverfiles/terrariaserver.txt (lgsm-config), holds
+    the server's join password (lgsm-servercfg). GameSrv's config editor shows and writes the whole file, so the passwords come from the vault and
+    its single settings that aren't secret are edited through GameSrv's settings editor.
   - >-
     LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser and steampass,
     lgsm-config), so the install needs a Steam account that owns the game. The template carries no

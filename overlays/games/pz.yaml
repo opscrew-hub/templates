@@ -27,7 +27,10 @@ sources:
       The wiki's server settings: DefaultPort 16261, UDPPort 16262; Mods lists the mods to load by ID and WorkshopItems the Steam Workshop items the server downloads; RCONPort, "the port for the
       RCON (Remote Console)", default 27015; an empty RCON password turns RCON off, and when it is
       on the server takes console commands over TCP. A server's settings are <name>.ini and
-      <name>_SandboxVars.lua in Zomboid/Server. Read through a web search's extract on 2026-12-04.
+      <name>_SandboxVars.lua in Zomboid/Server. The default SandboxVars file is one SandboxVars
+      table of sandbox settings, such as Zombies, Distribution, ZombieRespawn, DayLength and
+      StartMonth. Read through a web search's extract on 2026-12-04, which showed parts of that
+      default.
   mods:
     url: https://pzwiki.net/wiki/Mod_structure
     says: >-
@@ -116,6 +119,10 @@ notes:
     and join passwords, which come from the vault, and GameSrv's config editor shows and writes
     the whole file. Its single settings that aren't secret are edited through GameSrv's settings
     editor.
+  - >-
+    Zomboid/Server/pzserver_SandboxVars.lua stays editable: it holds the world's sandbox settings
+    (settings), and the server's passwords are in pzserver.ini and LinuxGSM's instance config
+    instead. The wiki's default was read only in part, through a search extract.
   - >-
     The admin password is a start parameter in LinuxGSM's instance config,
     config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs

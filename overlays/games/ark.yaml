@@ -25,7 +25,11 @@ sources:
       The official ARK wiki's server configuration: -automanagedmods (Survival Evolved only)
       downloads, installs and updates mods from the Steam Workshop; their IDs go in Game.ini's
       [ModInstaller] section, and ActiveMods in GameUserSettings.ini's [ServerSettings] chooses
-      which load. Read through a web search's extract on 2026-12-04.
+      which load. Its password settings, ServerAdminPassword, ServerPassword and
+      SpectatorPassword, are GameUserSettings.ini's; its Game.ini options (engram points, XP,
+      creature, item and stat settings, [ModInstaller]) name no password, token or key. The mod
+      settings were read through a web search's extract on 2026-12-04, the password and Game.ini
+      settings from the page itself.
   forum:
     url: https://survivetheark.com/index.php?/forums/topic/497784-help-installing-ark-mods-on-linux-server/
     says: >-
@@ -116,6 +120,9 @@ notes:
     isn't an editable config: it holds the admin password RCON uses and the join password, which
     come from the vault, and GameSrv's config editor shows and writes the whole file. Its single
     settings that aren't secret, such as ActiveMods, are edited through GameSrv's settings editor.
+  - >-
+    serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini stays editable: none of its options
+    is a password, token or key (config).
   - >-
     The server takes mods from Steam's Workshop: LinuxGSM starts it with -AutoManagedMods
     (lgsm-config), which installs the mods Game.ini's [ModInstaller] lists into

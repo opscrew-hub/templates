@@ -53,6 +53,13 @@
 #   Not published: neither LinuxGSM's CS2 page nor the sources above name a DNS SRV lookup;
 #   players join by address and port. False, so GameSrv publishes no SRV record.
 
+# Note: No editable configs. The server's config, serverfiles/game/csgo/cfg/cs2server.cfg
+# (lgsm-config), starts from LinuxGSM's default
+# (https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/cs2/server.cfg),
+# which sets sv_password, the join password. GameSrv's config editor shows and writes the whole
+# file, so the passwords come from the vault and its single settings that aren't secret are edited
+# through GameSrv's settings editor.
+
 # Note: CS2 keeps no world save: a match starts from its map. The overlay's saves folder is the
 # server's config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping.
 
@@ -164,9 +171,8 @@ extensions:
     srvSupported: false
     # [lgsm-config].
     a2sQueryProtection: true
-    # Relative to `/data`: `serverfiles/game/csgo/cfg/cs2server.cfg` [lgsm-config], [lgsm-image].
-    editableConfigs:
-      - serverfiles/game/csgo/cfg/cs2server.cfg
+    # None: the overlay names no config file the dashboard may edit; its notes say why.
+    editableConfigs: []
     # Where the mod loader reads mods, relative to `/data`:
     # `serverfiles/game/csgo/addons/counterstrikesharp/plugins` [cssharp], [lgsm-mods],
     # [lgsm-config], [lgsm-image].

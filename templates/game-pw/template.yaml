@@ -28,7 +28,9 @@
 #   "steamapps/common/PalServer/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini", and "editing
 #   DefaultPalWorldSettings.ini will not affect the changes". RCONEnabled "Enable RCON." and
 #   RCONPort "Port number used for RCON."; RESTAPIEnabled and RESTAPIPort, the REST API's; no
-#   defaults are listed.
+#   defaults are listed. The AdminPassword setting is the "Password used to obtain administrative
+#   privileges on the server." and the ServerPassword setting the "Password required to log in to
+#   the server."
 # [lgsm-ports] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
 #   fn_info_messages_pw lists Game `port` udp, Steam `steamport` udp and Unknown `unknownport`
 #   tcp; info_game.sh (fn_info_game_pw) sets the query port to the game port and unknownport to
@@ -63,6 +65,12 @@
 
 # Note: RCON (RCONEnabled, RCONPort) and the REST API (RESTAPIEnabled, RESTAPIPort) are set in
 # PalWorldSettings.ini (configuration) and stay private: GameSrv reaches RCON on the server itself.
+
+# Note: No editable configs. The server's settings,
+# serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini (configuration, lgsm-config), hold
+# AdminPassword and ServerPassword (configuration). GameSrv's config editor shows and writes the
+# whole file, so the passwords come from the vault and its single settings that aren't secret are
+# edited through GameSrv's settings editor.
 
 # Note: The 16 GB least memory is Pocketpair's figure (requirements); 8 GB boots but risks crashes.
 
@@ -165,10 +173,8 @@ extensions:
     srvSupported: false
     # [lgsm-config].
     a2sQueryProtection: false
-    # Relative to `/data`: `serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini`
-    # [configuration], [lgsm-config], [lgsm-image].
-    editableConfigs:
-      - serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
+    # None: the overlay names no config file the dashboard may edit; its notes say why.
+    editableConfigs: []
     # None: the overlay names no folder the server reads mods from; its notes say why.
     modFolders: []
     allowedActions:
