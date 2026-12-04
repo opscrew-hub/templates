@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -175,7 +175,12 @@ describe("the Forgejo template", () => {
         FORGEJO_ADMIN_PASSWORD: secretValue,
       };
 
-      const firstOut = execFileSync("sh", [releasePath], {
+      const shBin =
+        process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
+          ? "C:\\Program Files\\Git\\bin\\sh.exe"
+          : "sh";
+
+      const firstOut = execFileSync(shBin, [releasePath], {
         env: runEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -183,7 +188,7 @@ describe("the Forgejo template", () => {
       expect(firstOut).toContain("Created initial Forgejo admin user: admin");
       expect(firstOut).not.toContain(secretValue);
 
-      const secondOut = execFileSync("sh", [releasePath], {
+      const secondOut = execFileSync(shBin, [releasePath], {
         env: runEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -196,7 +201,7 @@ describe("the Forgejo template", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   it("maps STARTTLS, implicit TLS and none to Forgejo's mailer PROTOCOL values", () => {
     const protocol = (tls: string, port: number) =>
