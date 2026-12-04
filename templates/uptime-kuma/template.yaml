@@ -47,7 +47,9 @@ web:
   # [health]: `GET /api/entry-page` reads the database (`trustProxy`) and responds 200 JSON.
   healthPath: /api/entry-page
   maxBodyMb: 20
-# [db]: holds `db-config.json`, uploaded icons and optional monitor assets.
+# [db]: holds `db-config.json`, uploaded icons and optional monitor assets. Upstream rewrites
+# `/app/data/db-config.json` (which includes the MariaDB password from `UPTIME_KUMA_DB_PASSWORD`)
+# on every start, so treat this volume as sensitive and exclude it from public sharing.
 storage:
   - path: /app/data
     purpose: Uptime Kuma data directory (db-config.json, uploaded icons and monitor state).

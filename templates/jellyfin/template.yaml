@@ -51,6 +51,8 @@ web:
   # Metadata, cover art and subtitle uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
 # [image]: keeps `config/` (SQLite database, XML settings, logs), `cache/` and `media/` together.
+# Note: the upstream image's `VOLUME /config /cache` declarations still create two empty unused
+# anonymous volumes at runtime; all persistent data is redirected under `/srv/jellyfin/data`.
 storage:
   - path: /srv/jellyfin/data
     purpose: Jellyfin configuration, SQLite database, metadata, transcode cache, logs and media library.
