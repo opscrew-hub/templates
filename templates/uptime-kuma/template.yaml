@@ -1,0 +1,88 @@
+# Uptime Kuma, the self-hosted uptime monitoring tool and status page, on its official slim
+# multi-arch image backed by MariaDB.
+# Every fact below names the official page it comes from, as read on 2026-12-04.
+#
+# Sources:
+# [release]   https://github.com/louislam/uptime-kuma/releases/tag/2.5.13 (2026-12-01, latest)
+# [licence]   https://github.com/louislam/uptime-kuma/blob/2.5.13/LICENSE (MIT)
+# [image]     https://github.com/louislam/uptime-kuma/blob/2.5.13/docker/dockerfile
+#             (`WORKDIR /app`, `EXPOSE 3001`, `ENTRYPOINT ["/usr/bin/dumb-init", "--"]`,
+#             `CMD ["node", "server/server.js"]`, `UPTIME_KUMA_IS_CONTAINER=1`)
+# [registry]  https://registry-1.docker.io/v2/louislam/uptime-kuma/manifests/2.5.13-slim (the
+#             Docker-Content-Digest of the OCI image index; manifests: linux/amd64, linux/arm64,
+#             linux/armv7; OCI config confirms `/usr/bin/dumb-init` and Node 22.23.5)
+# [db]        https://github.com/louislam/uptime-kuma/blob/2.5.13/server/setup-database.js
+#             (`UPTIME_KUMA_DB_TYPE=mariadb`, `UPTIME_KUMA_DB_HOSTNAME`, `UPTIME_KUMA_DB_PORT`,
+#             `UPTIME_KUMA_DB_NAME`, `UPTIME_KUMA_DB_USERNAME`, `UPTIME_KUMA_DB_PASSWORD`; env
+#             takes priority over `/app/data/db-config.json` and skips the DB setup page)
+# [setup]     https://github.com/louislam/uptime-kuma/blob/2.5.13/server/server.js (`socket.on("setup")`)
+#             and extra/reset-password.js (`Database.initDataDir`, `Database.connect`,
+#             `Database.patch`, `passwordHash.generate`, `R.dispense("user")`)
+# [health]    https://github.com/louislam/uptime-kuma/blob/2.5.13/server/routers/api-router.js
+#             (`GET /api/entry-page` reads `Settings.get("trustProxy")` and returns HTTP 200 JSON)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (MariaDB)
+id: uptime-kuma
+name: Uptime Kuma
+summary: Self-hosted uptime monitoring tool with public status pages and alerting backed by MariaDB.
+category: monitoring
+stage: available
+upstream:
+  homepage: https://uptime.kuma.pet
+  source: https://github.com/louislam/uptime-kuma
+  # [licence]: MIT License.
+  licence: MIT
+version: 2.5.13
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch slim image (amd64 + arm64 + armv7).
+    repository: docker.io/louislam/uptime-kuma
+    tag: 2.5.13-slim
+    digest: sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa
+# [image]: the image works in `/app` and keeps its data directory at `/app/data` (`data` relative
+# to `WORKDIR /app`).
+workdir: /app
+web:
+  # [image]: Express/Socket.IO server listens on HTTP port 3001 behind OpsCrew's TLS edge.
+  port: 3001
+  # [health]: `GET /api/entry-page` reads the database (`trustProxy`) and responds 200 JSON.
+  healthPath: /api/entry-page
+  maxBodyMb: 20
+# [db]: holds `db-config.json`, uploaded icons and optional monitor assets.
+storage:
+  - path: /app/data
+    purpose: Uptime Kuma data directory (db-config.json, uploaded icons and monitor state).
+services:
+  # [db], [core]: external MariaDB bridged from OpsCrew's DB_* / DATABASE_URL into
+  # `UPTIME_KUMA_DB_*`.
+  - kind: mariadb
+    memoryMb: 384
+    licence: GPL-2.0
+resources:
+  memoryMb:
+    # Node.js monitoring daemon; 256 MB minimum and 512 MB recommended for dozens of monitors.
+    minimum: 256
+    recommended: 512
+  # 5 GB holds MariaDB heartbeat history and uploaded status page icons.
+  diskGb: 5
+settings:
+  # [setup]: initial administrator username created once during the release command.
+  - key: admin-user
+    label: Admin username
+    env: UPTIME_KUMA_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+secrets:
+  # [setup]: initial administrator password sealed in the member's vault and applied once by the
+  # release command so no public first-run setup page stays open.
+  - key: admin-password
+    label: Admin password
+    env: UPTIME_KUMA_ADMIN_PASSWORD
+    source: generated
+targets: [server, portainer]
+# [setup], [db]: writes db-config.json from env, runs migrations, enables trustProxy, and creates
+# the initial admin user once without ever printing the password.
+releaseCommand: /usr/local/bin/opscrew-release.sh
+# No `rollback`: Uptime Kuma runs forward-only database patches on startup; restore a snapshot
+# (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]
