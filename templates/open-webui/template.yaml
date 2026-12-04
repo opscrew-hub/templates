@@ -85,19 +85,13 @@ settings:
     env: WEBUI_ADMIN_EMAIL
     type: email
     required: true
-  # [env], [admin]: display name of the initial administrator account.
+  # [env], [admin]: display name of the initial administrator account. Public signup is closed
+  # automatically when the first admin is created and managed from Open WebUI's admin panel.
   - key: admin-name
     label: Admin name
     env: WEBUI_ADMIN_NAME
     type: string
     default: Admin
-    required: true
-  # [env]: closed by default so no public signup stays open after first boot.
-  - key: enable-signup
-    label: Allow public signup
-    env: ENABLE_SIGNUP
-    type: boolean
-    default: false
     required: true
 secrets:
   # [env]: signing and encryption secret required by Open WebUI when authentication is enabled.

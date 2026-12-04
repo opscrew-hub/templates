@@ -2,4 +2,3 @@ domain: ai.example.com
 settings:
   admin-email: admin@example.com
   admin-name: Admin
-  enable-signup: false

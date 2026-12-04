@@ -76,13 +76,12 @@ describe("the Open WebUI template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("generates vaulted session key and admin password, fills WEBUI_URL, and disables public signup by default", () => {
+  it("generates vaulted session key and admin password and fills WEBUI_URL and admin settings", () => {
     expect(generation.generatedSecrets).toEqual(["WEBUI_ADMIN_PASSWORD", "WEBUI_SECRET_KEY"]);
     expect(generation.variables).toEqual({
       WEBUI_URL: "https://ai.example.com",
       WEBUI_ADMIN_EMAIL: "admin@example.com",
       WEBUI_ADMIN_NAME: "Admin",
-      ENABLE_SIGNUP: "false",
     });
   });
 });
