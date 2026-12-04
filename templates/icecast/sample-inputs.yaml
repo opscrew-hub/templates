@@ -1,0 +1,8 @@
+settings:
+  hostname: stream.example.com
+  location: Berlin
+  admin-email: ops@example.com
+  admin-user: admin
+  max-clients: 250
+  max-sources: 2
+  public-directory: false
