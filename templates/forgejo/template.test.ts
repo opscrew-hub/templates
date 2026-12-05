@@ -226,7 +226,7 @@ describe("the Forgejo template", () => {
       FORGEJO_ADMIN_USERNAME: "admin",
       FORGEJO_ADMIN_EMAIL: "admin@example.com",
     });
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 });

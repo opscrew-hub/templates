@@ -87,7 +87,7 @@ describe("the Uptime Kuma template", () => {
     });
   });
 
-  it("serves port 3001 with /api/entry-page, keeps /app/data, pairs with MariaDB, and reports only G1", () => {
+  it("serves port 3001 with /api/entry-page, keeps /app/data, pairs with MariaDB, and reports no blockers", () => {
     expect(generation.declared.app).toMatchObject({
       port: 3001,
       healthPath: "/api/entry-page",
@@ -98,7 +98,7 @@ describe("the Uptime Kuma template", () => {
     });
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.declared.services).toEqual([{ kind: "mariadb", memoryMb: 384 }]);
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 

@@ -66,7 +66,7 @@ describe("the Icecast 2.5.0 template", () => {
     });
   });
 
-  it("exposes one HTTP port and keeps one folder so only core blocker G1 applies", () => {
+  it("exposes one HTTP port and keeps one folder so no blockers apply", () => {
     expect(generation.declared.app).toMatchObject({
       port: 8000,
       healthPath: "/status-json.xsl",
@@ -76,7 +76,7 @@ describe("the Icecast 2.5.0 template", () => {
     expect(generation.declared.storage).toEqual({ files: { dir: "icecast" } });
     expect(generation.declared.services).toEqual([]);
     expect(generation.requirements.ports).toBeUndefined();
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
   });
 
   it("pins the multi-arch Debian image and SHA-256-verifies both official Xiph tarballs", () => {

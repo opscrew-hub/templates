@@ -224,8 +224,8 @@ describe("the Flarum template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("reports exactly blocker G1: one kept folder, and Composer only as a build stage", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+  it("reports no blockers: one kept folder, and Composer only as a build stage", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(generation.requirements).toEqual({ resources: entry.template.resources });
   });
 });

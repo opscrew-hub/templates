@@ -84,8 +84,8 @@ describe("the Stalwart template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("reports exactly blockers G1 (no declared app) and G3 (the mail ports)", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G3"]);
-    expect(generation.blockers[1]?.message).toContain("25/tcp");
+  it("reports exactly blocker G3 (the mail ports)", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
+    expect(generation.blockers[0]?.message).toContain("25/tcp");
   });
 });

@@ -107,9 +107,9 @@ describe("the mailcow template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("reports blockers G1, G3 (mail ports), G4 (six folders) and G6 (seventeen images)", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G3", "G4", "G6"]);
-    const [, g3, g4, g6] = generation.blockers;
+  it("reports blockers G3 (mail ports), G4 (six folders) and G6 (seventeen images)", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4", "G6"]);
+    const [g3, g4, g6] = generation.blockers;
     expect(g3?.message).toContain("25/tcp");
     expect(g3?.message).toContain("4190/tcp");
     expect(g4?.message).toContain("needs 6");

@@ -79,7 +79,7 @@ describe("the Jellyfin template", () => {
     });
   });
 
-  it("serves port 8096 with /health, keeps /srv/jellyfin/data, and reports only G1", () => {
+  it("serves port 8096 with /health, keeps /srv/jellyfin/data, and reports no blockers", () => {
     expect(generation.declared.app).toMatchObject({
       port: 8096,
       healthPath: "/health",
@@ -90,7 +90,7 @@ describe("the Jellyfin template", () => {
     });
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.declared.services).toEqual([]);
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 

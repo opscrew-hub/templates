@@ -64,8 +64,8 @@ describe("the bot example (Eggdrop)", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("reports exactly G1 and G7 (no web process)", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G7"]);
+  it("reports no blockers (no web process)", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(generation.declared.app).not.toHaveProperty("port");
   });
 });

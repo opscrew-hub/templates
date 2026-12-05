@@ -85,7 +85,7 @@ describe("the generated game templates", () => {
         for (const action of GAME_ACTIONS) expect(template.actions).toContain(`gamesrv.${action}`);
       });
 
-      it("generates with LinuxGSM's updates off, passes the core check, and reports G1, G3, G7", () => {
+      it("generates with LinuxGSM's updates off, passes the core check, and reports only G3", () => {
         const { template, files, sampleInputs } = entry();
         const result = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
         if (!result.ok) throw new Error(JSON.stringify(result.problems));
@@ -94,11 +94,7 @@ describe("the generated game templates", () => {
           UPDATE_ON_START: "false",
         });
         expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
-        expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual([
-          "G1",
-          "G3",
-          "G7",
-        ]);
+        expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
       });
     });
   }

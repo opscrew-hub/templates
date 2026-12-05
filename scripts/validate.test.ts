@@ -32,7 +32,7 @@ describe("validateTree", () => {
     const result = validateTree(await fixtureTree(), COMMIT);
     expect(result.problems).toEqual([]);
     expect(result.generated).toEqual([
-      { id: "sample-app", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), blockers: ["G1", "G3"] },
+      { id: "sample-app", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), blockers: ["G3"] },
     ]);
   });
 
@@ -74,7 +74,7 @@ describe("validateTree", () => {
       {
         path: TEMPLATE,
         message:
-          "its generated opscrew/declared.yaml doesn't fit the core's declared.schema.json (main at 352955a7ba18): app.port: expected number",
+          "its generated opscrew/declared.yaml doesn't fit the core's declared.schema.json (v0.2.14): app.port: expected number",
       },
     ]);
     expect(result.generated).toEqual([]);
@@ -86,9 +86,7 @@ describe("pnpm validate", () => {
     const { code, out } = await cli([]);
     expect(code).toBe(0);
     expect(out).toEqual([
-      expect.stringMatching(
-        /^templates\/sample-app: generated, sha256 [0-9a-f]{64}, blockers G1, G3$/,
-      ),
+      expect.stringMatching(/^templates\/sample-app: generated, sha256 [0-9a-f]{64}, blockers G3$/),
       "1 template checked, no problems.",
     ]);
   });

@@ -25,13 +25,13 @@ const FROM_OPTION_IMAGE = /(?<![A-Za-z0-9_])from=["']?\{\{image:([a-z][a-z0-9-]*
 export type ImagePin = Template["images"][string];
 
 /**
- * What the core's plan can't express yet (spec, "The core's plan and these templates"): G1 no
- * declared app as design input, G3 no public port but the web one, G4 one persistent folder only,
- * G6 no container from another image, G7 no app without a web process.
+ * What the core's plan can't express yet (spec, "The core's plan and these templates"): G3 no
+ * public port but the web one, G4 one persistent folder only, G6 no container from another image.
+ * G1 (declared app as design input) and G7 (apps without a web process) shipped in OpsCrew 0.2.14.
  */
 export type Blocker =
   | {
-      code: "G1" | "G3" | "G7";
+      code: "G3";
       /** A plain sentence naming what the core lacks. */
       message: string;
     }
@@ -72,6 +72,7 @@ export interface DeclaredApp {
   app: {
     port?: number;
     healthPath?: string;
+    healthCheck?: { kind: "process" } | { kind: "command"; command: string };
     releaseCommand?: string;
     memoryMb: number;
     maxBodyMb?: number;
@@ -269,7 +270,9 @@ function declared(template: Template, env: DeclaredVariable[]): DeclaredApp {
   return {
     schemaVersion: 1,
     app: {
-      ...(template.web && { port: template.web.port, healthPath: template.web.healthPath }),
+      ...(template.web
+        ? { port: template.web.port, healthPath: template.web.healthPath }
+        : { healthCheck: { kind: "process" as const } }),
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
       memoryMb: template.resources.memoryMb.recommended,
       ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
@@ -293,13 +296,7 @@ function declared(template: Template, env: DeclaredVariable[]): DeclaredApp {
 
 /** What the core's plan can't express for `template`, by code. */
 function blockers(template: Template, files: Readonly<Record<string, string>>): Blocker[] {
-  const found: Blocker[] = [
-    {
-      code: "G1",
-      message:
-        "OpsCrew's released guided setup can't take a declared app as design input yet: it designs a plan only by analysing a repository, so the generated `opscrew/declared.yaml` can't be deployed until a core release reads it.",
-    },
-  ];
+  const found: Blocker[] = [];
   const ports = template.ports ?? [];
   if (ports.length > 0) {
     const list = ports.map((p) => `${p.port}/${p.protocol} (${p.purpose.replace(/\.$/, "")})`);
@@ -335,13 +332,6 @@ function blockers(template: Template, files: Readonly<Record<string, string>>): 
       code: "G6",
       message: `The core's plan runs no container from another image: workers run the app's image and backing services come only from its service catalog; this template's other image${separate.length > 1 ? "s" : ""} ${separate.map((name) => `\`${name}\``).join(", ")} would each run as a container of its own.`,
       images: separate,
-    });
-  }
-  if (template.web === undefined) {
-    found.push({
-      code: "G7",
-      message:
-        "The core's plan needs a web process: every app has an HTTP port and a health route, and this template has no `web`.",
     });
   }
   return found;

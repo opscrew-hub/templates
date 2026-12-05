@@ -443,19 +443,17 @@ describe("generate: services, workers and storage", () => {
 describe("generate: blockers", () => {
   const codes = (generation: Generation) => generation.blockers.map((blocker) => blocker.code);
 
-  it("always has G1, in a plain sentence naming what the core lacks", () => {
+  it("reports no blockers when the template needs no extra ports, extra folders, or sidecars", () => {
     const t = changed((t) => {
       delete t.ports;
     });
-    expect(run(t).blockers).toEqual([
-      { code: "G1", message: expect.stringMatching(/declared app as design input/) },
-    ]);
+    expect(run(t).blockers).toEqual([]);
   });
 
   it("has G3 for public ports, naming them", () => {
     const generation = run();
-    expect(codes(generation)).toEqual(["G1", "G3"]);
-    expect(generation.blockers[1]?.message).toMatch(/no other public port.*2525\/tcp/);
+    expect(codes(generation)).toEqual(["G3"]);
+    expect(generation.blockers[0]?.message).toMatch(/no other public port.*2525\/tcp/);
   });
 
   it("has G4 for more than one storage folder, mapping the first", () => {
@@ -463,11 +461,11 @@ describe("generate: blockers", () => {
       t.storage?.push({ path: "/srv/app/cache", purpose: "Cache." });
     });
     const generation = run(t);
-    expect(codes(generation)).toEqual(["G1", "G3", "G4"]);
-    expect(generation.blockers[2]?.message).toMatch(
+    expect(codes(generation)).toEqual(["G3", "G4"]);
+    expect(generation.blockers[1]?.message).toMatch(
       /one persistent folder.*`\/srv\/app\/data`, `\/srv\/app\/cache`/,
     );
-    expect(generation.blockers[2]).toEqual({
+    expect(generation.blockers[1]).toEqual({
       code: "G4",
       message: expect.any(String),
       folders: ["/srv/app/data", "/srv/app/cache"],
@@ -485,10 +483,10 @@ describe("generate: blockers", () => {
 
     it("has G6 for an image other than `app` that no starter file references", () => {
       const generation = run(withSidecar());
-      expect(codes(generation)).toEqual(["G1", "G3", "G6"]);
-      expect(generation.blockers[2]?.message).toMatch(/other image.*`sidecar`/);
-      expect(generation.blockers[2]?.message).not.toMatch(/builder/);
-      expect(generation.blockers[2]).toEqual({
+      expect(codes(generation)).toEqual(["G3", "G6"]);
+      expect(generation.blockers[1]?.message).toMatch(/other image.*`sidecar`/);
+      expect(generation.blockers[1]?.message).not.toMatch(/builder/);
+      expect(generation.blockers[1]).toEqual({
         code: "G6",
         message: expect.any(String),
         images: ["sidecar"],
@@ -500,7 +498,7 @@ describe("generate: blockers", () => {
         ...files,
         "compose.yaml": "services:\n  side:\n    image: {{image:sidecar}}\n",
       };
-      expect(codes(run(withSidecar(), sampleInputs, starter))).toEqual(["G1", "G3", "G6"]);
+      expect(codes(run(withSidecar(), sampleInputs, starter))).toEqual(["G3", "G6"]);
     });
 
     it.each([
@@ -552,13 +550,13 @@ describe("generate: blockers", () => {
     });
   });
 
-  it("has G7 without `web`, leaving the port and health route out", () => {
+  it("emits process healthCheck without `web`, leaving port and health route out with no G7 blocker", () => {
     const t = changed((t) => {
       delete t.web;
     });
     const generation = run(t);
-    expect(codes(generation)).toEqual(["G1", "G3", "G7"]);
-    expect(generation.blockers[2]?.message).toMatch(/web process/);
+    expect(codes(generation)).toEqual(["G3"]);
+    expect(generation.declared.app.healthCheck).toEqual({ kind: "process" });
     expect(generation.declared.app).not.toHaveProperty("port");
     expect(generation.declared.app).not.toHaveProperty("healthPath");
   });
