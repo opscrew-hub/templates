@@ -550,7 +550,7 @@ describe("generate: blockers", () => {
     });
   });
 
-  it("emits process healthCheck without `web`, leaving port and health route out with no G7 blocker", () => {
+  it("emits a process health check without `web`, and omits healthCheck when `web` is present", () => {
     const t = changed((t) => {
       delete t.web;
     });
@@ -559,6 +559,7 @@ describe("generate: blockers", () => {
     expect(generation.declared.app.healthCheck).toEqual({ kind: "process" });
     expect(generation.declared.app).not.toHaveProperty("port");
     expect(generation.declared.app).not.toHaveProperty("healthPath");
+    expect(run().declared.app).not.toHaveProperty("healthCheck");
   });
 });
 

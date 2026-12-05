@@ -106,7 +106,7 @@ images:
 # to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to
 # `/app` itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so generation reports G7 with G3.
+# No `web`: a game server serves no HTTP, so the app gets a process health check; generation reports G3.
 ports:
   # [requirements], [arguments], [lgsm-ports], [lgsm-config].
   - port: 8211

@@ -36,7 +36,7 @@ images:
     digest: sha256:36b28efa056a7b8377e1af9a8306b1dc2072f8bf66dcc6f512582ded6d8e59e5
 # The image's own working folder [registry]; the data folder is inside it [docs].
 workdir: /home/eggdrop/eggdrop
-# No `web`: Eggdrop connects out to an IRC server and serves no HTTP, so generation reports G7.
+# No `web`: Eggdrop connects out to an IRC server and serves no HTTP, so the app gets a process health check.
 # No `ports`: the image listens on 3333/tcp for the partyline and botnet links [docs] [registry],
 # but BotSrv keeps DCC and telnet closed [botsrv], so nothing is published.
 storage:

@@ -44,7 +44,7 @@ images:
 # kept folder is `factorio` relative to it.
 workdir: /
 # No `web`: the server speaks Factorio's UDP protocol and serves no HTTP [registry], so generation
-# reports G7 with G3.
+# the app gets a process health check; generation reports G3.
 ports:
   # [readme]: the game's port; RCON (27015/tcp) stays private: it "does not need to be published".
   - port: 34197
