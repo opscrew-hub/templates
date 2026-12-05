@@ -69,7 +69,7 @@ describe("the radio example (AzuraCast)", () => {
   });
 
   it("reports G3 for the stream, DJ and SFTP ports and G4 for its kept folders", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G3", "G4"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4"]);
     expect(generation.requirements.ports?.map((p) => `${p.port}/${p.protocol}`)).toEqual([
       "8000/tcp",
       "8005/tcp",

@@ -197,8 +197,8 @@ describe("the WordPress template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("reports exactly blocker G1 (no declared app)", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+  it("reports no blockers", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(generation.requirements).toEqual({ resources: entry.template.resources });
   });
 });

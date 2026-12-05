@@ -25,8 +25,8 @@ function broken(declared: DeclaredApp, change: (declared: Loose) => void): Decla
 }
 
 describe("coreCheck", () => {
-  it("names the core's main at the commit the copied schema comes from", () => {
-    expect(CORE_TAG).toBe("main at 352955a7ba18");
+  it("names the core release tag the copied schema comes from", () => {
+    expect(CORE_TAG).toBe("v0.2.14");
   });
 
   it("passes the smallest declared app", () => {
@@ -108,9 +108,9 @@ describe("coreCheck", () => {
     });
   });
 
-  it("fails a storage folder outside the app", async () => {
+  it("fails a storage folder with parent traversal outside the app", async () => {
     const declared = broken(await fixtureDeclared(), (d) => {
-      d.storage.files.dir = "/srv/app/data";
+      d.storage.files.dir = "../outside";
     });
     expect(coreCheck(declared)).toEqual({
       ok: false,

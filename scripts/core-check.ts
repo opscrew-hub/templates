@@ -9,10 +9,10 @@ import { fromJSONSchema, type z } from "zod";
 import { fieldName } from "../schema/src/index";
 
 /**
- * The core's revision the copied schema comes from: its `main` at a commit, until a release tag
- * carries `declared.schema.json`.
+ * The core's release tag the copied `declared.schema.json` comes from (matches the CLI version the
+ * control plane's workflow pins).
  */
-export const CORE_TAG = "main at 352955a7ba18";
+export const CORE_TAG = "v0.2.14";
 
 const SCHEMA = new URL("./__fixtures__/core/declared.schema.json", import.meta.url);
 

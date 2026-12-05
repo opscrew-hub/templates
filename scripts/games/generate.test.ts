@@ -421,7 +421,7 @@ describe("generateGames", () => {
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
     expect(result.generation.variables).toEqual({ UPDATE_CHECK: "0", UPDATE_ON_START: "false" });
     expect(result.generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G3", "G7"]);
+    expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
     expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
   });
 

@@ -72,7 +72,7 @@ describe("the authentik template", () => {
     });
   });
 
-  it("serves port 9000 with /-/health/ready/, runs a worker from the same image, pairs with PostgreSQL, and reports only G1", () => {
+  it("serves port 9000 with /-/health/ready/, runs a worker from the same image, pairs with PostgreSQL, and reports no blockers", () => {
     expect(generation.declared.app).toMatchObject({
       port: 9000,
       healthPath: "/-/health/ready/",
@@ -85,7 +85,7 @@ describe("the authentik template", () => {
     ]);
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 

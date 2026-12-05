@@ -140,11 +140,11 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 
 | Code | What OpsCrew's plan can't do yet | When it appears |
 |---|---|---|
-| G1 | Take a declared app as the guided setup's input | Every template, until an OpsCrew release reads it |
 | G3 | Publish a public port other than the web one, TCP or UDP | The template has `ports` |
 | G4 | Keep more than one persistent folder per app | The template has more than one `storage` folder |
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
-| G7 | Run an app without a web process | The template has no `web` |
+
+(`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
 
 Write the template the product really needs. Don't bend it to avoid a blocker. If a small, safe
 workaround exists, use it and explain it in a comment. For example, a starter config file can read

@@ -63,9 +63,9 @@ describe("the game server example (Factorio)", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("reports G3 for the game's UDP port, and G7 (no web process)", () => {
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1", "G3", "G7"]);
-    expect(generation.blockers[1]?.message).toContain("34197/udp");
+  it("reports only G3 for the game's UDP port", () => {
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
+    expect(generation.blockers[0]?.message).toContain("34197/udp");
     expect(generation.requirements.ports).toEqual([
       { port: 34197, protocol: "udp", purpose: "Game traffic from players." },
     ]);

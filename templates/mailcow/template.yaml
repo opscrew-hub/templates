@@ -3,7 +3,7 @@
 #
 # Described only: mailcow runs eighteen containers from eighteen images in its own Compose project,
 # set up by its own installer (`generate_config.sh` writes `mailcow.conf`) [compose]. The core's
-# plan runs one app image behind the edge, so generation reports G1, G3 (the mail ports), G4 (its
+# plan runs one app image behind the edge, so generation reports G3 (the mail ports), G4 (its
 # several kept folders) and G6 (seventeen images that would each be a container of its own). The
 # entry stays so the schema is proven on a large stack (spec, founder question 2) and is taken up
 # again with the core's gaps. No single-container mailcow is made up here.

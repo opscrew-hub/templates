@@ -351,7 +351,10 @@ export function renderGame(input: {
     ["workdir"],
     "[image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to `/app` itself.",
   );
-  note(["ports"], "No `web`: a game server serves no HTTP, so generation reports G7 with G3.");
+  note(
+    ["ports"],
+    "No `web`: a game server serves no HTTP, so the app gets a process health check; generation reports G3.",
+  );
   for (const [i, port] of overlay.ports.entries()) note(["ports", i], `${cite(port.source)}.`);
   note(["storage"], `[image]: \`/data\`; ${cite(overlay.saves.source)}: the saves' folder.`);
   note(["resources", "memoryMb"], `${cite(overlay.memoryMb.source)}.`);

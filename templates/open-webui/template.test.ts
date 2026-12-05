@@ -62,7 +62,7 @@ describe("the Open WebUI template", () => {
     });
   });
 
-  it("serves port 8080 with /health/db, keeps /app/backend/data, pairs with PostgreSQL, and reports only G1", () => {
+  it("serves port 8080 with /health/db, keeps /app/backend/data, pairs with PostgreSQL, and reports no blockers", () => {
     expect(generation.declared.app).toMatchObject({
       port: 8080,
       healthPath: "/health/db",
@@ -72,7 +72,7 @@ describe("the Open WebUI template", () => {
     });
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 

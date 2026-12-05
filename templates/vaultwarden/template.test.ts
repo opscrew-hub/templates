@@ -101,7 +101,7 @@ describe("the Vaultwarden template", () => {
       DOMAIN: "https://vault.example.com",
       SIGNUPS_ALLOWED: "false",
     });
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G1"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 });
