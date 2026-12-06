@@ -34,6 +34,14 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
 | [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
+| [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
+| [`game-cs2`](templates/game-cs2) | Counter-Strike 2 dedicated server | game | available |
+| [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
+| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
+| [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
+| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
+| [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | available |
+| [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
 | [`example-radio`](templates/example-radio) | AzuraCast, a web radio suite | radio | example |
