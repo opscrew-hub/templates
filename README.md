@@ -30,9 +30,11 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | available |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | available |
+| [`paperless-ngx`](templates/paperless-ngx) | Paperless-ngx, a self-hosted document management system with OCR | files | available |
 | [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
 | [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
+| [`immich`](templates/immich) | Immich, a self-hosted photo and video management solution | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
 | [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | available |
 | [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |

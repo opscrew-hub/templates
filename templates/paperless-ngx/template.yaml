@@ -1,0 +1,187 @@
+# Paperless-ngx, a self-hosted document management system with OCR, full-text search and
+# automated classification, on its official multi-arch image backed by PostgreSQL and Valkey.
+# Every fact below names the official page it comes from, as read on 2026-12-06.
+#
+# Paperless-ngx runs its Granian web server, Celery worker, Celery beat scheduler and document
+# consumer in one container via s6-overlay, with PostgreSQL and a required Redis/Valkey broker
+# [compose] [redis-wait]. OpsCrew's `template.yaml` schema (`SelfHostedServiceKindSchema`) does
+# not yet accept `valkey` with `options.mode: queue`, so the Valkey broker is declared honestly
+# under `images` (reporting `G6`) rather than omitting a required dependency. Once `valkey` enters
+# the template schema, `broker` moves into `services` and this template clears all blockers.
+# Optional Apache Tika and Gotenberg companions for Office document conversion can also be added
+# once OpsCrew core 070 (multi-container templates) ships.
+#
+# Sources:
+# [release]    https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.5.1 (2026-11-18,
+#              latest)
+# [licence]    https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/LICENSE (GNU General
+#              Public License, Version 3, no "or later")
+# [compose]    https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docker/compose/docker-compose.postgres.yml
+#              (`ghcr.io/paperless-ngx/paperless-ngx`, `docker.io/valkey/valkey:9-alpine`,
+#              `docker.io/library/postgres:18`, port 8000, `PAPERLESS_DBENGINE=postgresql`,
+#              `PAPERLESS_REDIS`)
+# [image]      https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/Dockerfile (`EXPOSE 8000`,
+#              `ENTRYPOINT ["/init"]`, user `paperless` UID/GID 1000, rootless s6-overlay support
+#              with `chmod 1777 /run` and non-setuid `s6-overlay-suexec`)
+# [registry]   https://ghcr.io/v2/paperless-ngx/paperless-ngx/manifests/3.5.1 (OCI image index
+#              `Docker-Content-Digest`; manifests: linux/amd64, linux/arm64; OCI config confirms
+#              `8000/tcp`, `ENTRYPOINT ["/init"]`, Python 3.14.10) and
+#              https://registry-1.docker.io/v2/valkey/valkey/manifests/9-alpine (OCI image index;
+#              manifests: linux/amd64, linux/arm64, linux/arm/v7, linux/ppc64le)
+# [settings]   https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/src/paperless/settings/__init__.py
+#              and src/paperless/settings/custom.py (`PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT`,
+#              `PAPERLESS_CONSUMPTION_DIR`, `PAPERLESS_URL` deriving `ALLOWED_HOSTS` +
+#              `CSRF_TRUSTED_ORIGINS` + `CORS_ALLOWED_ORIGINS` while keeping `localhost` allowed,
+#              `PAPERLESS_SECRET_KEY`, `PAPERLESS_TIME_ZONE`, `PAPERLESS_OCR_LANGUAGE`,
+#              `PAPERLESS_DBENGINE`/`DBHOST`/`DBPORT`/`DBNAME`/`DBUSER`/`DBPASS`,
+#              `PAPERLESS_REDIS`, `PAPERLESS_EMAIL_*`, `PAPERLESS_USE_X_FORWARD_HOST`,
+#              `PAPERLESS_PROXY_SSL_HEADER`, `PAPERLESS_ACCOUNT_ALLOW_SIGNUPS`,
+#              `PAPERLESS_ENABLE_UPDATE_CHECK`)
+# [config]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docs/configuration.md
+#              (`PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT`, `PAPERLESS_CONSUMPTION_DIR` may be
+#              consolidated in a single volume; `PAPERLESS_ADMIN_USER`, `PAPERLESS_ADMIN_PASSWORD`,
+#              `PAPERLESS_ADMIN_MAIL`, `PAPERLESS_REDIS`)
+# [init]       https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docker/rootfs/etc/s6-overlay/s6-rc.d/init-start/run,
+#              init-folders/run, init-migrations/run, init-superuser/run, init-compile-bytecode/run,
+#              svc-webserver/run, svc-worker/run, svc-scheduler/run and svc-consumer/run (native
+#              `USER_IS_NON_ROOT` mode when started as UID 1000 `paperless`, and every service
+#              `cd`s to `PAPERLESS_SRC_DIR=/usr/src/paperless/src`)
+# [redis-wait] https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docker/rootfs/etc/s6-overlay/s6-rc.d/init-wait-for-redis/run
+#              and docker/rootfs/usr/local/bin/wait-for-redis.py (pings `PAPERLESS_REDIS` on boot
+#              and exits non-zero if unreachable)
+# [superuser]  https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/src/documents/management/commands/manage_superuser.py
+#              (creates initial superuser once on first boot from `PAPERLESS_ADMIN_USER`,
+#              `PAPERLESS_ADMIN_MAIL` and `PAPERLESS_ADMIN_PASSWORD`; skips if any superuser exists)
+# [health]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/src/paperless/urls.py and
+#              src/documents/context_processors.py (`GET /accounts/login/` returns HTTP 200 without
+#              redirect and runs `documents.context_processors.settings`, querying PostgreSQL
+#              `ApplicationConfiguration`, `User` and `Document` live; `/` redirects 302 to login)
+# [core]       OpsCrew v0.2.14, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
+id: paperless-ngx
+name: Paperless-ngx
+summary: Self-hosted document management system with OCR, full-text search and automated classification, backed by PostgreSQL and Valkey.
+category: files
+stage: available
+upstream:
+  homepage: https://docs.paperless-ngx.com
+  source: https://github.com/paperless-ngx/paperless-ngx
+  # [licence]: GNU General Public License v3.0 only.
+  licence: GPL-3.0-only
+version: 3.5.1
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch Paperless-ngx image (amd64 + arm64).
+    repository: ghcr.io/paperless-ngx/paperless-ngx
+    tag: 3.5.1
+    digest: sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9
+  # [compose], [redis-wait], [registry]: required Valkey message broker for Celery and Django
+  # Channels (`init-wait-for-redis` exits non-zero if unreachable). Moves to `services` once
+  # `template.yaml` supports `valkey` with `options.mode: queue`.
+  broker:
+    repository: docker.io/valkey/valkey
+    tag: 9-alpine
+    digest: sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+# [init], [config]: upstream keeps code in `/usr/src/paperless/src` and data/media/consume under
+# `/usr/src/paperless`. Setting `WORKDIR /usr/src/paperless` lets OpsCrew keep the single
+# consolidated folder `/usr/src/paperless/storage` (`storage` relative to `workdir`, avoiding G4),
+# while every s6 init and service script `cd`s to `PAPERLESS_SRC_DIR`.
+workdir: /usr/src/paperless
+web:
+  # [image], [init]: Granian ASGI server listens on port 8000 behind OpsCrew's TLS edge.
+  port: 8000
+  # [health], [settings]: `GET /accounts/login/` returns 200 directly (unlike `/`, which redirects
+  # 302) and queries PostgreSQL via `documents.context_processors.settings`, failing 500 if the
+  # database is unreachable. `localhost` is always permitted in `ALLOWED_HOSTS` for health checks.
+  healthPath: /accounts/login/
+  # Template's own judgement: scanned multi-page PDF uploads benefit from a 100 MB edge limit.
+  maxBodyMb: 100
+# [config], [init]: consolidates `PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT` and
+# `PAPERLESS_CONSUMPTION_DIR` as `data/`, `media/` and `consume/` inside one kept folder.
+# `/usr/src/paperless/export` is only used by manual `document_exporter` CLI runs.
+storage:
+  - path: /usr/src/paperless/storage
+    purpose: Paperless-ngx search index, archived documents, thumbnails and consumption directory (data, media, consume).
+services:
+  # [compose], [settings], [core]: PostgreSQL backend bridged from OpsCrew's `DB_*` /
+  # `DATABASE_URL` into `PAPERLESS_DBENGINE=postgresql` and `PAPERLESS_DB*` by `opscrew-env.sh`.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # Template's own judgement: s6-overlay runs Granian, Celery worker, Celery beat, consumer,
+    # OCRmyPDF/Tesseract and Tantivy search inside the app container (1 GB minimum, 2 GB
+    # recommended for concurrent OCR jobs).
+    minimum: 1024
+    recommended: 2048
+  # Template's own judgement: 20 GB starting disk for archived PDFs, thumbnails, index and database.
+  diskGb: 20
+settings:
+  # [settings]: public https:// URL; Paperless-ngx automatically derives `ALLOWED_HOSTS`,
+  # `CSRF_TRUSTED_ORIGINS` and `CORS_ALLOWED_ORIGINS` from it while keeping `localhost` allowed.
+  - key: url
+    label: Paperless-ngx URL
+    env: PAPERLESS_URL
+    type: string
+    fill: url
+    required: true
+  # [superuser], [config]: initial Django superuser created once on first boot.
+  - key: admin-user
+    label: Admin username
+    env: PAPERLESS_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+  # [superuser], [config]: email address for the initial superuser.
+  - key: admin-email
+    label: Admin email
+    env: PAPERLESS_ADMIN_MAIL
+    type: email
+    required: true
+  # [settings]: IANA timezone for scheduled tasks and document timestamps.
+  - key: timezone
+    label: Timezone
+    env: PAPERLESS_TIME_ZONE
+    type: string
+    default: UTC
+    required: true
+  # [settings]: ISO 639-2 three-letter OCR language code (base image bundles eng, deu, fra, ita, spa).
+  - key: ocr-language
+    label: OCR language
+    env: PAPERLESS_OCR_LANGUAGE
+    type: string
+    default: eng
+    required: true
+secrets:
+  # [settings]: Django cryptographic signing key; Paperless-ngx refuses to start without a unique
+  # value. Generated and sealed in the vault.
+  - key: secret-key
+    label: Django secret key
+    env: PAPERLESS_SECRET_KEY
+    source: generated
+  # [superuser], [config]: initial superuser password sealed in the vault and applied once on
+  # first boot by `init-superuser` so no public first-install state is left unclaimed.
+  - key: admin-password
+    label: Admin password
+    env: PAPERLESS_ADMIN_PASSWORD
+    source: generated
+# [settings], [config]: optional outbound SMTP for password resets and workflow email actions;
+# `opscrew-env.sh` maps `SMTP_TLS` into explicit `PAPERLESS_EMAIL_USE_TLS` and
+# `PAPERLESS_EMAIL_USE_SSL` booleans.
+smtp:
+  need: optional
+  env:
+    host: PAPERLESS_EMAIL_HOST
+    port: PAPERLESS_EMAIL_PORT
+    tls: SMTP_TLS
+    from: PAPERLESS_EMAIL_FROM
+    username: PAPERLESS_EMAIL_HOST_USER
+    password: PAPERLESS_EMAIL_HOST_PASSWORD
+  tlsValues:
+    starttls: starttls
+    implicit: implicit
+    none: none
+targets: [server, portainer]
+# No `rollback`: Paperless-ngx runs forward-only Django database and Tantivy/LLM index migrations
+# on startup; restore a snapshot (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]

@@ -1,0 +1,151 @@
+# Immich, a high-performance self-hosted photo and video management solution, on its official
+# four-container stack (`immich-server`, `immich-machine-learning`, Valkey 9 and VectorChord
+# PostgreSQL). Every fact below names the official page it comes from, as read on 2026-12-06.
+#
+# Described only: Immich officially runs four containers from four images [compose]:
+# `immich-server` (web, API and background microservices), `immich-machine-learning` (Python ML
+# inference for Smart Search and facial recognition), Valkey 9 (BullMQ queues and cache) and
+# Immich's PostgreSQL image with VectorChord (`vchord`), `pgvector`, `cube` and `earthdistance`
+# extensions [database]. OpsCrew's current plan runs one app container with one persistent folder
+# and its `template.yaml` schema does not yet accept `valkey` (`options.mode`) or `postgres`
+# `options.extensions`, so generation honestly reports `G4` (three persistent folders) and `G6`
+# (`database`, `machine-learning` and `valkey`) until core 070 (multi-container templates) ships.
+# No single-container Immich is made up here.
+#
+# Sources:
+# [release]   https://github.com/immich-app/immich/releases/tag/v3.4.2 (2026-11-18, latest)
+# [licence]   https://github.com/immich-app/immich/blob/v3.4.2/LICENSE and server/package.json
+#             ("GNU Affero General Public License version 3", no "or later")
+# [compose]   https://github.com/immich-app/immich/blob/v3.4.2/docker/docker-compose.yml (four
+#             services: `ghcr.io/immich-app/immich-server`, `ghcr.io/immich-app/immich-machine-learning`,
+#             `docker.io/valkey/valkey:9`,
+#             `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0`; port 2283; volumes
+#             `/data`, `/cache`, `/var/lib/postgresql/data`)
+# [env]       https://github.com/immich-app/immich/blob/v3.4.2/docker/example.env,
+#             docs/docs/install/environment-variables.md and server/src/dtos/env.dto.ts (`TZ`,
+#             `DB_USERNAME`, `DB_DATABASE_NAME`, `DB_PASSWORD`, `IMMICH_PORT=2283`,
+#             `IMMICH_MEDIA_LOCATION=/data`, `IMMICH_TRUSTED_PROXIES`, `REDIS_HOSTNAME`)
+# [reqs]      https://github.com/immich-app/immich/blob/v3.4.2/docs/docs/install/requirements.md
+#             (at least 6 GB of RAM for smooth uploads with ML, 4 GB minimum with ML disabled;
+#             Postgres database typically 1-3 GB plus photo/video library and 10-20% overhead for
+#             thumbnails and transcoded video; amd64 >= x86-64-v2 and arm64)
+# [health]    https://github.com/immich-app/immich/blob/v3.4.2/server/src/controllers/server.controller.ts,
+#             server/src/services/server.service.ts and server/bin/immich-healthcheck
+#             (`GET /api/server/ping` is `@Authenticated({ public: true })` and returns HTTP 200
+#             `{"res":"pong"}`)
+# [database]  https://github.com/immich-app/immich/blob/v3.4.2/server/src/constants.ts and
+#             server/src/repositories/database.repository.ts (requires PostgreSQL >=14 with
+#             `cube`, `earthdistance` and either `vchord` (VectorChord) or `vector` (pgvector))
+# [server-df] https://github.com/immich-app/immich/blob/v3.4.2/server/Dockerfile (`WORKDIR /usr/src/app`,
+#             `VOLUME /data`, `EXPOSE 2283`, `ENTRYPOINT ["tini", "--", "/bin/bash", "-c"]`,
+#             `CMD ["start.sh"]`)
+# [ml-df]     https://github.com/immich-app/immich/blob/v3.4.2/machine-learning/Dockerfile
+#             (`WORKDIR /usr/src`, `MACHINE_LEARNING_CACHE_FOLDER=/cache`, `HF_HOME=/cache/hf-cache`,
+#             port 3003)
+# [registry]  Live OCI image index `Docker-Content-Digest` headers read 2026-12-06 from
+#             https://ghcr.io/v2/immich-app/immich-server/manifests/v3.4.2 (linux/amd64, linux/arm64),
+#             https://ghcr.io/v2/immich-app/immich-machine-learning/manifests/v3.4.2 (linux/amd64, linux/arm64),
+#             https://registry-1.docker.io/v2/valkey/valkey/manifests/9 (linux/amd64, linux/arm64,
+#             linux/arm/v7, linux/ppc64le), and
+#             https://ghcr.io/v2/immich-app/postgres/manifests/14-vectorchord0.4.3-pgvectors0.2.0
+#             (linux/amd64, linux/arm64).
+id: immich
+name: Immich
+summary: High-performance self-hosted photo and video management solution with mobile backup and machine learning search.
+category: media
+stage: available
+upstream:
+  homepage: https://immich.app
+  source: https://github.com/immich-app/immich
+  # [licence]: GNU Affero General Public License v3.0 only.
+  licence: AGPL-3.0-only
+version: 3.4.2
+# Every service image of [compose], each pinned by its live multi-arch OCI index digest [registry].
+images:
+  # immich-server: web UI, REST API and background microservices behind OpsCrew's TLS edge.
+  app:
+    repository: ghcr.io/immich-app/immich-server
+    tag: v3.4.2
+    digest: sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
+  # immich-machine-learning: separate Python inference container for Smart Search and face
+  # detection/recognition [compose] [ml-df].
+  machine-learning:
+    repository: ghcr.io/immich-app/immich-machine-learning
+    tag: v3.4.2
+    digest: sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91
+  # redis (Valkey 9): required BullMQ job queue and cache [compose]. Can move to OpsCrew's catalog
+  # `valkey` service once `template.yaml` supports `services[].options.mode`.
+  valkey:
+    repository: docker.io/valkey/valkey
+    tag: "9"
+    digest: sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+  # database: Immich's official PostgreSQL 14 image bundling VectorChord (`vchord`), `pgvectors`,
+  # `cube` and `earthdistance` [compose] [database]. Standard catalog `postgres` lacks VectorChord
+  # and `template.yaml` does not yet carry `services[].options.extensions`.
+  database:
+    repository: ghcr.io/immich-app/postgres
+    tag: 14-vectorchord0.4.3-pgvectors0.2.0
+    digest: sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+# [server-df], [compose]: `/` lets all three stack volumes (`/data`, `/cache` and
+# `/var/lib/postgresql/data`) live at their exact upstream paths; `start.sh` resolves `SERVER_HOME`
+# from its own location on `PATH`.
+workdir: /
+web:
+  # [compose], [server-df], [env]: `immich-server` listens on port 2283 behind OpsCrew's TLS edge.
+  port: 2283
+  # [health]: public `GET /api/server/ping` returns HTTP 200 `{"res":"pong"}` (same route checked
+  # by upstream `immich-healthcheck`).
+  healthPath: /api/server/ping
+  # Template's own judgement: high-resolution photos and 4K video uploads from mobile/web clients
+  # benefit from the maximum 2048 MB edge body limit.
+  maxBodyMb: 2048
+# [compose], [server-df], [ml-df]: the three persistent volumes of Immich's official Compose stack.
+storage:
+  - path: /data
+    purpose: Immich media library, uploads, thumbnails, transcoded videos, profiles and database backups (immich-server).
+  - path: /cache
+    purpose: Machine-learning model weights and Hugging Face cache (immich-machine-learning).
+  - path: /var/lib/postgresql/data
+    purpose: PostgreSQL database files with VectorChord/pgvector indexes (database).
+resources:
+  memoryMb:
+    # [reqs]: 4 GB minimum (with machine learning disabled); at least 6 GB required for smooth
+    # uploads with machine learning enabled.
+    minimum: 4096
+    recommended: 6144
+  # Template's own judgement based on [reqs]: 50 GB starting disk for PostgreSQL (1-3 GB), photo/
+  # video library, and 10-20% overhead for thumbnails and transcoded video.
+  diskGb: 50
+settings:
+  # [env]: IANA timezone for asset timestamps and nightly tasks.
+  - key: timezone
+    label: Timezone
+    env: TZ
+    type: string
+    default: Etc/UTC
+    required: true
+  # [env], [compose]: PostgreSQL login name shared by `immich-server` and `database`.
+  - key: db-username
+    label: Database username
+    env: DB_USERNAME
+    type: string
+    default: postgres
+    required: true
+  # [env], [compose]: PostgreSQL database name shared by `immich-server` and `database`.
+  - key: db-database-name
+    label: Database name
+    env: DB_DATABASE_NAME
+    type: string
+    default: immich
+    required: true
+secrets:
+  # [env], [compose]: PostgreSQL password sealed in the member's vault and passed to `database`
+  # and `immich-server`.
+  - key: db-password
+    label: Database password
+    env: DB_PASSWORD
+    source: generated
+targets: [server, portainer]
+# No `rollback`: Immich runs forward-only Kysely database schema migrations on startup; restore a
+# snapshot or database backup (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]
