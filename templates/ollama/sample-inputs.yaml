@@ -1,0 +1,6 @@
+domain: ollama.example.com
+settings:
+  keep-alive: 5m
+  max-loaded-models: 1
+  num-parallel: 1
+  no-cloud: true
