@@ -1,0 +1,121 @@
+# Home Assistant Core, the open-source home automation platform, on its official multi-arch image.
+# Every fact below names the official page it comes from, as read on 2026-12-06.
+#
+# Networking note:
+# OpsCrew runs containers on bridged networking behind its HTTPS reverse proxy (not
+# `network_mode: host`). Cloud, HTTP/REST, MQTT, WebSocket and IP-addressed local integrations work
+# out of the box, with `opscrew-init-config.py` seeding `http.use_x_forwarded_for: true` and
+# RFC1918/loopback `trusted_proxies` in `/config/configuration.yaml` on first boot. LAN multicast
+# and host-level discovery protocols (mDNS/Zeroconf, SSDP, Matter/Thread, Bluetooth) are not
+# available in bridged container mode.
+#
+# Sources:
+# [release]   https://github.com/home-assistant/core/releases/tag/2026.12.0 (2026-12-02, latest)
+# [licence]   https://github.com/home-assistant/core/blob/2026.12.0/LICENSE.md (Apache-2.0)
+# [image]     https://github.com/home-assistant/core/blob/2026.12.0/Dockerfile and
+#             rootfs/etc/services.d/home-assistant/run (`ghcr.io/home-assistant/base:3.24` Alpine,
+#             `PYTHONMALLOC=mimalloc`, `exec python3 -P -m homeassistant --config /config`,
+#             `WORKDIR /config`)
+# [registry]  https://ghcr.io/v2/home-assistant/home-assistant/manifests/2026.12.0 (the
+#             Docker-Content-Digest of the OCI image index; matches `:stable`; manifests:
+#             linux/amd64, linux/arm64; OCI config confirms `WorkingDir: /config`, Alpine 3.24)
+# [http]      https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/const.py
+#             (`SERVER_PORT = 8123`),
+#             homeassistant/components/http/forwarded.py (`use_x_forwarded_for` and
+#             `trusted_proxies` are required or reverse-proxied requests fail with HTTP 400)
+# [config]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/config.py
+#             (`DEFAULT_CONFIG`: `default_config:`, `frontend:`, `automation:`, `script:`, `scene:`)
+# [health]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/frontend/__init__.py
+#             (`ManifestJSONView`: `GET /manifest.json`, `requires_auth = False`, answers HTTP 200
+#             before and after onboarding without redirecting)
+# [onboard]   https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/onboarding/views.py
+#             and homeassistant/auth/providers/homeassistant.py (`GET /api/onboarding`,
+#             `POST /api/onboarding/users` creates the initial admin user once and closes the
+#             unauthenticated user-creation step; remaining onboarding steps require authentication;
+#             bcrypt accepts any non-empty generated password)
+id: home-assistant
+name: Home Assistant
+summary: Open-source home automation platform for devices, dashboards and automations (bridged networking behind HTTPS; HTTP, cloud, MQTT and IP integrations work without host mDNS).
+category: automation
+stage: available
+upstream:
+  homepage: https://www.home-assistant.io
+  source: https://github.com/home-assistant/core
+  # [licence]: Apache License 2.0.
+  licence: Apache-2.0
+version: 2026.12.0
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
+    repository: ghcr.io/home-assistant/home-assistant
+    tag: 2026.12.0
+    digest: sha256:c9919da0a62f34530d1c640e15c4ec145e86360e22c30d6c55fb59304824f6b6
+# [image]: Home Assistant keeps all persistent state in `/config`. OpsCrew keeps folders relative
+# to `WORKDIR`, never `WORKDIR` itself, so the starter Dockerfile sets `WORKDIR /` and keeps
+# `/config` (`config` relative to `/`, matching Vaultwarden and authentik) while `/usr/src` and
+# system Python stay root-owned and read-only.
+workdir: /
+web:
+  # [http]: Home Assistant serves its web UI, WebSocket and REST API on HTTP port 8123 behind
+  # OpsCrew's TLS edge (`http.use_x_forwarded_for: true` seeded on first boot).
+  port: 8123
+  # [health]: `GET /manifest.json` (`requires_auth = False`) returns 200 JSON before and after
+  # onboarding once the HTTP server and frontend are ready, without redirecting.
+  healthPath: /manifest.json
+  # Backups, camera snapshots and uploaded media benefit from a 50 MB edge body limit.
+  maxBodyMb: 50
+# [image], [config]: holds `configuration.yaml`, `.storage/`, SQLite recorder database and logs.
+storage:
+  - path: /config
+    purpose: Home Assistant configuration, auth storage, SQLite recorder database and logs.
+resources:
+  memoryMb:
+    # Template's own judgement: Python asyncio core, frontend and SQLite recorder run in 512 MB
+    # minimum and 1024 MB recommended as integrations and history grow.
+    minimum: 512
+    recommended: 1024
+  # Template's own judgement: 10 GB holds recorder history, backups and integration state.
+  diskGb: 10
+settings:
+  # Standard container timezone read by Python and Home Assistant schedules.
+  - key: timezone
+    label: Timezone
+    env: TZ
+    type: string
+    default: UTC
+    required: true
+  # [onboard]: display name of the initial administrator account created during `opscrew-release.sh`.
+  - key: admin-name
+    label: Admin display name
+    env: HA_ADMIN_NAME
+    type: string
+    default: Admin
+    required: true
+  # [onboard]: login username (normalized to lower-case without spaces) for the initial admin user.
+  - key: admin-username
+    label: Admin username
+    env: HA_ADMIN_USERNAME
+    type: string
+    default: admin
+    required: true
+  # [onboard]: initial UI and default area language code (such as `en`).
+  - key: language
+    label: Language
+    env: HA_LANGUAGE
+    type: string
+    default: en
+    required: true
+secrets:
+  # [onboard]: initial administrator password sealed in the member's vault and applied once on
+  # localhost during `opscrew-release.sh` so `/api/onboarding/users` is never left open publicly.
+  - key: admin-password
+    label: Admin password
+    env: HA_ADMIN_PASSWORD
+    source: generated
+targets: [server, portainer]
+# [config], [http], [onboard]: seeds reverse-proxy-ready `configuration.yaml` on first boot and
+# completes the unauthenticated user onboarding step once against localhost without printing secrets.
+releaseCommand: /usr/local/bin/opscrew-release.sh
+# No `rollback`: Home Assistant runs forward-only `.storage` and SQLite recorder schema migrations;
+# restore a snapshot (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]

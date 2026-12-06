@@ -1,0 +1,112 @@
+# Ollama, the local large language model inference server, on its official multi-arch image.
+# Runs on CPU on standard cloud VPS servers (suitable for small quantized models); GPU acceleration
+# (NVIDIA CUDA, AMD ROCm, Vulkan) requires a host with GPU passthrough configured (such as a
+# self-managed server or Portainer host with NVIDIA Container Toolkit).
+# Every fact below names the official page it comes from, as read on 2026-12-06.
+#
+# Security note:
+# Upstream Ollama exposes an unauthenticated HTTP API (`/api/*`, `/v1/*`) [routes]. When deploying
+# Ollama behind a public HTTPS domain, restrict access at the edge (for example Cloudflare Access,
+# IP allow-listing or a private VPN) so unauthenticated callers cannot pull models or run inference.
+#
+# Sources:
+# [release]   https://github.com/ollama/ollama/releases/tag/v0.40.21 (2026-12-04, latest)
+# [licence]   https://github.com/ollama/ollama/blob/v0.40.21/LICENSE (MIT)
+# [image]     https://github.com/ollama/ollama/blob/v0.40.21/Dockerfile (`ubuntu:24.04` runtime,
+#             `/bin/ollama` and `/usr/lib/ollama`, `OLLAMA_HOST=0.0.0.0:11434`, `EXPOSE 11434`,
+#             `ENTRYPOINT ["/bin/ollama"]`, `CMD ["serve"]`)
+# [registry]  https://registry-1.docker.io/v2/ollama/ollama/manifests/0.40.21 (the
+#             Docker-Content-Digest of the OCI image index; matches `:latest`; manifests:
+#             linux/amd64, linux/arm64; OCI config confirms `11434/tcp`, `OLLAMA_HOST=0.0.0.0:11434`,
+#             `ENTRYPOINT ["/bin/ollama"]`, `CMD ["serve"]`)
+# [routes]    https://github.com/ollama/ollama/blob/v0.40.21/server/routes.go (`GET /` and
+#             `HEAD /` return HTTP 200 `"Ollama is running"`; `/api/*` and OpenAI-compatible
+#             `/v1/*` endpoints)
+# [env]       https://github.com/ollama/ollama/blob/v0.40.21/envconfig/config.go (`OLLAMA_HOST`,
+#             `OLLAMA_MODELS` defaulting to `$HOME/.ollama/models`, `OLLAMA_KEEP_ALIVE`,
+#             `OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_ORIGINS`,
+#             `OLLAMA_NO_CLOUD`)
+# [auth]      https://github.com/ollama/ollama/blob/v0.40.21/auth/auth.go (instance Ed25519 key
+#             stored under `$HOME/.ollama/id_ed25519`)
+id: ollama
+name: Ollama
+summary: Local large language model inference server with OpenAI-compatible HTTP API (CPU on standard servers, GPU on hosts with passthrough).
+category: ai
+stage: available
+upstream:
+  homepage: https://ollama.com
+  source: https://github.com/ollama/ollama
+  # [licence]: MIT License.
+  licence: MIT
+version: 0.40.21
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
+    repository: docker.io/ollama/ollama
+    tag: 0.40.21
+    digest: sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+# [image], [env], [auth]: the upstream image runs as root and stores state in `/root/.ollama`.
+# This template creates a dedicated non-root `ollama` user with `HOME=/home/ollama` and
+# `WORKDIR /home/ollama` so `/bin/ollama` and `/usr/lib/ollama` stay owned by root and read-only,
+# while OpsCrew keeps `/home/ollama/.ollama` (`.ollama` relative to `WORKDIR /home/ollama`).
+workdir: /home/ollama
+web:
+  # [image]: Ollama listens on HTTP port 11434 (`OLLAMA_HOST=0.0.0.0:11434`).
+  port: 11434
+  # [routes]: `GET /` responds HTTP 200 `"Ollama is running"` as soon as the server is up.
+  healthPath: /
+  # Multimodal image inputs, Modelfiles and blob uploads benefit from a 100 MB edge body limit.
+  maxBodyMb: 100
+# [env], [auth]: holds downloaded model weights/blobs (`models/`), `server.json` and `id_ed25519`.
+storage:
+  - path: /home/ollama/.ollama
+    purpose: Downloaded LLM weights, manifests, server config and instance identity key.
+resources:
+  memoryMb:
+    # Template's own judgement: CPU-only inference requires enough RAM to hold quantized model
+    # weights plus KV cache (2048 MB minimum for 1B-3B models; 4096 MB recommended for 3B-7B
+    # quantized models; GPU hosts offload weights to VRAM).
+    minimum: 2048
+    recommended: 4096
+  # Template's own judgement: 20 GB holds several quantized model checkpoints.
+  diskGb: 20
+settings:
+  # [env]: duration a loaded model stays resident in memory after the last request.
+  - key: keep-alive
+    label: Model keep-alive duration
+    env: OLLAMA_KEEP_ALIVE
+    type: string
+    default: 5m
+    required: true
+  # [env]: caps simultaneously loaded models to avoid out-of-memory kills on single-host servers.
+  - key: max-loaded-models
+    label: Maximum loaded models
+    env: OLLAMA_MAX_LOADED_MODELS
+    type: number
+    default: 1
+    required: true
+  # [env]: parallel request slots per loaded model (`1` keeps KV-cache memory predictable on CPU).
+  - key: num-parallel
+    label: Parallel requests per model
+    env: OLLAMA_NUM_PARALLEL
+    type: number
+    default: 1
+    required: true
+  # [env]: disables Ollama cloud remote inference and web search by default so inference stays local.
+  - key: no-cloud
+    label: Disable Ollama cloud features
+    env: OLLAMA_NO_CLOUD
+    type: boolean
+    default: true
+    required: true
+  # [env]: optional comma-separated CORS origins allowed to call Ollama from browsers; unset keeps
+  # Ollama's default localhost-only CORS policy.
+  - key: origins
+    label: Additional allowed CORS origins
+    env: OLLAMA_ORIGINS
+    type: string
+    required: false
+targets: [server, portainer]
+# No `rollback`: newer Ollama releases can pull model formats or write `server.json` fields that
+# older releases may not read; restore a snapshot (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]

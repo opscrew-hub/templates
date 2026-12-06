@@ -34,6 +34,9 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
 | [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
+| [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | available |
+| [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |
+| [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | available |
 | [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
 | [`game-cs2`](templates/game-cs2) | Counter-Strike 2 dedicated server | game | available |
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |

@@ -1,0 +1,173 @@
+# n8n, the workflow automation platform, on its official multi-arch image backed by PostgreSQL.
+# Every fact below names the official page it comes from, as read on 2026-12-06.
+#
+# Sources:
+# [release]   https://github.com/n8n-io/n8n/releases/tag/n8n%403.4.4 (2026-12-04, latest)
+# [licence]   https://github.com/n8n-io/n8n/blob/n8n%403.4.4/LICENSE.md (Sustainable Use License
+#             1.0 for community code; files containing `.ee.` require an n8n Enterprise License)
+# [image]     https://github.com/n8n-io/n8n/blob/n8n%403.4.4/docker/images/n8n/Dockerfile and
+#             docker/images/n8n/docker-entrypoint.sh (`WORKDIR /home/node`, `USER node`,
+#             `EXPOSE 5678/tcp`, `ENTRYPOINT ["tini", "--", "/docker-entrypoint.sh"]`,
+#             `/usr/local/lib/node_modules/n8n` owned by root, `/home/node/.n8n` owned by node)
+# [registry]  https://registry-1.docker.io/v2/n8nio/n8n/manifests/3.4.4 (the Docker-Content-Digest
+#             of the OCI image index; matches `:latest`; manifests: linux/amd64, linux/arm64; OCI
+#             config confirms `User: node`, `WorkingDir: /home/node`, `5678/tcp`, Alpine 3.24,
+#             Node 26.13.0; `docker.n8n.io` delegates auth to Docker Hub)
+# [config]    https://github.com/n8n-io/n8n/blob/n8n%403.4.4/packages/%40n8n/config/src/index.ts
+#             (`N8N_HOST`, `N8N_PORT`, `N8N_LISTEN_ADDRESS`, `N8N_PROTOCOL`, `N8N_PROXY_HOPS`,
+#             `N8N_EDITOR_BASE_URL`, `N8N_WEBHOOK_URL`),
+#             packages/%40n8n/config/src/configs/auth.config.ts (`N8N_SECURE_COOKIE`),
+#             packages/%40n8n/config/src/configs/generic.config.ts (`GENERIC_TIMEZONE`),
+#             packages/%40n8n/config/src/configs/instance-settings-config.ts (`N8N_ENCRYPTION_KEY`,
+#             `N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS`),
+#             packages/%40n8n/config/src/configs/version-notifications.config.ts
+#             (`N8N_VERSION_NOTIFICATIONS_ENABLED`),
+#             packages/%40n8n/config/src/configs/diagnostics.config.ts (`N8N_DIAGNOSTICS_ENABLED`)
+# [db]        https://github.com/n8n-io/n8n/blob/n8n%403.4.4/packages/%40n8n/config/src/configs/database.config.ts
+#             (`DB_TYPE=postgresdb`, `DB_POSTGRESDB_HOST`, `DB_POSTGRESDB_PORT`,
+#             `DB_POSTGRESDB_DATABASE`, `DB_POSTGRESDB_USER`, `DB_POSTGRESDB_PASSWORD`)
+# [smtp]      https://github.com/n8n-io/n8n/blob/n8n%403.4.4/packages/%40n8n/config/src/configs/user-management.config.ts
+#             (`N8N_EMAIL_MODE`, `N8N_SMTP_HOST`, `N8N_SMTP_PORT`, `N8N_SMTP_SSL`,
+#             `N8N_SMTP_STARTTLS`, `N8N_SMTP_SENDER`, `N8N_SMTP_USER`, `N8N_SMTP_PASS`)
+# [health]    https://github.com/n8n-io/n8n/blob/n8n%403.4.4/packages/cli/src/abstract-server.ts and
+#             packages/%40n8n/config/src/configs/endpoints.config.ts (`GET /healthz/readiness`
+#             returns 200 only when `connected && migrated && fullyReady`, and 503 otherwise)
+# [owner]     https://github.com/n8n-io/n8n/blob/n8n%403.4.4/packages/cli/src/controllers/owner.controller.ts,
+#             packages/cli/src/services/ownership.service.ts, packages/cli/src/server.ts and
+#             packages/%40n8n/api-types/src/schemas/password.schema.ts (`GET /rest/settings`
+#             exposes `userManagement.showSetupOnFirstLoad`; `POST /rest/owner/setup` promotes the
+#             shell owner once with `email`, `firstName`, `lastName` and an 8-64 char password
+#             holding at least one uppercase letter and one digit)
+# [core]      OpsCrew v0.2.14, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
+id: n8n
+name: n8n
+summary: Workflow automation platform with visual node editor, webhooks and AI agents, backed by PostgreSQL.
+category: automation
+stage: available
+upstream:
+  homepage: https://n8n.io
+  source: https://github.com/n8n-io/n8n
+  # [licence]: Sustainable Use License 1.0 (plus Enterprise License for `.ee.` files).
+  licence: LicenseRef-Sustainable-Use-License
+version: 3.4.4
+images:
+  app:
+    # [image], [release], [registry]: official multi-arch image (`USER node`, amd64 + arm64).
+    repository: docker.io/n8nio/n8n
+    tag: 3.4.4
+    digest: sha256:239af82b5092901ccf086942e1312a535faf6e329053ba653dad310eba119d19
+# [image]: the image runs as `node` in `WORKDIR /home/node` while `/usr/local/lib/node_modules/n8n`
+# stays owned by root. OpsCrew keeps `/home/node/.n8n` (`.n8n` relative to `/home/node`).
+workdir: /home/node
+web:
+  # [image], [config]: Express editor and webhook server listens on HTTP port 5678 behind the edge.
+  port: 5678
+  # [health]: `GET /healthz/readiness` verifies the PostgreSQL connection, migrations and startup
+  # readiness (200 ok / 503 error), unlike `/healthz` which ignores database state.
+  healthPath: /healthz/readiness
+  # Webhook payloads and binary workflow data benefit from a 50 MB edge body limit.
+  maxBodyMb: 50
+# [image], [config]: stores instance config, binary execution files, SSH keys and community nodes.
+storage:
+  - path: /home/node/.n8n
+    purpose: n8n instance settings, binary execution data, SSH keys and community nodes.
+services:
+  # [db], [core]: PostgreSQL backend bridged from OpsCrew's `DB_*` / `DATABASE_URL` into
+  # `DB_TYPE=postgresdb` and `DB_POSTGRESDB_*` by `opscrew-env.sh`.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # Template's own judgement: Node.js workflow runtime with isolated-vm and binary data needs at
+    # least 512 MB and runs comfortably with 1024 MB recommended.
+    minimum: 512
+    recommended: 1024
+  # Template's own judgement: 10 GB holds PostgreSQL execution history and binary workflow artifacts.
+  diskGb: 10
+settings:
+  # [config]: public hostname n8n advertises for webhooks and OAuth callbacks.
+  - key: host
+    label: n8n host
+    env: N8N_HOST
+    type: hostname
+    fill: domain
+    required: true
+  # [config]: public https:// URL of the editor UI and email links.
+  - key: editor-base-url
+    label: Editor base URL
+    env: N8N_EDITOR_BASE_URL
+    type: string
+    fill: url
+    required: true
+  # [config]: public https:// base URL for test and production webhooks (`opscrew-env.sh` also
+  # mirrors it to the legacy `WEBHOOK_URL` variable for older nodes).
+  - key: webhook-url
+    label: Webhook base URL
+    env: N8N_WEBHOOK_URL
+    type: string
+    fill: url
+    required: true
+  # [config]: default IANA timezone for Cron/Schedule Trigger nodes.
+  - key: timezone
+    label: Default timezone
+    env: GENERIC_TIMEZONE
+    type: string
+    default: UTC
+    required: true
+  # [owner]: initial owner email promoted once by `opscrew-release.sh` so `/setup` never stays open.
+  - key: owner-email
+    label: Owner email
+    env: N8N_OWNER_EMAIL
+    type: email
+    required: true
+  # [owner]: initial owner first name for first-deploy setup.
+  - key: owner-first-name
+    label: Owner first name
+    env: N8N_OWNER_FIRST_NAME
+    type: string
+    default: Admin
+    required: true
+  # [owner]: initial owner last name for first-deploy setup.
+  - key: owner-last-name
+    label: Owner last name
+    env: N8N_OWNER_LAST_NAME
+    type: string
+    default: Owner
+    required: true
+secrets:
+  # [config]: encrypts stored workflow credentials in PostgreSQL; generated and sealed in the vault.
+  - key: encryption-key
+    label: Credential encryption key
+    env: N8N_ENCRYPTION_KEY
+    source: generated
+  # [owner]: initial owner password sealed in the vault and submitted once over localhost during
+  # `opscrew-release.sh`. Declared as `user` because n8n's `passwordSchema` requires 8-64
+  # characters containing at least one uppercase letter and one digit.
+  - key: owner-password
+    label: Owner password (8-64 chars, uppercase and digit)
+    env: N8N_OWNER_PASSWORD
+    source: user
+# [smtp]: optional outbound email for invitations, password resets and alerts; `opscrew-env.sh`
+# enables `N8N_EMAIL_MODE=smtp` when `N8N_SMTP_HOST` is set and translates `SMTP_TLS` into explicit
+# `N8N_SMTP_SSL` and `N8N_SMTP_STARTTLS` flags.
+smtp:
+  need: optional
+  env:
+    host: N8N_SMTP_HOST
+    port: N8N_SMTP_PORT
+    tls: SMTP_TLS
+    from: N8N_SMTP_SENDER
+    username: N8N_SMTP_USER
+    password: N8N_SMTP_PASS
+  tlsValues:
+    starttls: starttls
+    implicit: implicit
+    none: none
+targets: [server, portainer]
+# [owner]: runs PostgreSQL migrations and claims initial instance ownership once on localhost
+# before public traffic reaches n8n, without ever logging the owner password.
+releaseCommand: /usr/local/bin/opscrew-release.sh
+# No `rollback`: n8n runs forward-only TypeORM database migrations on startup; restore a snapshot
+# (`restore`) to roll back.
+actions: [deploy, upgrade, logs, restore, destroy]

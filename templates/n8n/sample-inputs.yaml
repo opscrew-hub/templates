@@ -1,0 +1,11 @@
+domain: n8n.example.com
+settings:
+  timezone: UTC
+  owner-email: admin@example.com
+  owner-first-name: Admin
+  owner-last-name: Owner
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: n8n@example.com

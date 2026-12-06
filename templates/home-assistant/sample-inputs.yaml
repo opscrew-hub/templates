@@ -1,0 +1,6 @@
+domain: home.example.com
+settings:
+  timezone: UTC
+  admin-name: Admin
+  admin-username: admin
+  language: en
