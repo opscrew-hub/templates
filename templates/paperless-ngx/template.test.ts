@@ -1,0 +1,237 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  type CatalogEntry,
+  type Generation,
+  generate,
+  validateCatalog,
+} from "../../schema/src/index";
+import { coreCheck } from "../../scripts/core-check";
+import { readTree } from "../../scripts/read-tree";
+
+const execFileAsync = promisify(execFile);
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
+const APP_IMAGE =
+  "ghcr.io/paperless-ngx/paperless-ngx@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9";
+const BROKER_IMAGE =
+  "docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66";
+
+let entry: CatalogEntry;
+let generation: Generation;
+
+function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
+  const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
+  change(inputs);
+  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
+  return generated.generation;
+}
+
+beforeAll(async () => {
+  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/paperless-ngx"]));
+  if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
+  const [found] = result.templates;
+  if (found === undefined) throw new Error("the catalog has the paperless-ngx template");
+  entry = found;
+  generation = run();
+});
+
+describe("the paperless-ngx template", () => {
+  it("validates as an available files template with optional SMTP and GPL-3.0-only licence", () => {
+    expect(entry.template.id).toBe("paperless-ngx");
+    expect(entry.template.stage).toBe("available");
+    expect(entry.template.category).toBe("files");
+    expect(entry.template.version).toBe("3.5.1");
+    expect(entry.template.smtp?.need).toBe("optional");
+    expect(entry.template.upstream.licence).toBe("GPL-3.0-only");
+    expect(entry.template.actions).toEqual(["deploy", "upgrade", "logs", "restore", "destroy"]);
+  });
+
+  it("generates a rootless Dockerfile pinned to the multi-arch image with consolidated storage at WORKDIR /usr/src/paperless", () => {
+    const dockerfile = generation.files.Dockerfile ?? "";
+    expect(dockerfile).toContain(`FROM ${APP_IMAGE}`);
+    expect(dockerfile).toContain("chown -R root:root /usr/src/paperless/src");
+    expect(dockerfile).toContain("USER paperless");
+    expect(dockerfile).toContain("WORKDIR /usr/src/paperless");
+    expect(dockerfile).toContain("PAPERLESS_DATA_DIR=/usr/src/paperless/storage/data");
+    expect(dockerfile).toContain("PAPERLESS_MEDIA_ROOT=/usr/src/paperless/storage/media");
+    expect(dockerfile).toContain("PAPERLESS_CONSUMPTION_DIR=/usr/src/paperless/storage/consume");
+    expect(dockerfile).toContain("PAPERLESS_ACCOUNT_ALLOW_SIGNUPS=false");
+    expect(dockerfile).toContain("PAPERLESS_ENABLE_UPDATE_CHECK=false");
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      "opscrew-entrypoint.sh",
+      "opscrew-env.sh",
+      "opscrew/declared.yaml",
+    ]);
+    expect(generation.pins).toEqual({
+      app: {
+        repository: "ghcr.io/paperless-ngx/paperless-ngx",
+        tag: "3.5.1",
+        digest: APP_IMAGE.split("@")[1],
+      },
+      broker: {
+        repository: "docker.io/valkey/valkey",
+        tag: "9-alpine",
+        digest: BROKER_IMAGE.split("@")[1],
+      },
+    });
+  });
+
+  it("serves port 8000 with /accounts/login/, keeps one consolidated storage folder, pairs with PostgreSQL, and reports only G6 for the Valkey broker", () => {
+    expect(generation.declared.app).toMatchObject({
+      port: 8000,
+      healthPath: "/accounts/login/",
+      maxBodyMb: 100,
+      memoryMb: 2048,
+      build: { builder: "own-dockerfile", probe: "none" },
+    });
+    expect(generation.declared.storage).toEqual({ files: { dir: "storage" } });
+    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G6"]);
+    const [g6] = generation.blockers;
+    expect(g6).toMatchObject({ code: "G6", images: ["broker"] });
+  });
+
+  it("fills PAPERLESS_URL from domain, generates both vault secrets, and supports optional SMTP", () => {
+    expect(generation.generatedSecrets).toEqual([
+      "PAPERLESS_ADMIN_PASSWORD",
+      "PAPERLESS_SECRET_KEY",
+    ]);
+    expect(generation.declared.app.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
+      "PAPERLESS_SECRET_KEY",
+      "PAPERLESS_ADMIN_PASSWORD",
+      "PAPERLESS_EMAIL_HOST_USER",
+      "PAPERLESS_EMAIL_HOST_PASSWORD",
+    ]);
+    expect(generation.variables).toEqual({
+      PAPERLESS_URL: "https://docs.example.com",
+      PAPERLESS_ADMIN_USER: "admin",
+      PAPERLESS_ADMIN_MAIL: "admin@example.com",
+      PAPERLESS_TIME_ZONE: "UTC",
+      PAPERLESS_OCR_LANGUAGE: "eng",
+      PAPERLESS_EMAIL_HOST: "smtp.example.com",
+      PAPERLESS_EMAIL_PORT: "587",
+      SMTP_TLS: "starttls",
+      PAPERLESS_EMAIL_FROM: "paperless@example.com",
+    });
+
+    const noSmtp = run((inputs) => {
+      delete inputs.smtp;
+    });
+    expect(noSmtp.variables).toEqual({
+      PAPERLESS_URL: "https://docs.example.com",
+      PAPERLESS_ADMIN_USER: "admin",
+      PAPERLESS_ADMIN_MAIL: "admin@example.com",
+      PAPERLESS_TIME_ZONE: "UTC",
+      PAPERLESS_OCR_LANGUAGE: "eng",
+    });
+  });
+
+  it("maps STARTTLS, implicit TLS and none explicitly in SMTP_TLS", () => {
+    const tls = (mode: string, port: number) =>
+      run((inputs) => {
+        const smtp = inputs.smtp as Record<string, unknown>;
+        smtp.tls = mode;
+        smtp.port = port;
+      }).variables.SMTP_TLS;
+    expect(tls("starttls", 587)).toBe("starttls");
+    expect(tls("implicit", 465)).toBe("implicit");
+    expect(tls("none", 25)).toBe("none");
+  });
+
+  it("opscrew-env.sh bridges PostgreSQL, Valkey REDIS_URL and explicit SMTP TLS flags without echoing secrets", async () => {
+    const envScript = generation.files["opscrew-env.sh"] ?? "";
+    expect(envScript).not.toMatch(/set\s+-[a-z]*x/);
+
+    const shBin =
+      process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
+        ? "C:\\Program Files\\Git\\bin\\sh.exe"
+        : "sh";
+
+    const dir = mkdtempSync(join(tmpdir(), "paperless-env-"));
+    try {
+      const envPath = join(dir, "opscrew-env.sh");
+      writeFileSync(envPath, envScript, "utf8");
+      const dbPass = `Pg${randomBytes(8).toString("hex")}`;
+      const redisPass = `Rd${randomBytes(8).toString("hex")}`;
+
+      const probe = (extraEnv: Record<string, string>) =>
+        execFileAsync(
+          shBin,
+          [
+            "-c",
+            `. "$1" && printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' "$PAPERLESS_DBENGINE" "$PAPERLESS_DBHOST" "$PAPERLESS_DBPORT" "$PAPERLESS_DBNAME" "$PAPERLESS_DBUSER" "$( [ "$PAPERLESS_DBPASS" = "$EXPECT_DB_PASS" ] && printf ok || printf bad )" "$( [ "$PAPERLESS_REDIS" = "$EXPECT_REDIS" ] && printf ok || printf bad )" "$PAPERLESS_EMAIL_USE_TLS" "$PAPERLESS_EMAIL_USE_SSL" "$PAPERLESS_DATA_DIR"`,
+            "--",
+            envPath,
+          ],
+          { env: { ...process.env, ...extraEnv }, encoding: "utf8" },
+        );
+
+      const redisUrl = `redis://:${redisPass}@valkey.internal:6379/0`;
+      const fromUrl = await probe({
+        DATABASE_URL: `postgresql://pluser:${dbPass}@pg.internal:5433/paperlessdb?sslmode=disable`,
+        REDIS_URL: redisUrl,
+        EXPECT_DB_PASS: dbPass,
+        EXPECT_REDIS: redisUrl,
+        PAPERLESS_EMAIL_HOST: "smtp.example.com",
+        SMTP_TLS: "starttls",
+      });
+      expect(fromUrl.stdout).toBe(
+        "postgresql|pg.internal|5433|paperlessdb|pluser|ok|ok|true|false|/usr/src/paperless/storage/data",
+      );
+      expect(fromUrl.stdout + fromUrl.stderr).not.toContain(dbPass);
+      expect(fromUrl.stdout + fromUrl.stderr).not.toContain(redisPass);
+
+      const discreteImplicit = await probe({
+        DB_HOST: "postgres",
+        DB_PORT: "5432",
+        DB_NAME: "paperless",
+        DB_USER: "paperless",
+        DB_PASSWORD: dbPass,
+        REDIS_URL: redisUrl,
+        EXPECT_DB_PASS: dbPass,
+        EXPECT_REDIS: redisUrl,
+        PAPERLESS_EMAIL_HOST: "smtp.example.com",
+        SMTP_TLS: "implicit",
+      });
+      expect(discreteImplicit.stdout).toBe(
+        "postgresql|postgres|5432|paperless|paperless|ok|ok|false|true|/usr/src/paperless/storage/data",
+      );
+      expect(discreteImplicit.stdout + discreteImplicit.stderr).not.toContain(dbPass);
+      expect(discreteImplicit.stdout + discreteImplicit.stderr).not.toContain(redisPass);
+
+      const noSmtp = await probe({
+        DB_HOST: "postgres",
+        DB_PASSWORD: dbPass,
+        EXPECT_DB_PASS: dbPass,
+        EXPECT_REDIS: "",
+      });
+      expect(noSmtp.stdout).toBe(
+        "postgresql|postgres|5432|paperless|paperless|ok|ok|||/usr/src/paperless/storage/data",
+      );
+
+      await expect(
+        execFileAsync(shBin, ["-c", `. "$1"`, "--", envPath], {
+          env: {
+            ...process.env,
+            PAPERLESS_EMAIL_HOST: "smtp.example.com",
+            SMTP_TLS: "bogus",
+          },
+          encoding: "utf8",
+        }),
+      ).rejects.toThrow(/unsupported SMTP_TLS mode/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+});

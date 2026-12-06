@@ -1,0 +1,8 @@
+domain: docs.example.com
+settings:
+  admin-email: admin@example.com
+smtp:
+  host: smtp.example.com
+  port: 587
+  tls: starttls
+  from: paperless@example.com
