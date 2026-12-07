@@ -14,7 +14,9 @@
 #   skips the update at each start. LICENSE.md: MIT.
 # [base] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint.sh
 #   The image's entrypoint is `./entrypoint.sh` in its working folder `/app`; the script changes
-#   to `/app` itself and sets the `linuxgsm` user's home to `/data`.
+#   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
+#   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
+#   user, and exits with its status.
 # [ports] https://support.7daystodie.com/hc/en-us/articles/48451426400916-Opening-Ports-in-Firewall
 #   The Fun Pimps' support article: BasePort 26900 TCP (game details query port), BasePort+0
 #   26900 UDP (Steam's master server list interface), BasePort+1 26901 UDP (Steam communication),
@@ -108,10 +110,11 @@ images:
     tag: sdtd
     digest: sha256:258a28012b257b713d61eee9693fafd9ffe33a9b4736136bea010427850d831f
 # [image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative
-# to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to
-# `/app` itself.
+# to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
+# itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation reports G3.
+# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
+# reports G3.
 ports:
   # [ports], [wiki], [lgsm-ports].
   - port: 26900
@@ -142,7 +145,8 @@ resources:
   # [sizes].
   diskGb: 40
 # [image]: LinuxGSM's own updates stay off, and each setting takes only that value: a game update
-# is GameSrv's bounded `gamesrv.update`, with a backup first.
+# is GameSrv's bounded `gamesrv.update`, with a backup first. [base]: the starter entrypoint then
+# runs LinuxGSM's `update` once for that update's request.
 settings:
   - key: update-check
     label: "LinuxGSM's scheduled update checks (off: GameSrv updates the game)"
