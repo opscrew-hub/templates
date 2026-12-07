@@ -25,15 +25,65 @@ const FROM_OPTION_IMAGE = /(?<![A-Za-z0-9_])from=["']?\{\{image:([a-z][a-z0-9-]*
 export type ImagePin = Template["images"][string];
 
 /**
+ * The first core release that deploys each part of a template beyond the web port, one kept
+ * folder and the app's own image. Generation for a core at or above it writes the part into the
+ * declared app; for an older core, or without a version, it reports the part's blocker as before.
+ */
+export const CORE_DEPLOYS = {
+  /** `app.publicPorts` and `companions[].publicPorts`: the template's `ports` (G3). */
+  publicPorts: "0.2.15",
+  /** `storage.volumes`: more than one kept folder, or a companion's (G4). */
+  volumes: "0.2.15",
+  /** `companions`: the images that run as containers of their own (G6). */
+  companions: "0.2.15",
+} as const;
+
+/** A part of {@link CORE_DEPLOYS}. */
+export type CorePart = keyof typeof CORE_DEPLOYS;
+
+/**
+ * The template targets where the core opens no public port, the app's or a companion's (0.2.15):
+ * a Portainer stack publishes only the web address. (The core refuses them on localhost, behind a
+ * tunnel and on home hosting too, which a member chooses on a server at deploy time.)
+ */
+export const PUBLIC_PORTS_REFUSED_ON: readonly Template["targets"][number][] = ["portainer"];
+
+/** A core release's version, such as `0.2.15`. */
+const CORE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+/** Whether the core at `coreVersion` deploys `part`: never without a version or with a malformed one. */
+export function coreDeploys(part: CorePart, coreVersion: string | undefined): boolean {
+  const have = CORE_VERSION.exec(coreVersion ?? "")
+    ?.slice(1)
+    .map(Number);
+  const need = CORE_VERSION.exec(CORE_DEPLOYS[part])?.slice(1).map(Number);
+  if (have === undefined || need === undefined) return false;
+  for (const [i, n] of need.entries()) {
+    const h = have[i] ?? 0;
+    if (h !== n) return h > n;
+  }
+  return true;
+}
+
+/**
  * What the core's plan can't express yet (spec, "The core's plan and these templates"): G3 no
  * public port but the web one, G4 one persistent folder only, G6 no container from another image.
  * G1 (declared app as design input) and G7 (apps without a web process) shipped in OpsCrew 0.2.14.
+ * From the core release {@link CORE_DEPLOYS} names, generation writes those parts and keeps a
+ * blocker only for what it couldn't write: a port or a folder of an image that runs as neither the
+ * app nor a companion (G3, G4), and an image without a companion (G6).
  */
 export type Blocker =
   | {
       code: "G3";
       /** A plain sentence naming what the core lacks. */
       message: string;
+      /**
+       * The targets it holds for: from core 0.2.15, the template's targets where the core opens no
+       * public port ({@link PUBLIC_PORTS_REFUSED_ON}), while the rest deploy its ports. Absent, it
+       * holds for every target.
+       */
+      targets?: Template["targets"];
     }
   | {
       code: "G4";
@@ -73,6 +123,8 @@ export interface DeclaredApp {
     port?: number;
     healthPath?: string;
     healthCheck?: { kind: "process" } | { kind: "command"; command: string };
+    /** From core 0.2.15: the app's `ports`. */
+    publicPorts?: DeclaredPublicPort[];
     releaseCommand?: string;
     memoryMb: number;
     maxBodyMb?: number;
@@ -86,8 +138,39 @@ export interface DeclaredApp {
   processes: { workers: { name: string; command: string; memoryMb?: number }[] };
   /** Each backing service by kind; the core's service catalog picks its version. */
   services: { kind: string; memoryMb: number }[];
-  /** The first `storage` folder, relative to the app's folder: the template's `workdir`. */
-  storage?: { files: { dir: string } };
+  /**
+   * The first `storage` folder, relative to the app's folder: the template's `workdir`. From core
+   * 0.2.15, with more than one folder or a companion's, every folder written as a named volume.
+   */
+  storage?: { files: { dir: string } } | { volumes: DeclaredVolume[] };
+  /** From core 0.2.15: the images that run as containers of their own. */
+  companions?: DeclaredCompanion[];
+}
+
+/** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
+export interface DeclaredPublicPort {
+  port: number;
+  protocol: "tcp" | "udp";
+  purpose: string;
+}
+
+/** One named volume (the core's `StorageVolumeSchema`, 0.2.15). */
+export interface DeclaredVolume {
+  name: string;
+  /** Relative to the app's folder, as `storage.files.dir` is. */
+  dir: string;
+  purpose: string;
+}
+
+/** One companion container (the core's `CompanionServiceSchema`, 0.2.15). */
+export interface DeclaredCompanion {
+  /** The template's name for its image. */
+  name: string;
+  image: ImagePin;
+  memoryMb: number;
+  envFrom?: string[];
+  volumes?: { volume: string; target: string }[];
+  publicPorts?: DeclaredPublicPort[];
 }
 
 /** One generation's output. */
@@ -129,13 +212,16 @@ export type GenerationResult =
 /**
  * Generates `template` with `inputs` (checked here with {@link inputsSchemaFor}). `files` are its
  * starter files by path under `files/`, as `validateCatalog` returns them; `catalog` names the
- * revision they come from. A placeholder naming an image the template lacks is a problem.
+ * revision they come from, and `coreVersion` the OpsCrew release the output is for: from the
+ * releases {@link CORE_DEPLOYS} names, the declared app holds the parts that release deploys.
+ * Without it the output is the one every core since 0.2.14 takes. A placeholder naming an image
+ * the template lacks is a problem, and so is a malformed `coreVersion`.
  */
 export function generate(
   template: Template,
   files: Readonly<Record<string, string>>,
   inputs: unknown,
-  catalog: { commit: string },
+  catalog: { commit: string; coreVersion?: string },
 ): GenerationResult {
   const parsed = inputsSchemaFor(template).safeParse(inputs);
   const problems = [
@@ -144,12 +230,21 @@ export function generate(
       message: issue.message,
     })),
     ...unknownImages(template, files),
+    ...(catalog.coreVersion === undefined || CORE_VERSION.test(catalog.coreVersion)
+      ? []
+      : [
+          {
+            path: "coreVersion",
+            message: "must be an OpsCrew release's version such as `0.2.15`",
+          },
+        ]),
   ];
   if (!parsed.success || problems.length > 0) return { ok: false, problems };
   const given = parsed.data;
 
   const { env, variables } = environment(template, given);
-  const app = declared(template, env);
+  const written = parts(template, files, catalog.coreVersion, new Set(env.map((v) => v.name)));
+  const app = declared(template, env, written);
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },
     // In the declared app's key order, the core's; a long command stays on one line.
@@ -160,7 +255,7 @@ export function generate(
       .filter((secret) => secret.source === "generated")
       .map((secret) => secret.env)
       .sort(),
-    blockers: blockers(template, files),
+    blockers: blockersOf(template, written),
     requirements: {
       ...(template.ports && { ports: template.ports }),
       ...(template.mail && { mail: template.mail }),
@@ -264,15 +359,14 @@ function environment(
 }
 
 /** The core's declared app for `template`, its keys in the order of the core's schema. */
-function declared(template: Template, env: DeclaredVariable[]): DeclaredApp {
-  const [storage] = template.storage ?? [];
-  const dir = storage && relativeToWorkdir(template.workdir, storage.path);
+function declared(template: Template, env: DeclaredVariable[], written: Parts): DeclaredApp {
   return {
     schemaVersion: 1,
     app: {
       ...(template.web
         ? { port: template.web.port, healthPath: template.web.healthPath }
         : { healthCheck: { kind: "process" as const } }),
+      ...(written.appPorts.length > 0 && { publicPorts: written.appPorts }),
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
       memoryMb: template.resources.memoryMb.recommended,
       ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
@@ -290,32 +384,144 @@ function declared(template: Template, env: DeclaredVariable[]): DeclaredApp {
       kind: service.kind,
       memoryMb: service.memoryMb,
     })),
-    ...(dir !== undefined && { storage: { files: { dir } } }),
+    ...(written.storage !== undefined && { storage: written.storage }),
+    ...(written.companions.length > 0 && { companions: written.companions }),
   };
 }
 
-/** What the core's plan can't express for `template`, by code. */
-function blockers(template: Template, files: Readonly<Record<string, string>>): Blocker[] {
-  const found: Blocker[] = [];
-  const ports = template.ports ?? [];
-  if (ports.length > 0) {
-    const list = ports.map((p) => `${p.port}/${p.protocol} (${p.purpose.replace(/\.$/, "")})`);
-    found.push({
-      code: "G3",
-      message: `The core's plan serves one HTTP port behind the edge and publishes no other public port, TCP or UDP; this template needs ${list.join(", ")}.`,
-    });
-  }
+type Port = NonNullable<Template["ports"]>[number];
+type Folder = NonNullable<Template["storage"]>[number];
+
+/**
+ * What generation writes of `template`'s ports, folders and other images for the core at
+ * `coreVersion`, and what it leaves for the blockers.
+ */
+interface Parts {
+  /** Whether the core deploys each part at all. */
+  on: Record<CorePart, boolean>;
+  /** The app's public ports. */
+  appPorts: DeclaredPublicPort[];
+  /** The kept folders: one as `storage.files`, or each as a named volume. */
+  storage: DeclaredApp["storage"];
+  companions: DeclaredCompanion[];
+  /** The ports it doesn't write (G3). */
+  portsLeft: Port[];
+  /** The folders it doesn't write (G4); all of them, beyond one, below the volumes' release. */
+  foldersLeft: Folder[];
+  /** The images that would each run as a container of their own without a companion (G6). */
+  imagesLeft: string[];
+}
+
+/**
+ * {@link Parts} of `template` for the core at `coreVersion`. `env` names the declared app's
+ * variables: a companion gets only those of its `envFrom`, so not an SMTP setting the app goes
+ * without (the core refuses a companion's variable `app.env` lacks).
+ */
+function parts(
+  template: Template,
+  files: Readonly<Record<string, string>>,
+  coreVersion: string | undefined,
+  env?: ReadonlySet<string>,
+): Parts {
+  const on = {
+    publicPorts: coreDeploys("publicPorts", coreVersion),
+    volumes: coreDeploys("volumes", coreVersion),
+    companions: coreDeploys("companions", coreVersion),
+  };
+  const listed = on.companions ? (template.companions ?? []) : [];
+  const companions = new Set(listed.map((companion) => companion.image));
+  const runs = (image = "app") => image === "app" || companions.has(image);
+
+  const ports = (template.ports ?? []).filter((port) => on.publicPorts && runs(port.image));
+  const portsOf = (image: string) =>
+    ports
+      .filter((port) => (port.image ?? "app") === image)
+      .map(({ port, protocol, purpose }) => ({ port, protocol, purpose }));
+
   const storage = template.storage ?? [];
-  if (storage.length > 1) {
-    found.push({
-      code: "G4",
-      message: `The core's plan keeps one persistent folder per app; this template needs ${storage.length}: ${storage.map((s) => `\`${s.path}\``).join(", ")}.`,
-      folders: storage.map((s) => s.path),
-    });
-  }
-  // An image runs inside the app's image only when the root Dockerfile generation emits builds
-  // with it: on a `FROM` line, or as a `--from=` or mount `from=` value. A mention anywhere else (a
-  // compose file, another Dockerfile, a comment, a `RUN` line) means a container of its own.
+  // Below the volumes' release, the first folder only, as `storage.files`, whoever keeps it.
+  const kept = on.volumes ? storage.filter((folder) => runs(folder.image)) : storage.slice(0, 1);
+  const asVolumes =
+    on.volumes && (kept.length > 1 || kept.some((folder) => (folder.image ?? "app") !== "app"));
+  const names = volumeNames(kept.map((folder) => folder.path));
+  // The template's schema holds every folder inside its `workdir`.
+  const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir, folder.path) ?? "";
+  const [first] = kept;
+  const written: DeclaredApp["storage"] = asVolumes
+    ? {
+        volumes: kept.map((folder, i) => ({
+          name: names[i] ?? "",
+          dir: dirOf(folder),
+          purpose: folder.purpose,
+        })),
+      }
+    : first && { files: { dir: dirOf(first) } };
+  const mountsOf = (image: string) =>
+    asVolumes
+      ? kept.flatMap((folder, i) =>
+          folder.image === image ? [{ volume: names[i] ?? "", target: folder.path }] : [],
+        )
+      : [];
+
+  return {
+    on,
+    appPorts: portsOf("app"),
+    storage: written,
+    companions: listed.map((companion) => {
+      const mounts = mountsOf(companion.image);
+      const published = portsOf(companion.image);
+      const envFrom = (companion.envFrom ?? []).filter((name) => env?.has(name) ?? true);
+      return {
+        name: companion.image,
+        // The template's schema holds every companion's image to one of `images`.
+        image: template.images[companion.image] as ImagePin,
+        memoryMb: companion.memoryMb,
+        ...(envFrom.length > 0 && { envFrom }),
+        ...(mounts.length > 0 && { volumes: mounts }),
+        ...(published.length > 0 && { publicPorts: published }),
+      };
+    }),
+    portsLeft: (template.ports ?? []).filter((port) => !ports.includes(port)),
+    foldersLeft: storage.filter((folder) => !kept.includes(folder)),
+    imagesLeft: separateImages(template, files).filter((image) => !companions.has(image)),
+  };
+}
+
+/**
+ * A volume name for each of `paths` (the core's `StorageVolumeNameSchema`): the folder's last part
+ * as lower-case letters, digits and hyphens, then its last two parts, then a number, the first one
+ * that is free and not `sqlite` or `files`.
+ */
+function volumeNames(paths: string[]): string[] {
+  const used = new Set(["sqlite", "files"]);
+  const slug = (parts: string[]) => {
+    const text = parts
+      .join("-")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return (/^[a-z]/.test(text) ? text : `v-${text}`).slice(0, 31).replace(/-+$/, "");
+  };
+  return paths.map((path) => {
+    const segments = path.split("/").filter((part) => part !== "");
+    const first = slug(segments.slice(-1));
+    const candidates = [first, slug(segments.slice(-2))];
+    for (let n = 2; candidates.every((name) => used.has(name)); n++) {
+      candidates.push(`${first.slice(0, 28)}-${n}`);
+    }
+    const name = candidates.find((candidate) => !used.has(candidate)) ?? first;
+    used.add(name);
+    return name;
+  });
+}
+
+/**
+ * The images other than `app` that would each run as a container of their own. An image runs
+ * inside the app's image only when the root Dockerfile generation emits builds with it: on a
+ * `FROM` line, or as a `--from=` or mount `from=` value. A mention anywhere else (a compose file,
+ * another Dockerfile, a comment, a `RUN` line) means a container of its own.
+ */
+function separateImages(template: Template, files: Readonly<Record<string, string>>): string[] {
   const dockerfile = Object.hasOwn(files, "Dockerfile")
     ? (files.Dockerfile ?? "")
     : defaultDockerfile(template);
@@ -324,13 +530,74 @@ function blockers(template: Template, files: Readonly<Record<string, string>>): 
     const pattern = /^FROM\s/i.test(text) ? IMAGE_PLACEHOLDERS : FROM_OPTION_IMAGE;
     for (const [, name = ""] of text.matchAll(pattern)) used.add(name);
   }
-  const separate = Object.keys(template.images)
+  return Object.keys(template.images)
     .filter((name) => name !== "app" && !used.has(name))
     .sort();
+}
+
+/**
+ * What the core at `coreVersion` can't deploy of `template`, by code, as {@link generate} reports
+ * it. Without a version, or with a malformed one, it is what every core since 0.2.14 can't.
+ */
+export function blockers(
+  template: Template,
+  files: Readonly<Record<string, string>>,
+  options: { coreVersion?: string } = {},
+): Blocker[] {
+  return blockersOf(template, parts(template, files, options.coreVersion));
+}
+
+/** The blockers of what {@link parts} left. */
+function blockersOf(template: Template, left: Parts): Blocker[] {
+  const found: Blocker[] = [];
+  const neither = "belong to images that run as neither";
+  if (left.portsLeft.length > 0) {
+    const list = left.portsLeft
+      .map((p) => `${p.port}/${p.protocol} (${p.purpose.replace(/\.$/, "")})`)
+      .join(", ");
+    found.push({
+      code: "G3",
+      message: left.on.publicPorts
+        ? `The core publishes a port only from the app's container or a companion; this template's ${list} ${neither}.`
+        : `The core's plan serves one HTTP port behind the edge and publishes no other public port, TCP or UDP; this template needs ${list}.`,
+    });
+  }
+  const published = [
+    ...left.appPorts,
+    ...left.companions.flatMap((companion) => companion.publicPorts ?? []),
+  ];
+  const refused = template.targets.filter((target) => PUBLIC_PORTS_REFUSED_ON.includes(target));
+  if (left.portsLeft.length === 0 && published.length > 0 && refused.length > 0) {
+    const list = published.map((p) => `${p.port}/${p.protocol}`).join(", ");
+    found.push({
+      code: "G3",
+      message: `The core opens no public port on Portainer, whose stack publishes only the web address; this template needs ${list}, so it can't be deployed there.`,
+      targets: refused,
+    });
+  }
+  const storage = template.storage ?? [];
+  const paths = (folders: Folder[]) => folders.map((s) => `\`${s.path}\``).join(", ");
+  if (!left.on.volumes && storage.length > 1) {
+    found.push({
+      code: "G4",
+      message: `The core's plan keeps one persistent folder per app; this template needs ${storage.length}: ${paths(storage)}.`,
+      folders: storage.map((s) => s.path),
+    });
+  } else if (left.on.volumes && left.foldersLeft.length > 0) {
+    found.push({
+      code: "G4",
+      message: `The core keeps a folder only for the app's container or a companion; this template's ${paths(left.foldersLeft)} ${neither}.`,
+      folders: left.foldersLeft.map((s) => s.path),
+    });
+  }
+  const separate = left.imagesLeft;
   if (separate.length > 0) {
+    const images = `image${separate.length > 1 ? "s" : ""} ${separate.map((name) => `\`${name}\``).join(", ")}`;
     found.push({
       code: "G6",
-      message: `The core's plan runs no container from another image: workers run the app's image and backing services come only from its service catalog; this template's other image${separate.length > 1 ? "s" : ""} ${separate.map((name) => `\`${name}\``).join(", ")} would each run as a container of its own.`,
+      message: left.on.companions
+        ? `The core runs another image only as a companion, which the template lists with its memory; this template's other ${images} would each run as a container of its own without one.`
+        : `The core's plan runs no container from another image: workers run the app's image and backing services come only from its service catalog; this template's other ${images} would each run as a container of its own.`,
       images: separate,
     });
   }

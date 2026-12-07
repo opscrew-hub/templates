@@ -87,6 +87,49 @@ const UrlPathSchema = z
 const MemoryMbSchema = z.int().positive();
 
 /**
+ * One line of 1 to `max` characters, trimmed first: a port's or a folder's purpose (the core's,
+ * 0.2.15).
+ */
+const SingleLineSchema = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(/^[^\r\n\0]*$/, { message: "must be a single line" });
+
+/** The most public ports, kept folders and companions one app has (the core's, 0.2.15). */
+const MAX_PUBLIC_PORTS = 32;
+const MAX_STORAGE_FOLDERS = 16;
+const MAX_COMPANIONS = 24;
+
+/** Ports the core keeps for itself: SSH, and the edge's HTTP and HTTPS (0.2.15). */
+const RESERVED_PORTS: ReadonlySet<string> = new Set(["22/tcp", "80/tcp", "443/tcp", "443/udp"]);
+
+/**
+ * Folders a companion may not mount a kept folder over (the core's `AbsContainerPathSchema`,
+ * 0.2.15): its letters, `/etc` itself, and the system and Docker socket paths with what is in them.
+ */
+const COMPANION_MOUNT = /^\/[A-Za-z0-9._/-]+$/;
+const MAX_MOUNT_LENGTH = 240;
+
+/**
+ * The container name the core gives a backing service of `kind` (its `defaultServiceName`,
+ * 0.2.15): `db` for Postgres, else the kind. Its other rule, a mode's name for Valkey, Redis and
+ * Dragonfly, can't apply: a template's service has none of those kinds.
+ */
+function serviceName(kind: string): string {
+  return kind === "postgres" ? "db" : kind;
+}
+
+const BLOCKED_MOUNTS = ["/proc", "/sys", "/dev", "/var/run", "/run/docker.sock"];
+
+/** Whether folder `a` is `b` or inside it, or `b` inside `a`. */
+function nested(a: string, b: string): boolean {
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
+/**
  * Backing services OpsCrew runs next to the app (the core's `SelfHostedServiceKindSchema`), less
  * `valkey`, `redis` and `dragonfly`: the core (0.2.13) needs `options.mode` (cache or queue) for
  * them, and a template's service has no `options` yet. They come back with an `options` field when
@@ -349,7 +392,11 @@ export const TemplateSchema = z
         maxBodyMb: z.int().min(1).max(2048).optional(),
       })
       .optional(),
-    /** Public ports besides the web process's, such as a mail server's 25 and 587. */
+    /**
+     * Public ports besides the web process's, such as a mail server's 25 and 587: at most 32, each
+     * port and protocol once, never 22/tcp (SSH), 80/tcp or 443 (the edge) (the core's
+     * `PublicPortsSchema`, 0.2.15).
+     */
     ports: z
       .array(
         z.strictObject({
@@ -357,21 +404,52 @@ export const TemplateSchema = z
           port: PortSchema,
           /** Its protocol. */
           protocol: z.enum(["tcp", "udp"]),
-          /** What it is for, such as `SMTP submission`. */
-          purpose: z.string().min(1),
+          /** What it is for, such as `SMTP submission`: one line of at most 120 characters. */
+          purpose: SingleLineSchema(120),
+          /**
+           * The image whose container listens on it: `app` (the default) or one of `companions`.
+           * A port of another image stays a blocker (G3).
+           */
+          image: NameSchema.optional(),
         }),
       )
+      .max(MAX_PUBLIC_PORTS)
       .optional(),
-    /** Folders kept across deploys. */
+    /** Folders kept across deploys: at most 16, none inside another. */
     storage: z
       .array(
         z.strictObject({
           /** The folder, absolute, in the container. */
           path: ContainerPathSchema,
-          /** What it keeps, such as `uploads`. */
-          purpose: z.string().min(1),
+          /** What it keeps, such as `uploads`: one line of at most 160 characters. */
+          purpose: SingleLineSchema(160),
+          /**
+           * The image whose container keeps it: `app` (the default) or one of `companions`, which
+           * mounts it at `path`. A folder of another image stays a blocker (G4).
+           */
+          image: NameSchema.optional(),
         }),
       )
+      .max(MAX_STORAGE_FOLDERS)
+      .optional(),
+    /**
+     * Images that run as containers of their own beside the app (the core's `companions`, 0.2.15):
+     * at most 24. Each runs its image as it is, with its memory, the app's variables it names, and
+     * the `ports` and `storage` that name its image. `resources.memoryMb` stays the app's own.
+     */
+    companions: z
+      .array(
+        z.strictObject({
+          /** One of `images`, never `app`: also the container's name. */
+          image: NameSchema,
+          /** Its memory in MB. */
+          memoryMb: MemoryMbSchema,
+          /** The variables of `settings`, `secrets` or `smtp` it is given, each once (at most 64). */
+          envFrom: z.array(EnvVarNameSchema).min(1).max(64).optional(),
+        }),
+      )
+      .min(1)
+      .max(MAX_COMPANIONS)
       .optional(),
     /** Backing services OpsCrew runs next to the app, from the core's service catalog. */
     services: z
@@ -490,6 +568,7 @@ export const TemplateSchema = z
         message: `isn't inside the template's \`workdir\` (\`${template.workdir}\`): the core keeps a folder relative to the app, so put it under the working folder`,
       });
     }
+    containerParts(template, ctx);
     unique(
       ctx,
       "variable",
@@ -537,6 +616,125 @@ export const TemplateSchema = z
     }
   });
 export type Template = z.infer<typeof TemplateSchema>;
+
+/**
+ * The rules between `ports`, `storage` and `companions` that the core's declared app holds them to
+ * (0.2.15), so what generation writes from them always fits it.
+ */
+function containerParts(template: Template, ctx: z.RefinementCtx): void {
+  const issue = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: "custom", path, message });
+  const companions = template.companions ?? [];
+  const companionImages = new Set(companions.map((companion) => companion.image));
+  const owner = (path: (string | number)[], image: string | undefined) => {
+    if (image === undefined || Object.hasOwn(template.images, image)) return;
+    issue(path, `names the image \`${image}\`, which the template's \`images\` lacks`);
+  };
+
+  for (const [i, port] of (template.ports ?? []).entries()) {
+    owner(["ports", i, "image"], port.image);
+    if (
+      port.protocol === "tcp" &&
+      (port.image ?? "app") === "app" &&
+      port.port === template.web?.port
+    ) {
+      issue(
+        ["ports", i, "port"],
+        "is the app's web port: published as a public port it would reach the app past the edge's TLS and login; serve it through `web.port` alone",
+      );
+    }
+    if (RESERVED_PORTS.has(`${port.port}/${port.protocol}`)) {
+      issue(
+        ["ports", i, "port"],
+        `${port.port}/${port.protocol} is the core's own (SSH, or the edge's HTTP and HTTPS): serve the web through \`web.port\`, and choose another port for anything else`,
+      );
+    }
+  }
+  unique(
+    ctx,
+    "public port",
+    (template.ports ?? []).map((p, i) => ({
+      value: `${p.port}/${p.protocol}`,
+      path: ["ports", i, "port"],
+    })),
+    "list each port and protocol once",
+  );
+
+  const storage = template.storage ?? [];
+  for (const [i, folder] of storage.entries()) {
+    owner(["storage", i, "image"], folder.image);
+    const earlier = storage.slice(0, i).find((other) => nested(folder.path, other.path));
+    if (earlier !== undefined) {
+      issue(
+        ["storage", i, "path"],
+        `is \`${earlier.path}\` or nested with it: the core keeps each folder on a volume of its own, so give each a separate folder`,
+      );
+    }
+    if (folder.image === undefined || !companionImages.has(folder.image)) continue;
+    if (
+      !COMPANION_MOUNT.test(folder.path) ||
+      folder.path.length > MAX_MOUNT_LENGTH ||
+      folder.path === "/etc" ||
+      BLOCKED_MOUNTS.some((path) => folder.path === path || folder.path.startsWith(`${path}/`))
+    ) {
+      issue(
+        ["storage", i, "path"],
+        "can't be mounted in a companion: the core takes at most 240 characters, only letters, digits, `.`, `_`, `-` and `/`, and never `/etc` itself, `/proc`, `/sys`, `/dev`, `/var/run` or the Docker socket",
+      );
+    }
+  }
+
+  const variables = new Set([
+    ...(template.settings ?? []).map((setting) => setting.env),
+    ...(template.secrets ?? []).map((secret) => secret.env),
+    ...Object.values(template.smtp?.env ?? {}),
+  ]);
+  const workers = new Set((template.workers ?? []).map((worker) => worker.name));
+  const services = new Set((template.services ?? []).map((service) => serviceName(service.kind)));
+  for (const [i, companion] of companions.entries()) {
+    const path = ["companions", i, "image"];
+    if (companion.image === "app") {
+      issue(path, "is the app's own image, which the web process runs: name another of `images`");
+    } else if (!Object.hasOwn(template.images, companion.image)) {
+      owner(path, companion.image);
+    } else if (RESERVED_NAMES.has(companion.image)) {
+      issue(
+        path,
+        `is a name OpsCrew uses itself (${[...RESERVED_NAMES].join(", ")}): rename the image`,
+      );
+    } else if (workers.has(companion.image) || services.has(companion.image)) {
+      issue(
+        path,
+        `is also a worker's or a service's name: the core runs each under its own name, so rename the image`,
+      );
+    }
+    for (const [j, name] of (companion.envFrom ?? []).entries()) {
+      if (variables.has(name)) continue;
+      issue(
+        ["companions", i, "envFrom", j],
+        `names \`${name}\`, which none of \`settings\`, \`secrets\` and \`smtp\` declares: a companion gets only the app's variables`,
+      );
+    }
+    unique(
+      ctx,
+      "variable",
+      (companion.envFrom ?? []).map((name, j) => ({
+        value: name,
+        path: ["companions", i, "envFrom", j],
+      })),
+      "list each variable once",
+    );
+  }
+  unique(
+    ctx,
+    "companion image",
+    companions.map((companion, i) => ({
+      value: companion.image,
+      path: ["companions", i, "image"],
+    })),
+    "list each image once",
+  );
+}
 
 /** Adds an issue for each value in `entries` that an earlier entry already has. */
 function unique(

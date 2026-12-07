@@ -1,22 +1,41 @@
 /**
  * `pnpm validate [templates/<id>]`: the catalog's CI. Reads the tree (or one template's folder
  * with `catalog.yaml`), runs `validateCatalog`, then generates each template with its sample
- * inputs and runs the core check on its `opscrew/declared.yaml`. Prints every problem with its
+ * inputs, for the released core and for the next one, and runs the core check of each on its
+ * `opscrew/declared.yaml`. Prints every problem with its
  * path and exits 1 on any.
  */
 import { execFileSync } from "node:child_process";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { type CatalogProblem, DECLARED_FILE, generate, validateCatalog } from "../schema/src/index";
-import { CORE_TAG, coreCheck } from "./core-check";
+import {
+  type CatalogProblem,
+  DECLARED_FILE,
+  type Generation,
+  generate,
+  validateCatalog,
+} from "../schema/src/index";
+import { CORE_TAG, type CoreSchema, coreCheck, NEXT_CORE } from "./core-check";
 
 /** The core check's shape, so a test can stand in for it. */
-type CoreCheck = (declared: unknown) => { ok: true } | { ok: false; problems: string[] };
+type CoreCheck = (
+  declared: unknown,
+  core: CoreSchema,
+) => { ok: true } | { ok: false; problems: string[] };
+
+/**
+ * Each generation the catalog checks: for no core version (every released core), and for the
+ * next release, each against that release's schema.
+ */
+const CHECKS: { coreVersion: string | undefined; core: CoreSchema }[] = [
+  { coreVersion: undefined, core: CORE_TAG },
+  { coreVersion: NEXT_CORE, core: NEXT_CORE },
+];
 
 import { readTree } from "./read-tree";
 
-/** One template generated with its sample inputs. */
+/** One template generated with its sample inputs, for no core version. */
 export interface Generated {
   id: string;
   sha256: string;
@@ -39,30 +58,36 @@ export function validateTree(
   const generated: Generated[] = [];
   for (const { template, files: starter, sampleInputs } of catalog.templates) {
     const base = `templates/${template.id}`;
-    const result = generate(template, starter, sampleInputs, { commit });
-    if (!result.ok) {
-      for (const { path, message } of result.problems) {
-        problems.push({
-          path: `${base}/sample-inputs.yaml`,
-          message: path === "" ? message : `${path}: ${message}`,
-        });
+    let first: Generation | undefined;
+    let fits = true;
+    for (const { coreVersion, core } of CHECKS) {
+      const result = generate(template, starter, sampleInputs, { commit, coreVersion });
+      if (!result.ok) {
+        for (const { path, message } of result.problems) {
+          problems.push({
+            path: `${base}/sample-inputs.yaml`,
+            message: path === "" ? message : `${path}: ${message}`,
+          });
+        }
+        fits = false;
+        break;
       }
-      continue;
-    }
-    const checked = check(parse(result.generation.files[DECLARED_FILE] ?? ""));
-    if (!checked.ok) {
+      first ??= result.generation;
+      const checked = check(parse(result.generation.files[DECLARED_FILE] ?? ""), core);
+      if (checked.ok) continue;
+      fits = false;
       for (const problem of checked.problems) {
         problems.push({
           path: `${base}/template.yaml`,
-          message: `its generated opscrew/declared.yaml doesn't fit the core's declared.schema.json (${CORE_TAG}): ${problem}`,
+          message: `its generated opscrew/declared.yaml${coreVersion === undefined ? "" : ` for core ${coreVersion}`} doesn't fit the core's declared.schema.json (${core}): ${problem}`,
         });
       }
-      continue;
     }
+    if (!fits || first === undefined) continue;
     generated.push({
       id: template.id,
-      sha256: result.generation.sha256,
-      blockers: result.generation.blockers.map((blocker) => blocker.code),
+      sha256: first.sha256,
+      blockers: first.blockers.map((blocker) => blocker.code),
     });
   }
   return { problems, generated };

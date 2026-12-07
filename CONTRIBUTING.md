@@ -51,6 +51,18 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
   memory, licence), `workers`, `resources` and an optional `releaseCommand`.
+- **Other containers:** `companions` lists the images that run as containers of their own beside
+  the app, each with its memory and the app's variables it is given (`envFrom`). A port or a
+  folder that belongs to one names its image (`image:`); without it, it is the app's.
+  - A companion runs its image's own command, with no health check, user or extra
+    capabilities of its own. If the product needs more, keep the image out of `companions`:
+    it stays a blocker (G6).
+  - OpsCrew mounts every kept folder in the app's container too, at its place under `workdir`,
+    and a companion's folder also at its `path` in that companion.
+  - A companion gets only the variables of `envFrom` that the app has: an SMTP setting is
+    left out when the member gives no SMTP server.
+  - The app's web port is never one of its `ports` over TCP: it would reach the app past
+    the edge.
 - **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
   variable's name and whether the member gives it (`user`) or OpsCrew generates it (`generated`).
   A template never holds a secret's value.
@@ -145,6 +157,15 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
 
 (`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
+
+From OpsCrew 0.2.15, generation for that release writes the ports, the folders and the companions
+into `opscrew/declared.yaml`. It then keeps a blocker only for what it can't write: a port (G3) or a
+folder (G4) whose `image` is neither `app` nor one of `companions`, and an image that would run
+as a container of its own without a `companions` entry (G6). On Portainer the core opens no
+public port, so a template with ports that lists `portainer` keeps G3 for that target only: the
+blocker's `targets` says `portainer`, and the template deploys its ports on a server.
+`pnpm validate` lists the blockers without a core version, and checks the 0.2.15 output against
+that release's schema too.
 
 Write the template the product really needs. Don't bend it to avoid a blocker. If a small, safe
 workaround exists, use it and explain it in a comment. For example, a starter config file can read

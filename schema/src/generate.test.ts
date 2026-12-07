@@ -1,11 +1,22 @@
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { coreCheck, NEXT_CORE } from "../../scripts/core-check";
+import { readTree } from "../../scripts/read-tree";
 import { fixtureTree } from "./__fixtures__/catalog";
-import { type Generation, type GenerationResult, generate, sha256Hex } from "./generate";
+import {
+  blockers,
+  CORE_DEPLOYS,
+  type Generation,
+  type GenerationResult,
+  generate,
+  PUBLIC_PORTS_REFUSED_ON,
+  sha256Hex,
+} from "./generate";
 import type { GenerationInputs } from "./inputs";
-import type { Template } from "./template";
-import { validateCatalog } from "./validate";
+import { type Template, TemplateSchema } from "./template";
+import { type CatalogEntry, validateCatalog } from "./validate";
 
 const APP =
   "example.org/sample/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -675,6 +686,363 @@ describe("sha256Hex", () => {
       const text = "é€x".repeat(length).slice(0, length);
       expect(sha256Hex(text), String(length)).toBe(createHash("sha256").update(text).digest("hex"));
     }
+  });
+});
+
+describe("generate: public ports, volumes and companions from core 0.2.15", () => {
+  const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+  const entries = new Map<string, CatalogEntry>();
+
+  beforeAll(async () => {
+    const ids = ["game-mcb", "immich", "mailcow", "paperless-ngx"];
+    const tree = await readTree(ROOT, ["catalog.yaml", ...ids.map((id) => `templates/${id}`)]);
+    const result = validateCatalog(tree);
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    for (const entry of result.templates) entries.set(entry.template.id, entry);
+  });
+
+  function entryOf(id: string): CatalogEntry {
+    const entry = entries.get(id);
+    if (entry === undefined) throw new Error(`the catalog has ${id}`);
+    return entry;
+  }
+
+  /** The catalog's template `id`, as `change` alters it, generated for `coreVersion`. */
+  function at(
+    id: string,
+    coreVersion: string | undefined,
+    change: (t: Template) => void = () => {},
+    inputs?: (sample: GenerationInputs) => GenerationInputs,
+  ): Generation {
+    const entry = entryOf(id);
+    const t = structuredClone(entry.template);
+    change(t);
+    const parsed = TemplateSchema.safeParse(t);
+    if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues));
+    const given = inputs ? inputs(structuredClone(entry.sampleInputs)) : entry.sampleInputs;
+    return ok(generate(t, entry.files, given, { ...CATALOG, coreVersion }));
+  }
+
+  /** The generated `opscrew/declared.yaml`, as the core's 0.2.15 schema reads it. */
+  function fits(generation: Generation) {
+    const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+    expect(file).toEqual(generation.declared);
+    expect(coreCheck(file, NEXT_CORE)).toEqual({ ok: true });
+  }
+
+  const codes = (generation: Generation) => generation.blockers.map((blocker) => blocker.code);
+
+  /** The declared app's named volumes, or none. */
+  const volumesOf = ({ declared }: Generation) =>
+    declared.storage !== undefined && "volumes" in declared.storage ? declared.storage.volumes : [];
+
+  /** mailcow's other images, by which container listens on each port and keeps each folder. */
+  const MAILCOW_PORTS: Record<number, string> = {
+    25: "postfix",
+    465: "postfix",
+    587: "postfix",
+    143: "dovecot",
+    993: "dovecot",
+    110: "dovecot",
+    995: "dovecot",
+    4190: "dovecot",
+  };
+  const MAILCOW_FOLDERS: Record<string, string> = {
+    "/var/vmail": "dovecot",
+    "/mail_crypt": "dovecot",
+    "/var/lib/mysql": "mariadb",
+    "/data": "redis",
+    "/var/lib/rspamd": "rspamd",
+    "/var/spool/postfix": "postfix",
+  };
+
+  /** mailcow with each port's and folder's container named, and `companions` as the test runs. */
+  const mailcow =
+    (companions: string[] | "all") =>
+    (t: Template): void => {
+      for (const port of t.ports ?? []) port.image = MAILCOW_PORTS[port.port];
+      for (const folder of t.storage ?? []) folder.image = MAILCOW_FOLDERS[folder.path];
+      const images =
+        companions === "all" ? Object.keys(t.images).filter((n) => n !== "app") : companions;
+      t.companions = images.map((image) => ({
+        image,
+        memoryMb: 256,
+        ...(image === "postfix" && { envFrom: ["MAILCOW_HOSTNAME"] }),
+      }));
+    };
+
+  describe("a game's TCP and UDP ports", () => {
+    it("go into app.publicPorts, and G3 isn't reported on a server", () => {
+      const generation = at("game-mcb", "0.2.15", (t) => {
+        t.targets = ["server"];
+      });
+      const purposes = entryOf("game-mcb").template.ports?.map((p) => p.purpose);
+      expect(generation.declared.app.publicPorts).toEqual([
+        { port: 19132, protocol: "tcp", purpose: purposes?.[0] },
+        { port: 19132, protocol: "udp", purpose: purposes?.[1] },
+      ]);
+      expect(generation.blockers).toEqual([]);
+      fits(generation);
+    });
+
+    it("stay a G3 blocker on Portainer only, where the core opens no public port", () => {
+      expect(entryOf("game-mcb").template.targets).toEqual(["server", "portainer"]);
+      const generation = at("game-mcb", "0.2.15");
+      expect(generation.declared.app.publicPorts).toHaveLength(2);
+      expect(generation.blockers).toEqual([
+        {
+          code: "G3",
+          message: expect.stringMatching(/Portainer.*19132\/udp/),
+          targets: ["portainer"],
+        },
+      ]);
+      expect(PUBLIC_PORTS_REFUSED_ON).toEqual(["portainer"]);
+      fits(generation);
+    });
+
+    it("keep G3 without targets below 0.2.15, on every target", () => {
+      const [g3] = at("game-mcb", undefined).blockers;
+      expect(g3).toEqual({ code: "G3", message: expect.any(String) });
+    });
+
+    it("keep G3 for every target when a port belongs to no running container", () => {
+      const generation = at("mailcow", "0.2.15", (t) => {
+        mailcow(["postfix"])(t);
+        t.targets = ["server", "portainer"];
+      });
+      const g3 = generation.blockers.filter((b) => b.code === "G3");
+      expect(g3).toEqual([{ code: "G3", message: expect.stringContaining("143/tcp") }]);
+    });
+
+    it("count a companion's ports on Portainer too", () => {
+      const generation = at("mailcow", "0.2.15", (t) => {
+        mailcow("all")(t);
+        t.targets = ["server", "portainer"];
+      });
+      expect(generation.blockers).toEqual([
+        { code: "G3", message: expect.stringContaining("25/tcp"), targets: ["portainer"] },
+      ]);
+    });
+
+    it("stay a G3 blocker below 0.2.15", () => {
+      const generation = at("game-mcb", "0.2.14");
+      expect(codes(generation)).toEqual(["G3"]);
+      expect(generation.declared.app).not.toHaveProperty("publicPorts");
+    });
+  });
+
+  describe("several kept folders", () => {
+    it("become named volumes relative to the working folder, and G4 isn't reported", () => {
+      const generation = at("immich", "0.2.15");
+      const purposes = entryOf("immich").template.storage?.map((s) => s.purpose);
+      expect(generation.declared.storage).toEqual({
+        volumes: [
+          { name: "data", dir: "data", purpose: purposes?.[0] },
+          { name: "cache", dir: "cache", purpose: purposes?.[1] },
+          { name: "postgresql-data", dir: "var/lib/postgresql/data", purpose: purposes?.[2] },
+        ],
+      });
+      // Its other images have no companions yet.
+      expect(codes(generation)).toEqual(["G6"]);
+      fits(generation);
+    });
+
+    it("keep one folder as the kept folder, as below 0.2.15", () => {
+      expect(run(template).declared.storage).toEqual({ files: { dir: "data" } });
+      expect(
+        ok(generate(template, files, sampleInputs, { ...CATALOG, coreVersion: "0.2.15" })),
+      ).toMatchObject({ declared: { storage: { files: { dir: "data" } } } });
+    });
+
+    it("leave out a folder of an image that runs as neither the app nor a companion, as G4", () => {
+      const t = changed((t) => {
+        for (const folder of t.storage ?? []) folder.image = "builder";
+      });
+      const generation = ok(
+        generate(t, files, sampleInputs, { ...CATALOG, coreVersion: "0.2.15" }),
+      );
+      expect(generation.declared).not.toHaveProperty("storage");
+      expect(generation.blockers.find((b) => b.code === "G4")).toMatchObject({
+        folders: ["/srv/app/data"],
+      });
+      // Below 0.2.15 the folder's image isn't read: the first folder is kept as before.
+      expect(run(t).declared.storage).toEqual({ files: { dir: "data" } });
+    });
+
+    it("stay a G4 blocker below 0.2.15, keeping the first", () => {
+      const generation = at("immich", "0.2.14");
+      expect(codes(generation)).toEqual(["G4", "G6"]);
+      expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
+    });
+  });
+
+  describe("a mail stack's companions", () => {
+    it("run each other image with its memory, variables, ports and folders, and no blocker is left", () => {
+      const generation = at("mailcow", "0.2.15", mailcow("all"));
+      expect(generation.blockers).toEqual([]);
+      expect(generation.declared.app).not.toHaveProperty("publicPorts");
+      expect(generation.declared.companions).toHaveLength(17);
+      const companion = (name: string) =>
+        generation.declared.companions?.find((c) => c.name === name);
+      const pin = entryOf("mailcow").template.images.postfix;
+      expect(companion("postfix")).toEqual({
+        name: "postfix",
+        image: pin,
+        memoryMb: 256,
+        envFrom: ["MAILCOW_HOSTNAME"],
+        volumes: [{ volume: "postfix", target: "/var/spool/postfix" }],
+        publicPorts: [
+          { port: 25, protocol: "tcp", purpose: "SMTP, mail from other servers." },
+          { port: 465, protocol: "tcp", purpose: "SMTP submission over implicit TLS." },
+          { port: 587, protocol: "tcp", purpose: "SMTP submission with STARTTLS." },
+        ],
+      });
+      expect(companion("dovecot")?.volumes).toEqual([
+        { volume: "vmail", target: "/var/vmail" },
+        { volume: "mail-crypt", target: "/mail_crypt" },
+      ]);
+      expect(companion("dovecot")?.publicPorts?.map((p) => p.port)).toEqual([
+        143, 993, 110, 995, 4190,
+      ]);
+      expect(companion("memcached")).toEqual({
+        name: "memcached",
+        image: entryOf("mailcow").template.images.memcached,
+        memoryMb: 256,
+      });
+      // The core's rules between the parts, which its JSON schema can't carry.
+      const volumes = new Set(volumesOf(generation).map((v) => v.name));
+      const mounts = generation.declared.companions?.flatMap((c) => c.volumes ?? []) ?? [];
+      expect(mounts.every((mount) => volumes.has(mount.volume))).toBe(true);
+      const env = new Set(generation.declared.app.env.map((v) => v.name));
+      const envFrom = generation.declared.companions?.flatMap((c) => c.envFrom ?? []) ?? [];
+      expect(envFrom.every((name) => env.has(name))).toBe(true);
+      fits(generation);
+    });
+
+    it("leave the blockers of the containers that have none: their ports, folders and images", () => {
+      const generation = at("mailcow", "0.2.15", mailcow(["postfix"]));
+      expect(codes(generation)).toEqual(["G3", "G4", "G6"]);
+      const [g3, g4, g6] = generation.blockers;
+      expect(g3?.message).toContain("143/tcp");
+      expect(g3?.message).not.toContain("25/tcp");
+      expect(g4).toMatchObject({
+        folders: ["/var/vmail", "/mail_crypt", "/var/lib/mysql", "/data", "/var/lib/rspamd"],
+      });
+      expect(g6).toMatchObject({ images: expect.not.arrayContaining(["postfix"]) });
+      expect(g6?.code === "G6" && g6.images).toHaveLength(16);
+      expect(generation.declared.storage).toEqual({
+        volumes: [{ name: "postfix", dir: "var/spool/postfix", purpose: expect.any(String) }],
+      });
+      expect(generation.declared.companions?.map((c) => c.name)).toEqual(["postfix"]);
+      fits(generation);
+    });
+
+    it("put a port or folder without a container on the app", () => {
+      const generation = at("mailcow", "0.2.15");
+      expect(generation.declared.app.publicPorts).toHaveLength(8);
+      expect(volumesOf(generation)).toHaveLength(6);
+      expect(generation.declared).not.toHaveProperty("companions");
+      expect(codes(generation)).toEqual(["G6"]);
+      fits(generation);
+    });
+  });
+
+  describe("a companion's variables", () => {
+    const broker = (t: Template) => {
+      t.companions = [{ image: "broker", memoryMb: 64, envFrom: ["PAPERLESS_EMAIL_HOST"] }];
+    };
+    const withoutSmtp = ({ smtp: _, ...rest }: GenerationInputs) => rest;
+
+    it("leave out an SMTP variable the app doesn't get, so the core finds each in app.env", () => {
+      const generation = at("paperless-ngx", "0.2.15", broker, withoutSmtp);
+      const env = generation.declared.app.env.map((v) => v.name);
+      expect(env).not.toContain("PAPERLESS_EMAIL_HOST");
+      expect(generation.declared.companions).toEqual([
+        { name: "broker", image: entryOf("paperless-ngx").template.images.broker, memoryMb: 64 },
+      ]);
+      expect(generation.blockers).toEqual([]);
+      fits(generation);
+    });
+
+    it("keep it when the app gets it", () => {
+      const generation = at("paperless-ngx", "0.2.15", broker);
+      expect(generation.declared.companions?.[0]?.envFrom).toEqual(["PAPERLESS_EMAIL_HOST"]);
+      fits(generation);
+    });
+  });
+
+  describe("the version gate", () => {
+    const cases: [string, (t: Template) => void][] = [
+      ["game-mcb", () => {}],
+      ["immich", () => {}],
+      ["mailcow", mailcow("all")],
+    ];
+
+    it.each(cases)(
+      "leaves %s's output as it was without a version, or below 0.2.15",
+      (id, change) => {
+        const before = at(id, undefined, change);
+        expect(before.declared.app).not.toHaveProperty("publicPorts");
+        expect(before.declared.storage).not.toHaveProperty("volumes");
+        expect(before.declared).not.toHaveProperty("companions");
+        expect(coreCheck(before.declared)).toEqual({ ok: true });
+        for (const version of ["0.2.14", "0.1.99", "0.0.0"]) {
+          expect(at(id, version, change)).toEqual(before);
+        }
+      },
+    );
+
+    it("reports today's blockers without a version", () => {
+      expect(codes(at("game-mcb", undefined))).toEqual(["G3"]);
+      expect(codes(at("immich", undefined))).toEqual(["G4", "G6"]);
+      expect(codes(at("mailcow", undefined, mailcow("all")))).toEqual(["G3", "G4", "G6"]);
+    });
+
+    it.each(["0.2.15", "0.2.16", "0.3.0", "1.0.0", "0.10.0"])(
+      "writes the parts for %s",
+      (version) => {
+        expect(at("mailcow", version, mailcow("all")).blockers).toEqual([]);
+      },
+    );
+
+    it("gives the same bytes on both sides to a template without these parts", () => {
+      const t = changed((t) => {
+        delete t.ports;
+      });
+      const at015 = ok(generate(t, files, sampleInputs, { ...CATALOG, coreVersion: "0.2.15" }));
+      expect(at015.sha256).toBe(run(t).sha256);
+    });
+
+    it.each(["latest", "0.2", "v0.2.15", "0.2.15-rc.1", ""])(
+      "refuses the core version %j",
+      (version) => {
+        expect(
+          generate(template, files, sampleInputs, { ...CATALOG, coreVersion: version }),
+        ).toEqual({
+          ok: false,
+          problems: [{ path: "coreVersion", message: expect.stringMatching(/such as `0\.2\.15`/) }],
+        });
+      },
+    );
+
+    it("names the first core release of each part", () => {
+      expect(CORE_DEPLOYS).toEqual({
+        publicPorts: "0.2.15",
+        volumes: "0.2.15",
+        companions: "0.2.15",
+      });
+    });
+
+    it("gives blockers() the generation's blockers on both sides", () => {
+      const entry = entryOf("mailcow");
+      for (const coreVersion of [undefined, "0.2.14", "0.2.15"]) {
+        const t = structuredClone(entry.template);
+        mailcow(["postfix"])(t);
+        expect(blockers(t, entry.files, { coreVersion })).toEqual(
+          at("mailcow", coreVersion, mailcow(["postfix"])).blockers,
+        );
+      }
+    });
   });
 });
 
