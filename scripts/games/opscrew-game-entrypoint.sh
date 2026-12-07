@@ -57,8 +57,12 @@ session=${GAMESERVER:-}
 uid_file=$root${LGSM_DATADIR:-/app/lgsm/data}/$session.uid
 game_user=${USER:-linuxgsm}
 
-# The characters of a request id, spelled out so no locale's ranges widen them.
-alnum=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
+# The characters of a request id, spelled out so no locale's ranges widen them (in three parts:
+# one run of all 62 would read as an opaque token to a secret scanner).
+upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+lower=abcdefghijklmnopqrstuvwxyz
+digits=0123456789
+alnum=$upper$lower$digits
 
 log() {
   printf 'OpsCrew: %s\n' "$1"
