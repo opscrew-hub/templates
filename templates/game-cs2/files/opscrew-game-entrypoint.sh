@@ -67,16 +67,17 @@ if [ -f "$request" ]; then
   id=$(read_short "$request")
   if ! is_request_id "$id"; then
     log "the update request doesn't hold a valid request id (1 to 128 letters, digits, '.', '_' or '-', starting with a letter or a digit), so it is ignored and the game starts without an update"
-  elif [ "$id" = "$(read_short "$applied")" ]; then
+  elif [ -f "$applied" ] && [ "$id" = "$(read_short "$applied")" ]; then
     log "the update request $id was applied already"
   else
     log "running LinuxGSM's update for the update request $id"
-    /bin/bash "$linuxgsm" update
+    # At most 4 hours: a hung SteamCMD (a Steam outage, a stuck login) must not keep the game down.
+    timeout -s INT 4h /bin/bash "$linuxgsm" update
     status=$?
     if [ "$status" -eq 0 ]; then
       log "LinuxGSM's update finished"
     else
-      log "LinuxGSM's update failed (exit status $status); the game starts with the build it has, and a new update request tries again"
+      log "LinuxGSM's update failed (exit status $status); the game starts with the build it has (on a fresh install, the start installs the latest build), and a new update request tries again"
     fi
     record "$id"
   fi
