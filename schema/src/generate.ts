@@ -41,6 +41,13 @@ export const CORE_DEPLOYS = {
 /** A part of {@link CORE_DEPLOYS}. */
 export type CorePart = keyof typeof CORE_DEPLOYS;
 
+/**
+ * The template targets where the core opens no public port, the app's or a companion's (0.2.15):
+ * a Portainer stack publishes only the web address. (The core refuses them on localhost, behind a
+ * tunnel and on home hosting too, which a member chooses on a server at deploy time.)
+ */
+export const PUBLIC_PORTS_REFUSED_ON: readonly Template["targets"][number][] = ["portainer"];
+
 /** A core release's version, such as `0.2.15`. */
 const CORE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -71,6 +78,12 @@ export type Blocker =
       code: "G3";
       /** A plain sentence naming what the core lacks. */
       message: string;
+      /**
+       * The targets it holds for: from core 0.2.15, the template's targets where the core opens no
+       * public port ({@link PUBLIC_PORTS_REFUSED_ON}), while the rest deploy its ports. Absent, it
+       * holds for every target.
+       */
+      targets?: Template["targets"];
     }
   | {
       code: "G4";
@@ -230,7 +243,7 @@ export function generate(
   const given = parsed.data;
 
   const { env, variables } = environment(template, given);
-  const written = parts(template, files, catalog.coreVersion);
+  const written = parts(template, files, catalog.coreVersion, new Set(env.map((v) => v.name)));
   const app = declared(template, env, written);
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },
@@ -399,11 +412,16 @@ interface Parts {
   imagesLeft: string[];
 }
 
-/** {@link Parts} of `template` for the core at `coreVersion`. */
+/**
+ * {@link Parts} of `template` for the core at `coreVersion`. `env` names the declared app's
+ * variables: a companion gets only those of its `envFrom`, so not an SMTP setting the app goes
+ * without (the core refuses a companion's variable `app.env` lacks).
+ */
 function parts(
   template: Template,
   files: Readonly<Record<string, string>>,
   coreVersion: string | undefined,
+  env?: ReadonlySet<string>,
 ): Parts {
   const on = {
     publicPorts: coreDeploys("publicPorts", coreVersion),
@@ -452,12 +470,13 @@ function parts(
     companions: listed.map((companion) => {
       const mounts = mountsOf(companion.image);
       const published = portsOf(companion.image);
+      const envFrom = (companion.envFrom ?? []).filter((name) => env?.has(name) ?? true);
       return {
         name: companion.image,
         // The template's schema holds every companion's image to one of `images`.
         image: template.images[companion.image] as ImagePin,
         memoryMb: companion.memoryMb,
-        ...(companion.envFrom && { envFrom: companion.envFrom }),
+        ...(envFrom.length > 0 && { envFrom }),
         ...(mounts.length > 0 && { volumes: mounts }),
         ...(published.length > 0 && { publicPorts: published }),
       };
@@ -541,6 +560,19 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
       message: left.on.publicPorts
         ? `The core publishes a port only from the app's container or a companion; this template's ${list} ${neither}.`
         : `The core's plan serves one HTTP port behind the edge and publishes no other public port, TCP or UDP; this template needs ${list}.`,
+    });
+  }
+  const published = [
+    ...left.appPorts,
+    ...left.companions.flatMap((companion) => companion.publicPorts ?? []),
+  ];
+  const refused = template.targets.filter((target) => PUBLIC_PORTS_REFUSED_ON.includes(target));
+  if (left.portsLeft.length === 0 && published.length > 0 && refused.length > 0) {
+    const list = published.map((p) => `${p.port}/${p.protocol}`).join(", ");
+    found.push({
+      code: "G3",
+      message: `The core opens no public port on Portainer, whose stack publishes only the web address; this template needs ${list}, so it can't be deployed there.`,
+      targets: refused,
     });
   }
   const storage = template.storage ?? [];

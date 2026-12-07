@@ -11,6 +11,7 @@ import {
   type Generation,
   type GenerationResult,
   generate,
+  PUBLIC_PORTS_REFUSED_ON,
   sha256Hex,
 } from "./generate";
 import type { GenerationInputs } from "./inputs";
@@ -693,7 +694,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   const entries = new Map<string, CatalogEntry>();
 
   beforeAll(async () => {
-    const ids = ["game-mcb", "immich", "mailcow"];
+    const ids = ["game-mcb", "immich", "mailcow", "paperless-ngx"];
     const tree = await readTree(ROOT, ["catalog.yaml", ...ids.map((id) => `templates/${id}`)]);
     const result = validateCatalog(tree);
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
@@ -711,13 +712,15 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     id: string,
     coreVersion: string | undefined,
     change: (t: Template) => void = () => {},
+    inputs?: (sample: GenerationInputs) => GenerationInputs,
   ): Generation {
     const entry = entryOf(id);
     const t = structuredClone(entry.template);
     change(t);
     const parsed = TemplateSchema.safeParse(t);
     if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues));
-    return ok(generate(t, entry.files, entry.sampleInputs, { ...CATALOG, coreVersion }));
+    const given = inputs ? inputs(structuredClone(entry.sampleInputs)) : entry.sampleInputs;
+    return ok(generate(t, entry.files, given, { ...CATALOG, coreVersion }));
   }
 
   /** The generated `opscrew/declared.yaml`, as the core's 0.2.15 schema reads it. */
@@ -769,8 +772,10 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     };
 
   describe("a game's TCP and UDP ports", () => {
-    it("go into app.publicPorts, and G3 isn't reported", () => {
-      const generation = at("game-mcb", "0.2.15");
+    it("go into app.publicPorts, and G3 isn't reported on a server", () => {
+      const generation = at("game-mcb", "0.2.15", (t) => {
+        t.targets = ["server"];
+      });
       const purposes = entryOf("game-mcb").template.ports?.map((p) => p.purpose);
       expect(generation.declared.app.publicPorts).toEqual([
         { port: 19132, protocol: "tcp", purpose: purposes?.[0] },
@@ -778,6 +783,45 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       ]);
       expect(generation.blockers).toEqual([]);
       fits(generation);
+    });
+
+    it("stay a G3 blocker on Portainer only, where the core opens no public port", () => {
+      expect(entryOf("game-mcb").template.targets).toEqual(["server", "portainer"]);
+      const generation = at("game-mcb", "0.2.15");
+      expect(generation.declared.app.publicPorts).toHaveLength(2);
+      expect(generation.blockers).toEqual([
+        {
+          code: "G3",
+          message: expect.stringMatching(/Portainer.*19132\/udp/),
+          targets: ["portainer"],
+        },
+      ]);
+      expect(PUBLIC_PORTS_REFUSED_ON).toEqual(["portainer"]);
+      fits(generation);
+    });
+
+    it("keep G3 without targets below 0.2.15, on every target", () => {
+      const [g3] = at("game-mcb", undefined).blockers;
+      expect(g3).toEqual({ code: "G3", message: expect.any(String) });
+    });
+
+    it("keep G3 for every target when a port belongs to no running container", () => {
+      const generation = at("mailcow", "0.2.15", (t) => {
+        mailcow(["postfix"])(t);
+        t.targets = ["server", "portainer"];
+      });
+      const g3 = generation.blockers.filter((b) => b.code === "G3");
+      expect(g3).toEqual([{ code: "G3", message: expect.stringContaining("143/tcp") }]);
+    });
+
+    it("count a companion's ports on Portainer too", () => {
+      const generation = at("mailcow", "0.2.15", (t) => {
+        mailcow("all")(t);
+        t.targets = ["server", "portainer"];
+      });
+      expect(generation.blockers).toEqual([
+        { code: "G3", message: expect.stringContaining("25/tcp"), targets: ["portainer"] },
+      ]);
     });
 
     it("stay a G3 blocker below 0.2.15", () => {
@@ -899,6 +943,30 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(volumesOf(generation)).toHaveLength(6);
       expect(generation.declared).not.toHaveProperty("companions");
       expect(codes(generation)).toEqual(["G6"]);
+      fits(generation);
+    });
+  });
+
+  describe("a companion's variables", () => {
+    const broker = (t: Template) => {
+      t.companions = [{ image: "broker", memoryMb: 64, envFrom: ["PAPERLESS_EMAIL_HOST"] }];
+    };
+    const withoutSmtp = ({ smtp: _, ...rest }: GenerationInputs) => rest;
+
+    it("leave out an SMTP variable the app doesn't get, so the core finds each in app.env", () => {
+      const generation = at("paperless-ngx", "0.2.15", broker, withoutSmtp);
+      const env = generation.declared.app.env.map((v) => v.name);
+      expect(env).not.toContain("PAPERLESS_EMAIL_HOST");
+      expect(generation.declared.companions).toEqual([
+        { name: "broker", image: entryOf("paperless-ngx").template.images.broker, memoryMb: 64 },
+      ]);
+      expect(generation.blockers).toEqual([]);
+      fits(generation);
+    });
+
+    it("keep it when the app gets it", () => {
+      const generation = at("paperless-ngx", "0.2.15", broker);
+      expect(generation.declared.companions?.[0]?.envFrom).toEqual(["PAPERLESS_EMAIL_HOST"]);
       fits(generation);
     });
   });

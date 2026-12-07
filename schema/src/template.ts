@@ -86,13 +86,17 @@ const UrlPathSchema = z
 /** A container's memory in MB (the core's `MemoryMbSchema`). */
 const MemoryMbSchema = z.int().positive();
 
-/** One line of 1 to `max` characters: a port's or a folder's purpose (the core's, 0.2.15). */
+/**
+ * One line of 1 to `max` characters, trimmed first: a port's or a folder's purpose (the core's,
+ * 0.2.15).
+ */
 const SingleLineSchema = (max: number) =>
   z
     .string()
+    .trim()
     .min(1)
     .max(max)
-    .regex(/^[^\r\n\0]+$/, { message: "must be a single line" });
+    .regex(/^[^\r\n\0]*$/, { message: "must be a single line" });
 
 /** The most public ports, kept folders and companions one app has (the core's, 0.2.15). */
 const MAX_PUBLIC_PORTS = 32;
@@ -107,6 +111,17 @@ const RESERVED_PORTS: ReadonlySet<string> = new Set(["22/tcp", "80/tcp", "443/tc
  * 0.2.15): its letters, `/etc` itself, and the system and Docker socket paths with what is in them.
  */
 const COMPANION_MOUNT = /^\/[A-Za-z0-9._/-]+$/;
+const MAX_MOUNT_LENGTH = 240;
+
+/**
+ * The container name the core gives a backing service of `kind` (its `defaultServiceName`,
+ * 0.2.15): `db` for Postgres, else the kind. Its other rule, a mode's name for Valkey, Redis and
+ * Dragonfly, can't apply: a template's service has none of those kinds.
+ */
+function serviceName(kind: string): string {
+  return kind === "postgres" ? "db" : kind;
+}
+
 const BLOCKED_MOUNTS = ["/proc", "/sys", "/dev", "/var/run", "/run/docker.sock"];
 
 /** Whether folder `a` is `b` or inside it, or `b` inside `a`. */
@@ -618,6 +633,16 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
 
   for (const [i, port] of (template.ports ?? []).entries()) {
     owner(["ports", i, "image"], port.image);
+    if (
+      port.protocol === "tcp" &&
+      (port.image ?? "app") === "app" &&
+      port.port === template.web?.port
+    ) {
+      issue(
+        ["ports", i, "port"],
+        "is the app's web port: published as a public port it would reach the app past the edge's TLS and login; serve it through `web.port` alone",
+      );
+    }
     if (RESERVED_PORTS.has(`${port.port}/${port.protocol}`)) {
       issue(
         ["ports", i, "port"],
@@ -648,12 +673,13 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     if (folder.image === undefined || !companionImages.has(folder.image)) continue;
     if (
       !COMPANION_MOUNT.test(folder.path) ||
+      folder.path.length > MAX_MOUNT_LENGTH ||
       folder.path === "/etc" ||
       BLOCKED_MOUNTS.some((path) => folder.path === path || folder.path.startsWith(`${path}/`))
     ) {
       issue(
         ["storage", i, "path"],
-        "can't be mounted in a companion: the core takes only letters, digits, `.`, `_`, `-` and `/`, and never `/etc` itself, `/proc`, `/sys`, `/dev`, `/var/run` or the Docker socket",
+        "can't be mounted in a companion: the core takes at most 240 characters, only letters, digits, `.`, `_`, `-` and `/`, and never `/etc` itself, `/proc`, `/sys`, `/dev`, `/var/run` or the Docker socket",
       );
     }
   }
@@ -664,7 +690,7 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     ...Object.values(template.smtp?.env ?? {}),
   ]);
   const workers = new Set((template.workers ?? []).map((worker) => worker.name));
-  const kinds = new Set<string>((template.services ?? []).map((service) => service.kind));
+  const services = new Set((template.services ?? []).map((service) => serviceName(service.kind)));
   for (const [i, companion] of companions.entries()) {
     const path = ["companions", i, "image"];
     if (companion.image === "app") {
@@ -676,7 +702,7 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
         path,
         `is a name OpsCrew uses itself (${[...RESERVED_NAMES].join(", ")}): rename the image`,
       );
-    } else if (workers.has(companion.image) || kinds.has(companion.image)) {
+    } else if (workers.has(companion.image) || services.has(companion.image)) {
       issue(
         path,
         `is also a worker's or a service's name: the core runs each under its own name, so rename the image`,

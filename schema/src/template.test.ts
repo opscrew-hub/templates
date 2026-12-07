@@ -600,6 +600,7 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
     "/var/run/side",
     "/run/docker.sock",
     "/var/sp@ol",
+    `/var/${"a".repeat(236)}`,
   ])("refuses the companion folder %s, which the core can't mount", (path) => {
     const t = withParts((t) => {
       t.storage[1].path = path;
@@ -614,6 +615,65 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
       t.storage[1].path = "/etc/dkim";
     });
     expect(problems(t)).toEqual([]);
+  });
+
+  it("takes a companion folder of 240 characters, the core's longest", () => {
+    const t = withParts((t) => {
+      t.storage[1].path = `/var/${"a".repeat(235)}`;
+    });
+    expect(problems(t)).toEqual([]);
+  });
+
+  it("refuses a companion named as a service's container: Postgres runs as `db`", () => {
+    const t = withParts((t) => {
+      t.services.push({ kind: "postgres", memoryMb: 256, licence: "PostgreSQL" });
+      t.images.db = t.images.sidecar;
+      t.companions.push({ image: "db", memoryMb: 64 });
+    });
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^companions.1.image: is also a worker's or a service's name/),
+    ]);
+    // `postgres` itself names no container then, so a companion may take it.
+    const named = withParts((t) => {
+      t.services = [{ kind: "postgres", memoryMb: 256, licence: "PostgreSQL" }];
+      t.images.postgres = t.images.sidecar;
+      t.companions.push({ image: "postgres", memoryMb: 64 });
+    });
+    expect(problems(named)).toEqual([]);
+  });
+
+  it("refuses the app's web port as a public port of the app, which would skip the edge", () => {
+    const t = withParts((t) => t.ports.push({ port: 8080, protocol: "tcp", purpose: "Web." }));
+    expect(problems(t)).toEqual([expect.stringMatching(/^ports.1.port: is the app's web port/)]);
+    const owned = withParts((t) =>
+      t.ports.push({ port: 8080, protocol: "tcp", purpose: "Web.", image: "app" }),
+    );
+    expect(problems(owned)).toEqual([
+      expect.stringMatching(/^ports.1.port: is the app's web port/),
+    ]);
+  });
+
+  it("takes the web port's number over UDP, or on a companion", () => {
+    const t = withParts((t) =>
+      t.ports.push(
+        { port: 8080, protocol: "udp", purpose: "Game." },
+        { port: 8080, protocol: "tcp", purpose: "Sidecar.", image: "sidecar" },
+      ),
+    );
+    expect(problems(t)).toEqual([]);
+  });
+
+  it("trims a purpose before its checks, as the core does", () => {
+    const blank = withParts((t) => {
+      t.ports[0].purpose = "   ";
+      t.storage[0].purpose = " ";
+    });
+    expect(problems(blank)).toEqual([
+      expect.stringMatching(/^ports.0.purpose: /),
+      expect.stringMatching(/^storage.0.purpose: /),
+    ]);
+    const padded = TemplateSchema.parse(withParts((t) => (t.ports[0].purpose = "  Mail.  ")));
+    expect(padded.ports?.[0]?.purpose).toBe("Mail.");
   });
 });
 
