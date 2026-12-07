@@ -310,6 +310,18 @@ export function renderGame(input: {
         default: "false",
         required: true,
       },
+      ...(overlay.eula === undefined
+        ? []
+        : [
+            {
+              key: "eula",
+              label: `${overlay.eula.label} (${overlay.eula.url})`,
+              env: "EULA",
+              type: "enum",
+              values: ["true"],
+              required: true,
+            },
+          ]),
     ],
     targets: ["server", "portainer"],
     actions: [...SHARED_GAME_ACTIONS, ...GAME_ACTIONS.map((action) => `gamesrv.${action}`)],
@@ -372,6 +384,12 @@ export function renderGame(input: {
     ["settings"],
     "[image]: LinuxGSM's own updates stay off, and each setting takes only that value: a game update is GameSrv's bounded `gamesrv.update`, with a backup first. [base]: the starter entrypoint then runs LinuxGSM's `update` once for that update's request.",
   );
+  if (overlay.eula !== undefined) {
+    note(
+      ["settings", template.settings.findIndex((setting) => setting.key === "eula")],
+      `${cite(overlay.eula.source)}: the terms the server operator accepts. No default: the member sets it, so generation stops until they accept.`,
+    );
+  }
   note(
     ["actions"],
     "No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its standing bounds.",
@@ -410,7 +428,7 @@ export function renderGame(input: {
 
   return {
     "template.yaml": doc.toString({ lineWidth: 100 }),
-    "sample-inputs.yaml": `${hash(generated)}\nsettings: {}\n`,
+    "sample-inputs.yaml": `${hash(generated)}\nsettings:${overlay.eula === undefined ? " {}" : '\n  eula: "true"'}\n`,
     "files/Dockerfile": dockerfile,
     [`files/${ENTRYPOINT_NAME}`]: entrypoint,
   };

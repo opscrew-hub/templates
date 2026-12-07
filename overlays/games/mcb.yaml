@@ -1,0 +1,149 @@
+# Minecraft Bedrock's overlay: what LinuxGSM doesn't publish for its `mcb` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-mcb from it.
+shortname: mcb
+summary: A dedicated server for Minecraft Bedrock Edition, Mojang's Bedrock Dedicated Server, for players on consoles, phones and Windows.
+homepage: https://www.minecraft.net
+licence:
+  id: LicenseRef-Minecraft-EULA
+  source: [eula, bds]
+read: "2026-12-07"
+sources:
+  bds:
+    url: https://minecraft.wiki/w/Bedrock_Dedicated_Server
+    says: >-
+      The Minecraft Wiki's Bedrock Dedicated Server page: the server uses UDP, unlike Java
+      Edition's TCP; its default IPv4 port is 19132 and its IPv6 port 19133, both set in
+      server.properties. Its folder holds allowlist.json ("Specifies players that are
+      whitelisted"), permissions.json ("Specifies player permissions"), server.properties
+      ("Primary configuration file") and worlds ("Generated on the first run"). "4 GB of memory
+      minimum", more with over 10 players; 180 MB free disk, 1 GB recommended for multiple or large
+      worlds. It "Doesn't support remote console (RCON)". Its licence is the EULA, linked to
+      Minecraft's EULA page. It names no DNS SRV lookup.
+  props:
+    url: https://minecraft.wiki/w/Server.properties
+    says: >-
+      The Minecraft Wiki's server.properties page, Bedrock Edition: server-port defaults to 19132,
+      "Which IPv4 port the server should listen to"; server-portv6 defaults to 19133, "Which IPv6
+      port the server should listen to. This property is ignored when `transport=nethernet` and a
+      dual-stack socket will be opened on `server-port` instead"; transport is raknet or
+      nethernet, nethernet in the shipped file; server-udp-ports ("Configures UDP client transport
+      ports", 19132 in the shipped file) is ignored under raknet; level-name defaults to "Bedrock
+      level", "used as the world name and its folder name in `/worlds`"; script-debugger-passcode
+      is a passcode a debugger is prompted for.
+  eula:
+    url: https://www.minecraft.net/en-us/eula
+    says: >-
+      Mojang's Minecraft EULA: "This Minecraft EULA and the Microsoft Services Agreement,
+      together, apply to all Minecraft services", and "If you buy, download, or use any of our
+      Services, or if you click to accept this EULA, that means you agree to this Minecraft EULA."
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_mcb: with transport raknet, Game `port` udp and Game `portipv6` udp6; with
+      any other transport, Signalling `port` tcp and Game `udpport` (server-udp-ports) udp.
+      info_game.sh (fn_info_game_mcb) reads server-port, server-portv6, transport and
+      server-udp-ports from server.properties and takes nethernet when transport is unset.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/mcbserver/_default.cfg
+    says: >-
+      systemdir="${serverfiles}"; executable="${serverfiles}/bedrock_server";
+      servercfg="server.properties" in the server's folder; querymode 5 with querytype "mbe",
+      Bedrock's own status query, not Steam's A2S.
+  lgsm-game-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/mcb/server.properties
+    says: >-
+      The server.properties LinuxGSM installs (install_config.sh fetches it from this repository):
+      server-port=19132, server-portv6=19133, level-name=Bedrock level; it sets no transport and
+      no server-udp-ports.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  bedrock-2650:
+    url: https://www.minecraft.net/fi-fi/article/minecraft--bedrock-edition-26-50-changelog
+    says: >-
+      Mojang's Bedrock Edition 26.50 changelog, Dedicated Server: "NetherNet is now the default
+      transport used by dedicated servers".
+  bedrock-2640:
+    url: https://www.minecraft.net/pt-pt/article/minecraft-bedrock-edition-26-40
+    says: >-
+      Mojang's Bedrock Edition 26.40 changelog, Networking: "When connecting to a dedicated
+      server, the client probes the server for NetherNet support with a 3 second timeout", and a
+      known case is a server "behind a firewall that drops the client's probe TCP packets instead
+      of responding with an RST".
+  sizes:
+    url: https://minecraft.wiki/w/Bedrock_Dedicated_Server
+    says: >-
+      Memory is the wiki's 4 GB minimum (see bds); the recommended 8 GB is the overlay's own
+      judgement for more than 10 players. Disk: the wiki's 1 GB for worlds (see bds); the 5 GB is
+      the overlay's own judgement, with room for LinuxGSM's backups.
+ports:
+  - port: 19132
+    protocol: tcp
+    purpose: NetherNet signalling, the TCP probe players' clients send before they join.
+    source: [bedrock-2650, bedrock-2640, props, lgsm-ports, lgsm-game-config]
+  - port: 19132
+    protocol: udp
+    purpose: Game traffic from players (server-udp-ports under NetherNet).
+    source: [bds, bedrock-2650, props, lgsm-ports]
+memoryMb:
+  minimum: 4096
+  recommended: 8192
+  source: [bds, sizes]
+diskGb:
+  value: 5
+  source: [bds, sizes]
+saves:
+  path: serverfiles/worlds
+  source: [bds, props, lgsm-config, lgsm-image]
+editableConfigs:
+  - path: serverfiles/allowlist.json
+    source: [bds, lgsm-config, lgsm-image]
+  - path: serverfiles/permissions.json
+    source: [bds, lgsm-config, lgsm-image]
+modFolders: []
+eula:
+  url: https://www.minecraft.net/en-us/eula
+  label: The server operator accepts Mojang's Minecraft EULA
+  source: [eula, bds]
+rconSupported:
+  value: false
+  source: [bds]
+srvSupported:
+  value: false
+  source: [bds]
+a2sQueryProtection:
+  value: false
+  source: [lgsm-config]
+notes:
+  - >-
+    Mojang's EULA covers all Minecraft services, the server included (eula, bds). LinuxGSM writes
+    no acceptance for Bedrock, but the template still asks the member for it, as for Java.
+  - >-
+    NetherNet is the dedicated server's default transport since Bedrock 26.50 (bedrock-2650):
+    players' clients first probe the server over TCP, and a firewall that drops the probe breaks
+    the join (bedrock-2640), so TCP 19132, the signalling port (server-port, lgsm-ports), is
+    published beside UDP 19132. Under NetherNet the server opens a dual-stack socket on
+    server-port and ignores server-portv6 (props), so 19133 isn't published: it applies only to
+    the old RakNet transport.
+  - >-
+    The operator must set two keys in server.properties: transport=nethernet and
+    server-udp-ports=19132. LinuxGSM's server.properties sets neither (lgsm-game-config), and
+    without server-udp-ports the server takes its game traffic on random ports (props), which the
+    published UDP 19132 doesn't reach. The template's starter files don't write server.properties,
+    and the file isn't an editable config (next note), so both keys are set through GameSrv's
+    settings editor.
+  - >-
+    server.properties isn't an editable config: it can hold script-debugger-passcode (props), and
+    GameSrv's config editor shows and writes the whole file. Its other keys are edited through
+    GameSrv's settings editor.
+  - >-
+    No RCON (bds): commands go to the server's own console. Save and broadcast commands
+    (https://minecraft.wiki/w/Commands/save, https://minecraft.wiki/w/Commands/say): `save hold`,
+    `save query` and `save resume` pause and resume world writes for a consistent copy (Bedrock
+    has no save-all), and `say {message}` broadcasts to every player.
+  - >-
+    The world is serverfiles/worlds/<level-name>, "Bedrock level" by default (props,
+    lgsm-game-config); the saves folder is worlds, as a world's name may hold spaces.
+  - >-
+    No mod folders: the server's behavior_packs and resource_packs folders (bds) hold add-on
+    packs a world turns on in its own files, not mods a loader reads, so they aren't listed.

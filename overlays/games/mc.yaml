@@ -1,0 +1,130 @@
+# Minecraft Java Edition's overlay: what LinuxGSM doesn't publish for its `mc` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-mc from it.
+shortname: mc
+summary: A dedicated server for Minecraft Java Edition, Mojang's own vanilla server, where friends build and survive together.
+homepage: https://www.minecraft.net
+licence:
+  id: LicenseRef-Minecraft-EULA
+  source: [eula]
+read: "2026-12-07"
+sources:
+  props:
+    url: https://minecraft.wiki/w/Server.properties
+    says: >-
+      The Minecraft Wiki's server.properties page, Java Edition: server-port defaults to 25565,
+      "The TCP port number the server listens on"; rcon.port defaults to 25575, "The TCP port
+      number rcon listens on"; enable-rcon defaults to false; rcon.password is "The password for
+      rcon"; query.port defaults to 25565, "The UDP port number query (see enable-query) listens
+      on"; level-name defaults to world, "The world name and the world directory path."
+  tutorial:
+    url: https://minecraft.wiki/w/Tutorial:Setting_up_a_Java_Edition_server
+    says: >-
+      The Minecraft Wiki's tutorial: the server writes eula.txt, server.properties, ops.json (the
+      operators; /op "adds the specified user's username and UUID to the `ops.json` file") and
+      whitelist.json (the players allowed to join when the whitelist is on), and keeps the world in
+      the "world" folder. "For small servers, it is recommended that you have at least 2 GB of RAM
+      available", and "It is very possible that you need 4 GB of RAM for larger servers." The game
+      looks a server's address up as an SRV record at _minecraft._tcp.<domain> (read through a web
+      search's extract on 2026-12-07).
+  eula:
+    url: https://www.minecraft.net/en-us/eula
+    says: >-
+      Mojang's Minecraft EULA: "This Minecraft EULA and the Microsoft Services Agreement,
+      together, apply to all Minecraft services", and "If you buy, download, or use any of our
+      Services, or if you click to accept this EULA, that means you agree to this Minecraft EULA";
+      "For the server version of Minecraft: Java Edition, you can install it on a server and host
+      online play."
+  lgsm-eula:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/install_eula.sh
+    says: >-
+      LinuxGSM's install for mc and pmc names Mojang's EULA and, in its auto-install ("By using
+      auto-install you are indicating your agreement to the EULA."), writes eula=true into
+      serverfiles/eula.txt without asking.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_mc, used for mc and pmc, lists Game `port` tcp, Query `queryport` udp and
+      RCON `rconport` tcp; info_game.sh reads them from server.properties (server-port, query.port,
+      rcon.port).
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/mcserver/_default.cfg
+    says: >-
+      javaram="1024" (-Xmx1024M); systemdir="${serverfiles}"; executable="./minecraft_server.jar";
+      servercfg="server.properties" in the server's folder; querymode 2 with querytype "minecraft",
+      Minecraft's own status query, not Steam's A2S.
+  lgsm-game-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/mc/server.properties
+    says: >-
+      The server.properties LinuxGSM installs (install_config.sh fetches it from this repository):
+      server-port=25565, enable-rcon=false, rcon.port=25575, rcon.password=ADMINPASSWORD (which
+      install_config.sh's fn_set_config_vars replaces with a random admin password),
+      enable-query=true, level-name=world.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  sizes:
+    url: https://minecraft.wiki/w/Tutorial:Setting_up_a_Java_Edition_server
+    says: >-
+      Memory from the tutorial (see tutorial). Disk isn't published beyond a few hundred MB for
+      world saves (https://minecraft.wiki/w/Server/Requirements: "At least 200MB for world saves"
+      for 5-10 players). The 5 GB is the overlay's own judgement: the server's files, a growing
+      world and LinuxGSM's backups.
+ports:
+  - port: 25565
+    protocol: tcp
+    purpose: Game traffic from players.
+    source: [props, lgsm-ports, lgsm-game-config]
+memoryMb:
+  minimum: 2048
+  recommended: 4096
+  source: [tutorial]
+diskGb:
+  value: 5
+  source: [sizes]
+saves:
+  path: serverfiles/world
+  source: [props, tutorial, lgsm-config, lgsm-image]
+editableConfigs:
+  - path: serverfiles/ops.json
+    source: [tutorial, lgsm-config, lgsm-image]
+  - path: serverfiles/whitelist.json
+    source: [tutorial, lgsm-config, lgsm-image]
+modFolders: []
+eula:
+  url: https://www.minecraft.net/en-us/eula
+  label: The server operator accepts Mojang's Minecraft EULA
+  source: [eula, lgsm-eula]
+rconSupported:
+  value: true
+  source: [props, lgsm-ports]
+srvSupported:
+  value: true
+  source: [tutorial]
+a2sQueryProtection:
+  value: false
+  source: [lgsm-config]
+notes:
+  - >-
+    Mojang's EULA is the member's explicit input: LinuxGSM's auto-install writes eula=true
+    (lgsm-eula), so the template asks for the acceptance first and doesn't generate without it.
+  - >-
+    RCON's TCP 25575 (props, lgsm-game-config) stays private: GameSrv reaches RCON on the server
+    itself. LinuxGSM's server.properties leaves RCON off (enable-rcon=false).
+  - >-
+    server.properties isn't an editable config: it holds rcon.password (props, lgsm-game-config),
+    and GameSrv's config editor shows and writes the whole file. Its keys that aren't secret are
+    edited through GameSrv's settings editor; the RCON password comes from the vault.
+  - >-
+    LinuxGSM's server.properties turns the status query on (enable-query=true) on UDP 25565
+    (props, lgsm-ports). It isn't published: players join over TCP 25565 (props), and the query
+    only tells strangers who is online.
+  - >-
+    LinuxGSM starts Java with -Xmx1024M (javaram, lgsm-config), below the template's 2 GB
+    minimum; raise javaram through GameSrv's settings for LinuxGSM to use the memory.
+  - >-
+    Save and broadcast commands (https://minecraft.wiki/w/Commands/save,
+    https://minecraft.wiki/w/Commands/say): `save-all flush` writes the world to disk at once,
+    and `say {message}` broadcasts to every player.
+  - >-
+    The vanilla server loads no mods or plugins, so no mod folder is listed; PaperMC's own
+    template (game-pmc) takes plugins.
