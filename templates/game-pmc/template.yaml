@@ -61,6 +61,11 @@
 #   server-port=25565, enable-rcon=false, rcon.port=25575, rcon.password=ADMINPASSWORD (which
 #   install_config.sh's fn_set_config_vars replaces with a random admin password),
 #   enable-query=true, level-name=world.
+# [paper-261] https://papermc.io/news/26-1/
+#   PaperMC's 26.1 post: "Instead of being in separate folders in the server root directory,
+#   dimensions are split into separate folders in the `world/dimensions/` directory", its tree
+#   listing dimensions/minecraft/overworld, the_nether and the_end; "Per-world `paper-world.yml`
+#   files have been moved to the dimension folders, too."
 # [lgsm-image] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
 #   The base image sets LGSM_SERVERFILES=/data/serverfiles.
 # [sizes] https://docs.papermc.io/paper/getting-started/
@@ -91,9 +96,9 @@
 # https://minecraft.wiki/w/Commands/say): `save-all flush` writes the world to disk at once, and
 # `say {message}` broadcasts to every player.
 
-# Note: The saves folder is the main world, serverfiles/world (props). Not verified from Paper's
-# documentation here: Paper, like other Bukkit-based servers, may keep the Nether and the End in
-# folders of their own beside it. LinuxGSM's backups take the whole server folder either way.
+# Note: The saves folder, serverfiles/world, holds every dimension: since Paper 26.1 the Overworld,
+# the Nether and the End are in world/dimensions/minecraft/overworld, the_nether and the_end, not
+# in folders of their own beside it (paper-261).
 
 # Note: Plugins are code that runs inside the server, so install only plugins you trust; Paper
 # reads only the root of serverfiles/plugins, not its subfolders (paper-plugins). Paper's own
@@ -134,7 +139,8 @@ ports:
   - port: 25565
     protocol: tcp
     purpose: Game traffic from players.
-# [image]: `/data`; [props], [tutorial], [lgsm-config], [lgsm-image]: the saves' folder.
+# [image]: `/data`; [props], [tutorial], [paper-261], [lgsm-config], [lgsm-image]: the saves'
+# folder.
 storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in

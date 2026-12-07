@@ -386,7 +386,7 @@ export function renderGame(input: {
   );
   if (overlay.eula !== undefined) {
     note(
-      ["settings", 2],
+      ["settings", template.settings.findIndex((setting) => setting.key === "eula")],
       `${cite(overlay.eula.source)}: the terms the server operator accepts. No default: the member sets it, so generation stops until they accept.`,
     );
   }

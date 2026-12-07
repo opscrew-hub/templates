@@ -120,3 +120,38 @@ describe("the generated game templates", () => {
     });
   }
 });
+
+/**
+ * Each game's published ports, as `<port>/<protocol>` in the template's order. A port change must
+ * change this list too, so it is never silent.
+ */
+const PUBLISHED_PORTS: Record<string, string[]> = {
+  "game-ark": ["7777/udp", "7778/udp", "27015/udp"],
+  "game-cs2": ["27015/udp"],
+  "game-mc": ["25565/tcp"],
+  "game-mcb": ["19132/tcp", "19132/udp"],
+  "game-pmc": ["25565/tcp"],
+  "game-pw": ["8211/udp"],
+  "game-pz": ["16261/udp", "16262/udp"],
+  "game-rust": ["28015/udp", "28017/udp", "28082/tcp"],
+  "game-sdtd": ["26900/tcp", "26900/udp", "26901/udp", "26902/udp"],
+  "game-terraria": ["7777/tcp"],
+  "game-vh": ["2456/udp", "2457/udp"],
+};
+
+describe("the generated games' published ports", () => {
+  it("are pinned for every game template, and no others", () => {
+    expect(Object.keys(PUBLISHED_PORTS).sort()).toEqual([...gameFolders].sort());
+  });
+
+  for (const [id, ports] of Object.entries(PUBLISHED_PORTS)) {
+    it(`${id} publishes ${ports.join(", ")}`, () => {
+      const template = parse(readFileSync(`${ROOT}/templates/${id}/template.yaml`, "utf8"));
+      expect(
+        template.ports.map(
+          ({ port, protocol }: { port: number; protocol: string }) => `${port}/${protocol}`,
+        ),
+      ).toEqual(ports);
+    });
+  }
+});

@@ -54,6 +54,14 @@
 #   server-udp-ports.
 # [lgsm-image] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
 #   The base image sets LGSM_SERVERFILES=/data/serverfiles.
+# [bedrock-2650] https://www.minecraft.net/fi-fi/article/minecraft--bedrock-edition-26-50-changelog
+#   Mojang's Bedrock Edition 26.50 changelog, Dedicated Server: "NetherNet is now the default
+#   transport used by dedicated servers".
+# [bedrock-2640] https://www.minecraft.net/pt-pt/article/minecraft-bedrock-edition-26-40
+#   Mojang's Bedrock Edition 26.40 changelog, Networking: "When connecting to a dedicated server,
+#   the client probes the server for NetherNet support with a 3 second timeout", and a known case
+#   is a server "behind a firewall that drops the client's probe TCP packets instead of
+#   responding with an RST".
 # [sizes] https://minecraft.wiki/w/Bedrock_Dedicated_Server
 #   Memory is the wiki's 4 GB minimum (see bds); the recommended 8 GB is the overlay's own
 #   judgement for more than 10 players. Disk: the wiki's 1 GB for worlds (see bds); the 5 GB is
@@ -62,12 +70,17 @@
 # Note: Mojang's EULA covers all Minecraft services, the server included (eula, bds). LinuxGSM
 # writes no acceptance for Bedrock, but the template still asks the member for it, as for Java.
 
-# Note: The ports follow the wiki's Bedrock Dedicated Server page and LinuxGSM's server.properties
-# (bds, lgsm-game-config). Not verified here: LinuxGSM's config sets no transport, and LinuxGSM
-# assumes nethernet when it is unset (lgsm-ports); under nethernet the server opens a dual-stack
-# socket on 19132 and ignores 19133 (props), and LinuxGSM reports 19132 as a TCP signalling port.
-# Which transport the server takes without the key, and whether it then needs TCP 19132, wasn't
-# checked against Mojang's own documentation.
+# Note: NetherNet is the dedicated server's default transport since Bedrock 26.50 (bedrock-2650):
+# players' clients first probe the server over TCP, and a firewall that drops the probe breaks the
+# join (bedrock-2640), so TCP 19132, the signalling port (server-port, lgsm-ports), is published
+# beside UDP 19132. Under NetherNet the server opens a dual-stack socket on server-port and ignores
+# server-portv6 (props), so 19133 isn't published: it applies only to the old RakNet transport.
+
+# Note: The operator must set two keys in server.properties: transport=nethernet and
+# server-udp-ports=19132. LinuxGSM's server.properties sets neither (lgsm-game-config), and without
+# server-udp-ports the server takes its game traffic on random ports (props), which the published
+# UDP 19132 doesn't reach. The template's starter files don't write server.properties, and the file
+# isn't an editable config (next note), so both keys are set through GameSrv's settings editor.
 
 # Note: server.properties isn't an editable config: it can hold script-debugger-passcode (props),
 # and GameSrv's config editor shows and writes the whole file. Its other keys are edited through
@@ -114,14 +127,14 @@ workdir: /
 # No `web`: a game server serves no HTTP, so the app gets a process health check; generation
 # reports G3.
 ports:
-  # [bds], [props], [lgsm-ports], [lgsm-game-config].
+  # [bedrock-2650], [bedrock-2640], [props], [lgsm-ports], [lgsm-game-config].
+  - port: 19132
+    protocol: tcp
+    purpose: NetherNet signalling, the TCP probe players' clients send before they join.
+  # [bds], [bedrock-2650], [props], [lgsm-ports].
   - port: 19132
     protocol: udp
-    purpose: Game traffic from players, over IPv4.
-  # [bds], [props], [lgsm-ports], [lgsm-game-config].
-  - port: 19133
-    protocol: udp
-    purpose: Game traffic from players, over IPv6.
+    purpose: Game traffic from players (server-udp-ports under NetherNet).
 # [image]: `/data`; [bds], [props], [lgsm-config], [lgsm-image]: the saves' folder.
 storage:
   - path: /data
