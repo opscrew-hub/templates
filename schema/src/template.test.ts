@@ -456,6 +456,167 @@ describe("TemplateSchema: storage inside the working folder", () => {
   });
 });
 
+describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 takes them", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+  function withParts(change: (t: any) => void): any {
+    const t = fixtureTemplate();
+    t.workdir = "/";
+    t.images.sidecar = { ...t.images.app, repository: "example.org/sample/sidecar" };
+    t.ports = [{ port: 2525, protocol: "tcp", purpose: "Mail.", image: "sidecar" }];
+    t.storage = [
+      { path: "/data", purpose: "Uploads." },
+      { path: "/var/spool/side", purpose: "The sidecar's queue.", image: "sidecar" },
+    ];
+    t.companions = [{ image: "sidecar", memoryMb: 128, envFrom: ["API_TOKEN", "SITE_URL"] }];
+    change(t);
+    return t;
+  }
+
+  it("takes ports and folders of the app or a companion, and companions with the app's variables", () => {
+    expect(problems(withParts(() => {}))).toEqual([]);
+  });
+
+  it("takes a port or a folder of an image that isn't a companion: generation keeps its blocker", () => {
+    expect(problems(withParts((t) => delete t.companions))).toEqual([]);
+  });
+
+  it.each([
+    [22, "tcp"],
+    [80, "tcp"],
+    [443, "tcp"],
+    [443, "udp"],
+  ])("refuses the core's own port %i/%s", (port, protocol) => {
+    expect(problems(withParts((t) => t.ports.push({ port, protocol, purpose: "Web." })))).toEqual([
+      expect.stringMatching(/^ports.1.port: .*the core's own/),
+    ]);
+  });
+
+  it("takes 22/udp and 80/udp, which the core doesn't keep", () => {
+    const t = withParts((t) =>
+      t.ports.push(
+        { port: 22, protocol: "udp", purpose: "Game." },
+        { port: 80, protocol: "udp", purpose: "Game." },
+      ),
+    );
+    expect(problems(t)).toEqual([]);
+  });
+
+  it("refuses a port and protocol listed twice, and takes the same port on both protocols", () => {
+    const twice = withParts((t) =>
+      t.ports.push({ port: 2525, protocol: "tcp", purpose: "Again." }),
+    );
+    expect(problems(twice)).toEqual([expect.stringMatching(/^ports.1.port: uses the public port/)]);
+    const both = withParts((t) => t.ports.push({ port: 2525, protocol: "udp", purpose: "Also." }));
+    expect(problems(both)).toEqual([]);
+  });
+
+  it("refuses a purpose over the core's length or on two lines", () => {
+    const long = withParts((t) => {
+      t.ports[0].purpose = "p".repeat(121);
+      t.storage[0].purpose = "s".repeat(161);
+    });
+    expect(problems(long)).toEqual([
+      expect.stringMatching(/^ports.0.purpose: /),
+      expect.stringMatching(/^storage.0.purpose: /),
+    ]);
+    const lines = withParts((t) => {
+      t.ports[0].purpose = "Mail\nsubmission.";
+    });
+    expect(problems(lines)).toEqual([expect.stringMatching(/^ports.0.purpose: must be a single/)]);
+  });
+
+  it("refuses more than 32 ports, 16 folders or 24 companions", () => {
+    const many = withParts((t) => {
+      t.ports = Array.from({ length: 33 }, (_, i) => ({
+        port: 3000 + i,
+        protocol: "tcp",
+        purpose: "Game.",
+      }));
+      t.storage = Array.from({ length: 17 }, (_, i) => ({ path: `/d${i}`, purpose: "Data." }));
+      t.companions = Array.from({ length: 25 }, () => ({ image: "sidecar", memoryMb: 64 }));
+    });
+    const found = problems(many);
+    for (const field of ["ports", "storage", "companions"]) {
+      expect(found).toContainEqual(expect.stringMatching(new RegExp(`^${field}: `)));
+    }
+  });
+
+  it("refuses a folder inside another, or the same folder twice", () => {
+    const inside = withParts((t) => t.storage.push({ path: "/data/cache", purpose: "Cache." }));
+    expect(problems(inside)).toEqual([
+      expect.stringMatching(/^storage.2.path: is `\/data` or nested with it/),
+    ]);
+  });
+
+  it("refuses an owner the template's images lack", () => {
+    const t = withParts((t) => {
+      t.ports[0].image = "nope";
+      t.storage[1].image = "nope";
+      t.companions[0].image = "nope";
+    });
+    expect(problems(t)).toEqual([
+      "ports.0.image: names the image `nope`, which the template's `images` lacks",
+      "storage.1.image: names the image `nope`, which the template's `images` lacks",
+      "companions.0.image: names the image `nope`, which the template's `images` lacks",
+    ]);
+  });
+
+  it.each([
+    ["app", /the app's own image/],
+    ["proxy", /a name OpsCrew uses itself/],
+    ["queue", /a worker's or a service's name/],
+    ["mariadb", /a worker's or a service's name/],
+  ])("refuses the companion image %s", (image, message) => {
+    const t = withParts((t) => {
+      t.images[image] ??= t.images.sidecar;
+      t.companions.push({ image, memoryMb: 64 });
+    });
+    expect(problems(t)).toEqual([expect.stringMatching(/^companions.1.image: /)]);
+    expect(problems(t)[0]).toMatch(message);
+  });
+
+  it("refuses a companion listed twice", () => {
+    const t = withParts((t) => t.companions.push({ image: "sidecar", memoryMb: 64 }));
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^companions.1.image: uses the companion image `sidecar` twice/),
+    ]);
+  });
+
+  it("refuses a companion variable the app doesn't declare, or one listed twice", () => {
+    const t = withParts((t) => {
+      t.companions[0].envFrom = ["NOT_DECLARED", "API_TOKEN", "API_TOKEN"];
+    });
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^companions.0.envFrom.0: names `NOT_DECLARED`/),
+      expect.stringMatching(/^companions.0.envFrom.2: uses the variable `API_TOKEN` twice/),
+    ]);
+  });
+
+  it.each([
+    "/etc",
+    "/proc/x",
+    "/sys",
+    "/dev/shm",
+    "/var/run/side",
+    "/run/docker.sock",
+    "/var/sp@ol",
+  ])("refuses the companion folder %s, which the core can't mount", (path) => {
+    const t = withParts((t) => {
+      t.storage[1].path = path;
+    });
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^storage.1.path: can't be mounted in a companion/),
+    ]);
+  });
+
+  it("takes a companion folder under /etc, as the core does", () => {
+    const t = withParts((t) => {
+      t.storage[1].path = "/etc/dkim";
+    });
+    expect(problems(t)).toEqual([]);
+  });
+});
+
 describe("relativeToWorkdir", () => {
   it.each([
     ["/srv/app", "/srv/app/data", "data"],

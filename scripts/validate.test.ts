@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { bytes, FIXTURE_CATALOG, fixtureTree } from "../schema/src/__fixtures__/catalog";
+import { type CoreSchema, NEXT_CORE } from "./core-check";
 import { main, validateTree } from "./validate";
 
 const TEMPLATE = "templates/sample-app/template.yaml";
@@ -33,6 +34,25 @@ describe("validateTree", () => {
     expect(result.problems).toEqual([]);
     expect(result.generated).toEqual([
       { id: "sample-app", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), blockers: ["G3"] },
+    ]);
+  });
+
+  it("checks each template's output for the next core against that core's schema", async () => {
+    const seen: CoreSchema[] = [];
+    const record = (_: unknown, core: CoreSchema) => {
+      seen.push(core);
+      return core === NEXT_CORE
+        ? { ok: false as const, problems: ["app.publicPorts: expected array"] }
+        : { ok: true as const };
+    };
+    const result = validateTree(await fixtureTree(), COMMIT, record);
+    expect(seen).toEqual(["v0.2.14", NEXT_CORE]);
+    expect(result.problems).toEqual([
+      {
+        path: TEMPLATE,
+        message:
+          "its generated opscrew/declared.yaml for core 0.2.15 doesn't fit the core's declared.schema.json (0.2.15): app.publicPorts: expected array",
+      },
     ]);
   });
 
@@ -75,6 +95,11 @@ describe("validateTree", () => {
         path: TEMPLATE,
         message:
           "its generated opscrew/declared.yaml doesn't fit the core's declared.schema.json (v0.2.14): app.port: expected number",
+      },
+      {
+        path: TEMPLATE,
+        message:
+          "its generated opscrew/declared.yaml for core 0.2.15 doesn't fit the core's declared.schema.json (0.2.15): app.port: expected number",
       },
     ]);
     expect(result.generated).toEqual([]);

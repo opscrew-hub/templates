@@ -51,6 +51,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
   memory, licence), `workers`, `resources` and an optional `releaseCommand`.
+- **Other containers:** `companions` lists the images that run as containers of their own beside
+  the app, each with its memory and the app's variables it is given (`envFrom`). A port or a
+  folder that belongs to one names its image (`image:`); without it, it is the app's.
 - **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
   variable's name and whether the member gives it (`user`) or OpsCrew generates it (`generated`).
   A template never holds a secret's value.
@@ -145,6 +148,12 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
 
 (`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
+
+From OpsCrew 0.2.15, generation for that release writes the ports, the folders and the companions
+into `opscrew/declared.yaml`. It then keeps a blocker only for what it can't write: a port (G3) or a
+folder (G4) whose `image` is neither `app` nor one of `companions`, and an image that would run
+as a container of its own without a `companions` entry (G6). `pnpm validate` lists the blockers
+without a core version, and checks the 0.2.15 output against that release's schema too.
 
 Write the template the product really needs. Don't bend it to avoid a blocker. If a small, safe
 workaround exists, use it and explain it in a comment. For example, a starter config file can read

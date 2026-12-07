@@ -2,8 +2,15 @@
 // same source. It does no I/O: it takes file contents and returns results.
 export {
   type Blocker,
+  blockers,
+  CORE_DEPLOYS,
+  type CorePart,
+  coreDeploys,
   type DeclaredApp,
+  type DeclaredCompanion,
+  type DeclaredPublicPort,
   type DeclaredVariable,
+  type DeclaredVolume,
   type Generation,
   type GenerationResult,
   generate,

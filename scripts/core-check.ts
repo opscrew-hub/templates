@@ -12,21 +12,45 @@ import { fieldName } from "../schema/src/index";
  * The core's release tag the copied `declared.schema.json` comes from (matches the CLI version the
  * control plane's workflow pins).
  */
-export const CORE_TAG = "v0.2.14";
+export const CORE_TAG = "v0.2.14" as const;
 
-const SCHEMA = new URL("./__fixtures__/core/declared.schema.json", import.meta.url);
+/**
+ * The core release whose `declared.schema.json` takes public ports, volumes and companions:
+ * copied from the core's main branch before its tag, as `SOURCE.md` says, to check what generation
+ * writes for it.
+ */
+export const NEXT_CORE = "0.2.15";
 
-let schema: z.ZodType | undefined;
+/** Each copied schema, by the core release it comes from. */
+const SCHEMAS = {
+  [CORE_TAG]: new URL("./__fixtures__/core/declared.schema.json", import.meta.url),
+  [NEXT_CORE]: new URL("./__fixtures__/core/0.2.15/declared.schema.json", import.meta.url),
+} as const;
 
-/** The core's declared app schema, read once. */
-function loadSchema(): z.ZodType {
-  schema ??= fromJSONSchema(JSON.parse(readFileSync(SCHEMA, "utf8")));
+/** A core release the core check has a schema for. */
+export type CoreSchema = keyof typeof SCHEMAS;
+
+const schemas = new Map<CoreSchema, z.ZodType>();
+
+/** The core's declared app schema of release `core`, read once. */
+function loadSchema(core: CoreSchema): z.ZodType {
+  let schema = schemas.get(core);
+  if (schema === undefined) {
+    schema = fromJSONSchema(JSON.parse(readFileSync(SCHEMAS[core], "utf8")));
+    schemas.set(core, schema);
+  }
   return schema;
 }
 
-/** Whether `declared` fits the core's declared app: every problem, each as `<field>: <message>`. */
-export function coreCheck(declared: unknown): { ok: true } | { ok: false; problems: string[] } {
-  const result = loadSchema().safeParse(declared);
+/**
+ * Whether `declared` fits the core's declared app of release `core` (the released tag unless
+ * given): every problem, each as `<field>: <message>`.
+ */
+export function coreCheck(
+  declared: unknown,
+  core: CoreSchema = CORE_TAG,
+): { ok: true } | { ok: false; problems: string[] } {
+  const result = loadSchema(core).safeParse(declared);
   if (result.success) return { ok: true };
   return {
     ok: false,
