@@ -5,11 +5,19 @@ import { parse } from "yaml";
 import { type CatalogEntry, generate, validateCatalog } from "../../schema/src/index";
 import { coreCheck } from "../core-check";
 import { readTree } from "../read-tree";
-import { GAME_ACTIONS, IMAGE_REPOSITORY, LINUXGSM_FILE, OVERLAY_DIR, readTag } from "./generate";
+import {
+  ENTRYPOINT_FILE,
+  GAME_ACTIONS,
+  IMAGE_REPOSITORY,
+  LINUXGSM_FILE,
+  OVERLAY_DIR,
+  readTag,
+} from "./generate";
 import { type Overlay, OverlaySchema } from "./overlay";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const TAG = readTag(readFileSync(`${ROOT}/${LINUXGSM_FILE}`, "utf8"));
+const entrypoint = readFileSync(`${ROOT}/${ENTRYPOINT_FILE}`, "utf8");
 
 /** Every overlay in the catalog, by shortname. */
 const overlays = new Map<string, Overlay>(
@@ -83,6 +91,14 @@ describe("the generated game templates", () => {
           allowedActions: [...GAME_ACTIONS],
         });
         for (const action of GAME_ACTIONS) expect(template.actions).toContain(`gamesrv.${action}`);
+      });
+
+      it("starts through the shared entrypoint, as the generator copied it", () => {
+        const { files } = entry();
+        expect(files["opscrew-game-entrypoint.sh"]).toBe(entrypoint);
+        expect(files.Dockerfile).toContain(
+          'ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]',
+        );
       });
 
       it("generates with LinuxGSM's updates off, passes the core check, and reports only G3", () => {

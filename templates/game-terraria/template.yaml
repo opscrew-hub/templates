@@ -14,7 +14,9 @@
 #   skips the update at each start. LICENSE.md: MIT.
 # [base] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint.sh
 #   The image's entrypoint is `./entrypoint.sh` in its working folder `/app`; the script changes
-#   to `/app` itself and sets the `linuxgsm` user's home to `/data`.
+#   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
+#   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
+#   user, and exits with its status.
 # [wiki] https://terraria.wiki.gg/wiki/Server
 #   The official Terraria Wiki: "The server runs on TCP port 7777 by default"; for a cloud host
 #   it says to keep "port 7777 on TCP and UDP" open. "500 MB free RAM for a small world (RAM
@@ -95,10 +97,11 @@ images:
     tag: terraria
     digest: sha256:e11050e19ee6a5e37daa35bef453d77755dfa9d56fca7fbd54fef2650869b1bd
 # [image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative
-# to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to
-# `/app` itself.
+# to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
+# itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation reports G3.
+# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
+# reports G3.
 ports:
   # [wiki], [lgsm-ports], [lgsm-servercfg].
   - port: 7777
@@ -117,7 +120,8 @@ resources:
   # [sizes].
   diskGb: 5
 # [image]: LinuxGSM's own updates stay off, and each setting takes only that value: a game update
-# is GameSrv's bounded `gamesrv.update`, with a backup first.
+# is GameSrv's bounded `gamesrv.update`, with a backup first. [base]: the starter entrypoint then
+# runs LinuxGSM's `update` once for that update's request.
 settings:
   - key: update-check
     label: "LinuxGSM's scheduled update checks (off: GameSrv updates the game)"

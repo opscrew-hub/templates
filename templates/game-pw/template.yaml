@@ -14,7 +14,9 @@
 #   skips the update at each start. LICENSE.md: MIT.
 # [base] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint.sh
 #   The image's entrypoint is `./entrypoint.sh` in its working folder `/app`; the script changes
-#   to `/app` itself and sets the `linuxgsm` user's home to `/data`.
+#   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
+#   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
+#   user, and exits with its status.
 # [requirements] https://docs.palworldgame.com/getting-started/requirements
 #   Pocketpair's server requirements: CPU "4 Core +", memory "16GB" and "Recommended for larger
 #   than 32GB", and "8GB is also bootable, but increases the possibility of server crashes due to
@@ -103,10 +105,11 @@ images:
     tag: pw
     digest: sha256:9071e8459566f75ad6113a80743e7bf9e8b4876ef59d8500aa327ec2454ab484
 # [image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative
-# to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to
-# `/app` itself.
+# to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
+# itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation reports G3.
+# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
+# reports G3.
 ports:
   # [requirements], [arguments], [lgsm-ports], [lgsm-config].
   - port: 8211
@@ -125,7 +128,8 @@ resources:
   # [sizes].
   diskGb: 20
 # [image]: LinuxGSM's own updates stay off, and each setting takes only that value: a game update
-# is GameSrv's bounded `gamesrv.update`, with a backup first.
+# is GameSrv's bounded `gamesrv.update`, with a backup first. [base]: the starter entrypoint then
+# runs LinuxGSM's `update` once for that update's request.
 settings:
   - key: update-check
     label: "LinuxGSM's scheduled update checks (off: GameSrv updates the game)"

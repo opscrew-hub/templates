@@ -14,7 +14,9 @@
 #   skips the update at each start. LICENSE.md: MIT.
 # [base] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint.sh
 #   The image's entrypoint is `./entrypoint.sh` in its working folder `/app`; the script changes
-#   to `/app` itself and sets the `linuxgsm` user's home to `/data`.
+#   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
+#   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
+#   user, and exits with its status.
 # [wiki] https://pzwiki.net/wiki/Dedicated_server
 #   The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
 #   Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
@@ -109,10 +111,11 @@ images:
     tag: pz
     digest: sha256:1ffdbaa564ea803d2b53d527bfe4ee1f9727443f5daaa5811a4ea0d9e4a13087
 # [image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative
-# to it. [base]: the starter Dockerfile names the entrypoint by its full path, which changes to
-# `/app` itself.
+# to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
+# itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation reports G3.
+# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
+# reports G3.
 ports:
   # [wiki], [devblog], [settings], [lgsm-ports].
   - port: 16261
@@ -134,7 +137,8 @@ resources:
   # [sizes].
   diskGb: 20
 # [image]: LinuxGSM's own updates stay off, and each setting takes only that value: a game update
-# is GameSrv's bounded `gamesrv.update`, with a backup first.
+# is GameSrv's bounded `gamesrv.update`, with a backup first. [base]: the starter entrypoint then
+# runs LinuxGSM's `update` once for that update's request.
 settings:
   - key: update-check
     label: "LinuxGSM's scheduled update checks (off: GameSrv updates the game)"
