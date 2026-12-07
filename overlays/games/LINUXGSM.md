@@ -10,5 +10,5 @@ change the tag above, check that each overlay's facts still hold at it, and run 
 
 Each game gets a template only when it has an overlay here, `<shortname>.yaml`. The overlay gives
 what LinuxGSM doesn't publish (ports with their protocols and purposes, memory and disk, the saves
-folder, the editable configs and GameSrv's flags), each fact citing its sources. Its schema is
-`scripts/games/overlay.ts`.
+folder, the editable configs, the terms the operator must accept and GameSrv's flags), each fact
+citing its sources. Its schema is `scripts/games/overlay.ts`.

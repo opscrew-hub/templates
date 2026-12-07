@@ -155,6 +155,14 @@ export const OverlaySchema = z
       .array(z.strictObject({ path: ModFolderSchema, source: CitesSchema }))
       .max(16)
       .default([]),
+    /**
+     * The game's terms the server operator must accept before the server runs, such as Mojang's
+     * EULA: the template asks the member for it as a required setting with no default, so it is
+     * never accepted silently. `label` says who accepts what; `url` is the terms' page.
+     */
+    eula: z
+      .strictObject({ url: HttpsUrlSchema, label: z.string().min(1), source: CitesSchema })
+      .optional(),
     /** Whether the server takes remote console commands over RCON. */
     rconSupported: FlagSchema,
     /** Whether the game's client finds the server through a DNS SRV record. */
@@ -191,6 +199,7 @@ export const OverlaySchema = z
       cites(["editableConfigs", i], config.source);
     }
     for (const [i, folder] of overlay.modFolders.entries()) cites(["modFolders", i], folder.source);
+    if (overlay.eula !== undefined) cites(["eula"], overlay.eula.source);
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }

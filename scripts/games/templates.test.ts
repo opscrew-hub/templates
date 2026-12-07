@@ -108,7 +108,12 @@ describe("the generated game templates", () => {
         expect(result.generation.variables).toEqual({
           UPDATE_CHECK: "0",
           UPDATE_ON_START: "false",
+          ...(overlay.eula === undefined ? {} : { EULA: "true" }),
         });
+        if (overlay.eula !== undefined) {
+          const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
+          expect(silent.ok).toBe(false);
+        }
         expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
         expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
       });

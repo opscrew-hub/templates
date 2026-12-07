@@ -549,6 +549,81 @@ describe("generateGames", () => {
     );
   });
 
+  describe("a game whose terms the operator must accept", () => {
+    const eula = {
+      url: "https://game.example.com/terms",
+      label: "The server operator accepts Test Game's terms",
+      source: ["terms"],
+    };
+    const withEula = new Map([["overlays/games/tg.yaml", stringify(overlay({ eula }))]]);
+
+    it("asks the member for the acceptance: a required setting with no default", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays: withEula,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+      });
+      const template = parse(files.get("templates/game-tg/template.yaml") ?? "");
+      const setting = template.settings.find((s: { key: string }) => s.key === "eula");
+      expect(setting).toEqual({
+        key: "eula",
+        label: "The server operator accepts Test Game's terms (https://game.example.com/terms)",
+        env: "EULA",
+        type: "enum",
+        values: ["true"],
+        required: true,
+      });
+      expect(files.get("templates/game-tg/template.yaml")).toContain("[terms]: the terms the");
+    });
+
+    it("won't generate until the member accepts; the sample inputs accept", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays: withEula,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+      });
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect(entry.sampleInputs.settings).toEqual({ eula: "true" });
+      const accepted = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+      });
+      if (!accepted.ok) throw new Error(JSON.stringify(accepted.problems));
+      expect(accepted.generation.variables).toEqual({
+        UPDATE_CHECK: "0",
+        UPDATE_ON_START: "false",
+        EULA: "true",
+      });
+      const silent = generate(
+        entry.template,
+        entry.files,
+        { settings: {} },
+        {
+          commit: "0".repeat(40),
+        },
+      );
+      expect(silent.ok).toBe(false);
+      const declined = generate(
+        entry.template,
+        entry.files,
+        { settings: { eula: "false" } },
+        {
+          commit: "0".repeat(40),
+        },
+      );
+      expect(declined.ok).toBe(false);
+    });
+
+    it("refuses terms that cite a source the overlay doesn't list", () => {
+      const result = OverlaySchema.safeParse(overlay({ eula: { ...eula, source: ["nowhere"] } }));
+      expect(result.error?.issues.map((issue) => issue.message)).toContain(
+        "cites `nowhere`, which `sources` doesn't list",
+      );
+    });
+  });
+
   it("refuses an overlay for a game LinuxGSM's list doesn't have", async () => {
     const missing = new Map([["overlays/games/zz.yaml", stringify(overlay({ shortname: "zz" }))]]);
     await expect(

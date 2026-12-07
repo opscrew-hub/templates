@@ -1,0 +1,149 @@
+# PaperMC's overlay: what LinuxGSM doesn't publish for its `pmc` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-pmc from it.
+shortname: pmc
+summary: A dedicated server for Minecraft Java Edition on Paper, the high-performance server most public servers run, with plugins.
+homepage: https://papermc.io
+licence:
+  id: LicenseRef-Minecraft-EULA
+  source: [eula]
+read: "2026-12-07"
+sources:
+  props:
+    url: https://minecraft.wiki/w/Server.properties
+    says: >-
+      The Minecraft Wiki's server.properties page, Java Edition: server-port defaults to 25565,
+      "The TCP port number the server listens on"; rcon.port defaults to 25575, "The TCP port
+      number rcon listens on"; enable-rcon defaults to false; rcon.password is "The password for
+      rcon"; query.port defaults to 25565, "The UDP port number query (see enable-query) listens
+      on"; level-name defaults to world, "The world name and the world directory path."
+  tutorial:
+    url: https://minecraft.wiki/w/Tutorial:Setting_up_a_Java_Edition_server
+    says: >-
+      The Minecraft Wiki's tutorial: the server writes eula.txt, server.properties, ops.json (the
+      operators) and whitelist.json (the players allowed to join when the whitelist is on), and
+      keeps the world in the "world" folder. "For small servers, it is recommended that you have at
+      least 2 GB of RAM available." The game looks a server's address up as an SRV record at
+      _minecraft._tcp.<domain> (read through a web search's extract on 2026-12-07).
+  paper-start:
+    url: https://docs.papermc.io/paper/getting-started/
+    says: >-
+      PaperMC's getting started: "Paper requires at least Java 25 to run"; "The amount of RAM can
+      be set by changing the numbers in the `Xmx` and `Xms` arguments", with the example
+      "java -Xms4G -Xmx4G -jar paper.jar --nogui".
+  paper-plugins:
+    url: https://docs.papermc.io/paper/adding-plugins/
+    says: >-
+      PaperMC's adding plugins: "Drag and drop the plugin file (`.jar`) into the `plugins`
+      folder"; "The file is at the root of the `plugins` folder, relative to its working
+      directory"; "Subdirectories of the `plugins` folder will not be checked"; restart the server
+      for the plugin to load.
+  eula:
+    url: https://www.minecraft.net/en-us/eula
+    says: >-
+      Mojang's Minecraft EULA: "This Minecraft EULA and the Microsoft Services Agreement,
+      together, apply to all Minecraft services", and "If you buy, download, or use any of our
+      Services, or if you click to accept this EULA, that means you agree to this Minecraft EULA";
+      "For the server version of Minecraft: Java Edition, you can install it on a server and host
+      online play."
+  lgsm-eula:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/install_eula.sh
+    says: >-
+      LinuxGSM's install for mc and pmc names Mojang's EULA and, in its auto-install ("By using
+      auto-install you are indicating your agreement to the EULA."), writes eula=true into
+      serverfiles/eula.txt without asking.
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_mc, used for mc and pmc, lists Game `port` tcp, Query `queryport` udp and
+      RCON `rconport` tcp; info_game.sh reads them from server.properties for both.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/pmcserver/_default.cfg
+    says: >-
+      javaram="1024" (-Xmx1024M); systemdir="${serverfiles}" and executabledir="${serverfiles}",
+      so the server runs in serverfiles; executable="./paper.jar"; servercfg="server.properties"
+      in the server's folder; querymode 2 with querytype "minecraft", Minecraft's own status
+      query, not Steam's A2S.
+  lgsm-game-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/pmc/server.properties
+    says: >-
+      The server.properties LinuxGSM installs (install_config.sh fetches it from this repository):
+      server-port=25565, enable-rcon=false, rcon.port=25575, rcon.password=ADMINPASSWORD (which
+      install_config.sh's fn_set_config_vars replaces with a random admin password),
+      enable-query=true, level-name=world.
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: The base image sets LGSM_SERVERFILES=/data/serverfiles.
+  sizes:
+    url: https://docs.papermc.io/paper/getting-started/
+    says: >-
+      Paper publishes no minimum, only its 4 GB example (see paper-start); the 2 GB minimum is the
+      wiki's for small servers (see tutorial). Disk isn't published: the 5 GB is the overlay's own
+      judgement, for the server's files, plugins, a growing world and LinuxGSM's backups.
+ports:
+  - port: 25565
+    protocol: tcp
+    purpose: Game traffic from players.
+    source: [props, lgsm-ports, lgsm-game-config]
+memoryMb:
+  minimum: 2048
+  recommended: 4096
+  source: [tutorial, paper-start, sizes]
+diskGb:
+  value: 5
+  source: [sizes]
+saves:
+  path: serverfiles/world
+  source: [props, tutorial, lgsm-config, lgsm-image]
+editableConfigs:
+  - path: serverfiles/ops.json
+    source: [tutorial, lgsm-config, lgsm-image]
+  - path: serverfiles/whitelist.json
+    source: [tutorial, lgsm-config, lgsm-image]
+modFolders:
+  - path: serverfiles/plugins
+    source: [paper-plugins, lgsm-config, lgsm-image]
+eula:
+  url: https://www.minecraft.net/en-us/eula
+  label: The server operator accepts Mojang's Minecraft EULA
+  source: [eula, lgsm-eula]
+rconSupported:
+  value: true
+  source: [props, lgsm-ports]
+srvSupported:
+  value: true
+  source: [tutorial]
+a2sQueryProtection:
+  value: false
+  source: [lgsm-config]
+notes:
+  - >-
+    Mojang's EULA is the member's explicit input: LinuxGSM's auto-install writes eula=true for
+    Paper too (lgsm-eula), so the template asks for the acceptance first and doesn't generate
+    without it.
+  - >-
+    RCON's TCP 25575 (props, lgsm-game-config) stays private: GameSrv reaches RCON on the server
+    itself. LinuxGSM's server.properties leaves RCON off (enable-rcon=false).
+  - >-
+    server.properties isn't an editable config: it holds rcon.password (props, lgsm-game-config),
+    and GameSrv's config editor shows and writes the whole file. Its keys that aren't secret are
+    edited through GameSrv's settings editor; the RCON password comes from the vault. Paper's own
+    YAML configs aren't listed: no source read here says which of them hold no secret.
+  - >-
+    LinuxGSM's server.properties turns the status query on (enable-query=true) on UDP 25565
+    (props, lgsm-ports). It isn't published: players join over TCP 25565 (props).
+  - >-
+    LinuxGSM starts Java with -Xmx1024M (javaram, lgsm-config), below the template's 2 GB
+    minimum; raise javaram through GameSrv's settings for LinuxGSM to use the memory.
+  - >-
+    Save and broadcast commands (https://minecraft.wiki/w/Commands/save,
+    https://minecraft.wiki/w/Commands/say): `save-all flush` writes the world to disk at once,
+    and `say {message}` broadcasts to every player.
+  - >-
+    The saves folder is the main world, serverfiles/world (props). Not verified from Paper's
+    documentation here: Paper, like other Bukkit-based servers, may keep the Nether and the End in
+    folders of their own beside it. LinuxGSM's backups take the whole server folder either way.
+  - >-
+    Plugins are code that runs inside the server, so install only plugins you trust; Paper reads
+    only the root of serverfiles/plugins, not its subfolders (paper-plugins). Paper's own
+    licence isn't part of the licence field: GitHub detects no single licence for its
+    repository, and none was checked here.
