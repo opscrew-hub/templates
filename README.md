@@ -41,6 +41,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | available |
 | [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
 | [`game-cs2`](templates/game-cs2) | Counter-Strike 2 dedicated server | game | available |
+| [`game-fivem`](templates/game-fivem) | FiveM (Grand Theft Auto V) dedicated server | game | available |
 | [`game-mc`](templates/game-mc) | Minecraft Java Edition dedicated server | game | available |
 | [`game-mcb`](templates/game-mcb) | Minecraft Bedrock dedicated server | game | available |
 | [`game-pmc`](templates/game-pmc) | PaperMC (Minecraft Java Edition) dedicated server | game | available |

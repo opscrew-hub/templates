@@ -1,0 +1,218 @@
+# FiveM's overlay: what LinuxGSM doesn't publish for its `fivem` image. Schema:
+# scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-fivem from it, with FiveM's
+# own start step, scripts/games/start-steps/fivem.sh.
+shortname: fivem
+summary: A dedicated server for FiveM, Cfx.re's multiplayer modification framework for Grand Theft Auto V; each player needs their own copy of GTA V.
+homepage: https://fivem.net
+licence:
+  id: LicenseRef-Rockstar-Creator-PLA
+  source: [terms, fivem]
+read: "2026-12-08"
+sources:
+  fivem:
+    url: https://fivem.net/
+    says: >-
+      FiveM's home page: "FiveM is a multiplayer modification framework for GTA V, allowing you to
+      play on customized dedicated servers." Its two clients: FiveM Legacy, "Requires Grand Theft
+      Auto V Legacy.", and FiveM for GTAV Enhanced, "Currently In Early Access. Requires Grand
+      Theft Auto V Enhanced." Its footer: "Rockstar Games, Inc. (C) 2016-2026, FiveM is a
+      copyright and registered trademark of Take-Two Interactive Software, Inc. All rights
+      reserved."
+  terms:
+    url: https://static.cfx.re/platform-license-agreement-10-sept-2026.pdf
+    says: >-
+      FiveM's terms, where https://fivem.net/terms leads (checked 2026-12-08): Rockstar's Creator
+      Platform License Agreement, last updated 10 September 2026. With the Rockstar Terms of
+      Service and Community Guidelines it forms "a legally binding agreement" with Rockstar Games,
+      Inc.; "If you don't accept the Agreement, you may not access or use any of the Creator
+      Services", which include FiveM. 1.2: "To use the Creator Services, you must hold a valid
+      entitlement to, or purchase a valid retail copy of, one of Rockstar's games that is
+      authorized for use with the Creator Services". 2.3: a server may not suggest it is
+      approved, sponsored or endorsed by Rockstar, nor use Rockstar's intellectual property in its
+      name or branding, and its user-facing pages must name its operator with a valid email
+      contact and carry a disclaimer substantially similar to "[CUSTOM SERVER NAME] IS NOT
+      APPROVED, SPONSORED, OR ENDORSED BY ROCKSTAR GAMES." 3.1 lists the commercial uses the
+      license excludes (among them Real Money cash-outs and gambling, loot boxes, selling in-game
+      currency for Real Money, and running a server for a third-party brand). 4: a Server Admin is
+      responsible for the server's content and for its compliance with the Agreement and the law.
+  cfx-commands:
+    url: https://docs.fivem.net/docs/server-manual/server-commands/
+    says: >-
+      Cfx.re's server commands: sv_licenseKey is "A string variable that sets the license key for
+      this server", got from the Cfx.re portal; endpoint_add_tcp "Adds and binds the provided
+      endpoint" and endpoint_add_udp "Creates a UDP host instance", both shown with
+      "0.0.0.0:30120"; rcon_password "Sets the RCon password, if unset then RCon will be disabled.
+      FXServer RCon uses UDP."; exec "Runs the commands specified in the filename, relative to the
+      server data directory", "Commonly seen as `FXServer.exe +exec server.cfg`".
+  cfx-vanilla:
+    url: https://docs.fivem.net/docs/server-manual/setting-up-a-server-vanilla/
+    says: >-
+      Cfx.re's manual server setup: on Linux the server's build is "only provided as a courtesy
+      port"; the build goes in one folder, the server data (cfx-server-data, with server.cfg) in
+      another, and the server runs from the server data folder with `run.sh +exec server.cfg`. Its
+      server.cfg sets endpoint_add_tcp and endpoint_add_udp on 0.0.0.0:30120 and the key with
+      sv_licenseKey.
+  cfx-hosting:
+    url: https://fivem.net/server-hosting
+    says: >-
+      FiveM's server hosting page, "What are the system requirements to run a server?": "We
+      recommend a x86-64 system running Linux or Windows (7/2008 R2+), decent upstream
+      connectivity and preferably a multi-core processor." It gives no memory or disk figure.
+  lgsm-docs:
+    url: https://docs.linuxgsm.com/game-servers/fivem
+    says: >-
+      LinuxGSM's FiveM page: requirements "A free Cfx.re server license key. Each server needs its
+      own key." and "A copy of GTA V and the FiveM client to join the server."; "Set sv_licenseKey
+      in serverfiles/server.cfg before starting the server. Keep the key private."; ports: "Game
+      and server information", 30120, "TCP and UDP": "Open both protocols in your firewall and
+      publish both when using Docker."; "Put added resources under serverfiles/resources/ and add
+      an ensure line for each one to server.cfg."; files: serverfiles/server.cfg ("Server settings
+      and license key") and serverfiles/resources/ ("Base and added resources"); "Backups include
+      server.cfg and its license key."
+  lgsm-ports:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      fn_info_messages_fivem lists Game `port` tcp and Game `port` udp; info_game.sh
+      (fn_info_game_fivem) reads the port from server.cfg's endpoint_add_udp and sets the query
+      port to it, and reads rcon_password from server.cfg.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/fivemserver/_default.cfg
+    says: >-
+      startparameters="+exec ${servercfg}"; "Ports, server name, max players and the license key
+      (sv_licenseKey) are set in server.cfg."; systemdir="${serverfiles}",
+      executable="./run.sh", servercfg="server.cfg" in the server's folder, so server.cfg is
+      serverfiles/server.cfg; querymode 3 with querytype "gta5f", not Steam's A2S.
+  lgsm-check:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/check_config.sh
+    says: >-
+      For fivem, `start` stops with "FiveM license key is not set" unless server.cfg has a line
+      matching ^[[:space:]]*(set[[:space:]]+)?sv_licenseKey[[:space:]]+"?[^" ].
+  lgsm-update:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/update_fivem.sh
+    says: >-
+      LinuxGSM installs and updates FiveM from Cfx.re's recommended Linux build
+      (changelogs-live.fivem.net), replacing serverfiles/alpine, and fetches the base resources
+      from citizenfx/cfx-server-data into serverfiles/resources only when that folder is missing.
+  lgsm-game-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/fivem/server.cfg
+    says: >-
+      The server.cfg LinuxGSM installs (install_config.sh fetches it from this repository and
+      copies it only when server.cfg doesn't exist yet): endpoint_add_tcp "0.0.0.0:30120" and
+      endpoint_add_udp "0.0.0.0:30120" ("TCP and UDP must match"); sv_licenseKey "" ("Every server
+      needs its own key"); `ensure` for the base resources; sv_maxclients 48; rcon_password
+      commented out ("Uncomment and set a password to enable RCON").
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: >-
+      The base image sets LGSM_SERVERFILES=/data/serverfiles and the game's user's UID and GID
+      (1000), which its entrypoint.sh applies with usermod and groupmod at each start; its
+      entrypoint-user.sh runs `auto-install` when serverfiles is empty.
+  sizes:
+    url: https://fivem.net/server-hosting
+    says: >-
+      Neither Cfx.re (cfx-hosting) nor LinuxGSM (lgsm-docs) publishes memory or disk. The 2 GB
+      minimum, 4 GB recommended and 10 GB of disk are the overlay's own judgement: FXServer's
+      build, the base resources, room for added resources (their models and maps can be large)
+      and LinuxGSM's backups.
+  no-srv:
+    url: https://docs.linuxgsm.com/game-servers/fivem
+    says: >-
+      Not published: neither LinuxGSM's FiveM page nor Cfx.re's server pages read here name a DNS
+      SRV lookup. False, so GameSrv publishes no SRV record.
+ports:
+  - port: 30120
+    protocol: tcp
+    purpose: Game and server information for players' FiveM clients (the TCP half of the game port).
+    source: [lgsm-docs, lgsm-ports, lgsm-game-config, cfx-commands, cfx-vanilla]
+  - port: 30120
+    protocol: udp
+    purpose: Game traffic from players (the UDP half of the game port).
+    source: [lgsm-docs, lgsm-ports, lgsm-game-config, cfx-commands, cfx-vanilla]
+memoryMb:
+  minimum: 2048
+  recommended: 4096
+  source: [sizes, cfx-hosting]
+diskGb:
+  value: 10
+  source: [sizes]
+saves:
+  path: serverfiles
+  source: [lgsm-config, lgsm-docs, lgsm-image, cfx-vanilla]
+editableConfigs: []
+modFolders:
+  - path: serverfiles/resources
+    source: [lgsm-docs, lgsm-update, lgsm-image]
+secrets:
+  - key: license-key
+    label: Cfx.re server license key (from portal.cfx.re)
+    env: FIVEM_LICENSE_KEY
+    source: [cfx-commands, lgsm-docs, lgsm-check]
+eula:
+  url: https://fivem.net/terms
+  label: The server operator accepts FiveM's terms, Rockstar's Creator Platform License Agreement
+  source: [terms]
+rconSupported:
+  value: true
+  source: [cfx-commands, lgsm-ports, lgsm-game-config]
+srvSupported:
+  value: false
+  source: [no-srv]
+a2sQueryProtection:
+  value: false
+  source: [lgsm-config]
+notes:
+  - >-
+    What the operator agrees to (terms): FiveM's terms at https://fivem.net/terms are Rockstar's
+    Creator Platform License Agreement, which with the Rockstar Terms of Service and Community
+    Guidelines is a binding agreement with Rockstar Games; without accepting it, FiveM may not be
+    used. Among its terms: hold a valid copy of a Rockstar game authorized for FiveM (1.2); never
+    present the server as official or endorsed by Rockstar, keep Rockstar's marks out of its name
+    and branding, and name the operator with a valid email contact and carry the "not approved,
+    sponsored, or endorsed by Rockstar Games" disclaimer on its user-facing pages (2.3); stay
+    clear of the commercial uses 3.1 excludes; answer for the server's content and its compliance
+    with the Agreement and the law (4). This is a summary, not the agreement: read it in full.
+    The template asks for the acceptance as an explicit setting with no default.
+  - >-
+    Players: each needs their own copy of Grand Theft Auto V (Legacy or Enhanced, matching the
+    FiveM client they run) and the FiveM client (fivem, lgsm-docs). The template gives players
+    neither.
+  - >-
+    The license key: each server needs its own, free from the Cfx.re portal
+    (https://portal.cfx.re/servers/registration-keys; lgsm-docs). The member gives it as the
+    `license-key` secret and the vault fills FIVEM_LICENSE_KEY; no template file holds it. At
+    each start, FiveM's start step (scripts/games/start-steps/fivem.sh, copied into the starter
+    files) writes it to /run/opscrew-fivem/license.cfg, outside /data, readable by the game's
+    user alone, never printed. Once, it appends to server.cfg a comment, the placeholder
+    `sv_licenseKey "from-vault"` (LinuxGSM's check needs a non-empty key line there,
+    lgsm-check) and `exec /run/opscrew-fivem/license.cfg`, so the vault's key wins and neither
+    server.cfg nor LinuxGSM's backups hold it (LinuxGSM's own way puts it in server.cfg, whose
+    backups then carry it, lgsm-docs). A first start installs the game before that, so server.cfg
+    exists. A key in the vault with a character other than letters, digits, `.`, `_` or `-` isn't
+    handed over, since the file is FXServer's commands.
+  - >-
+    Not checked live: Cfx.re documents exec's filename as "relative to the server data directory"
+    (cfx-commands), and FXServer's source opens the name through its virtual file system
+    (https://github.com/citizenfx/fivem/blob/852875d7871f8d6c3c71efce8ea6759214e3fda1/code/components/citizen-server-main/src/ServerInstance.cpp),
+    so whether it reads the absolute path /run/opscrew-fivem/license.cfg needs a live start. If it
+    doesn't, the fallback is a link under the server data folder pointing to the runtime file.
+  - >-
+    No editable configs: serverfiles/server.cfg (lgsm-config) holds rcon_password when RCON is on
+    (lgsm-game-config), and an operator may have put a key there LinuxGSM's way; GameSrv's config
+    editor shows and writes the whole file. Its settings that aren't secret are edited through
+    GameSrv's settings editor.
+  - >-
+    RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config); FXServer's
+    RCON uses UDP (cfx-commands), and no separate port for it is named, so with a password set it
+    answers on the public game port.
+  - >-
+    The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
+    LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,
+    lgsm-update). No source read here names a world save of FiveM's own.
+  - >-
+    Resources are FiveM's mods: each goes in a folder under serverfiles/resources and starts only
+    with an `ensure` line in server.cfg (lgsm-docs), which isn't an editable config, so an
+    installed resource waits for that line. Resources are code that runs inside the server:
+    install only resources you trust.
+  - >-
+    Cfx.re recommends an x86-64 system (cfx-hosting) and calls its Linux build a courtesy port
+    (cfx-vanilla).
