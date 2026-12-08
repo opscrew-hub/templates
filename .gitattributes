@@ -1,3 +1,3 @@
-# A vendored script is a byte-for-byte copy with a pinned SHA-256 (its template's test): Git never
-# changes its line ends, on commit or on checkout.
-templates/*/files/*.mjs -text
+# The DNS node's agent is a byte-for-byte copy with a pinned SHA-256 (its template's test): Git
+# never changes its line ends, on commit or on checkout.
+templates/dnssrv-node/files/dnssrv-node-agent.mjs -text
