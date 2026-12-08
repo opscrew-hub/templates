@@ -19,7 +19,7 @@ const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
  * The SHA-256 of the agent's file as committed here, LF line ends: the build the DNS module
  * commits, copied byte for byte. A new agent is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "802deb46cb91b41e131a4cc15d4d266155a0fc7ab97f765dce8721bc034e9f0d";
+const AGENT_SHA256 = "6f1e59015cd55bb66c6d602e6b2b5333065d3cede7821e25a2fa204c54348745";
 const AGENT = "dnssrv-node-agent.mjs";
 
 const PINS = {

@@ -14,13 +14,12 @@
  *   `http://pdns:8081`);
  * - `DNSSRV_PULL_SECONDS`: how often it pulls, 15 to 300 seconds (default 30).
  *
- * The build: from `packages/node-agent`, plain `tsc` writes `dist/dnssrv-node-agent.mjs`, which is
- * committed. `build.test.ts` holds the exact command and checks the committed file against it.
+ * It is compiled with plain `tsc` and nothing else, so the shipped file reads like its source and
+ * keeps these comments.
  *
  * Its rules:
- * - Every DNSSrv answer is validated by hand before it is used, with the same rules as the
- *   module's wire schemas (types, caps, canonical names, apex rules). An invalid answer is
- *   refused whole.
+ * - Every DNSSrv answer is validated by hand before it is used, with the same rules DNSSrv's node
+ *   API follows (types, caps, canonical names, apex rules). An invalid answer is refused whole.
  * - Keep-last-good: a network error, a `5xx`, a `401` or an invalid answer changes nothing in
  *   PowerDNS, which keeps serving its last good copy.
  * - A zone is deleted only when a successful, validated list leaves it out, and a list that would
@@ -34,7 +33,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 // -----------------------------------------------------------------------------------------------
-// The wire: the same limits as the module's schemas
+// The wire: the same limits as DNSSrv's node API
 // -----------------------------------------------------------------------------------------------
 /** The RRset types a DNS node serves. */
 export const NODE_RRSET_TYPES = [
@@ -188,9 +187,9 @@ export function checkZoneList(value) {
  * on the list, and the zone holds at most `MAX_RECORDS_PER_ZONE` records besides the apex `SOA`
  * and `NS`. The reason names the place, never the answer's own text.
  *
- * Stricter than the wire schema in one way: the zone must carry its apex `SOA` (one enabled
- * record, with the zone's serial) and an apex `NS` with an enabled record. Without them the diff
- * would delete the served ones, and the zone would stop resolving.
+ * Stricter than DNSSrv's node API requires in one way: the zone must carry its apex `SOA` (one
+ * enabled record, with the zone's serial) and an apex `NS` with an enabled record. Without them
+ * the diff would delete the served ones, and the zone would stop resolving.
  */
 export function checkZone(value) {
     if (!isObject(value) || !hasOnlyKeys(value, ["apex", "serial", "rrsets"])) {
