@@ -558,12 +558,7 @@ export async function main(
     }
     const entrypoint = await readFile(join(root, ENTRYPOINT_FILE), "utf8");
     const startSteps = new Map<string, string>();
-    const stepNames = await readdir(join(root, START_STEP_DIR)).catch((error: unknown) => {
-      // No folder: no game has a step of its own.
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    });
-    for (const name of stepNames.sort()) {
+    for (const name of (await readdir(join(root, START_STEP_DIR))).sort()) {
       if (!name.endsWith(".sh")) continue;
       startSteps.set(name.slice(0, -3), await readFile(join(root, START_STEP_DIR, name), "utf8"));
     }

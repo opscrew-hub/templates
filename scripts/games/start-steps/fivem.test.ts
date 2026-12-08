@@ -61,19 +61,25 @@ const FAKE_LINUXGSM = [
 
 /**
  * Stands in for the shared entrypoint the step hands over to: logs its call and whether the key's
- * file was there as it started.
+ * file was there as it started, and in env.log whether the key's variable reached it.
  */
 const FAKE_SHARED = [
   "#!/bin/sh",
   'if [ -f "$OPSCREW_GAME_ROOT/run/opscrew-fivem/license.cfg" ]; then file=yes; else file=no; fi',
   'printf \'shared %s [key file: %s]\\n\' "$*" "$file" >> "$OPSCREW_GAME_ROOT/calls.log"',
+  'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
+  'printf \'FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
   "",
 ].join("\n");
 
-/** `chown` logs its call: tests don't run as root, and the game's user isn't there. */
+/**
+ * `chown` logs its call (tests don't run as root, and the game's user isn't there) and exits with
+ * FAKE_CHOWN_STATUS, 0 unless a test sets it.
+ */
 const FAKE_CHOWN = [
   "#!/bin/sh",
   'printf \'%s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/chown.log"',
+  'exit "${FAKE_CHOWN_STATUS:-0}"',
   "",
 ].join("\n");
 
@@ -104,7 +110,10 @@ function container(cfg?: string): string {
 }
 
 /** Starts the container: runs the step with the stand-ins first on the path. */
-function start(root: string, options: { key?: string; args?: string[]; installStatus?: number }) {
+function start(
+  root: string,
+  options: { key?: string; args?: string[]; installStatus?: number; chownStatus?: number },
+) {
   const path = 'PATH=$(cd -- "$OPSCREW_GAME_ROOT/bin" && pwd):$PATH; export PATH; exec sh "$@"';
   const result = spawnSync(SH, ["-c", path, "sh", SCRIPT, ...(options.args ?? [])], {
     encoding: "utf8",
@@ -118,6 +127,7 @@ function start(root: string, options: { key?: string; args?: string[]; installSt
       LGSM_SERVERFILES: "/data/serverfiles",
       GAMESERVER: "fivemserver",
       FAKE_INSTALL_STATUS: String(options.installStatus ?? 0),
+      FAKE_CHOWN_STATUS: String(options.chownStatus ?? 0),
       ...(options.key !== undefined && { FIVEM_LICENSE_KEY: options.key }),
     },
   });
@@ -221,6 +231,33 @@ describe("FiveM's start step", { timeout: 60_000 }, () => {
     const root = container(`${DEFAULT_CFG}${OURS.slice(0, 2).join("\n")}\nensure chat`);
     start(root, { key: KEY });
     expect(read(root, SERVER_CFG)).toBe(`${DEFAULT_CFG}ensure chat\n${OURS.join("\n")}\n`);
+  });
+
+  it("puts both its lines back, once each, when the operator removed only the placeholder", () => {
+    const root = container(`${DEFAULT_CFG}${OURS[0]}\n${OURS[2]}\nensure chat\n`);
+    for (let i = 0; i < 2; i++) start(root, { key: KEY });
+    const cfg = read(root, SERVER_CFG) ?? "";
+    expect(cfg).toBe(`${DEFAULT_CFG}ensure chat\n${OURS.join("\n")}\n`);
+    for (const line of OURS) expect(cfg.split("\n").filter((l) => l === line)).toHaveLength(1);
+  });
+
+  it("hands over without the key's variable, at a start and for a LinuxGSM command", () => {
+    const root = container(DEFAULT_CFG);
+    start(root, { key: KEY });
+    start(root, { key: KEY, args: ["update"] });
+    expect(lines(root, "env.log")).toEqual(["FIVEM_LICENSE_KEY unset", "FIVEM_LICENSE_KEY unset"]);
+  });
+
+  it("leaves no key-bearing file when it can't write the key's file, says so, and starts", () => {
+    const root = container(DEFAULT_CFG);
+    const started = start(root, { key: KEY, chownStatus: 1 });
+    expect(started.status).toBe(0);
+    expect(lines(root, "chown.log")).toHaveLength(1);
+    expect(readdirSync(join(root, "run/opscrew-fivem"))).toEqual([]);
+    expect(started.output).toContain("couldn't write the license key's file");
+    expect(started.output).not.toContain(KEY);
+    for (const [path, text] of everyFile(root)) expect(text, path).not.toContain(KEY);
+    expect(lines(root, "calls.log")).toEqual(["shared  [key file: no]"]);
   });
 
   it("writes no key file without a key in the vault, removes an earlier one, and says why", () => {

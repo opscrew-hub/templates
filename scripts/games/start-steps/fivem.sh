@@ -16,17 +16,21 @@
 #   would), so its server.cfg exists;
 # - server.cfg gets, once, at its end, a comment and two fixed lines that name no key:
 #   `sv_licenseKey "from-vault"`, which passes LinuxGSM's check, then
-#   `exec /run/opscrew-fivem/license.cfg`, which FXServer runs after it, so the key there wins.
-#   A start that finds the `exec` line changes nothing; every other line is the operator's and is
-#   left as it is;
+#   `exec /run/opscrew-fivem/license.cfg`, which FXServer runs after it, so the key there wins
+#   (FXServer's reading of an absolute path is still to be checked live; see the template's notes).
+#   A start that finds both the placeholder and the `exec` line changes nothing; otherwise the
+#   step's lines go back at the end, once each. Every other line is the operator's and is left as
+#   it is;
 # - the key, from the variable FIVEM_LICENSE_KEY the vault fills, goes into
-#   /run/opscrew-fivem/license.cfg: outside /data (so never in a backup or a snapshot), in a folder
-#   only the game's user may open, the file readable by that user alone (0600), gone with the
-#   container. A missing key, or one with a character other than letters, digits, `.`, `_` or `-`
+#   /run/opscrew-fivem/license.cfg: outside /data, so never in LinuxGSM's backups or in OpsCrew's
+#   backups and snapshots of the game data; in a folder only the game's user may open, the file
+#   readable by that user alone (0600), gone with the container. A missing key, or one with a character other than letters, digits, `.`, `_` or `-`
 #   (the file is FXServer's commands, so nothing else may reach it), writes no file: FXServer then
 #   reads the placeholder, fails its license check, and this script says why. The key is never
-#   printed.
-# Given arguments (one LinuxGSM command, such as `update`), it only hands over.
+#   printed, and FIVEM_LICENSE_KEY leaves the environment before the hand-over, so LinuxGSM, its
+#   cron jobs, FXServer and its resources never inherit it.
+# Given arguments (one LinuxGSM command, such as `update`), it only hands over, without the key's
+# variable.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
@@ -62,6 +66,7 @@ log() {
 }
 
 if [ "$#" -gt 0 ]; then
+  unset FIVEM_LICENSE_KEY
   exec "$next" "$@"
 fi
 
@@ -75,16 +80,19 @@ if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
   fi
 fi
 
-# server.cfg's lines, once. A line read with a trailing carriage return or spaces still counts.
+# server.cfg's lines, once: rewritten unless both the placeholder and the `exec` line are there. A
+# line read with a trailing carriage return or spaces still counts.
 if [ ! -f "$server_cfg" ]; then
   log "there is no $server_cfg, so FXServer has nowhere to read the license key from; LinuxGSM's install writes it"
-elif ! grep -qx -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" -- "$server_cfg"; then
+elif ! grep -qx -e "sv_licenseKey \"from-vault\"[[:space:]]*" -- "$server_cfg" ||
+  ! grep -qx -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" -- "$server_cfg"; then
   kept=$(mktemp) || kept=
   if [ -n "$kept" ] &&
     {
       grep -vx \
         -e "# OpsCrew: FXServer reads the Cfx\.re license key from the vault at each start; keep these lines\.[[:space:]]*" \
         -e "sv_licenseKey \"from-vault\"[[:space:]]*" \
+        -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" \
         -- "$server_cfg" >"$kept"
       [ "$?" -le 1 ]
     } &&
@@ -126,6 +134,6 @@ case $key in
     fi
     ;;
 esac
-unset key
+unset key FIVEM_LICENSE_KEY
 
 exec "$next"

@@ -13,6 +13,7 @@ what LinuxGSM doesn't publish (ports with their protocols and purposes, memory a
 folder, the editable configs, the terms the operator must accept, the secrets the member gives and
 GameSrv's flags), each fact citing its sources. Its schema is `scripts/games/overlay.ts`.
 
-A game that needs a step of its own before it starts (FiveM's hands the server its license key from
-the vault) has it in `scripts/games/start-steps/<shortname>.sh`; the generator copies it into that
+A game that needs a step of its own before it starts (FiveM's is meant to hand the server its
+license key from the vault; whether FXServer reads the key's file there is still to be checked live,
+see the template's notes) has it in `scripts/games/start-steps/<shortname>.sh`; the generator copies it into that
 game's template, where it runs first and then hands over to the shared entrypoint.
