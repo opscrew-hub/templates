@@ -971,6 +971,78 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
   });
 
+  describe("a companion's command", () => {
+    const COMMAND = ["--appendonly", "yes", "--dir", "/data"];
+    const withCommand =
+      (command: string[] = COMMAND) =>
+      (t: Template) => {
+        t.companions = [
+          { image: "broker", memoryMb: 64, envFrom: ["PAPERLESS_EMAIL_HOST"], command },
+        ];
+      };
+    /** The declared companions as `opscrew/declared.yaml` holds them, keys in the file's order. */
+    const companionsInFile = (generation: Generation) =>
+      parse(generation.files["opscrew/declared.yaml"] ?? "").companions as
+        | Record<string, unknown>[]
+        | undefined;
+
+    it("is written into the declared companion, as the template gives it", () => {
+      const generation = at("paperless-ngx", "0.2.15", withCommand());
+      expect(generation.declared.companions).toEqual([
+        {
+          name: "broker",
+          image: entryOf("paperless-ngx").template.images.broker,
+          memoryMb: 64,
+          command: COMMAND,
+          envFrom: ["PAPERLESS_EMAIL_HOST"],
+        },
+      ]);
+      expect(generation.blockers).toEqual([]);
+      fits(generation);
+    });
+
+    it("comes after the memory and before the variables, in the core's order", () => {
+      const [companion] = companionsInFile(at("paperless-ngx", "0.2.15", withCommand())) ?? [];
+      expect(Object.keys(companion ?? {})).toEqual([
+        "name",
+        "image",
+        "memoryMb",
+        "command",
+        "envFrom",
+      ]);
+    });
+
+    it("fits the core's 0.2.15 schema at its limits: 64 arguments of 512 characters", () => {
+      const longest = Array.from({ length: 64 }, (_, i) => `${i}`.padEnd(512, "a"));
+      const generation = at("paperless-ngx", "0.2.15", withCommand(longest));
+      expect(generation.declared.companions?.[0]?.command).toEqual(longest);
+      fits(generation);
+    });
+
+    it("isn't written below 0.2.15 or without a version, where no companion is", () => {
+      const before = at("paperless-ngx", undefined, withCommand());
+      expect(before.declared).not.toHaveProperty("companions");
+      expect(before.files["opscrew/declared.yaml"]).not.toContain("--appendonly");
+      expect(coreCheck(before.declared)).toEqual({ ok: true });
+      expect(at("paperless-ngx", "0.2.14", withCommand())).toEqual(before);
+    });
+
+    it("is left out of a companion without one", () => {
+      const generation = at("paperless-ngx", "0.2.15", (t) => {
+        withCommand()(t);
+        for (const companion of t.companions ?? []) delete companion.command;
+      });
+      expect(generation.declared.companions?.[0]).not.toHaveProperty("command");
+      fits(generation);
+    });
+
+    it("changes the output's SHA-256", () => {
+      const one = at("paperless-ngx", "0.2.15", withCommand(["--appendonly", "yes"]));
+      const two = at("paperless-ngx", "0.2.15", withCommand(["--appendonly", "no"]));
+      expect(one.sha256).not.toBe(two.sha256);
+    });
+  });
+
   describe("the version gate", () => {
     const cases: [string, (t: Template) => void][] = [
       ["game-mcb", () => {}],

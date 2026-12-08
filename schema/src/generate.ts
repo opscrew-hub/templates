@@ -168,6 +168,8 @@ export interface DeclaredCompanion {
   name: string;
   image: ImagePin;
   memoryMb: number;
+  /** Its command in exec form, as the template gives it; the image's own without it. */
+  command?: string[];
   envFrom?: string[];
   volumes?: { volume: string; target: string }[];
   publicPorts?: DeclaredPublicPort[];
@@ -476,6 +478,8 @@ function parts(
         // The template's schema holds every companion's image to one of `images`.
         image: template.images[companion.image] as ImagePin,
         memoryMb: companion.memoryMb,
+        // Only a companion carries it, so only a core that runs companions (0.2.15) gets it.
+        ...(companion.command !== undefined && { command: [...companion.command] }),
         ...(envFrom.length > 0 && { envFrom }),
         ...(mounts.length > 0 && { volumes: mounts }),
         ...(published.length > 0 && { publicPorts: published }),

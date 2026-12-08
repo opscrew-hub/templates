@@ -39,6 +39,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | available |
 | [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |
 | [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | available |
+| [`dnssrv-node`](templates/dnssrv-node) | DNS node: PowerDNS Authoritative 4.9 behind dnsdist 2.0 on port 53, kept in sync by a pull agent | dns | available |
 | [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
 | [`game-cs2`](templates/game-cs2) | Counter-Strike 2 dedicated server | game | available |
 | [`game-fivem`](templates/game-fivem) | FiveM (Grand Theft Auto V) dedicated server | game | available |

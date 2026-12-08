@@ -20,7 +20,8 @@
       "!packages/workflows/src/__fixtures__",
       "!**/*.md",
       "!modules",
-      "!opscrew"
+      "!opscrew",
+      "!templates/dnssrv-node/files/dnssrv-node-agent.mjs"
     ]
   },
   "formatter": {
