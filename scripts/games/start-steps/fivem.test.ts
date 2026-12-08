@@ -51,6 +51,7 @@ const LINUXGSM_CHECK = /^[ \t]*(set[ \t]+)?sv_licenseKey[ \t]+"?[^" ]/m;
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
   'printf \'linuxgsm %s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/calls.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
   'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
   'printf \'linuxgsm FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
   'if [ "$1" = auto-install ]; then',
@@ -70,6 +71,7 @@ const FAKE_SHARED = [
   "#!/bin/sh",
   'if [ -f "$OPSCREW_GAME_ROOT/run/opscrew-fivem/license.cfg" ]; then file=yes; else file=no; fi',
   'printf \'shared %s [key file: %s]\\n\' "$*" "$file" >> "$OPSCREW_GAME_ROOT/calls.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
   'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
   'printf \'FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
   "",
@@ -82,6 +84,7 @@ const FAKE_SHARED = [
 const FAKE_CHOWN = [
   "#!/bin/sh",
   'printf \'%s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/chown.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR:-0}`, in a script.
   'exit "${FAKE_CHOWN_STATUS:-0}"',
   "",
 ].join("\n");
