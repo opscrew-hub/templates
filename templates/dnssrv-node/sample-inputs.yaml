@@ -1,0 +1,3 @@
+settings:
+  dashboard-url: https://dashboard.example.com
+  pull-seconds: 30

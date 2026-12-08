@@ -20,7 +20,8 @@
       "!packages/workflows/src/__fixtures__",
       "!**/*.md",
       "!modules",
-      "!opscrew"
+      "!opscrew",
+      "!templates/*/files/*.mjs"
     ]
   },
   "formatter": {

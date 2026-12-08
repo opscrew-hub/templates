@@ -1,0 +1,191 @@
+# The DNS node: an authoritative DNS server on the member's own server, which serves their zones
+# under their own nameservers. dnsdist answers on port 53 in front of PowerDNS Authoritative,
+# and a pull agent copies the zones from the OpsCrew dashboard into PowerDNS.
+# Every fact below names the official page it comes from, as read on 2026-12-08.
+#
+# Sources:
+# [dnsdist-registry] https://registry-1.docker.io/v2/powerdns/dnsdist-20/manifests/2.0.12
+#   The Docker-Content-Digest of the OCI image index; its manifests: linux/amd64, linux/arm64.
+# [dnsdist-image] https://github.com/PowerDNS/pdns/blob/dnsdist-2.0.12/Dockerfile-dnsdist
+#   Debian trixie-slim; `USER pdns` (uid 953); EXPOSE 53/udp and 53/tcp; dnsdist reads
+#   /etc/dnsdist/dnsdist.conf (`--sysconfdir=/etc/dnsdist`); ENTRYPOINT runs tini, then the start
+#   script, with no CMD.
+# [dnsdist-docs] https://github.com/PowerDNS/pdns/tree/dnsdist-2.0.12/pdns/dnsdistdist/docs
+#   dnsdist 2.0.12's documentation (published at https://www.dnsdist.org): packet cache, rate
+#   limits, the ANY rule and getAddressInfo; files/dnsdist.conf cites each page.
+# [pdns-registry] https://registry-1.docker.io/v2/powerdns/pdns-auth-49/manifests/4.9.20
+#   The Docker-Content-Digest of the OCI image index; its manifests: linux/amd64, linux/arm64.
+# [pdns-image] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/Dockerfile-auth
+#   Debian trixie-slim; `USER pdns`; the image creates its SQLite database,
+#   /var/lib/powerdns/pdns.sqlite3, when it is built; EXPOSE 53/udp, 53/tcp and 8081/tcp;
+#   ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/sbin/pdns_server-startup"], with no CMD.
+# [pdns-startup] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/dockerdata/startup.py
+#   With PDNS_AUTH_API_KEY set, the start script writes /etc/powerdns/pdns.d/_api.conf (`webserver`,
+#   `api`, `api-key=` the key, `webserver-address=0.0.0.0`), then runs `pdns_server
+#   --disable-syslog` followed by the container's arguments.
+# [pdns-docker] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/Docker-README.md
+#   "For Auth and Recursor, extra configuration can be passed on the command line"; "The default
+#   auth config uses SQLite3 in `/var/lib/powerdns/pdns.sqlite3`. We suggest providing that file
+#   via a volume."; "Docker Engine 20.10.0 (released december 2020) removed the need to set the
+#   `NET_BIND_SERVICE` capability when attempting to bind to a privileged port."
+# [pdns-settings] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/docs/settings.rst
+#   (https://doc.powerdns.com/authoritative/settings.html) Settings "can be set inside `pdns.conf`
+#   or on the commandline"; `expand-alias` (default no): "ALIAS records are expanded", and
+#   `resolver` "must also be set"; `resolver`: "Recursive DNS server to use for ALIAS lookups",
+#   one address with an optional port; `local-port` defaults to 53; `webserver-port` to 8081.
+# [pdns-alias] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/docs/guides/alias.rst
+#   "The ALIAS record provides a way to have CNAME-like behaviour on the zone apex", served with
+#   `resolver` and `expand-alias=yes`.
+# [pdns-upgrading] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/docs/upgrading.rst
+#   Releases have changed the gsqlite3 schema: "The new Catalog Zones feature comes with a
+#   mandatory schema change for the gsql database backends."
+# [pdns-licence] https://github.com/PowerDNS/pdns/blob/auth-4.9.20/NOTICE
+#   "version 2 of the GNU General Public License", with permission "to link this program with
+#   OpenSSL"; dnsdist is in the same repository under the same terms.
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#   The Docker-Content-Digest of the OCI image index; its manifests: linux/amd64, linux/arm64/v8,
+#   linux/ppc64le, linux/s390x. The tag `lts-trixie-slim` has the same digest: 26 is the LTS line.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#   Debian trixie-slim; NODE_VERSION=26.14.0, the release's binary in /usr/local/bin/node.
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
+#   Node.js is under the MIT licence.
+# [docker-dns] https://docs.docker.com/engine/network/
+#   "The embedded DNS server address is `127.0.0.11`"; it "forwards external DNS lookups to the
+#   DNS servers configured on the host".
+# [docker-ports] https://docs.docker.com/engine/release-notes/20.10/
+#   20.10.0: "Add default sysctls to allow ping sockets and privileged ports with no capabilities"
+#   (moby/moby#41030).
+# [docker-volumes] https://docs.docker.com/engine/storage/volumes/
+#   "Populate a volume using a container": a container that mounts an empty volume over a folder
+#   with files copies them into it.
+# [compose] https://docs.docker.com/compose/how-tos/networking/
+#   A service is "discoverable by its service name".
+# [agent] files/dnssrv-node-agent.mjs
+#   Its header: the variables it reads (DNSSRV_URL, https only; DNSSRV_NODE_TOKEN;
+#   PDNS_AUTH_API_KEY; PDNS_AUTH_API_URL, default http://pdns:8081; DNSSRV_PULL_SECONDS, 15 to 300,
+#   default 30), and that it stops on SIGTERM. It writes only through PowerDNS's HTTP API.
+# [catalog] CONTRIBUTING.md
+#   A companion gets only the variables its `envFrom` names; OpsCrew mounts a companion's kept
+#   folder in the app's container too, under `workdir`.
+
+id: dnssrv-node
+name: DNS node
+summary: An authoritative DNS server for your own nameservers, PowerDNS behind dnsdist on port 53,
+  which pulls its zones from the OpsCrew dashboard.
+category: dns
+stage: available
+upstream:
+  homepage: https://www.powerdns.com
+  source: https://github.com/PowerDNS/pdns
+  # [pdns-licence]: dnsdist and PowerDNS; [node-licence]: the Node binary the agent runs on. The
+  # agent itself is this catalog's own file, under the catalog's licence.
+  licence: GPL-2.0-only AND MIT
+# dnsdist's version, the app's image; PowerDNS Authoritative is 4.9.20 (`images.pdns`).
+version: 2.0.12
+images:
+  # [dnsdist-registry], [dnsdist-image]: dnsdist 2.0, the image the starter Dockerfile builds on.
+  app:
+    repository: docker.io/powerdns/dnsdist-20
+    tag: 2.0.12
+    digest: sha256:f77615179b015637b8736d550343c99235c01539ac60dcfa4a6e02f4ffc46d05
+  # [node-registry], [node-image]: the official Node image on the same Debian release (trixie) as
+  # dnsdist's; the Dockerfile copies only its Node binary.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+  # [pdns-registry], [pdns-image]: PowerDNS Authoritative 4.9, run as the companion `pdns`.
+  pdns:
+    repository: docker.io/powerdns/pdns-auth-49
+    tag: 4.9.20
+    digest: sha256:2d0245f6462b4162d515f6966f4e51bf26e8416ac795ea3d51e42956783cffcb
+# The kept folder is PowerDNS's /var/lib/powerdns, so the working folder is /var/lib, which the
+# Dockerfile ends in; dnsdist and the agent use absolute paths only.
+workdir: /var/lib
+# No `web`: the node serves no HTTP, so the app gets a process health check.
+ports:
+  # [dnsdist-image], [dnsdist-docs]: dnsdist answers on port 53, over UDP and TCP, as the uid 953
+  # user, which Docker Engine 20.10 and later allow without a capability [docker-ports],
+  # [pdns-docker].
+  - port: 53
+    protocol: udp
+    purpose: DNS queries over UDP, for the zones this node serves.
+  - port: 53
+    protocol: tcp
+    purpose: DNS queries over TCP, for the zones this node serves and truncated answers.
+storage:
+  # [pdns-docker], [pdns-image]: PowerDNS's SQLite database. Kept, the node serves its last copy of
+  # the zones while the dashboard is unreachable [agent]. The app's image has nothing at this path,
+  # so the empty volume takes the database the PowerDNS image creates [docker-volumes].
+  - path: /var/lib/powerdns
+    purpose: PowerDNS's SQLite database, the zones this node serves.
+    image: pdns
+companions:
+  # PowerDNS Authoritative, on the node's private network only: it publishes no port, and dnsdist
+  # and the agent reach it by its name, `pdns` [compose].
+  - image: pdns
+    # The template's own judgement: PowerDNS with SQLite and a few zones.
+    memoryMb: 256
+    # [pdns-startup]: the key turns on PowerDNS's HTTP API on port 8081 [pdns-settings], where the
+    # agent writes the zones (its default address, http://pdns:8081 [agent], so the template leaves
+    # PDNS_AUTH_API_URL unset). The API is reachable only on the private network.
+    envFrom:
+      - PDNS_AUTH_API_KEY
+    # [pdns-startup], [pdns-docker], [pdns-settings], [pdns-alias]: settings on the command line.
+    # ALIAS records at a zone's apex are expanded, through Docker's embedded resolver
+    # [docker-dns], so the node needs no resolver of its own.
+    command:
+      - --expand-alias=yes
+      - --resolver=127.0.0.11:53
+workers:
+  # [agent]: the pull agent, from the app's image, which the Dockerfile gives Node and the agent's
+  # file. Its command replaces the image's CMD, so it runs instead of dnsdist (files/Dockerfile).
+  - name: agent
+    command: node /opt/dnssrv/dnssrv-node-agent.mjs
+    # The template's own judgement: one Node process holding one zone at a time.
+    memoryMb: 128
+resources:
+  # The template's own judgement, for dnsdist and its 100,000-answer packet cache
+  # (files/dnsdist.conf); PowerDNS and the agent have their own memory above.
+  memoryMb:
+    minimum: 128
+    recommended: 256
+  # The template's own judgement: PowerDNS's SQLite database holds a few zones.
+  diskGb: 1
+settings:
+  # [agent]: the dashboard's https address, which the agent pulls the zones from.
+  - key: dashboard-url
+    label: The OpsCrew dashboard's https address, which the node pulls its zones from
+    env: DNSSRV_URL
+    type: string
+    required: true
+  # [agent]: how often the agent pulls, 15 to 300 seconds; 30 is its own default.
+  - key: pull-seconds
+    label: How often the node pulls its zones, in seconds (15 to 300)
+    env: DNSSRV_PULL_SECONDS
+    type: number
+    default: 30
+    required: true
+secrets:
+  # [agent]: the node's token, which the member copies from the dashboard's "Your nameservers".
+  - key: node-token
+    label: The node's token, from "Your nameservers" in the OpsCrew dashboard
+    env: DNSSRV_NODE_TOKEN
+    source: user
+  # [pdns-startup], [agent]: the key of PowerDNS's HTTP API, which OpsCrew generates. The agent
+  # reads it, and the companion `pdns` gets this variable alone [catalog].
+  - key: pdns-api-key
+    label: The key of the node's PowerDNS HTTP API
+    env: PDNS_AUTH_API_KEY
+    source: generated
+# A server only: the core opens no public port on Portainer, and the node needs port 53.
+targets:
+  - server
+# No `rollback`: an upgrade to another PowerDNS release may change its database in place
+# [pdns-upgrading], and an older PowerDNS can't be promised to read it. No `restore`: the zones
+# come back from the dashboard on the agent's next pull [agent].
+actions:
+  - deploy
+  - upgrade
+  - logs
+  - destroy
