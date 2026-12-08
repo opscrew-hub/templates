@@ -624,6 +624,117 @@ describe("generateGames", () => {
     });
   });
 
+  describe("a game with a secret the member gives", () => {
+    const secret = {
+      key: "license-key",
+      label: "Test Game's server license key",
+      env: "TG_LICENSE_KEY",
+      source: ["guide"],
+    };
+    const withSecret = new Map([
+      ["overlays/games/tg.yaml", stringify(overlay({ secrets: [secret] }))],
+    ]);
+
+    it("declares it as a reference the vault fills, cited, never a value", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays: withSecret,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+      });
+      const text = files.get("templates/game-tg/template.yaml") ?? "";
+      expect(parse(text).secrets).toEqual([
+        {
+          key: "license-key",
+          label: "Test Game's server license key",
+          env: "TG_LICENSE_KEY",
+          source: "user",
+        },
+      ]);
+      expect(text).toContain("[guide]: the member gives it; the vault fills TG_LICENSE_KEY");
+      expect(files.get("templates/game-tg/sample-inputs.yaml")).not.toContain("license");
+    });
+
+    it("generates with the secret as the app's variable, with no value", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays: withSecret,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+      });
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      const result = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.problems));
+      expect(result.generation.declared.app.env).toContainEqual({
+        name: "TG_LICENSE_KEY",
+        secret: true,
+      });
+      expect(result.generation.variables).not.toHaveProperty("TG_LICENSE_KEY");
+      expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
+    });
+
+    it("refuses a secret that cites a source the overlay doesn't list, or is listed twice", () => {
+      const unknown = OverlaySchema.safeParse(
+        overlay({ secrets: [{ ...secret, source: ["nowhere"] }] }),
+      );
+      expect(unknown.error?.issues.map((issue) => issue.message)).toContain(
+        "cites `nowhere`, which `sources` doesn't list",
+      );
+      const twice = OverlaySchema.safeParse(
+        overlay({ secrets: [secret, { ...secret, key: "other-key" }] }),
+      );
+      expect(twice.error?.issues.map((issue) => issue.message)).toEqual([
+        "lists `TG_LICENSE_KEY` twice",
+      ]);
+    });
+  });
+
+  describe("a game with a start step of its own", () => {
+    const STEP =
+      '#!/bin/sh\n# Test Game\'s start step.\nexec /usr/local/bin/opscrew-game-entrypoint.sh "$@"\n';
+
+    it("copies the step, owned by root, and starts through it", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        startSteps: new Map([["tg", STEP]]),
+      });
+      expect(files.get("templates/game-tg/files/opscrew-game-start-step.sh")).toBe(STEP);
+      expect(files.get("templates/game-tg/files/opscrew-game-entrypoint.sh")).toBe(ENTRYPOINT);
+      const dockerfile = files.get("templates/game-tg/files/Dockerfile") ?? "";
+      expect(dockerfile.split("\n").filter((line) => line !== "" && !line.startsWith("#"))).toEqual(
+        [
+          "FROM {{image:app}}",
+          "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
+          "COPY --chown=root:root --chmod=0755 opscrew-game-start-step.sh /usr/local/bin/",
+          'ENTRYPOINT ["/usr/local/bin/opscrew-game-start-step.sh"]',
+          "WORKDIR /",
+        ],
+      );
+      expect(dockerfile).toContain("opscrew-game-start-step.sh, the game's own start step");
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect(entry.files["opscrew-game-start-step.sh"]).toBe(STEP);
+    });
+
+    it("refuses a start step for a game without an overlay", async () => {
+      await expect(
+        generateGames({
+          tag: TAG,
+          overlays,
+          fetch: fakeFetch(),
+          entrypoint: ENTRYPOINT,
+          startSteps: new Map([["zz", STEP]]),
+        }),
+      ).rejects.toThrow(/scripts\/games\/start-steps\/zz.sh: no overlay names the game `zz`/);
+    });
+  });
+
   it("refuses an overlay for a game LinuxGSM's list doesn't have", async () => {
     const missing = new Map([["overlays/games/zz.yaml", stringify(overlay({ shortname: "zz" }))]]);
     await expect(
