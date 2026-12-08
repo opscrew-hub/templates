@@ -379,6 +379,10 @@ describe("TemplateSchema", () => {
     setAt(t, path, value);
     expect(problems(t)[0]).toMatch(new RegExp(`^${path.replaceAll(".", "\\.")}: `));
   });
+
+  it("takes the category `dns`, for a DNS server", () => {
+    expect(problems({ ...fixtureTemplate(), category: "dns" })).toEqual([]);
+  });
 });
 
 describe("TemplateSchema: container paths", () => {
@@ -674,6 +678,62 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
     ]);
     const padded = TemplateSchema.parse(withParts((t) => (t.ports[0].purpose = "  Mail.  ")));
     expect(padded.ports?.[0]?.purpose).toBe("Mail.");
+  });
+
+  describe("a companion's command", () => {
+    const withCommand = (command: unknown) =>
+      withParts((t) => {
+        t.companions[0].command = command;
+      });
+
+    it("takes the arguments its image runs with, in exec form, as they are", () => {
+      const command = ["--expand-alias=yes", "--resolver=127.0.0.11:53", "a b", "$HOME", "ünï"];
+      expect(problems(withCommand(command))).toEqual([]);
+      expect(TemplateSchema.parse(withCommand(command)).companions?.[0]?.command).toEqual(command);
+    });
+
+    it("is optional: without it the companion runs its image's own command", () => {
+      expect(TemplateSchema.parse(withParts(() => {})).companions?.[0]).not.toHaveProperty(
+        "command",
+      );
+    });
+
+    it("takes the core's limits: 64 arguments of 512 characters", () => {
+      expect(problems(withCommand(Array.from({ length: 64 }, () => "a".repeat(512))))).toEqual([]);
+    });
+
+    it.each([
+      ["empty", []],
+      ["a word, not a list", "--expand-alias=yes"],
+      ["over 64 arguments", Array.from({ length: 65 }, () => "--x")],
+    ])("refuses a command that is %s", (_, command) => {
+      expect(problems(withCommand(command))).toEqual([
+        expect.stringMatching(/^companions\.0\.command: /),
+      ]);
+    });
+
+    it.each([
+      ["empty", ""],
+      ["over 512 characters", "a".repeat(513)],
+      ["a line break", "--a\n--b"],
+      ["a carriage return", "--a\r"],
+      ["a tab", "--a\tb"],
+      ["a NUL", "--a\0"],
+      ["an escape", "--a\u001b[0m"],
+      ["a DEL", "--a\u007f"],
+      ["a C1 control", "--a\u0085"],
+      ["not text", 53],
+    ])("refuses an argument that is %s", (_, argument) => {
+      expect(problems(withCommand(["--expand-alias=yes", argument]))).toEqual([
+        expect.stringMatching(/^companions\.0\.command\.1: /),
+      ]);
+    });
+
+    it("says what an argument may hold", () => {
+      expect(problems(withCommand(["--a\nb"]))).toEqual([
+        expect.stringMatching(/control character/),
+      ]);
+    });
   });
 });
 

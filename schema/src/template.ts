@@ -103,6 +103,25 @@ const MAX_PUBLIC_PORTS = 32;
 const MAX_STORAGE_FOLDERS = 16;
 const MAX_COMPANIONS = 24;
 
+/** The most arguments a companion's command has, and the longest one (the core's, 0.2.15). */
+const MAX_COMMAND_ARGUMENTS = 64;
+const MAX_COMMAND_ARGUMENT_LENGTH = 512;
+
+/**
+ * One argument of a companion's command: 1 to 512 characters, none of them a control character.
+ * The core refuses only NUL; a line break, a tab or an escape has no place in a template's
+ * argument either.
+ */
+const CommandArgumentSchema = z
+  .string()
+  .min(1, { message: "is empty: give each argument at least one character" })
+  .max(MAX_COMMAND_ARGUMENT_LENGTH, {
+    message: `is over ${MAX_COMMAND_ARGUMENT_LENGTH} characters, the core's longest argument`,
+  })
+  .regex(/^\P{Cc}*$/u, {
+    message: "holds a control character (such as a line break or a tab): use printable text only",
+  });
+
 /** Ports the core keeps for itself: SSH, and the edge's HTTP and HTTPS (0.2.15). */
 const RESERVED_PORTS: ReadonlySet<string> = new Set(["22/tcp", "80/tcp", "443/tcp", "443/udp"]);
 
@@ -354,6 +373,7 @@ export const TemplateSchema = z
       "bot",
       "game",
       "radio",
+      "dns",
     ]),
     /** `available`: offered in the dashboard; `example`: validation only, never offered. */
     stage: z.enum(["available", "example"]),
@@ -434,8 +454,9 @@ export const TemplateSchema = z
       .optional(),
     /**
      * Images that run as containers of their own beside the app (the core's `companions`, 0.2.15):
-     * at most 24. Each runs its image as it is, with its memory, the app's variables it names, and
-     * the `ports` and `storage` that name its image. `resources.memoryMb` stays the app's own.
+     * at most 24. Each runs its image as it is, with its memory, its `command` if any, the app's
+     * variables it names, and the `ports` and `storage` that name its image. `resources.memoryMb`
+     * stays the app's own.
      */
     companions: z
       .array(
@@ -444,6 +465,19 @@ export const TemplateSchema = z
           image: NameSchema,
           /** Its memory in MB. */
           memoryMb: MemoryMbSchema,
+          /**
+           * Its command in exec form, one string per argument (the core's `command`, 0.2.15): it
+           * replaces the image's `CMD`, and an image with an `ENTRYPOINT` gets it as arguments.
+           * 1 to 64 arguments of 1 to 512 characters, with no control character. Without it, the
+           * image's own `CMD` runs. It is written into `opscrew/declared.yaml`: never a secret.
+           */
+          command: z
+            .array(CommandArgumentSchema)
+            .min(1, { message: "is empty: give at least one argument, or leave `command` out" })
+            .max(MAX_COMMAND_ARGUMENTS, {
+              message: `has over ${MAX_COMMAND_ARGUMENTS} arguments, the core's most`,
+            })
+            .optional(),
           /** The variables of `settings`, `secrets` or `smtp` it is given, each once (at most 64). */
           envFrom: z.array(EnvVarNameSchema).min(1).max(64).optional(),
         }),
