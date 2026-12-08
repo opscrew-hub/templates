@@ -44,12 +44,15 @@ const DEFAULT_CFG = [
 const LINUXGSM_CHECK = /^[ \t]*(set[ \t]+)?sv_licenseKey[ \t]+"?[^" ]/m;
 
 /**
- * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call, and its
- * `auto-install` writes the default server.cfg (and FXServer's run.sh) into serverfiles.
+ * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call (and in env.log
+ * whether the key's variable reached it), and its `auto-install` writes the default server.cfg
+ * (and FXServer's run.sh) into serverfiles.
  */
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
   'printf \'linuxgsm %s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/calls.log"',
+  'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
+  'printf \'linuxgsm FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
   'if [ "$1" = auto-install ]; then',
   '  mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
   '  cp "$OPSCREW_GAME_ROOT/default.cfg" "$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg"',
@@ -169,6 +172,11 @@ describe("FiveM's start step", { timeout: 60_000 }, () => {
     const started = start(root, { key: KEY });
     expect(started.status).toBe(0);
     expect(lines(root, "calls.log")).toEqual(["linuxgsm auto-install", "shared  [key file: yes]"]);
+    // Neither LinuxGSM's install nor the shared entrypoint inherits the key's variable.
+    expect(lines(root, "env.log")).toEqual([
+      "linuxgsm FIVEM_LICENSE_KEY unset",
+      "FIVEM_LICENSE_KEY unset",
+    ]);
     const cfg = read(root, SERVER_CFG) ?? "";
     expect(cfg).toBe(`${DEFAULT_CFG}${OURS.join("\n")}\n`);
     expect(cfg).toMatch(LINUXGSM_CHECK);

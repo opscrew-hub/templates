@@ -24,16 +24,21 @@
 # - the key, from the variable FIVEM_LICENSE_KEY the vault fills, goes into
 #   /run/opscrew-fivem/license.cfg: outside /data, so never in LinuxGSM's backups or in OpsCrew's
 #   backups and snapshots of the game data; in a folder only the game's user may open, the file
-#   readable by that user alone (0600), gone with the container. A missing key, or one with a character other than letters, digits, `.`, `_` or `-`
-#   (the file is FXServer's commands, so nothing else may reach it), writes no file: FXServer then
-#   reads the placeholder, fails its license check, and this script says why. The key is never
-#   printed, and FIVEM_LICENSE_KEY leaves the environment before the hand-over, so LinuxGSM, its
-#   cron jobs, FXServer and its resources never inherit it.
+#   readable by that user alone (0600), gone with the container. A missing key, or one with a
+#   character other than letters, digits, `.`, `_` or `-` (the file is FXServer's commands, so
+#   nothing else may reach it), writes no file: FXServer then reads the placeholder, fails its
+#   license check, and this script says why. The key is never printed, and FIVEM_LICENSE_KEY
+#   leaves the environment as this script starts, so LinuxGSM (its install included), its cron
+#   jobs, FXServer and its resources never inherit it.
 # Given arguments (one LinuxGSM command, such as `update`), it only hands over, without the key's
 # variable.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
+
+# The key, out of the environment at once, so nothing this script starts inherits it.
+key=${FIVEM_LICENSE_KEY:-}
+unset FIVEM_LICENSE_KEY
 
 root=${OPSCREW_GAME_ROOT:-}
 serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
@@ -66,7 +71,6 @@ log() {
 }
 
 if [ "$#" -gt 0 ]; then
-  unset FIVEM_LICENSE_KEY
   exec "$next" "$@"
 fi
 
@@ -108,7 +112,6 @@ fi
 
 # The key's file, from the vault's variable; a key from an earlier start never outlives it.
 rm -f -- "$key_file"
-key=${FIVEM_LICENSE_KEY:-}
 case $key in
   "")
     log "the vault holds no Cfx.re license key (FIVEM_LICENSE_KEY): set the template's license-key secret; FXServer won't start without it"
@@ -134,6 +137,6 @@ case $key in
     fi
     ;;
 esac
-unset key FIVEM_LICENSE_KEY
+unset key
 
 exec "$next"
