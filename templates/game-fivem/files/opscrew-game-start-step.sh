@@ -1,0 +1,142 @@
+#!/bin/sh
+# OpsCrew's start step for FiveM (LinuxGSM's `fivemserver`). It hands FXServer the Cfx.re license
+# key from the vault without writing the key into the server's data, its configs or a log, then
+# hands over to the shared entrypoint, /usr/local/bin/opscrew-game-entrypoint.sh.
+#
+# `pnpm games:generate` copies this file from the catalog's `scripts/games/start-steps/` into the
+# FiveM template. Edit it there and run the generator again; never edit the template's copy.
+#
+# Why (LinuxGSM v26.6.0): LinuxGSM starts FXServer with `+exec server.cfg`, and its check_config.sh
+# refuses to start FiveM unless serverfiles/server.cfg holds a non-empty `sv_licenseKey` line.
+# LinuxGSM's own way puts the key itself there, and its backups then carry the key. FXServer reads
+# no environment variable for it.
+#
+# At each start, before the game starts:
+# - a first start installs the game first (LinuxGSM's `auto-install`, as the image's own first start
+#   would), so its server.cfg exists;
+# - server.cfg gets, once, at its end, a comment and two fixed lines that name no key:
+#   `sv_licenseKey "from-vault"`, which passes LinuxGSM's check, then
+#   `exec /run/opscrew-fivem/license.cfg`, which FXServer runs after it, so the key there wins
+#   (FXServer's reading of an absolute path is still to be checked live; see the template's notes).
+#   A start that finds both the placeholder and the `exec` line changes nothing; otherwise the
+#   step's lines go back at the end, once each. Every other line is the operator's and is left as
+#   it is;
+# - the key, from the variable FIVEM_LICENSE_KEY the vault fills, goes into
+#   /run/opscrew-fivem/license.cfg: outside /data, so never in LinuxGSM's backups or in OpsCrew's
+#   backups and snapshots of the game data; in a folder only the game's user may open, the file
+#   readable by that user alone (0600), gone with the container. A missing key, or one with a
+#   character other than letters, digits, `.`, `_` or `-` (the file is FXServer's commands, so
+#   nothing else may reach it), writes no file: FXServer then reads the placeholder, fails its
+#   license check, and this script says why. The key is never printed, and FIVEM_LICENSE_KEY
+#   leaves the environment as this script starts, so LinuxGSM (its install included), its cron
+#   jobs, FXServer and its resources never inherit it.
+# Given arguments (one LinuxGSM command, such as `update`), it only hands over, without the key's
+# variable.
+#
+# OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
+set -u
+
+# The key, out of the environment at once, so nothing this script starts inherits it.
+key=${FIVEM_LICENSE_KEY:-}
+unset FIVEM_LICENSE_KEY
+
+root=${OPSCREW_GAME_ROOT:-}
+serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
+server_cfg=$serverfiles/server.cfg
+linuxgsm=$root/app/entrypoint.sh
+next=$root/usr/local/bin/opscrew-game-entrypoint.sh
+
+# The key's file as FXServer names it, and where this script writes it.
+key_path=/run/opscrew-fivem/license.cfg
+key_dir=$root/run/opscrew-fivem
+key_file=$root$key_path
+
+# The game's user's ids, as LinuxGSM's entrypoint sets them (usermod) from the image's UID and GID.
+owner=${UID:-1000}:${GID:-1000}
+
+# The lines this script puts in server.cfg.
+note='# OpsCrew: FXServer reads the Cfx.re license key from the vault at each start; keep these lines.'
+placeholder='sv_licenseKey "from-vault"'
+exec_line="exec $key_path"
+
+# The characters of a key, spelled out so no locale's ranges widen them (in three parts: one run of
+# all 62 would read as an opaque token to a secret scanner).
+upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+lower=abcdefghijklmnopqrstuvwxyz
+digits=0123456789
+alnum=$upper$lower$digits
+
+log() {
+  printf 'OpsCrew: %s\n' "$1"
+}
+
+if [ "$#" -gt 0 ]; then
+  exec "$next" "$@"
+fi
+
+# A first start: nothing is installed yet, so install it now.
+if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
+  log "installing FiveM before its first start, so its server.cfg can take the license key's lines"
+  /bin/bash "$linuxgsm" auto-install
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    log "LinuxGSM's install failed (exit status $status); the start goes on and LinuxGSM says what is missing"
+  fi
+fi
+
+# server.cfg's lines, once: rewritten unless both the placeholder and the `exec` line are there. A
+# line read with a trailing carriage return or spaces still counts.
+if [ ! -f "$server_cfg" ]; then
+  log "there is no $server_cfg, so FXServer has nowhere to read the license key from; LinuxGSM's install writes it"
+elif ! grep -qx -e "sv_licenseKey \"from-vault\"[[:space:]]*" -- "$server_cfg" ||
+  ! grep -qx -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" -- "$server_cfg"; then
+  kept=$(mktemp) || kept=
+  if [ -n "$kept" ] &&
+    {
+      grep -vx \
+        -e "# OpsCrew: FXServer reads the Cfx\.re license key from the vault at each start; keep these lines\.[[:space:]]*" \
+        -e "sv_licenseKey \"from-vault\"[[:space:]]*" \
+        -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" \
+        -- "$server_cfg" >"$kept"
+      [ "$?" -le 1 ]
+    } &&
+    printf '%s\n%s\n%s\n' "$note" "$placeholder" "$exec_line" >>"$kept" &&
+    cat -- "$kept" >"$server_cfg"
+  then
+    log "server.cfg now reads the license key from the vault's file at each start"
+  else
+    log "couldn't add the license key's lines to $server_cfg; FXServer starts without the vault's key"
+  fi
+  if [ -n "$kept" ]; then rm -f -- "$kept"; fi
+fi
+
+# The key's file, from the vault's variable; a key from an earlier start never outlives it.
+rm -f -- "$key_file"
+case $key in
+  "")
+    log "the vault holds no Cfx.re license key (FIVEM_LICENSE_KEY): set the template's license-key secret; FXServer won't start without it"
+    ;;
+  *[!$alnum._-]*)
+    log "the Cfx.re license key in the vault holds a character other than letters, digits, '.', '_' or '-', so it isn't handed to FXServer: check the key on the Cfx.re portal"
+    ;;
+  *)
+    if (
+      umask 077
+      mkdir -p -- "$key_dir" &&
+        chmod -- 0700 "$key_dir" &&
+        tmp=$(mktemp "$key_dir/.license.XXXXXX") &&
+        printf 'sv_licenseKey "%s"\n' "$key" >"$tmp" &&
+        chmod -- 0600 "$tmp" &&
+        chown -- "$owner" "$tmp" "$key_dir" &&
+        mv -f -- "$tmp" "$key_file"
+    ); then
+      :
+    else
+      rm -f -- "$key_dir"/.license.* 2>/dev/null
+      log "couldn't write the license key's file in /run/opscrew-fivem; FXServer starts without the vault's key"
+    fi
+    ;;
+esac
+unset key
+
+exec "$next"

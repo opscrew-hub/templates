@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -12,12 +13,20 @@ import {
   LINUXGSM_FILE,
   OVERLAY_DIR,
   readTag,
+  START_STEP_DIR,
 } from "./generate";
 import { type Overlay, OverlaySchema } from "./overlay";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const TAG = readTag(readFileSync(`${ROOT}/${LINUXGSM_FILE}`, "utf8"));
 const entrypoint = readFileSync(`${ROOT}/${ENTRYPOINT_FILE}`, "utf8");
+
+/** The games' own start steps, by shortname. */
+const startSteps = new Map<string, string>(
+  readdirSync(`${ROOT}/${START_STEP_DIR}`)
+    .filter((name) => name.endsWith(".sh"))
+    .map((name) => [name.slice(0, -3), readFileSync(`${ROOT}/${START_STEP_DIR}/${name}`, "utf8")]),
+);
 
 /** Every overlay in the catalog, by shortname. */
 const overlays = new Map<string, Overlay>(
@@ -93,12 +102,24 @@ describe("the generated game templates", () => {
         for (const action of GAME_ACTIONS) expect(template.actions).toContain(`gamesrv.${action}`);
       });
 
-      it("starts through the shared entrypoint, as the generator copied it", () => {
+      it("starts through the shared entrypoint, after its own step, as the generator copied them", () => {
         const { files } = entry();
         expect(files["opscrew-game-entrypoint.sh"]).toBe(entrypoint);
+        const step = startSteps.get(shortname);
+        expect(files["opscrew-game-start-step.sh"]).toBe(step);
         expect(files.Dockerfile).toContain(
-          'ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]',
+          `ENTRYPOINT ["/usr/local/bin/opscrew-game-${step === undefined ? "entrypoint" : "start-step"}.sh"]`,
         );
+      });
+
+      it("declares its overlay's secrets as references the vault fills, never values", () => {
+        const { template, sampleInputs } = entry();
+        expect(template.secrets ?? []).toEqual(
+          overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
+        );
+        for (const secret of overlay.secrets) {
+          expect(Object.keys(sampleInputs.settings)).not.toContain(secret.key);
+        }
       });
 
       it("generates with LinuxGSM's updates off, passes the core check, and reports only G3", () => {
@@ -128,6 +149,7 @@ describe("the generated game templates", () => {
 const PUBLISHED_PORTS: Record<string, string[]> = {
   "game-ark": ["7777/udp", "7778/udp", "27015/udp"],
   "game-cs2": ["27015/udp"],
+  "game-fivem": ["30120/tcp", "30120/udp"],
   "game-mc": ["25565/tcp"],
   "game-mcb": ["19132/tcp", "19132/udp"],
   "game-pmc": ["25565/tcp"],
@@ -154,4 +176,38 @@ describe("the generated games' published ports", () => {
       ).toEqual(ports);
     });
   }
+});
+
+describe("game-fivem's license key", () => {
+  const folder = `${ROOT}/templates/game-fivem`;
+  const files = () =>
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((file) => file.isFile())
+      .map((file) => {
+        const path = `${file.parentPath}/${file.name}`;
+        return [path, readFileSync(path, "utf8")] as const;
+      });
+
+  it("is the member's secret, which the vault fills into FIVEM_LICENSE_KEY", () => {
+    const template = parse(readFileSync(`${folder}/template.yaml`, "utf8"));
+    expect(template.secrets).toEqual([
+      expect.objectContaining({ key: "license-key", env: "FIVEM_LICENSE_KEY", source: "user" }),
+    ]);
+  });
+
+  it("has no value in any of the template's files: the placeholder, the step's format, or empty", () => {
+    const values = files().flatMap(([, text]) =>
+      [...text.matchAll(/sv_licenseKey\s+"([^"]*)"/g)].map((match) => match[1]),
+    );
+    expect(values.length).toBeGreaterThan(0);
+    // `""` is LinuxGSM's own empty line, which a source quotes in the template's comments.
+    expect(new Set(values)).toEqual(new Set(["from-vault", "%s", ""]));
+  });
+
+  it("is read from the vault's variable only by FiveM's start step", () => {
+    const readers = files()
+      .filter(([, text]) => /\$\{?FIVEM_LICENSE_KEY/.test(text))
+      .map(([path]) => relative(folder, path).replaceAll("\\", "/"));
+    expect(readers).toEqual(["files/opscrew-game-start-step.sh"]);
+  });
 });
