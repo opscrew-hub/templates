@@ -101,6 +101,9 @@ srvSupported:
 a2sQueryProtection:
   value: true
   source: [lgsm-config]
+queryPort:
+  port: 28017
+  source: [facepunch, lgsm-ports, lgsm-config]
 notes:
   - >-
     RCON's TCP 28016 (facepunch, lgsm-ports) stays private: GameSrv reaches RCON on the server

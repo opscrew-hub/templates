@@ -17,6 +17,36 @@
 #   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
 #   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
 #   user, and exits with its status.
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#   The Docker-Content-Digest of the OCI image index, read on 2026-12-09; its manifests:
+#   linux/amd64, linux/arm64/v8, linux/ppc64le, linux/s390x.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#   The official Node.js 26.14.0 image: the release's own binary, checked against its signed
+#   SHA-256 list, in /usr/local/bin/node. It installs `libatomic1` and keeps each package whose
+#   library the binary links (`ldd`).
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
+#   Node.js is under the MIT licence.
+# [agent] files/opscrew-game-agent.mjs
+#   The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's
+#   state, build, player count and console and posts them to GameSrv on the OpsCrew dashboard
+#   with a token of the project's agents; it only reads and only calls out. It runs on Node.js
+#   22.18 or later, stops on SIGTERM, and reads OPSCREW_GAMESRV_URL (https only),
+#   OPSCREW_GAME_AGENT_TOKEN, OPSCREW_GAME_SERVER_ID, OPSCREW_GAME_DATA_DIR (default /data),
+#   OPSCREW_GAME_INSTANCE (default the image's GAMESERVER), OPSCREW_GAME_QUERY_PORT (none: no
+#   player count) and OPSCREW_GAME_QUERY_HOST (default `app`, the game's service).
+# [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
+#   OpsCrew's guide: workers run from the app's own image, each in its own container with a
+#   memory limit, and publish no port. "A command of plain words, such as `php artisan
+#   queue:work`, runs as it is, without a shell, so an `ENTRYPOINT` of your own Dockerfile gets
+#   the command itself."
+# [core-env] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/databases.md
+#   OpsCrew's guide: "The workers read `worker.db.env` after `app.env`": a worker gets the app's
+#   variables.
+# [core-mounts] https://github.com/opscrew-hub/opscrew/pull/271
+#   OpsCrew's change for 0.2.15, open when read on 2026-12-09: with the game server agent on,
+#   every worker on the app's own server mounts the game-data folder read-only at `appDataPath`,
+#   and with `game-update` the agent's control folder read-only at `/opscrew-control`; workers on
+#   other servers get neither.
 # [ports] https://support.7daystodie.com/hc/en-us/articles/48451426400916-Opening-Ports-in-Firewall
 #   The Fun Pimps' support article: BasePort 26900 TCP (game details query port), BasePort+0
 #   26900 UDP (Steam's master server list interface), BasePort+1 26901 UDP (Steam communication),
@@ -96,7 +126,9 @@ stage: example
 upstream:
   homepage: https://7daystodie.com
   source: https://github.com/GameServerManagers/docker-gameserver
-  # [image]: the image's scripts are MIT; [steam]: the game itself is under its own terms.
+  # [image]: the image's scripts are MIT, and so is the Node.js binary the game agent runs on
+  # [node-licence]; [steam]: the game itself is under its own terms. The agent itself is this
+  # catalog's file, under the catalog's licence.
   licence: LicenseRef-7-Days-to-Die-Terms AND MIT
 # LinuxGSM's release the game list was read at. The image is a weekly build pinned by its digest;
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
@@ -108,7 +140,13 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: sdtd
-    digest: sha256:258a28012b257b713d61eee9693fafd9ffe33a9b4736136bea010427850d831f
+    digest: sha256:a323a7e4642e21ae1f20f72a068ff33a6185670f7acbb74424c0f5b1ecd11bf3
+  # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
+  # binary, which the game agent runs on.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # [image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
@@ -137,6 +175,15 @@ storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in
       `.local/share/7DaysToDie`."
+# [agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the
+# agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so
+# it runs instead of the game. It publishes no port: it only calls out. On the app's own server it
+# reads the game's data folder and the control folder read-only [core-mounts]. Its memory is the
+# template's own judgement: one small Node process.
+workers:
+  - name: agent
+    command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
+    memoryMb: 128
 resources:
   # [sizes].
   memoryMb:
@@ -164,6 +211,56 @@ settings:
       - "false"
     default: "false"
     required: true
+  # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
+  # server it reports as: the member gives both, from GameSrv.
+  - key: agent-gamesrv-url
+    label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
+    env: OPSCREW_GAMESRV_URL
+    type: string
+    required: true
+  - key: agent-server-id
+    label: The game server's id in GameSrv, which the game agent reports as
+    env: OPSCREW_GAME_SERVER_ID
+    type: string
+    required: true
+  # [agent], [image]: the game agent reads `/data`, which the core mounts read-only in the worker
+  # [core-mounts], and LinuxGSM's instance `sdtdserver` [serverlist]: each setting takes only
+  # that value.
+  - key: agent-data-dir
+    label: The game's data folder the game agent reads (LinuxGSM's home)
+    env: OPSCREW_GAME_DATA_DIR
+    type: enum
+    values:
+      - /data
+    default: /data
+    required: true
+  - key: agent-instance
+    label: LinuxGSM's instance whose state and console the game agent reads
+    env: OPSCREW_GAME_INSTANCE
+    type: enum
+    values:
+      - sdtdserver
+    default: sdtdserver
+    required: true
+  # [ports], [lgsm-ports], [lgsm-config]: the port the server answers Steam's A2S queries on,
+  # which the game agent asks at `app`, the game's service, for the player count.
+  - key: agent-query-port
+    label: The port the game agent asks for the player count (Steam's A2S query)
+    env: OPSCREW_GAME_QUERY_PORT
+    type: enum
+    values:
+      - "26900"
+    default: "26900"
+    required: true
+secrets:
+  # [agent]: the member gives the token; the vault fills OPSCREW_GAME_AGENT_TOKEN in the app, so
+  # the worker gets it too [core-env]. The start-up script unsets it before LinuxGSM starts, so
+  # the game and its mods never inherit it.
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
+      reports with
+    env: OPSCREW_GAME_AGENT_TOKEN
+    source: user
 targets:
   - server
   - portainer

@@ -94,6 +94,9 @@ srvSupported:
 a2sQueryProtection:
   value: true
   source: [lgsm-config]
+queryPort:
+  port: 27015
+  source: [lgsm-ports, lgsm-config]
 notes:
   - >-
     No editable configs. The server's config, serverfiles/game/csgo/cfg/cs2server.cfg (lgsm-config),

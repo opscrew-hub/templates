@@ -45,8 +45,8 @@ const LINUXGSM_CHECK = /^[ \t]*(set[ \t]+)?sv_licenseKey[ \t]+"?[^" ]/m;
 
 /**
  * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call (and in env.log
- * whether the key's variable reached it), and its `auto-install` writes the default server.cfg
- * (and FXServer's run.sh) into serverfiles.
+ * whether the key's variable reached it, in token.log whether the game agent's token did), and its
+ * `auto-install` writes the default server.cfg (and FXServer's run.sh) into serverfiles.
  */
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
@@ -54,6 +54,9 @@ const FAKE_LINUXGSM = [
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
   'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
   'printf \'linuxgsm FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
+  'if [ -n "${OPSCREW_GAME_AGENT_TOKEN+set}" ]; then var=set; else var=unset; fi',
+  'printf \'linuxgsm %s token %s\\n\' "$1" "$var" >> "$OPSCREW_GAME_ROOT/token.log"',
   'if [ "$1" = auto-install ]; then',
   '  mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
   '  cp "$OPSCREW_GAME_ROOT/default.cfg" "$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg"',
@@ -65,7 +68,8 @@ const FAKE_LINUXGSM = [
 
 /**
  * Stands in for the shared entrypoint the step hands over to: logs its call and whether the key's
- * file was there as it started, and in env.log whether the key's variable reached it.
+ * file was there as it started, in env.log whether the key's variable reached it, and in token.log
+ * whether the game agent's token did.
  */
 const FAKE_SHARED = [
   "#!/bin/sh",
@@ -74,6 +78,9 @@ const FAKE_SHARED = [
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
   'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
   'printf \'FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
+  'if [ -n "${OPSCREW_GAME_AGENT_TOKEN+set}" ]; then var=set; else var=unset; fi',
+  'printf \'shared %s token %s\\n\' "$*" "$var" >> "$OPSCREW_GAME_ROOT/token.log"',
   "",
 ].join("\n");
 
@@ -118,7 +125,13 @@ function container(cfg?: string): string {
 /** Starts the container: runs the step with the stand-ins first on the path. */
 function start(
   root: string,
-  options: { key?: string; args?: string[]; installStatus?: number; chownStatus?: number },
+  options: {
+    key?: string;
+    agentToken?: string;
+    args?: string[];
+    installStatus?: number;
+    chownStatus?: number;
+  },
 ) {
   const path = 'PATH=$(cd -- "$OPSCREW_GAME_ROOT/bin" && pwd):$PATH; export PATH; exec sh "$@"';
   const result = spawnSync(SH, ["-c", path, "sh", SCRIPT, ...(options.args ?? [])], {
@@ -135,6 +148,7 @@ function start(
       FAKE_INSTALL_STATUS: String(options.installStatus ?? 0),
       FAKE_CHOWN_STATUS: String(options.chownStatus ?? 0),
       ...(options.key !== undefined && { FIVEM_LICENSE_KEY: options.key }),
+      ...(options.agentToken !== undefined && { OPSCREW_GAME_AGENT_TOKEN: options.agentToken }),
     },
   });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -257,6 +271,18 @@ describe("FiveM's start step", { timeout: 60_000 }, () => {
     start(root, { key: KEY });
     start(root, { key: KEY, args: ["update"] });
     expect(lines(root, "env.log")).toEqual(["FIVEM_LICENSE_KEY unset", "FIVEM_LICENSE_KEY unset"]);
+  });
+
+  it("drops the game agent's token before LinuxGSM's install and the handover", () => {
+    // The app's variables reach the game's container too; the token is the agent worker's.
+    const root = container();
+    expect(start(root, { key: KEY, agentToken: "the-agent-token" }).status).toBe(0);
+    start(root, { key: KEY, agentToken: "the-agent-token", args: ["update"] });
+    expect(lines(root, "token.log")).toEqual([
+      "linuxgsm auto-install token unset",
+      "shared  token unset",
+      "shared update token unset",
+    ]);
   });
 
   it("leaves no key-bearing file when it can't write the key's file, says so, and starts", () => {

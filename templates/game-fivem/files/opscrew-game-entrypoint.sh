@@ -40,8 +40,14 @@
 #   It holds none of the container's output, ends when LinuxGSM's entrypoint ends (it keeps this
 #   script's process), and goes with the container, so it never keeps it up or delays a stop.
 #
+# The game agent's token: the app's variables reach this container too, OPSCREW_GAME_AGENT_TOKEN
+# among them, but the token is the agent worker's alone. It leaves the environment as this script
+# starts, so LinuxGSM, the game and its mods never inherit it.
+#
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
+
+unset OPSCREW_GAME_AGENT_TOKEN
 
 root=${OPSCREW_GAME_ROOT:-}
 request=$root/opscrew-control/update-request

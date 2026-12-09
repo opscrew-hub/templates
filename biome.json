@@ -21,7 +21,9 @@
       "!**/*.md",
       "!modules",
       "!opscrew",
-      "!templates/dnssrv-node/files/dnssrv-node-agent.mjs"
+      "!templates/dnssrv-node/files/dnssrv-node-agent.mjs",
+      "!scripts/games/opscrew-game-agent.mjs",
+      "!templates/game-*/files/opscrew-game-agent.mjs"
     ]
   },
   "formatter": {

@@ -123,6 +123,9 @@ srvSupported:
 a2sQueryProtection:
   value: true
   source: [lgsm-config]
+queryPort:
+  port: 26900
+  source: [ports, lgsm-ports, lgsm-config]
 notes:
   - >-
     The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by default,

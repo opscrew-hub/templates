@@ -104,6 +104,9 @@ srvSupported:
 a2sQueryProtection:
   value: true
   source: [devblog, lgsm-config]
+queryPort:
+  port: 16261
+  source: [devblog, lgsm-ports, lgsm-config]
 notes:
   - >-
     The saves folder is all of Zomboid, the game's folder in LinuxGSM's home: it holds the world
