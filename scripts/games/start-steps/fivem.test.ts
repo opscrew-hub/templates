@@ -55,7 +55,7 @@ const FAKE_LINUXGSM = [
   'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
   'printf \'linuxgsm FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
-  'if [ -n "${OPSCREW_GAME_AGENT_TOKEN+set}" ]; then var=set; else var=unset; fi',
+  'if [ -n "${GAMESRV_AGENT_TOKEN+set}" ]; then var=set; else var=unset; fi',
   'printf \'linuxgsm %s token %s\\n\' "$1" "$var" >> "$OPSCREW_GAME_ROOT/token.log"',
   'if [ "$1" = auto-install ]; then',
   '  mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
@@ -79,7 +79,7 @@ const FAKE_SHARED = [
   'if [ -n "${FIVEM_LICENSE_KEY+set}" ]; then var=set; else var=unset; fi',
   'printf \'FIVEM_LICENSE_KEY %s\\n\' "$var" >> "$OPSCREW_GAME_ROOT/env.log"',
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
-  'if [ -n "${OPSCREW_GAME_AGENT_TOKEN+set}" ]; then var=set; else var=unset; fi',
+  'if [ -n "${GAMESRV_AGENT_TOKEN+set}" ]; then var=set; else var=unset; fi',
   'printf \'shared %s token %s\\n\' "$*" "$var" >> "$OPSCREW_GAME_ROOT/token.log"',
   "",
 ].join("\n");
@@ -148,7 +148,7 @@ function start(
       FAKE_INSTALL_STATUS: String(options.installStatus ?? 0),
       FAKE_CHOWN_STATUS: String(options.chownStatus ?? 0),
       ...(options.key !== undefined && { FIVEM_LICENSE_KEY: options.key }),
-      ...(options.agentToken !== undefined && { OPSCREW_GAME_AGENT_TOKEN: options.agentToken }),
+      ...(options.agentToken !== undefined && { GAMESRV_AGENT_TOKEN: options.agentToken }),
     },
   });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };

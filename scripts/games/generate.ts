@@ -314,7 +314,7 @@ export function renderGame(input: {
     [
       "agent",
       `files/${AGENT_NAME}`,
-      "The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's state, build, player count and console and posts them to GameSrv on the OpsCrew dashboard with a token of the project's agents; it only reads and only calls out. It runs on Node.js 22.18 or later, stops on SIGTERM, and reads OPSCREW_GAMESRV_URL (https only), OPSCREW_GAME_AGENT_TOKEN, OPSCREW_GAME_SERVER_ID, OPSCREW_GAME_DATA_DIR (default /data), OPSCREW_GAME_INSTANCE (default the image's GAMESERVER), OPSCREW_GAME_QUERY_PORT (none: no player count) and OPSCREW_GAME_QUERY_HOST (default `app`, the game's service).",
+      "The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's state, build, player count and console and posts them to GameSrv on the OpsCrew dashboard with a token of the project's agents; it only reads and only calls out. It runs on Node.js 22.18 or later, stops on SIGTERM, and reads GAMESRV_URL (https only), GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR (default /data), GAMESRV_INSTANCE (default the image's GAMESERVER), GAMESRV_QUERY_PORT (none: no player count) and GAMESRV_QUERY_HOST (default `app`, the game's service).",
     ],
     [
       "core-workers",
@@ -408,21 +408,21 @@ export function renderGame(input: {
       {
         key: "agent-gamesrv-url",
         label: "GameSrv's https address on the OpsCrew dashboard, which the game agent reports to",
-        env: "OPSCREW_GAMESRV_URL",
+        env: "GAMESRV_URL",
         type: "string",
         required: true,
       },
       {
         key: "agent-server-id",
         label: "The game server's id in GameSrv, which the game agent reports as",
-        env: "OPSCREW_GAME_SERVER_ID",
+        env: "GAMESRV_SERVER_ID",
         type: "string",
         required: true,
       },
       {
         key: "agent-data-dir",
         label: "The game's data folder the game agent reads (LinuxGSM's home)",
-        env: "OPSCREW_GAME_DATA_DIR",
+        env: "GAMESRV_DATA_DIR",
         type: "enum",
         values: ["/data"],
         default: "/data",
@@ -431,7 +431,7 @@ export function renderGame(input: {
       {
         key: "agent-instance",
         label: "LinuxGSM's instance whose state and console the game agent reads",
-        env: "OPSCREW_GAME_INSTANCE",
+        env: "GAMESRV_INSTANCE",
         type: "enum",
         values: [row.gameservername],
         default: row.gameservername,
@@ -443,7 +443,7 @@ export function renderGame(input: {
             {
               key: "agent-query-port",
               label: "The port the game agent asks for the player count (Steam's A2S query)",
-              env: "OPSCREW_GAME_QUERY_PORT",
+              env: "GAMESRV_QUERY_PORT",
               type: "enum",
               values: [String(overlay.queryPort.port)],
               default: String(overlay.queryPort.port),
@@ -457,11 +457,13 @@ export function renderGame(input: {
         key: "agent-token",
         label:
           "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
-        env: "OPSCREW_GAME_AGENT_TOKEN",
+        env: "GAMESRV_AGENT_TOKEN",
         source: "user",
       },
     ],
-    targets: ["server", "portainer"],
+    // A server only: OpsCrew runs its game server agent, which the game agent's worker relies on,
+    // only on servers it deploys with Docker Compose, not on a Portainer.
+    targets: ["server"],
     actions: [...SHARED_GAME_ACTIONS, ...GAME_ACTIONS.map((action) => `gamesrv.${action}`)],
     extensions: {
       gamesrv: {
@@ -559,7 +561,7 @@ export function renderGame(input: {
   }
   note(
     ["secrets", overlay.secrets.length],
-    `[agent]: the member gives the token; the vault fills OPSCREW_GAME_AGENT_TOKEN in the app, so the worker gets it too [core-env]. The start-up script${startStep === undefined ? "" : "s"} unset${startStep === undefined ? "s" : ""} it before LinuxGSM starts, so the game and its mods never inherit it.`,
+    `[agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the worker gets it too [core-env]. The start-up script${startStep === undefined ? "" : "s"} unset${startStep === undefined ? "s" : ""} it before LinuxGSM starts, so the game and its mods never inherit it.`,
   );
   note(
     ["actions"],

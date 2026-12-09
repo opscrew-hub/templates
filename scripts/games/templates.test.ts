@@ -30,14 +30,14 @@ const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
  * The SHA-256 of the game agent's build, vendored byte for byte: a new build of the agent changes
  * this pin on purpose, in the same change as the file.
  */
-const AGENT_SHA256 = "b63d99343325c5e26974db6d3b5f9b8c7e069abf2d09671d691be091fa579882";
+const AGENT_SHA256 = "4d96796d59dc5a9a6172d9bdb82251a1fddcca7f610fe0e64f431c54c6cfe83f";
 
 /** The agent token's declaration, the same in every game template. */
 const AGENT_TOKEN = {
   key: "agent-token",
   label:
     "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
-  env: "OPSCREW_GAME_AGENT_TOKEN",
+  env: "GAMESRV_AGENT_TOKEN",
   source: "user",
 };
 
@@ -103,6 +103,7 @@ describe("the generated game templates", () => {
       it("carries its overlay's facts", () => {
         const { template } = entry();
         expect(template.images.app).toMatchObject({ repository: IMAGE_REPOSITORY, tag: shortname });
+        expect(template.targets).toEqual(["server"]);
         expect(template.ports).toEqual(
           overlay.ports.map(({ port, protocol, purpose }) => ({ port, protocol, purpose })),
         );
@@ -149,11 +150,11 @@ describe("the generated game templates", () => {
         const settings = new Map(
           (template.settings ?? []).map((setting) => [setting.env, setting]),
         );
-        expect(settings.get("OPSCREW_GAME_DATA_DIR")).toMatchObject({ values: ["/data"] });
-        expect(settings.get("OPSCREW_GAME_INSTANCE")).toMatchObject({
+        expect(settings.get("GAMESRV_DATA_DIR")).toMatchObject({ values: ["/data"] });
+        expect(settings.get("GAMESRV_INSTANCE")).toMatchObject({
           values: [template.extensions?.gamesrv?.linuxgsmCode],
         });
-        expect(settings.get("OPSCREW_GAME_QUERY_PORT")).toEqual(
+        expect(settings.get("GAMESRV_QUERY_PORT")).toEqual(
           overlay.queryPort === undefined
             ? undefined
             : expect.objectContaining({ values: [String(overlay.queryPort.port)] }),
@@ -179,16 +180,16 @@ describe("the generated game templates", () => {
           UPDATE_CHECK: "0",
           UPDATE_ON_START: "false",
           ...(overlay.eula === undefined ? {} : { EULA: "true" }),
-          OPSCREW_GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
-          OPSCREW_GAME_SERVER_ID: "00000000-0000-4000-8000-000000000000",
-          OPSCREW_GAME_DATA_DIR: "/data",
-          OPSCREW_GAME_INSTANCE: template.extensions?.gamesrv?.linuxgsmCode,
+          GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
+          GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
+          GAMESRV_DATA_DIR: "/data",
+          GAMESRV_INSTANCE: template.extensions?.gamesrv?.linuxgsmCode,
           ...(overlay.queryPort === undefined
             ? {}
-            : { OPSCREW_GAME_QUERY_PORT: String(overlay.queryPort.port) }),
+            : { GAMESRV_QUERY_PORT: String(overlay.queryPort.port) }),
         });
         expect(result.generation.declared.app.env).toContainEqual({
-          name: "OPSCREW_GAME_AGENT_TOKEN",
+          name: "GAMESRV_AGENT_TOKEN",
           secret: true,
         });
         if (overlay.eula !== undefined) {

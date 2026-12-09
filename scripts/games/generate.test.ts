@@ -66,11 +66,11 @@ const SAMPLE_AGENT_SETTINGS = {
 
 /** The test game's agent variables, generated from the sample inputs. */
 const AGENT_VARIABLES = {
-  OPSCREW_GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
-  OPSCREW_GAME_SERVER_ID: "00000000-0000-4000-8000-000000000000",
-  OPSCREW_GAME_DATA_DIR: "/data",
-  OPSCREW_GAME_INSTANCE: "tgserver",
-  OPSCREW_GAME_QUERY_PORT: "7777",
+  GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
+  GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
+  GAMESRV_DATA_DIR: "/data",
+  GAMESRV_INSTANCE: "tgserver",
+  GAMESRV_QUERY_PORT: "7777",
 };
 
 /** The agent's token, as every game template declares it. */
@@ -78,7 +78,7 @@ const AGENT_TOKEN = {
   key: "agent-token",
   label:
     "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
-  env: "OPSCREW_GAME_AGENT_TOKEN",
+  env: "GAMESRV_AGENT_TOKEN",
   source: "user",
 };
 
@@ -510,6 +510,7 @@ describe("generateGames", () => {
         node: NODE_IMAGE,
       },
       workdir: "/",
+      targets: ["server"],
       storage: [{ path: "/data", purpose: expect.stringContaining("`serverfiles/saves`") }],
       ports: [{ port: 7777, protocol: "udp", purpose: "Game traffic from players." }],
       resources: { memoryMb: { minimum: 1024, recommended: 2048 }, diskGb: 5 },
@@ -700,22 +701,22 @@ describe("generateGames", () => {
       const [entry] = checked(files);
       if (entry === undefined) throw new Error("the generated template is in the catalog");
       expect(entry.template.settings?.slice(2)).toEqual([
-        expect.objectContaining({ env: "OPSCREW_GAMESRV_URL", type: "string", required: true }),
-        expect.objectContaining({ env: "OPSCREW_GAME_SERVER_ID", type: "string", required: true }),
+        expect.objectContaining({ env: "GAMESRV_URL", type: "string", required: true }),
+        expect.objectContaining({ env: "GAMESRV_SERVER_ID", type: "string", required: true }),
         expect.objectContaining({
-          env: "OPSCREW_GAME_DATA_DIR",
+          env: "GAMESRV_DATA_DIR",
           type: "enum",
           values: ["/data"],
           default: "/data",
         }),
         expect.objectContaining({
-          env: "OPSCREW_GAME_INSTANCE",
+          env: "GAMESRV_INSTANCE",
           type: "enum",
           values: ["tgserver"],
           default: "tgserver",
         }),
         expect.objectContaining({
-          env: "OPSCREW_GAME_QUERY_PORT",
+          env: "GAMESRV_QUERY_PORT",
           type: "enum",
           values: ["7777"],
           default: "7777",
@@ -745,13 +746,13 @@ describe("generateGames", () => {
       const [entry] = checked(files);
       if (entry === undefined) throw new Error("the generated template is in the catalog");
       expect((entry.template.settings ?? []).map((setting) => setting.env)).not.toContain(
-        "OPSCREW_GAME_QUERY_PORT",
+        "GAMESRV_QUERY_PORT",
       );
       const result = generate(entry.template, entry.files, entry.sampleInputs, {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      const { OPSCREW_GAME_QUERY_PORT: _, ...rest } = AGENT_VARIABLES;
+      const { GAMESRV_QUERY_PORT: _, ...rest } = AGENT_VARIABLES;
       expect(result.generation.variables).toEqual({
         UPDATE_CHECK: "0",
         UPDATE_ON_START: "false",
@@ -775,10 +776,10 @@ describe("generateGames", () => {
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
       expect(result.generation.declared.app.env).toContainEqual({
-        name: "OPSCREW_GAME_AGENT_TOKEN",
+        name: "GAMESRV_AGENT_TOKEN",
         secret: true,
       });
-      expect(result.generation.variables).not.toHaveProperty("OPSCREW_GAME_AGENT_TOKEN");
+      expect(result.generation.variables).not.toHaveProperty("GAMESRV_AGENT_TOKEN");
       expect(files.get("templates/game-tg/sample-inputs.yaml")).not.toContain("agent-token");
     });
   });

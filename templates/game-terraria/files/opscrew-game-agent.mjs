@@ -5,8 +5,8 @@
  * OpsCrew dashboard with a token of the project's agents. It only reads, and only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-game-agent.mjs`. Its settings come from the
- * environment: OPSCREW_GAMESRV_URL, OPSCREW_GAME_AGENT_TOKEN, OPSCREW_GAME_SERVER_ID,
- * OPSCREW_GAME_DATA_DIR, OPSCREW_GAME_INSTANCE, OPSCREW_GAME_QUERY_PORT and OPSCREW_GAME_QUERY_HOST.
+ * environment: GAMESRV_URL, GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR,
+ * GAMESRV_INSTANCE, GAMESRV_QUERY_PORT and GAMESRV_QUERY_HOST.
  */
 import { createSocket } from "node:dgram";
 import { constants } from "node:fs";
@@ -271,17 +271,17 @@ var ConsoleTail = class {
 const HEARTBEAT_MS = 3e4;
 const CONSOLE_MS = 1e3;
 const MAX_QUEUE = 1e3;
-const ENV_PREFIX = "OPSCREW_GAME";
+const ENV_PREFIX = "GAMESRV";
 function configFrom(env) {
 	const need = (name) => {
 		const value = env[name]?.trim();
 		if (!value) throw new Error(`${name} is not set. Set it in the game's worker settings and restart it.`);
 		return value;
 	};
-	const url = need("OPSCREW_GAMESRV_URL").replace(/\/+$/, "");
+	const url = need(`${ENV_PREFIX}_URL`).replace(/\/+$/, "");
 	const parsed = URL.canParse(url) ? new URL(url) : null;
 	const local = parsed?.hostname === "localhost" || parsed?.hostname === "127.0.0.1";
-	if (!parsed || !(parsed.protocol === "https:" || local && parsed.protocol === "http:")) throw new Error("OPSCREW_GAMESRV_URL must be an https:// address of GameSrv's agent routes.");
+	if (!parsed || !(parsed.protocol === "https:" || local && parsed.protocol === "http:")) throw new Error(`${ENV_PREFIX}_URL must be an https:// address of GameSrv's agent routes.`);
 	const serverId = need(`${ENV_PREFIX}_SERVER_ID`);
 	if (!/^[0-9a-f-]{36}$/i.test(serverId)) throw new Error(`${ENV_PREFIX}_SERVER_ID must be the game server's id from GameSrv.`);
 	const port = env[`${ENV_PREFIX}_QUERY_PORT`]?.trim();
@@ -442,6 +442,10 @@ const SHAPES = [
 	{
 		shape: "an Azure DevOps token",
 		pattern: /(?<![A-Za-z0-9])[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4}(?![A-Za-z0-9])/g
+	},
+	{
+		shape: "a Bitbucket Cloud token",
+		pattern: /(?<![A-Za-z0-9_+/-])ATCTT[A-Za-z0-9_=:-]{20,}(?![A-Za-z0-9_-])/g
 	},
 	{
 		shape: "an `sk-` API key",

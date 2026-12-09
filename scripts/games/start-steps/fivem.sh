@@ -33,7 +33,7 @@
 # Given arguments (one LinuxGSM command, such as `update`), it only hands over, without the key's
 # variable.
 #
-# The game agent's token, OPSCREW_GAME_AGENT_TOKEN, is the agent worker's alone: it leaves the
+# The game agent's token, GAMESRV_AGENT_TOKEN, is the agent worker's alone: it leaves the
 # environment as this script starts too, before LinuxGSM's install, so nothing here inherits it.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
@@ -42,7 +42,7 @@ set -u
 # The key, out of the environment at once, so nothing this script starts inherits it.
 key=${FIVEM_LICENSE_KEY:-}
 unset FIVEM_LICENSE_KEY
-unset OPSCREW_GAME_AGENT_TOKEN
+unset GAMESRV_AGENT_TOKEN
 
 root=${OPSCREW_GAME_ROOT:-}
 serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}

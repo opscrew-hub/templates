@@ -786,8 +786,10 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
 
     it("stay a G3 blocker on Portainer only, where the core opens no public port", () => {
-      expect(entryOf("game-mcb").template.targets).toEqual(["server", "portainer"]);
-      const generation = at("game-mcb", "0.2.15");
+      // The game templates target a server only; the ports are a game's all the same.
+      const generation = at("game-mcb", "0.2.15", (t) => {
+        t.targets = ["server", "portainer"];
+      });
       expect(generation.declared.app.publicPorts).toHaveLength(2);
       expect(generation.blockers).toEqual([
         {
