@@ -328,8 +328,8 @@ export function renderGame(input: {
     ],
     [
       "core-mounts",
-      `${CORE}/pull/271`,
-      "OpsCrew's change for 0.2.15, open when read on 2026-12-09: with the game server agent on, every worker on the app's own server mounts the game-data folder read-only at `appDataPath`, and with `game-update` the agent's control folder read-only at `/opscrew-control`; workers on other servers get neither.",
+      `${CORE}/blob/77da4ced6fa5db62194a140f69d4c45a62a250bc/docs/guide/game-server-agent.md`,
+      'OpsCrew\'s guide, from 0.2.15: "The app\'s workers on its own server mount it read-only at `appDataPath` too, and with `game-update` the agent\'s control folder read-only at `/opscrew-control`"; workers placed on other servers get neither. Workers "get no `capAdd`", so "the entrypoint must hand a worker\'s command straight to `exec "$@"`, with no `chown` or `gosu`", and the game\'s own update runs only in the container that starts the game.',
     ],
     ...Object.entries(overlay.sources).map(
       ([label, source]) => [label, source.url, source.says] as [string, string, string],
