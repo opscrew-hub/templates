@@ -107,6 +107,9 @@ srvSupported:
 a2sQueryProtection:
   value: true
   source: [lgsm-config, lgsm-ports]
+queryPort:
+  port: 2457
+  source: [guide, lgsm-ports]
 notes:
   - >-
     The server's name and password are start parameters in LinuxGSM's instance config,

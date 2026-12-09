@@ -4,10 +4,12 @@ import { parse, stringify } from "yaml";
 import { generate, validateCatalog } from "../../schema/src/index";
 import { coreCheck } from "../core-check";
 import {
+  AGENT_COMMAND,
   type Fetch,
   GAME_ACTIONS,
   generateGames,
   IMAGE_REPOSITORY,
+  NODE_IMAGE,
   parseServerList,
   readImageIndex,
   readTag,
@@ -42,6 +44,43 @@ const INDEX_DIGEST = `sha256:${createHash("sha256").update(INDEX).digest("hex")}
 const TOKEN = "anonymous-pull";
 /** Stands in for the shared entrypoint the generator copies into every game template. */
 const ENTRYPOINT = '#!/bin/sh\n# The shared entrypoint.\nexec /bin/bash /app/entrypoint.sh "$@"\n';
+/** Stands in for the game agent's build, which the generator copies into every game template. */
+const AGENT =
+  '#!/usr/bin/env node\n/** The game agent. */\nimport { open } from "node:fs/promises";\n';
+
+/** The Dockerfile's lines that add the game agent and its Node binary, owned by root. */
+const AGENT_LINES = [
+  "RUN apt-get update \\",
+  "    && apt-get install -y --no-install-recommends libatomic1 \\",
+  "    && rm -rf /var/lib/apt/lists/* \\",
+  "    && install -d -o root -g root -m 0755 /opt/opscrew-game-agent",
+  "COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-game-agent/node",
+  "COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-agent/opscrew-game-agent.mjs",
+];
+
+/** The sample inputs' values of the agent's settings the member gives. */
+const SAMPLE_AGENT_SETTINGS = {
+  "agent-gamesrv-url": "https://dashboard.example.com/m/gamesrv",
+  "agent-server-id": "00000000-0000-4000-8000-000000000000",
+};
+
+/** The test game's agent variables, generated from the sample inputs. */
+const AGENT_VARIABLES = {
+  GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
+  GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
+  GAMESRV_DATA_DIR: "/data",
+  GAMESRV_INSTANCE: "tgserver",
+  GAMESRV_QUERY_PORT: "7777",
+};
+
+/** The agent's token, as every game template declares it. */
+const AGENT_TOKEN = {
+  key: "agent-token",
+  label:
+    "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
+  env: "GAMESRV_AGENT_TOKEN",
+  source: "user",
+};
 
 /** A test game's overlay, as its YAML would hold it. */
 function overlay(changes: Record<string, unknown> = {}): Record<string, unknown> {
@@ -69,8 +108,14 @@ function overlay(changes: Record<string, unknown> = {}): Record<string, unknown>
     rconSupported: { value: false, source: ["guide"] },
     srvSupported: { value: false, source: ["guide"] },
     a2sQueryProtection: { value: true, source: ["guide"] },
+    queryPort: { port: 7777, source: ["guide"] },
     ...changes,
   };
+}
+
+/** {@link overlay} without the field `key`. */
+function overlayWithout(key: string, changes: Record<string, unknown> = {}) {
+  return Object.fromEntries(Object.entries(overlay(changes)).filter(([name]) => name !== key));
 }
 
 interface Call {
@@ -341,6 +386,44 @@ describe("OverlaySchema", () => {
     );
   });
 
+  it("needs the query port of a game that answers A2S, and takes none from one that doesn't", () => {
+    const messages = (value: Record<string, unknown>) =>
+      OverlaySchema.safeParse(value).error?.issues.map((issue) => [issue.path, issue.message]);
+    expect(messages(overlayWithout("queryPort"))).toEqual([
+      [
+        ["queryPort"],
+        "is needed: the server answers Steam's A2S queries (`a2sQueryProtection`), so name the UDP port the game agent asks for its player count",
+      ],
+    ]);
+    const silent = { a2sQueryProtection: { value: false, source: ["guide"] } };
+    expect(messages(overlay(silent))).toEqual([
+      [
+        ["queryPort"],
+        "is only for a server that answers Steam's A2S queries (`a2sQueryProtection`)",
+      ],
+    ]);
+    expect(OverlaySchema.safeParse(overlayWithout("queryPort", silent)).success).toBe(true);
+  });
+
+  it("refuses a query port that isn't one of its ports over UDP, or cites no listed source", () => {
+    const tcp = {
+      ports: [
+        { port: 7777, protocol: "tcp", purpose: "Game traffic from players.", source: ["guide"] },
+      ],
+    };
+    for (const changes of [tcp, { queryPort: { port: 7778, source: ["guide"] } }]) {
+      expect(
+        OverlaySchema.safeParse(overlay(changes)).error?.issues.map((issue) => issue.message),
+      ).toEqual(["isn't one of `ports` over UDP: Steam's A2S queries go over UDP"]);
+    }
+    const uncited = OverlaySchema.safeParse(
+      overlay({ queryPort: { port: 7777, source: ["nowhere"] } }),
+    );
+    expect(uncited.error?.issues.map((issue) => issue.message)).toContain(
+      "cites `nowhere`, which `sources` doesn't list",
+    );
+  });
+
   it("refuses a label the generator uses itself", () => {
     const sources = {
       ...(overlay().sources as object),
@@ -362,9 +445,11 @@ describe("generateGames", () => {
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     expect([...files.keys()].sort()).toEqual([
       "templates/game-tg/files/Dockerfile",
+      "templates/game-tg/files/opscrew-game-agent.mjs",
       "templates/game-tg/files/opscrew-game-entrypoint.sh",
       "templates/game-tg/sample-inputs.yaml",
       "templates/game-tg/template.yaml",
@@ -374,7 +459,15 @@ describe("generateGames", () => {
   it("fetches nothing without an overlay", async () => {
     const fetch = fakeFetch();
     expect(
-      (await generateGames({ tag: TAG, overlays: new Map(), fetch, entrypoint: ENTRYPOINT })).size,
+      (
+        await generateGames({
+          tag: TAG,
+          overlays: new Map(),
+          fetch,
+          entrypoint: ENTRYPOINT,
+          agent: AGENT,
+        })
+      ).size,
     ).toBe(0);
     expect(fetch.calls).toEqual([]);
   });
@@ -385,6 +478,7 @@ describe("generateGames", () => {
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     const text = files.get("templates/game-tg/template.yaml") ?? "";
     expect(text.split("\n")[0]).toMatch(/^# Generated by `pnpm games:generate`/);
@@ -399,6 +493,7 @@ describe("generateGames", () => {
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     const [entry] = checked(files);
     if (entry === undefined) throw new Error("the generated template is in the catalog");
@@ -410,8 +505,12 @@ describe("generateGames", () => {
       stage: "example",
       version: TAG,
       upstream: { licence: "LicenseRef-Test-Game-EULA AND MIT" },
-      images: { app: { repository: IMAGE_REPOSITORY, tag: "tg", digest: INDEX_DIGEST } },
+      images: {
+        app: { repository: IMAGE_REPOSITORY, tag: "tg", digest: INDEX_DIGEST },
+        node: NODE_IMAGE,
+      },
       workdir: "/",
+      targets: ["server"],
       storage: [{ path: "/data", purpose: expect.stringContaining("`serverfiles/saves`") }],
       ports: [{ port: 7777, protocol: "udp", purpose: "Game traffic from players." }],
       resources: { memoryMb: { minimum: 1024, recommended: 2048 }, diskGb: 5 },
@@ -439,7 +538,11 @@ describe("generateGames", () => {
 
     const result = generate(template, entry.files, entry.sampleInputs, { commit: "0".repeat(40) });
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
-    expect(result.generation.variables).toEqual({ UPDATE_CHECK: "0", UPDATE_ON_START: "false" });
+    expect(result.generation.variables).toEqual({
+      UPDATE_CHECK: "0",
+      UPDATE_ON_START: "false",
+      ...AGENT_VARIABLES,
+    });
     expect(result.generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
     expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
@@ -451,9 +554,10 @@ describe("generateGames", () => {
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     const template = parse(files.get("templates/game-tg/template.yaml") ?? "");
-    expect(template.settings).toEqual([
+    expect(template.settings.slice(0, 2)).toEqual([
       expect.objectContaining({ env: "UPDATE_CHECK", type: "enum", values: ["0"], default: "0" }),
       expect.objectContaining({
         env: "UPDATE_ON_START",
@@ -464,12 +568,13 @@ describe("generateGames", () => {
     ]);
   });
 
-  it("starts the game through the shared entrypoint, copied as it is and owned by root", async () => {
+  it("starts the game through the shared entrypoint, copied as it is and owned by root, as the CMD", async () => {
     const files = await generateGames({
       tag: TAG,
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     expect(files.get("templates/game-tg/files/opscrew-game-entrypoint.sh")).toBe(ENTRYPOINT);
     const lines = (files.get("templates/game-tg/files/Dockerfile") ?? "")
@@ -477,8 +582,10 @@ describe("generateGames", () => {
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(lines).toEqual([
       "FROM {{image:app}}",
+      ...AGENT_LINES,
       "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
-      'ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]',
+      "ENTRYPOINT []",
+      'CMD ["/usr/local/bin/opscrew-game-entrypoint.sh"]',
       "WORKDIR /",
     ]);
   });
@@ -489,6 +596,7 @@ describe("generateGames", () => {
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     expect(files.get("templates/game-tg/template.yaml")).toContain("doesn't run on arm64 servers");
   });
@@ -499,6 +607,7 @@ describe("generateGames", () => {
       overlays,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     const text = files.get("templates/game-tg/template.yaml") ?? "";
     expect(text).toContain("# [guide] https://game.example.com/server");
@@ -524,6 +633,7 @@ describe("generateGames", () => {
       overlays: modded,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     const [entry] = checked(files);
     expect(entry?.template.extensions?.gamesrv).toMatchObject({
@@ -541,12 +651,137 @@ describe("generateGames", () => {
       overlays: bare,
       fetch: fakeFetch(),
       entrypoint: ENTRYPOINT,
+      agent: AGENT,
     });
     const [entry] = checked(files);
     expect(entry?.template.extensions?.gamesrv).toMatchObject({ editableConfigs: [] });
     expect(files.get("templates/game-tg/template.yaml")).toMatch(
       /# None: the overlay names no config file the dashboard may edit; its notes say why\.\n\s*editableConfigs: \[\]/,
     );
+  });
+
+  describe("the game agent", () => {
+    it("is copied as it is and runs as the worker `agent`, publishing no port", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      expect(files.get("templates/game-tg/files/opscrew-game-agent.mjs")).toBe(AGENT);
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect(entry.template.workers).toEqual([
+        { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
+      ]);
+      expect(AGENT_COMMAND).toBe(
+        "/opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs",
+      );
+      expect(entry.template.ports).toEqual([
+        { port: 7777, protocol: "udp", purpose: "Game traffic from players." },
+      ]);
+      const result = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.problems));
+      expect(result.generation.declared.processes.workers).toEqual([
+        { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
+      ]);
+    });
+
+    it("declares its settings, fixing the data folder, instance and query port", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect(entry.template.settings?.slice(2)).toEqual([
+        expect.objectContaining({ env: "GAMESRV_URL", type: "string", required: true }),
+        expect.objectContaining({ env: "GAMESRV_SERVER_ID", type: "string", required: true }),
+        expect.objectContaining({
+          env: "GAMESRV_DATA_DIR",
+          type: "enum",
+          values: ["/data"],
+          default: "/data",
+        }),
+        expect.objectContaining({
+          env: "GAMESRV_INSTANCE",
+          type: "enum",
+          values: ["tgserver"],
+          default: "tgserver",
+        }),
+        expect.objectContaining({
+          env: "GAMESRV_QUERY_PORT",
+          type: "enum",
+          values: ["7777"],
+          default: "7777",
+        }),
+      ]);
+      expect(entry.sampleInputs.settings).toEqual(SAMPLE_AGENT_SETTINGS);
+    });
+
+    it("has no query port setting for a game that doesn't answer A2S", async () => {
+      const quiet = new Map([
+        [
+          "overlays/games/tg.yaml",
+          stringify(
+            overlayWithout("queryPort", {
+              a2sQueryProtection: { value: false, source: ["guide"] },
+            }),
+          ),
+        ],
+      ]);
+      const files = await generateGames({
+        tag: TAG,
+        overlays: quiet,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect((entry.template.settings ?? []).map((setting) => setting.env)).not.toContain(
+        "GAMESRV_QUERY_PORT",
+      );
+      const result = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.problems));
+      const { GAMESRV_QUERY_PORT: _, ...rest } = AGENT_VARIABLES;
+      expect(result.generation.variables).toEqual({
+        UPDATE_CHECK: "0",
+        UPDATE_ON_START: "false",
+        ...rest,
+      });
+    });
+
+    it("gets its token from the vault: declared as a secret, never a value", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect(entry.template.secrets).toEqual([AGENT_TOKEN]);
+      const result = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.problems));
+      expect(result.generation.declared.app.env).toContainEqual({
+        name: "GAMESRV_AGENT_TOKEN",
+        secret: true,
+      });
+      expect(result.generation.variables).not.toHaveProperty("GAMESRV_AGENT_TOKEN");
+      expect(files.get("templates/game-tg/sample-inputs.yaml")).not.toContain("agent-token");
+    });
   });
 
   describe("a game whose terms the operator must accept", () => {
@@ -563,6 +798,7 @@ describe("generateGames", () => {
         overlays: withEula,
         fetch: fakeFetch(),
         entrypoint: ENTRYPOINT,
+        agent: AGENT,
       });
       const template = parse(files.get("templates/game-tg/template.yaml") ?? "");
       const setting = template.settings.find((s: { key: string }) => s.key === "eula");
@@ -583,10 +819,11 @@ describe("generateGames", () => {
         overlays: withEula,
         fetch: fakeFetch(),
         entrypoint: ENTRYPOINT,
+        agent: AGENT,
       });
       const [entry] = checked(files);
       if (entry === undefined) throw new Error("the generated template is in the catalog");
-      expect(entry.sampleInputs.settings).toEqual({ eula: "true" });
+      expect(entry.sampleInputs.settings).toEqual({ eula: "true", ...SAMPLE_AGENT_SETTINGS });
       const accepted = generate(entry.template, entry.files, entry.sampleInputs, {
         commit: "0".repeat(40),
       });
@@ -595,6 +832,7 @@ describe("generateGames", () => {
         UPDATE_CHECK: "0",
         UPDATE_ON_START: "false",
         EULA: "true",
+        ...AGENT_VARIABLES,
       });
       const silent = generate(
         entry.template,
@@ -641,6 +879,7 @@ describe("generateGames", () => {
         overlays: withSecret,
         fetch: fakeFetch(),
         entrypoint: ENTRYPOINT,
+        agent: AGENT,
       });
       const text = files.get("templates/game-tg/template.yaml") ?? "";
       expect(parse(text).secrets).toEqual([
@@ -650,6 +889,7 @@ describe("generateGames", () => {
           env: "TG_LICENSE_KEY",
           source: "user",
         },
+        AGENT_TOKEN,
       ]);
       expect(text).toContain("[guide]: the member gives it; the vault fills TG_LICENSE_KEY");
       expect(files.get("templates/game-tg/sample-inputs.yaml")).not.toContain("license");
@@ -661,6 +901,7 @@ describe("generateGames", () => {
         overlays: withSecret,
         fetch: fakeFetch(),
         entrypoint: ENTRYPOINT,
+        agent: AGENT,
       });
       const [entry] = checked(files);
       if (entry === undefined) throw new Error("the generated template is in the catalog");
@@ -702,6 +943,7 @@ describe("generateGames", () => {
         overlays,
         fetch: fakeFetch(),
         entrypoint: ENTRYPOINT,
+        agent: AGENT,
         startSteps: new Map([["tg", STEP]]),
       });
       expect(files.get("templates/game-tg/files/opscrew-game-start-step.sh")).toBe(STEP);
@@ -710,9 +952,11 @@ describe("generateGames", () => {
       expect(dockerfile.split("\n").filter((line) => line !== "" && !line.startsWith("#"))).toEqual(
         [
           "FROM {{image:app}}",
+          ...AGENT_LINES,
           "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
           "COPY --chown=root:root --chmod=0755 opscrew-game-start-step.sh /usr/local/bin/",
-          'ENTRYPOINT ["/usr/local/bin/opscrew-game-start-step.sh"]',
+          "ENTRYPOINT []",
+          'CMD ["/usr/local/bin/opscrew-game-start-step.sh"]',
           "WORKDIR /",
         ],
       );
@@ -729,6 +973,7 @@ describe("generateGames", () => {
           overlays,
           fetch: fakeFetch(),
           entrypoint: ENTRYPOINT,
+          agent: AGENT,
           startSteps: new Map([["zz", STEP]]),
         }),
       ).rejects.toThrow(/scripts\/games\/start-steps\/zz.sh: no overlay names the game `zz`/);
@@ -738,21 +983,39 @@ describe("generateGames", () => {
   it("refuses an overlay for a game LinuxGSM's list doesn't have", async () => {
     const missing = new Map([["overlays/games/zz.yaml", stringify(overlay({ shortname: "zz" }))]]);
     await expect(
-      generateGames({ tag: TAG, overlays: missing, fetch: fakeFetch(), entrypoint: ENTRYPOINT }),
+      generateGames({
+        tag: TAG,
+        overlays: missing,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      }),
     ).rejects.toThrow(/`zz` isn't in LinuxGSM v26.6.0's game list/);
   });
 
   it("refuses an overlay whose file isn't named after its shortname", async () => {
     const misnamed = new Map([["overlays/games/og.yaml", stringify(overlay())]]);
     await expect(
-      generateGames({ tag: TAG, overlays: misnamed, fetch: fakeFetch(), entrypoint: ENTRYPOINT }),
+      generateGames({
+        tag: TAG,
+        overlays: misnamed,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      }),
     ).rejects.toThrow(/overlays\/games\/og.yaml: its shortname is `tg`/);
   });
 
   it("reports every problem in an overlay with its file", async () => {
     const bad = new Map([["overlays/games/tg.yaml", stringify(overlay({ ports: [] }))]]);
     await expect(
-      generateGames({ tag: TAG, overlays: bad, fetch: fakeFetch(), entrypoint: ENTRYPOINT }),
+      generateGames({
+        tag: TAG,
+        overlays: bad,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      }),
     ).rejects.toThrow(/overlays\/games\/tg.yaml: ports:/);
   });
 });

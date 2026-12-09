@@ -10,11 +10,21 @@ change the tag above, check that each overlay's facts still hold at it, and run 
 
 Each game gets a template only when it has an overlay here, `<shortname>.yaml`. The overlay gives
 what LinuxGSM doesn't publish (ports with their protocols and purposes, memory and disk, the saves
-folder, the editable configs, the terms the operator must accept, the secrets the member gives and
-GameSrv's flags), each fact citing its sources. Its schema is `scripts/games/overlay.ts`.
+folder, the editable configs, the terms the operator must accept, the secrets the member gives,
+GameSrv's flags and, for a game that answers Steam's A2S queries, the UDP port the game agent asks
+for the player count, `queryPort`), each fact citing its sources. Its schema is
+`scripts/games/overlay.ts`.
 
 A game that needs a step of its own before it starts (FiveM's is meant to hand the server its
 license key from the vault; whether FXServer reads the key's file there is still to be checked live,
 see the template's notes) has it in `scripts/games/start-steps/<shortname>.sh`; the generator
 copies it into that game's template, where it runs first and then hands over to the shared
 entrypoint.
+
+Every game template also runs OpsCrew's game agent as its worker `agent`: it reads the game's state,
+build, player count and console and posts them to GameSrv on the OpsCrew dashboard. The agent is
+one file, `scripts/games/opscrew-game-agent.mjs`, a build vendored byte for byte and pinned by its
+SHA-256 in `scripts/games/templates.test.ts`; a new build replaces the file and its pin together.
+Each game's Dockerfile copies it, with the one Node.js binary it runs on from the official Node.js
+image pinned by digest (`NODE_IMAGE` in `scripts/games/generate.ts`), into
+`/opt/opscrew-game-agent/`, owned by root.

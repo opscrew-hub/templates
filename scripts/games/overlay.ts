@@ -11,7 +11,19 @@ import { z } from "zod";
 const LABEL = /^[a-z][a-z0-9-]*$/;
 
 /** Labels the generator gives its own sources; an overlay's sources take other names. */
-export const GENERATOR_LABELS: readonly string[] = ["serverlist", "registry", "image"];
+export const GENERATOR_LABELS: readonly string[] = [
+  "serverlist",
+  "registry",
+  "image",
+  "base",
+  "node-registry",
+  "node-image",
+  "node-licence",
+  "agent",
+  "core-workers",
+  "core-env",
+  "core-mounts",
+];
 
 /** The labels of the sources a fact comes from: at least one. */
 const CitesSchema = z
@@ -190,6 +202,11 @@ export const OverlaySchema = z
     srvSupported: FlagSchema,
     /** Whether the server answers Steam's A2S queries, which GameSrv rate-limits. */
     a2sQueryProtection: FlagSchema,
+    /**
+     * The port the server answers Steam's A2S queries on, one of `ports` over UDP: the game agent
+     * asks it for the player count. Only, and always, for a server that answers them.
+     */
+    queryPort: z.strictObject({ port: z.int().min(1).max(65535), source: CitesSchema }).optional(),
     /** What else a reader of the template must know, such as a login the install needs. */
     notes: z.array(z.string().min(1)).optional(),
   })
@@ -225,6 +242,7 @@ export const OverlaySchema = z
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }
+    if (overlay.queryPort !== undefined) cites(["queryPort"], overlay.queryPort.source);
     for (const label of labels) {
       if (!used.has(label)) issue(["sources", label], "is cited by no fact; remove it");
     }
@@ -233,6 +251,23 @@ export const OverlaySchema = z
       const key = `${port}/${protocol}`;
       if (ports.has(key)) issue(["ports", i], `lists ${key} twice`);
       ports.add(key);
+    }
+    const { queryPort } = overlay;
+    if (overlay.a2sQueryProtection.value && queryPort === undefined) {
+      issue(
+        ["queryPort"],
+        "is needed: the server answers Steam's A2S queries (`a2sQueryProtection`), so name the UDP port the game agent asks for its player count",
+      );
+    } else if (!overlay.a2sQueryProtection.value && queryPort !== undefined) {
+      issue(
+        ["queryPort"],
+        "is only for a server that answers Steam's A2S queries (`a2sQueryProtection`)",
+      );
+    } else if (queryPort !== undefined && !ports.has(`${queryPort.port}/udp`)) {
+      issue(
+        ["queryPort", "port"],
+        "isn't one of `ports` over UDP: Steam's A2S queries go over UDP",
+      );
     }
     const configs = new Set<string>();
     for (const [i, { path }] of overlay.editableConfigs.entries()) {

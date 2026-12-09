@@ -109,6 +109,9 @@ srvSupported:
 a2sQueryProtection:
   value: true
   source: [wiki, lgsm-config]
+queryPort:
+  port: 27015
+  source: [wiki, lgsm-ports, lgsm-config]
 notes:
   - >-
     The saves folder is ShooterGame/Saved (wiki): the worlds, the players' data and the server's

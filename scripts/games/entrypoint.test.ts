@@ -26,6 +26,7 @@ const SH =
  * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call (`start` when it has
  * no arguments) with the id applied at that moment, and ends an `update` with
  * `FAKE_UPDATE_STATUS`. With `FAKE_RUNS` set, a start keeps running until the file `stop` exists.
+ * It also logs to `token.log` whether it got the game agent's token, GAMESRV_AGENT_TOKEN.
  */
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
@@ -33,6 +34,9 @@ const FAKE_LINUXGSM = [
   'if [ -z "$call" ]; then call=start; fi',
   'applied=$(cat "$OPSCREW_GAME_ROOT/data/.opscrew-update-applied" 2>/dev/null)',
   'printf \'%s [applied: %s]\\n\' "$call" "$applied" >> "$OPSCREW_GAME_ROOT/calls.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
+  'token="${GAMESRV_AGENT_TOKEN+set}"',
+  'printf \'%s [token: %s]\\n\' "$call" "$token" >> "$OPSCREW_GAME_ROOT/token.log"',
   'if [ "$call" = update ]; then exit "$FAKE_UPDATE_STATUS"; fi',
   'if [ -n "$FAKE_RUNS" ]; then',
   '  while [ ! -e "$OPSCREW_GAME_ROOT/stop" ]; do /bin/sleep 0.05; done',
@@ -136,10 +140,16 @@ function lines(root: string, name: string): string[] {
 }
 
 /** Starts the container: runs the entrypoint, then reads what LinuxGSM was asked and recorded. */
-function start(root: string, options: { updateStatus?: number; args?: string[] } = {}) {
+function start(
+  root: string,
+  options: { updateStatus?: number; args?: string[]; env?: Record<string, string> } = {},
+) {
   const result = spawnSync(SH, entrypoint(options.args), {
     encoding: "utf8",
-    env: environment(root, { FAKE_UPDATE_STATUS: String(options.updateStatus ?? 0) }),
+    env: environment(root, {
+      FAKE_UPDATE_STATUS: String(options.updateStatus ?? 0),
+      ...options.env,
+    }),
   });
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : undefined);
   return {
@@ -255,6 +265,16 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
       calls: ["update [applied: req-2026.12.07_1]", `start [applied: ${longest}]`],
       applied: `${longest}\n`,
     });
+  });
+
+  it("drops the game agent's token before LinuxGSM runs, so the game and its mods never get it", () => {
+    // The app's variables reach the game's container too; the token is the agent worker's.
+    const env = { GAMESRV_AGENT_TOKEN: "the-agent-token" };
+    const root = container({ request: "req-1\n" });
+    expect(start(root, { env })).toMatchObject({ status: 0 });
+    expect(lines(root, "token.log")).toEqual(["update [token: ]", "start [token: ]"]);
+    expect(start(root, { env, args: ["details"] })).toMatchObject({ status: 0 });
+    expect(lines(root, "token.log").at(-1)).toBe("details [token: ]");
   });
 
   it("doesn't update again for an id already applied", () => {

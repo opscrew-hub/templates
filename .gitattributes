@@ -1,3 +1,7 @@
 # The DNS node's agent is a byte-for-byte copy with a pinned SHA-256 (its template's test): Git
 # never changes its line ends, on commit or on checkout.
 templates/dnssrv-node/files/dnssrv-node-agent.mjs -text
+# The game agent is a byte-for-byte copy of its build with a pinned SHA-256 (the game templates'
+# test), copied as it is into every game template: Git never changes its line ends either.
+scripts/games/opscrew-game-agent.mjs -text
+templates/game-*/files/opscrew-game-agent.mjs -text

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,10 +8,13 @@ import { type CatalogEntry, generate, validateCatalog } from "../../schema/src/i
 import { coreCheck } from "../core-check";
 import { readTree } from "../read-tree";
 import {
+  AGENT_COMMAND,
+  AGENT_FILE,
   ENTRYPOINT_FILE,
   GAME_ACTIONS,
   IMAGE_REPOSITORY,
   LINUXGSM_FILE,
+  NODE_IMAGE,
   OVERLAY_DIR,
   readTag,
   START_STEP_DIR,
@@ -20,6 +24,22 @@ import { type Overlay, OverlaySchema } from "./overlay";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const TAG = readTag(readFileSync(`${ROOT}/${LINUXGSM_FILE}`, "utf8"));
 const entrypoint = readFileSync(`${ROOT}/${ENTRYPOINT_FILE}`, "utf8");
+const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
+
+/**
+ * The SHA-256 of the game agent's build, vendored byte for byte: a new build of the agent changes
+ * this pin on purpose, in the same change as the file.
+ */
+const AGENT_SHA256 = "4d96796d59dc5a9a6172d9bdb82251a1fddcca7f610fe0e64f431c54c6cfe83f";
+
+/** The agent token's declaration, the same in every game template. */
+const AGENT_TOKEN = {
+  key: "agent-token",
+  label:
+    "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
+  env: "GAMESRV_AGENT_TOKEN",
+  source: "user",
+};
 
 /** The games' own start steps, by shortname. */
 const startSteps = new Map<string, string>(
@@ -52,6 +72,13 @@ beforeAll(async () => {
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
 });
 
+describe("the game agent's file", () => {
+  it("is the pinned build, with LF line ends", () => {
+    expect(agent.includes("\r"), "the agent has a CR: check .gitattributes").toBe(false);
+    expect(createHash("sha256").update(agent).digest("hex")).toBe(AGENT_SHA256);
+  });
+});
+
 describe("the generated game templates", () => {
   it("are the overlays' games, and no others", () => {
     expect(gameFolders.sort()).toEqual([...overlays.keys()].map((id) => `game-${id}`).sort());
@@ -76,6 +103,7 @@ describe("the generated game templates", () => {
       it("carries its overlay's facts", () => {
         const { template } = entry();
         expect(template.images.app).toMatchObject({ repository: IMAGE_REPOSITORY, tag: shortname });
+        expect(template.targets).toEqual(["server"]);
         expect(template.ports).toEqual(
           overlay.ports.map(({ port, protocol, purpose }) => ({ port, protocol, purpose })),
         );
@@ -108,16 +136,38 @@ describe("the generated game templates", () => {
         const step = startSteps.get(shortname);
         expect(files["opscrew-game-start-step.sh"]).toBe(step);
         expect(files.Dockerfile).toContain(
-          `ENTRYPOINT ["/usr/local/bin/opscrew-game-${step === undefined ? "entrypoint" : "start-step"}.sh"]`,
+          `\nENTRYPOINT []\nCMD ["/usr/local/bin/opscrew-game-${step === undefined ? "entrypoint" : "start-step"}.sh"]\n`,
+        );
+      });
+
+      it("runs the game agent as its worker, from the file the generator copied", () => {
+        const { template, files } = entry();
+        expect(files["opscrew-game-agent.mjs"]).toBe(agent);
+        expect(template.images.node).toEqual(NODE_IMAGE);
+        expect(template.workers).toEqual([
+          { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
+        ]);
+        const settings = new Map(
+          (template.settings ?? []).map((setting) => [setting.env, setting]),
+        );
+        expect(settings.get("GAMESRV_DATA_DIR")).toMatchObject({ values: ["/data"] });
+        expect(settings.get("GAMESRV_INSTANCE")).toMatchObject({
+          values: [template.extensions?.gamesrv?.linuxgsmCode],
+        });
+        expect(settings.get("GAMESRV_QUERY_PORT")).toEqual(
+          overlay.queryPort === undefined
+            ? undefined
+            : expect.objectContaining({ values: [String(overlay.queryPort.port)] }),
         );
       });
 
       it("declares its overlay's secrets as references the vault fills, never values", () => {
         const { template, sampleInputs } = entry();
-        expect(template.secrets ?? []).toEqual(
-          overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
-        );
-        for (const secret of overlay.secrets) {
+        expect(template.secrets).toEqual([
+          ...overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
+          AGENT_TOKEN,
+        ]);
+        for (const secret of template.secrets ?? []) {
           expect(Object.keys(sampleInputs.settings)).not.toContain(secret.key);
         }
       });
@@ -130,6 +180,17 @@ describe("the generated game templates", () => {
           UPDATE_CHECK: "0",
           UPDATE_ON_START: "false",
           ...(overlay.eula === undefined ? {} : { EULA: "true" }),
+          GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
+          GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
+          GAMESRV_DATA_DIR: "/data",
+          GAMESRV_INSTANCE: template.extensions?.gamesrv?.linuxgsmCode,
+          ...(overlay.queryPort === undefined
+            ? {}
+            : { GAMESRV_QUERY_PORT: String(overlay.queryPort.port) }),
+        });
+        expect(result.generation.declared.app.env).toContainEqual({
+          name: "GAMESRV_AGENT_TOKEN",
+          secret: true,
         });
         if (overlay.eula !== undefined) {
           const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
@@ -192,6 +253,7 @@ describe("game-fivem's license key", () => {
     const template = parse(readFileSync(`${folder}/template.yaml`, "utf8"));
     expect(template.secrets).toEqual([
       expect.objectContaining({ key: "license-key", env: "FIVEM_LICENSE_KEY", source: "user" }),
+      AGENT_TOKEN,
     ]);
   });
 

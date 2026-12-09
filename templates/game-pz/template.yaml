@@ -17,6 +17,37 @@
 #   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
 #   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
 #   user, and exits with its status.
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#   The Docker-Content-Digest of the OCI image index, read on 2026-12-09; its manifests:
+#   linux/amd64, linux/arm64/v8, linux/ppc64le, linux/s390x.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#   The official Node.js 26.14.0 image: the release's own binary, checked against its signed
+#   SHA-256 list, in /usr/local/bin/node. It installs `libatomic1` and keeps each package whose
+#   library the binary links (`ldd`).
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
+#   Node.js is under the MIT licence.
+# [agent] files/opscrew-game-agent.mjs
+#   The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's
+#   state, build, player count and console and posts them to GameSrv on the OpsCrew dashboard
+#   with a token of the project's agents; it only reads and only calls out. It runs on Node.js
+#   22.18 or later, stops on SIGTERM, and reads GAMESRV_URL (https only), GAMESRV_AGENT_TOKEN,
+#   GAMESRV_SERVER_ID, GAMESRV_DATA_DIR (default /data), GAMESRV_INSTANCE (default the image's
+#   GAMESERVER), GAMESRV_QUERY_PORT (none: no player count) and GAMESRV_QUERY_HOST (default
+#   `app`, the game's service).
+# [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
+#   OpsCrew's guide: workers run from the app's own image, each in its own container with a
+#   memory limit, and publish no port. "A command of plain words, such as `php artisan
+#   queue:work`, runs as it is, without a shell, so an `ENTRYPOINT` of your own Dockerfile gets
+#   the command itself."
+# [core-env] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/databases.md
+#   OpsCrew's guide: "The workers read `worker.db.env` after `app.env`": a worker gets the app's
+#   variables.
+# [core-mounts] https://github.com/opscrew-hub/opscrew/blob/77da4ced6fa5db62194a140f69d4c45a62a250bc/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.15: "The app's workers on its own server mount it read-only at
+#   `appDataPath` too, and with `game-update` the agent's control folder read-only at
+#   `/opscrew-control`"; workers placed on other servers get neither. Workers "get no `capAdd`",
+#   so "the entrypoint must hand a worker's command straight to `exec "$@"`, with no `chown` or
+#   `gosu`", and the game's own update runs only in the container that starts the game.
 # [wiki] https://pzwiki.net/wiki/Dedicated_server
 #   The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
 #   Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
@@ -97,7 +128,9 @@ stage: example
 upstream:
   homepage: https://projectzomboid.com
   source: https://github.com/GameServerManagers/docker-gameserver
-  # [image]: the image's scripts are MIT; [steam]: the game itself is under its own terms.
+  # [image]: the image's scripts are MIT, and so is the Node.js binary the game agent runs on
+  # [node-licence]; [steam]: the game itself is under its own terms. The agent itself is this
+  # catalog's file, under the catalog's licence.
   licence: LicenseRef-Project-Zomboid-Terms AND MIT
 # LinuxGSM's release the game list was read at. The image is a weekly build pinned by its digest;
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
@@ -109,7 +142,13 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: pz
-    digest: sha256:1ffdbaa564ea803d2b53d527bfe4ee1f9727443f5daaa5811a4ea0d9e4a13087
+    digest: sha256:4718a6c6678a3b34143dbb01db3ae30e309e24498df0b7ceb5b0285543a61d45
+  # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
+  # binary, which the game agent runs on.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # [image]: the kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
@@ -129,6 +168,15 @@ ports:
 storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in `Zomboid`."
+# [agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the
+# agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so
+# it runs instead of the game. It publishes no port: it only calls out. On the app's own server it
+# reads the game's data folder and the control folder read-only [core-mounts]. Its memory is the
+# template's own judgement: one small Node process.
+workers:
+  - name: agent
+    command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
+    memoryMb: 128
 resources:
   # [sizes].
   memoryMb:
@@ -156,9 +204,58 @@ settings:
       - "false"
     default: "false"
     required: true
+  # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
+  # server it reports as: the member gives both, from GameSrv.
+  - key: agent-gamesrv-url
+    label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
+    env: GAMESRV_URL
+    type: string
+    required: true
+  - key: agent-server-id
+    label: The game server's id in GameSrv, which the game agent reports as
+    env: GAMESRV_SERVER_ID
+    type: string
+    required: true
+  # [agent], [image]: the game agent reads `/data`, which the core mounts read-only in the worker
+  # [core-mounts], and LinuxGSM's instance `pzserver` [serverlist]: each setting takes only that
+  # value.
+  - key: agent-data-dir
+    label: The game's data folder the game agent reads (LinuxGSM's home)
+    env: GAMESRV_DATA_DIR
+    type: enum
+    values:
+      - /data
+    default: /data
+    required: true
+  - key: agent-instance
+    label: LinuxGSM's instance whose state and console the game agent reads
+    env: GAMESRV_INSTANCE
+    type: enum
+    values:
+      - pzserver
+    default: pzserver
+    required: true
+  # [devblog], [lgsm-ports], [lgsm-config]: the port the server answers Steam's A2S queries on,
+  # which the game agent asks at `app`, the game's service, for the player count.
+  - key: agent-query-port
+    label: The port the game agent asks for the player count (Steam's A2S query)
+    env: GAMESRV_QUERY_PORT
+    type: enum
+    values:
+      - "16261"
+    default: "16261"
+    required: true
+secrets:
+  # [agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the
+  # worker gets it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the
+  # game and its mods never inherit it.
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
+      reports with
+    env: GAMESRV_AGENT_TOKEN
+    source: user
 targets:
   - server
-  - portainer
 # No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its
 # standing bounds.
 actions:
