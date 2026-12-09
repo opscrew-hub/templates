@@ -334,17 +334,41 @@ const SettingSchema = z
     }
   });
 
-/** A secret the app reads from a variable: only a reference, which the vault fills. */
-const SecretSchema = z.strictObject({
-  /** Its key, such as `auth-key`. */
-  key: NameSchema,
-  /** What the dashboard calls it. */
-  label: z.string().min(1),
-  /** The variable the vault fills. */
-  env: EnvVarNameSchema,
-  /** `user`: the member gives it; `generated`: OpsCrew generates it. */
-  source: z.enum(["user", "generated"]),
+/** A dashboard module's id: 2 to 31 lower-case letters, digits or hyphens, starting with a letter. */
+const ModuleIdSchema = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/, {
+  message:
+    "must be a dashboard module's id: 2 to 31 lower-case letters, digits or hyphens, starting with a letter",
 });
+
+/** A secret the app reads from a variable: only a reference, which the vault fills. */
+const SecretSchema = z
+  .strictObject({
+    /** Its key, such as `auth-key`. */
+    key: NameSchema,
+    /** What the dashboard calls it. */
+    label: z.string().min(1),
+    /** The variable the vault fills. */
+    env: EnvVarNameSchema,
+    /**
+     * `user`: the member gives it; `generated`: OpsCrew generates it; `agent`: the token of an
+     * agent of the project that reaches the dashboard module `module`, which the member's browser
+     * makes and registers for the project.
+     */
+    source: z.enum(["user", "generated", "agent"]),
+    /** With `source: agent` only: the module the agent's token reaches. */
+    module: ModuleIdSchema.optional(),
+  })
+  .superRefine((secret, ctx) => {
+    if ((secret.source === "agent") === (secret.module !== undefined)) return;
+    ctx.addIssue({
+      code: "custom",
+      path: ["module"],
+      message:
+        secret.source === "agent"
+          ? "names the module the agent's token reaches: `source: agent` needs it"
+          : "is only for `source: agent`, whose token reaches a module",
+    });
+  });
 
 /** One product's deployment template. */
 export const TemplateSchema = z

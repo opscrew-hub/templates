@@ -302,6 +302,37 @@ describe("generate: the variables", () => {
     expect(generation.sha256).not.toBe(run().sha256);
   });
 
+  it("names the agents' tokens with their modules, sorted, outside the generated secrets and the declared app", () => {
+    // None in the fixture: its output keeps no such key, so its hash stays as it was.
+    expect(run()).not.toHaveProperty("agentSecrets");
+    const t = changed((t) => {
+      t.secrets = [
+        ...(t.secrets ?? []).map((secret) =>
+          secret.env === "API_TOKEN"
+            ? { ...secret, source: "agent" as const, module: "notes" }
+            : secret,
+        ),
+        {
+          key: "board-token",
+          label: "Board",
+          env: "BOARD_TOKEN",
+          source: "agent",
+          module: "board",
+        },
+      ];
+    });
+    const generation = run(t);
+    expect(generation.agentSecrets).toEqual([
+      { env: "API_TOKEN", module: "notes" },
+      { env: "BOARD_TOKEN", module: "board" },
+    ]);
+    expect(generation.generatedSecrets).toEqual(["APP_KEY"]);
+    // Each is still a secret of the app, with no value and nothing said of where it comes from.
+    expect(envOf(generation, "BOARD_TOKEN")).toEqual({ name: "BOARD_TOKEN", secret: true });
+    expect(generation.variables).not.toHaveProperty("BOARD_TOKEN");
+    expect(generation.sha256).not.toBe(run().sha256);
+  });
+
   it("lists the variables in the template's order: settings, secrets, then SMTP", () => {
     expect(run().declared.app.env.map((entry) => entry.name)).toEqual([
       "SITE_TITLE",
