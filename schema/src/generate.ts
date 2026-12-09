@@ -194,6 +194,13 @@ export interface Generation {
    * comes from.
    */
   generatedSecrets: string[];
+  /**
+   * The secrets that hold an agent's token (`source: agent`), by variable, sorted, each with the
+   * dashboard module the token reaches: the member's browser makes each token, registers it for
+   * the project and seals it into the vault. Only when the template has any, so another template's
+   * output, and its hash, stay as they were.
+   */
+  agentSecrets?: { env: string; module: string }[];
   /** What the core can't express yet, by code. */
   blockers: Blocker[];
   /** What the template needs, unchanged, for a later preflight. */
@@ -247,6 +254,12 @@ export function generate(
   const { env, variables } = environment(template, given);
   const written = parts(template, files, catalog.coreVersion, new Set(env.map((v) => v.name)));
   const app = declared(template, env, written);
+  // Variables are unique in a template, so no two compare equal.
+  const agentSecrets = (template.secrets ?? [])
+    .flatMap(({ source, env, module }) =>
+      source === "agent" && module !== undefined ? [{ env, module }] : [],
+    )
+    .sort((a, b) => (a.env < b.env ? -1 : 1));
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },
     // In the declared app's key order, the core's; a long command stays on one line.
@@ -257,6 +270,7 @@ export function generate(
       .filter((secret) => secret.source === "generated")
       .map((secret) => secret.env)
       .sort(),
+    ...(agentSecrets.length > 0 && { agentSecrets }),
     blockers: blockersOf(template, written),
     requirements: {
       ...(template.ports && { ports: template.ports }),

@@ -385,6 +385,42 @@ describe("TemplateSchema", () => {
   });
 });
 
+describe("TemplateSchema: an agent's token as a secret", () => {
+  /** The fixture with its user secret turned into an agent's token, with `module` if given. */
+  // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+  function withAgent(module?: unknown): any {
+    const t = fixtureTemplate();
+    t.secrets[1].source = "agent";
+    if (module !== undefined) t.secrets[1].module = module;
+    return t;
+  }
+
+  it("takes `source: agent` with the module its token reaches", () => {
+    expect(problems(withAgent("notes"))).toEqual([]);
+  });
+
+  it("refuses `source: agent` without a module", () => {
+    expect(problems(withAgent())).toEqual([
+      "secrets.1.module: names the module the agent's token reaches: `source: agent` needs it",
+    ]);
+  });
+
+  it.each(["user", "generated"])("refuses a module on a `%s` secret", (source) => {
+    const t = withAgent("notes");
+    t.secrets[1].source = source;
+    expect(problems(t)).toEqual([
+      "secrets.1.module: is only for `source: agent`, whose token reaches a module",
+    ]);
+  });
+
+  it.each(["n", "Notes", "1notes", "notes_app", `n${"a".repeat(31)}`, 7])(
+    "refuses the module %s, which can't be a module's id",
+    (module) => {
+      expect(problems(withAgent(module))[0]).toMatch(/^secrets\.1\.module: /);
+    },
+  );
+});
+
 describe("TemplateSchema: container paths", () => {
   it.each(["/", "/srv/app", "/var/www/html", "/opt/app-1.2_x"])(
     "takes the workdir %s",
