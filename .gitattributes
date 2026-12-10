@@ -5,3 +5,4 @@ templates/dnssrv-node/files/dnssrv-node-agent.mjs -text
 # test), copied as it is into every game template: Git never changes its line ends either.
 scripts/games/opscrew-game-agent.mjs -text
 templates/game-*/files/opscrew-game-agent.mjs -text
+templates/stalwart/files/opscrew-mail-agent.mjs -text
