@@ -89,15 +89,17 @@ if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
 fi
 
 # server.cfg's lines, once: rewritten unless both the placeholder and the `exec` line are there. A
-# line read with a trailing carriage return or spaces still counts.
+# line read with a trailing carriage return or spaces still counts. grep reads the file as bytes
+# (`LC_ALL=C`, `-a`): under a UTF-8 locale a line in another encoding would make it binary, and the
+# rewrite would drop that line.
 if [ ! -f "$server_cfg" ]; then
   log "there is no $server_cfg, so FXServer has nowhere to read the license key from; LinuxGSM's install writes it"
-elif ! grep -qx -e "sv_licenseKey \"from-vault\"[[:space:]]*" -- "$server_cfg" ||
-  ! grep -qx -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" -- "$server_cfg"; then
+elif ! LC_ALL=C grep -aqx -e "sv_licenseKey \"from-vault\"[[:space:]]*" -- "$server_cfg" ||
+  ! LC_ALL=C grep -aqx -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" -- "$server_cfg"; then
   kept=$(mktemp) || kept=
   if [ -n "$kept" ] &&
     {
-      grep -vx \
+      LC_ALL=C grep -avx \
         -e "# OpsCrew: FXServer reads the Cfx\.re license key from the vault at each start; keep these lines\.[[:space:]]*" \
         -e "sv_licenseKey \"from-vault\"[[:space:]]*" \
         -e "exec /run/opscrew-fivem/license\.cfg[[:space:]]*" \

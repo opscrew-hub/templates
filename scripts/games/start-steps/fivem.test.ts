@@ -131,6 +131,7 @@ function start(
     args?: string[];
     installStatus?: number;
     chownStatus?: number;
+    locale?: string;
   },
 ) {
   const path = 'PATH=$(cd -- "$OPSCREW_GAME_ROOT/bin" && pwd):$PATH; export PATH; exec sh "$@"';
@@ -149,6 +150,7 @@ function start(
       FAKE_CHOWN_STATUS: String(options.chownStatus ?? 0),
       ...(options.key !== undefined && { FIVEM_LICENSE_KEY: options.key }),
       ...(options.agentToken !== undefined && { GAMESRV_AGENT_TOKEN: options.agentToken }),
+      ...(options.locale !== undefined && { LC_ALL: options.locale }),
     },
   });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -243,6 +245,20 @@ describe("FiveM's start step", { timeout: 60_000 }, () => {
     writeFileSync(join(root, SERVER_CFG), `${cfg}ensure chat\r\n`);
     start(root, { key: KEY });
     expect(read(root, SERVER_CFG)).toBe(`${cfg}ensure chat\r\n`);
+  });
+
+  it("keeps an operator's line that isn't UTF-8 when it adds its lines, under a UTF-8 locale", () => {
+    // A hostname saved in Windows-1252: under a UTF-8 locale, grep reads the file as binary.
+    const before = Buffer.concat([
+      Buffer.from(DEFAULT_CFG.replace('sv_hostname "LinuxGSM"', 'sv_hostname "Café"'), "latin1"),
+      Buffer.from("ensure chat\n"),
+    ]);
+    const root = container("");
+    writeFileSync(join(root, SERVER_CFG), before);
+    expect(start(root, { key: KEY, locale: "C.UTF-8" }).status).toBe(0);
+    expect(readFileSync(join(root, SERVER_CFG))).toEqual(
+      Buffer.concat([before, Buffer.from(`${OURS.join("\n")}\n`)]),
+    );
   });
 
   it("counts its exec line when the file has Windows line endings", () => {
