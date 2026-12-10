@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { type CatalogEntry, generate, validateCatalog } from "../../schema/src/index";
-import { coreCheck } from "../core-check";
+import { coreCheck, NEXT_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import {
   AGENT_COMMAND,
@@ -210,6 +210,18 @@ describe("the generated game templates", () => {
         }
         expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
         expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
+      });
+
+      it("names LinuxGSM's console, which its declared app carries from core 0.2.15", () => {
+        const { template, files, sampleInputs } = entry();
+        expect(template.game).toEqual({ console: "linuxgsm" });
+        const result = generate(template, files, sampleInputs, {
+          commit: "0".repeat(40),
+          coreVersion: NEXT_CORE,
+        });
+        if (!result.ok) throw new Error(JSON.stringify(result.problems));
+        expect(result.generation.declared.game).toEqual({ console: "linuxgsm" });
+        expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
       });
     });
   }

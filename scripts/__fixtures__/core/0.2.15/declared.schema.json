@@ -1564,6 +1564,19 @@
         "additionalProperties": false
       }
     },
+    "game": {
+      "$comment": "Added to this copy by hand, before core 0.2.15's tag, as the core's lead decided on 2026-12-10. Re-sync this whole file from core 0.2.15 at its tag.",
+      "description": "A game server's settings, which design copies into the plan's game server.",
+      "type": "object",
+      "properties": {
+        "console": {
+          "description": "How the game agent types a console command into the game: `linuxgsm` through the game's tmux session in a LinuxGSM image, `attach` (the default) through the container's stdin.",
+          "type": "string",
+          "enum": ["linuxgsm", "attach"]
+        }
+      },
+      "additionalProperties": false
+    },
     "createdAt": {
       "description": "Set by design, not declared.",
       "not": {}
