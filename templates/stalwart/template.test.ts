@@ -98,7 +98,7 @@ describe("the Stalwart template", () => {
       `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-mail-agent/${AGENT}`,
       "USER stalwart",
       "ENTRYPOINT []",
-      'CMD ["/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]',
+      'CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]',
       "WORKDIR /var/lib",
     ]);
     expect(Object.keys(run().files).sort()).toEqual(["Dockerfile", AGENT, "opscrew/declared.yaml"]);

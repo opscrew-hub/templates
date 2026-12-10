@@ -27,9 +27,11 @@ USER stalwart
 # as its CMD. Both move to the CMD, so the app runs Stalwart with the same arguments as before, and
 # the worker `agent`'s command (`/opt/opscrew-mail-agent/node
 # /opt/opscrew-mail-agent/opscrew-mail-agent.mjs`) replaces it ([core-workers]). Under Stalwart's
-# ENTRYPOINT, that command would reach Stalwart as its arguments.
+# ENTRYPOINT, that command would reach Stalwart as its arguments. The vault fills the agent's token
+# in the app's environment too: `env -u` drops it before Stalwart starts, so only the agent holds
+# it (as the game templates' entrypoint unsets theirs).
 ENTRYPOINT []
-CMD ["/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]
+CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]
 
 # One level above the data folder, which OpsCrew keeps as the app's folder `stalwart`.
 WORKDIR /var/lib
