@@ -20,8 +20,8 @@ const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 const PINS = {
   app: {
     repository: "docker.io/stalwartlabs/stalwart",
-    tag: "v1.2.2",
-    digest: "sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2",
+    tag: "v1.2.4",
+    digest: "sha256:df7bab393cf4cf35c66358cec777d8329049b523ec0a3846f79741f9136b4518",
   },
   // The same pin as the game templates' and the DNS node's Node binary.
   node: {
@@ -80,6 +80,16 @@ describe("the Stalwart template", () => {
   it("pins Stalwart and the official Node image by their index digests", () => {
     expect(entry.template.images).toEqual(PINS);
     expect(run().pins).toEqual(PINS);
+  });
+
+  it("runs Stalwart 1.2.4, the first release the WebUI it fetches (2.2.0) loads on", () => {
+    expect(entry.template.version).toBe("1.2.4");
+    expect(PINS.app.tag).toBe(`v${entry.template.version}`);
+    expect(entry.template.releaseNotes).toBe(
+      "https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4",
+    );
+    // An existing server adds the default roles' new permissions itself (the release's notes).
+    expect(entry.template.upgradeNote).toContain("STALWART_UPDATE_ROLE_PERMISSIONS=true");
   });
 
   it("builds Stalwart's image with the agent and its Node binary, both owned by root and read-only", () => {

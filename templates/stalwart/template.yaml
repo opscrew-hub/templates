@@ -9,15 +9,44 @@
 # [reqs]      https://stalw.art/docs/install/requirements/
 # [dns]       https://stalw.art/docs/server/dns/records
 # [upgrade]   https://stalw.art/docs/install/upgrade
-# [release]   https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.2 (latest, 2026-11-30)
-# [licence]   https://github.com/stalwartlabs/stalwart/blob/v1.2.2/README.md#license
-# [registry]  https://registry-1.docker.io/v2/stalwartlabs/stalwart/manifests/v1.2.2 (the
-#             Docker-Content-Digest of the OCI image index; `v1` resolves to the same index.
-#             Its manifests: linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6. The amd64
-#             image's config: user `stalwart`, working folder `/var/lib/stalwart`, command
-#             `--config /etc/stalwart/config.json`, volumes `/etc/stalwart` and `/var/lib/stalwart`.
-#             Read again on 2026-12-10: entrypoint `/usr/local/bin/stalwart`; based on Debian trixie
-#             with `ca-certificates curl tzdata libcap2-bin` installed, and no libatomic1.)
+# [release]   https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4 (latest stable,
+#             2026-12-07, read on 2026-12-11). Its upgrade notes: default roles made by an earlier
+#             release lack the new `sysBrandingGet`, `sysBrandingUpdate` and `sysMessagingGateway*`
+#             permissions, and the WebUI must be 2.2.0; JSON using `emailAlert` must use `channel`.
+#             The release in between, https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.3:
+#             JSON using `archiveDeletedItemsFor` must use `archiveDeletedEmailsFor`.
+# [licence]   https://github.com/stalwartlabs/stalwart/blob/v1.2.4/README.md#license
+# [roles]     https://stalw.art/docs/auth/authorization/permissions#default-roles-on-upgraded-servers
+#             (read on 2026-12-11): the missing permissions are added by hand, or by the server at
+#             one start with `STALWART_UPDATE_ROLE_PERMISSIONS=true`, which is then removed.
+# [registry]  https://registry-1.docker.io/v2/stalwartlabs/stalwart/manifests/v1.2.4 (the
+#             Docker-Content-Digest of the OCI image index, read on 2026-12-11; `v1` and `latest`
+#             resolve to the same index. Its manifests: linux/amd64, linux/arm64, linux/arm/v7,
+#             linux/arm/v6. Every image's config, the same as v1.2.2's: user `stalwart`, working
+#             folder `/var/lib/stalwart`, entrypoint `/usr/local/bin/stalwart`, command
+#             `--config /etc/stalwart/config.json`, volumes `/etc/stalwart` and `/var/lib/stalwart`,
+#             the same exposed ports and health check URL. Read on 2026-12-10 for v1.2.2: based on
+#             Debian trixie with `ca-certificates curl tzdata libcap2-bin` installed, and no
+#             libatomic1; v1.2.4's Dockerfile is unchanged since v1.2.2:
+#             https://github.com/stalwartlabs/stalwart/blob/v1.2.4/Dockerfile)
+#
+# The WebUI, Stalwart's web admin, read on 2026-12-11:
+# [apps]      https://stalw.art/docs/management/applications/overview
+#             The WebUI is an Application object in the data store: the server downloads its zip
+#             bundle from the object's `resourceUrl` when it first unpacks it, and refuses a bundle
+#             whose manifest's `minServerVersion` is newer than the server ("no bundle is available
+#             to serve" when none was unpacked before). A `file://` URL serves a bundle copied to
+#             the server instead; the object is changed in the WebUI, with stalwart-cli or the API.
+# [webui-default] https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/manager/defaults.rs
+#             On first start the server creates that object with `resourceUrl`
+#             `https://github.com/stalwartlabs/webui/releases/download/v2/webui.zip` and the
+#             default `autoUpdateInterval` of 90 days. No environment variable or config.json
+#             setting changes it: config.json holds only the data store's settings [declarative].
+# [declarative] https://stalw.art/docs/configuration/declarative-deployments/
+# [webui]     https://github.com/stalwartlabs/webui/releases/tag/v2.2.0 (2026-12-07): its
+#             `webui.zip` (SHA-256 444ca1edf67ac984ac207d52457bcb84c7f1746e9871058e1a71771aa01ce010)
+#             has the manifest `{"id":"webui","version":"2.2.0","minServerVersion":"1.2.4"}`. The
+#             release `v2` carries the same file: upstream replaces it with each WebUI release.
 #
 # The mail agent and the Node binary it runs on, read on 2026-12-10 unless a date is given:
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
@@ -57,17 +86,33 @@ stage: available
 upstream:
   homepage: https://stalw.art
   source: https://github.com/stalwartlabs/stalwart
-  # [licence]: dual-licensed, AGPL-3.0 or the proprietary Stalwart Enterprise License v2;
+  # [licence]: dual-licensed, AGPL-3.0 or the proprietary Stalwart Enterprise License 3.0
+  # (SELv3, `LicenseRef-SEL` in the source files; v1.2.2 named it SELv2);
   # [node-licence]: the Node binary the mail agent runs on. The agent itself is this catalog's
   # file, under the catalog's licence.
   licence: (AGPL-3.0-only OR LicenseRef-SEL) AND MIT
-version: 1.2.2
+# [release]: v1.2.4, the latest stable release. The WebUI the server fetches today, 2.2.0 [webui],
+# needs Stalwart 1.2.4 or later [apps], so v1.2.2 served no admin page.
+#
+# Not pinned yet: the WebUI itself. The server fetches it from the `v2` release [webui-default],
+# which each WebUI release replaces [webui], and only the stored Application object can point it
+# at a pinned copy [apps]. Until the pin moves, a WebUI that needs a newer Stalwart is refused on a
+# new server, and an existing one keeps the bundle it has [apps].
+version: 1.2.4
+releaseNotes: https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4
+# [release], [roles].
+upgradeNote: Stalwart 1.2.4 needs WebUI 2.2.0, which the server fetches itself. Default roles made
+  by an earlier release lack its new branding and messaging gateway permissions (sysBrandingGet,
+  sysBrandingUpdate and sysMessagingGateway*). Add them to the administrator role in the WebUI or
+  with the recovery administrator, or start the server once with
+  STALWART_UPDATE_ROLE_PERMISSIONS=true and then remove it. Plans or API calls that use
+  archiveDeletedItemsFor or emailAlert need their new names, archiveDeletedEmailsFor and channel.
 images:
   app:
-    # [docker]: the official image, `stalwartlabs/stalwart`; [release]: v1.2.2; [registry]: digest.
+    # [docker]: the official image, `stalwartlabs/stalwart`; [release]: v1.2.4; [registry]: digest.
     repository: docker.io/stalwartlabs/stalwart
-    tag: v1.2.2
-    digest: sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2
+    tag: v1.2.4
+    digest: sha256:df7bab393cf4cf35c66358cec777d8329049b523ec0a3846f79741f9136b4518
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the mail agent runs on. Its index has no linux/arm/v7 or linux/arm/v6 image, so
   # the template builds on amd64 and arm64 servers only.
