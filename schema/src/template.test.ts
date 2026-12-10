@@ -385,6 +385,23 @@ describe("TemplateSchema", () => {
   });
 });
 
+describe("TemplateSchema: a game's console", () => {
+  it("takes `linuxgsm` or `attach`, or no console", () => {
+    for (const game of [{ console: "linuxgsm" }, { console: "attach" }, {}]) {
+      expect(problems({ ...fixtureTemplate(), game })).toEqual([]);
+    }
+  });
+
+  it("refuses another console, or a key the core's `game` lacks", () => {
+    expect(problems({ ...fixtureTemplate(), game: { console: "stdin" } })[0]).toMatch(
+      /^game\.console: /,
+    );
+    expect(problems({ ...fixtureTemplate(), game: { console: "attach", tmux: true } })).toEqual([
+      expect.stringMatching(/^game: /),
+    ]);
+  });
+});
+
 describe("TemplateSchema: an agent's token as a secret", () => {
   /** The fixture with its user secret turned into an agent's token, with `module` if given. */
   // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.

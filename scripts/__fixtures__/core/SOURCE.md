@@ -19,6 +19,12 @@ checked now:
 
 Once `v0.2.15` is tagged, copy it again from the tag and make it the released schema above.
 
+One exception to "byte for byte": `0.2.15/declared.schema.json` also has the top-level `game`
+(`{ console?: "linuxgsm" | "attach" }`, no other key), added by hand with a `$comment` saying so.
+The core's lead decided it on 2026-12-10 and it ships in core 0.2.15 with the game agent's console
+relay (ADR 0043's amendment of that day), but no commit of the core had it yet. The blob above is
+that of the copy before the hand edit. The re-sync from the `v0.2.15` tag replaces it.
+
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy
 it again from that tag (the CLI version the control plane's workflow pins), update this table

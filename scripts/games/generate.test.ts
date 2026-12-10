@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { generate, validateCatalog } from "../../schema/src/index";
-import { coreCheck } from "../core-check";
+import { coreCheck, NEXT_CORE } from "../core-check";
 import {
   AGENT_COMMAND,
   type Fetch,
@@ -613,6 +613,44 @@ describe("generateGames", () => {
     const text = files.get("templates/game-tg/template.yaml") ?? "";
     expect(text).toContain("# [guide] https://game.example.com/server");
     expect(text).toMatch(/# \[sizes\][^\n]*\n\s*diskGb: 5/);
+  });
+
+  it("names LinuxGSM's console in the declared app from core 0.2.15, citing the core's change", async () => {
+    const files = await generateGames({
+      tag: TAG,
+      overlays,
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const text = files.get("templates/game-tg/template.yaml") ?? "";
+    expect(text).toContain(
+      "# [core-console] https://github.com/opscrew-hub/opscrew/blob/0c3d9059cba05e48461198ff5c91ec870cecafe7/docs/adr/0043-game-server-standing-approval.md",
+    );
+    expect(text.replace(/\n\s*# /g, " ")).toMatch(
+      / \[core-console\][^\n]*\ngame:\n {2}console: linuxgsm\n/,
+    );
+    const [entry] = checked(files);
+    if (entry === undefined) throw new Error("the generated template is in the catalog");
+    expect(entry.template.game).toEqual({ console: "linuxgsm" });
+    const result = generate(entry.template, entry.files, entry.sampleInputs, {
+      commit: "0".repeat(40),
+      coreVersion: NEXT_CORE,
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    expect(result.generation.declared.game).toEqual({ console: "linuxgsm" });
+    expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("refuses an overlay source labelled `core-console`: the generator's own", () => {
+    const sources = {
+      ...(overlay().sources as object),
+      "core-console": { url: "https://a.example.com", says: "x" },
+    };
+    const result = OverlaySchema.safeParse(overlay({ sources }));
+    expect(result.error?.issues.map((issue) => issue.message)).toContain(
+      "is a label the generator uses itself; choose another",
+    );
   });
 
   it("writes the overlay's mod folders into the gamesrv block, citing their sources", async () => {

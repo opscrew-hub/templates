@@ -48,6 +48,14 @@
 #   `/opscrew-control`"; workers placed on other servers get neither. Workers "get no `capAdd`",
 #   so "the entrypoint must hand a worker's command straight to `exec "$@"`, with no `chown` or
 #   `gosu`", and the game's own update runs only in the container that starts the game.
+# [core-console] https://github.com/opscrew-hub/opscrew/blob/0c3d9059cba05e48461198ff5c91ec870cecafe7/docs/adr/0043-game-server-standing-approval.md
+#   OpsCrew's ADR 0043, its amendment of 2026-12-10: on LinuxGSM images "nothing reads the
+#   container's stdin", so a command written there "never reaches the game". "The game settings
+#   get `console: "attach" | "linuxgsm"`, `attach` by default", and for `linuxgsm` the agent
+#   types the command into the game's tmux session; for `attach` "the reply carries `delivery:
+#   "unconfirmed"`". The ADR has design set it; the core's lead then decided, the same day, that
+#   from core 0.2.15 the declared app's `game.console` carries it too, which design copies into
+#   the plan's game server unless the plan sets one.
 # [wiki] https://pzwiki.net/wiki/Dedicated_server
 #   The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
 #   Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
@@ -311,3 +319,9 @@ extensions:
     # [admin-commands]: the console command that tells every player a message; GameSrv's countdown
     # puts its message at `{message}`.
     broadcastCommand: servermsg "{message}"
+# [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so the game agent
+# types console commands there and their delivery is confirmed. Generation writes it into the
+# declared app from core 0.2.15; an earlier core gets none, uses `attach`, and a save stays
+# unconfirmed.
+game:
+  console: linuxgsm
