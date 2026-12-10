@@ -58,7 +58,7 @@ const AGENT_LINES = [
   "COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-agent/opscrew-game-agent.mjs",
 ];
 
-/** The sample inputs' values of the agent's settings the member gives. */
+/** The sample inputs' values of the agent's two settings GameSrv fills in. */
 const SAMPLE_AGENT_SETTINGS = {
   "agent-gamesrv-url": "https://dashboard.example.com/m/gamesrv",
   "agent-server-id": "00000000-0000-4000-8000-000000000000",
@@ -73,13 +73,14 @@ const AGENT_VARIABLES = {
   GAMESRV_QUERY_PORT: "7777",
 };
 
-/** The agent's token, as every game template declares it. */
+/** The agent's token, as every game template declares it: one the member's browser makes for GameSrv. */
 const AGENT_TOKEN = {
   key: "agent-token",
   label:
     "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
   env: "GAMESRV_AGENT_TOKEN",
-  source: "user",
+  source: "agent",
+  module: "gamesrv",
 };
 
 /** A test game's overlay, as its YAML would hold it. */
@@ -780,7 +781,29 @@ describe("generateGames", () => {
         secret: true,
       });
       expect(result.generation.variables).not.toHaveProperty("GAMESRV_AGENT_TOKEN");
+      expect(result.generation.agentSecrets).toEqual([
+        { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
+      ]);
+      expect(result.generation.generatedSecrets).toEqual([]);
       expect(files.get("templates/game-tg/sample-inputs.yaml")).not.toContain("agent-token");
+      expect(
+        (files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*# /g, " "),
+      ).toContain("the member's browser makes a token of the project's agents for GameSrv");
+    });
+
+    it("says GameSrv fills in the agent's address and server id", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      // The comment above the address's setting, its wrapped lines joined.
+      const text = (files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*# /g, " ");
+      expect(text).toMatch(
+        /GameSrv fills in both when a member creates the game server in its tab\.\n\s*- key: agent-gamesrv-url/,
+      );
     });
   });
 

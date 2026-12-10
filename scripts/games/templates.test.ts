@@ -32,13 +32,17 @@ const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
  */
 const AGENT_SHA256 = "4d96796d59dc5a9a6172d9bdb82251a1fddcca7f610fe0e64f431c54c6cfe83f";
 
-/** The agent token's declaration, the same in every game template. */
+/**
+ * The agent token's declaration, the same in every game template: a token of the project's agents
+ * that reaches GameSrv, which the member's browser makes and the vault fills.
+ */
 const AGENT_TOKEN = {
   key: "agent-token",
   label:
     "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
   env: "GAMESRV_AGENT_TOKEN",
-  source: "user",
+  source: "agent",
+  module: "gamesrv",
 };
 
 /** The games' own start steps, by shortname. */
@@ -192,6 +196,10 @@ describe("the generated game templates", () => {
           name: "GAMESRV_AGENT_TOKEN",
           secret: true,
         });
+        expect(result.generation.agentSecrets).toEqual([
+          { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
+        ]);
+        expect(result.generation.generatedSecrets).toEqual([]);
         if (overlay.eula !== undefined) {
           const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
           expect(silent.ok).toBe(false);

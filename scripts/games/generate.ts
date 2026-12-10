@@ -72,7 +72,7 @@ export const NODE_IMAGE = {
 const CORE = "https://github.com/opscrew-hub/opscrew";
 const CORE_COMMIT = "997e262e3baef514370e9e2ad8462ccb8cce6c68";
 
-/** The sample inputs' values of the agent's two settings the member gives. */
+/** The sample inputs' values of the agent's two settings GameSrv fills in. */
 const SAMPLE_AGENT_URL = "https://dashboard.example.com/m/gamesrv";
 const SAMPLE_SERVER_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -458,7 +458,8 @@ export function renderGame(input: {
         label:
           "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
         env: "GAMESRV_AGENT_TOKEN",
-        source: "user",
+        source: "agent",
+        module: "gamesrv",
       },
     ],
     // A server only: OpsCrew runs its game server agent, which the game agent's worker relies on,
@@ -541,7 +542,7 @@ export function renderGame(input: {
   const settingAt = (key: string) => template.settings.findIndex((setting) => setting.key === key);
   note(
     ["settings", settingAt("agent-gamesrv-url")],
-    "[agent]: where the game agent posts the heartbeat and the console, and the id of the game server it reports as: the member gives both, from GameSrv.",
+    "[agent]: where the game agent posts the heartbeat and the console, and the id of the game server it reports as. GameSrv fills in both when a member creates the game server in its tab.",
   );
   note(
     ["settings", settingAt("agent-data-dir")],
@@ -561,7 +562,7 @@ export function renderGame(input: {
   }
   note(
     ["secrets", overlay.secrets.length],
-    `[agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the worker gets it too [core-env]. The start-up script${startStep === undefined ? "" : "s"} unset${startStep === undefined ? "s" : ""} it before LinuxGSM starts, so the game and its mods never inherit it.`,
+    `[agent]: the member's browser makes a token of the project's agents for GameSrv, registers it and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets it too [core-env]. The start-up script${startStep === undefined ? "" : "s"} unset${startStep === undefined ? "s" : ""} it before LinuxGSM starts, so the game and its mods never inherit it.`,
   );
   note(
     ["actions"],
