@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fixtureTemplate } from "./__fixtures__/catalog";
+import { stringify } from "yaml";
+import { bytes, fixtureTemplate, fixtureTree } from "./__fixtures__/catalog";
+import { fakeSecret } from "./__fixtures__/fake-secrets";
 import { relativeToWorkdir, SHARED_ACTIONS, TemplateSchema } from "./template";
+import { validateCatalog } from "./validate";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
 function problems(template: any): string[] {
@@ -62,6 +65,76 @@ describe("TemplateSchema", () => {
 
     it.each(["ab", "stalwart-mail", `s${"a".repeat(40)}`])("takes %s", (id) => {
       expect(problems({ ...fixtureTemplate(), id })).toEqual([]);
+    });
+  });
+
+  describe("the release notes and upgrade note", () => {
+    const releaseNotes = "https://example.org/releases/1.2.3";
+    const upgradeNote = "Run the database migration once after the first deploy of this version.";
+
+    it("takes both, and a template without them", () => {
+      expect(problems({ ...fixtureTemplate(), releaseNotes, upgradeNote })).toEqual([]);
+      const t = fixtureTemplate();
+      delete t.releaseNotes;
+      delete t.upgradeNote;
+      expect(problems(t)).toEqual([]);
+    });
+
+    it.each(["http://example.org/releases/1.2.3", "ftp://example.org/notes", "releases/1.2.3"])(
+      "refuses release notes at %s",
+      (link) => {
+        expect(problems({ ...fixtureTemplate(), releaseNotes: link })).toEqual([
+          "releaseNotes: must be an https:// address",
+        ]);
+      },
+    );
+
+    it("takes a note of 600 characters and refuses one of 601", () => {
+      expect(problems({ ...fixtureTemplate(), upgradeNote: "a".repeat(600) })).toEqual([]);
+      expect(problems({ ...fixtureTemplate(), upgradeNote: "a".repeat(601) })).toEqual([
+        "upgradeNote: must be at most 600 characters",
+      ]);
+    });
+
+    it.each([
+      ["a line break", `${upgradeNote}\nThen restart.`],
+      ["a carriage return", `${upgradeNote}\r\nThen restart.`],
+      ["a blank line", `${upgradeNote}\n\nThen restart.`],
+    ])("refuses a note with %s", (_, note) => {
+      expect(problems({ ...fixtureTemplate(), upgradeNote: note })).toEqual([
+        "upgradeNote: must not hold control characters such as line breaks or tabs",
+      ]);
+    });
+
+    it("refuses an empty note", () => {
+      expect(problems({ ...fixtureTemplate(), upgradeNote: "" })).not.toEqual([]);
+    });
+
+    it("refuses a secret-shaped note, without repeating it", async () => {
+      const secret = fakeSecret("github-token");
+      const template = { ...fixtureTemplate(), upgradeNote: `Set the token to ${secret} first.` };
+      const files = await fixtureTree();
+      files.set("templates/sample-app/template.yaml", bytes(stringify(template)));
+      const result = validateCatalog(files);
+      expect(result.ok).toBe(false);
+      expect(result.ok ? [] : result.problems).toContainEqual({
+        path: "templates/sample-app/template.yaml",
+        message: expect.stringMatching(/^upgradeNote looks like a GitHub token/),
+      });
+      expect(JSON.stringify(result)).not.toContain(secret);
+    });
+
+    it("refuses secret-shaped release notes, without repeating them", async () => {
+      const secret = fakeSecret("github-token");
+      const template = { ...fixtureTemplate(), releaseNotes: `https://example.org/?t=${secret}` };
+      const files = await fixtureTree();
+      files.set("templates/sample-app/template.yaml", bytes(stringify(template)));
+      const result = validateCatalog(files);
+      expect(result.ok ? [] : result.problems).toContainEqual({
+        path: "templates/sample-app/template.yaml",
+        message: expect.stringMatching(/^releaseNotes looks like a GitHub token/),
+      });
+      expect(JSON.stringify(result)).not.toContain(secret);
     });
   });
 

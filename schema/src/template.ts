@@ -412,6 +412,15 @@ export const TemplateSchema = z
     }),
     /** The product's version the images carry, such as `6.8.3`. */
     version: z.string().regex(/^\S+$/, { message: "must be a version such as `6.8.3`" }),
+    /** The upstream's official release notes of `version`, as an https:// link. */
+    releaseNotes: HttpsUrlSchema.optional(),
+    /**
+     * What an existing project moving to `version` must do: plain text, one paragraph, at most
+     * 600 characters. Removed when a version needs nothing.
+     */
+    upgradeNote: PlainTextSchema.min(1)
+      .max(600, { message: "must be at most 600 characters" })
+      .optional(),
     /** Its images by name; `app` is required: the image the starter `Dockerfile` runs. */
     images: z.record(NameSchema, ImageSchema).refine((images) => Object.hasOwn(images, "app"), {
       message: "needs an `app` image: the one the starter `Dockerfile` runs",
