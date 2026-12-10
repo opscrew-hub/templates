@@ -121,10 +121,10 @@ notes:
     its single settings that aren't secret are edited through GameSrv's settings editor.
   - >-
     No save or broadcast command. LinuxGSM's Rust page (https://docs.linuxgsm.com/game-servers/rust,
-    read on 2026-12-10) lists server.save ("Force save the current game") and global.say ("Sends
-    a message in chat"), but as RCON commands, sent with an RCON tool; it says nothing of typing
-    them at the server's console, which is where GameSrv sends a game's commands. So a backup
-    stops the server first, and GameSrv gives no countdown.
+    read on 2026-12-10) lists server.save ("Force save the current game") and global.say ("Sends a
+    message in chat") in its commands block, and sends readers to Rust's RCON (find .) for the full
+    list; it names no server console for them, and the console is where GameSrv sends a game's
+    commands. So a backup stops the server first, and GameSrv gives no countdown.
   - >-
     The 15 GB disk is Facepunch's figure for the server (facepunch). Larger maps need more, and
     LinuxGSM's backups of the server need room of their own.
