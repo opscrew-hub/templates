@@ -615,10 +615,11 @@ export const TemplateSchema = z
     /** A command the core runs before each release starts, such as the app's migrations. */
     releaseCommand: CommandLineSchema.optional(),
     /**
-     * A game server's settings, the core's declared `game` (0.2.15): `console` says how the game
-     * agent types a console command into the game. `linuxgsm` is the game's tmux session in a
-     * GameServerManagers LinuxGSM image; `attach`, the core's default, writes to the container's
-     * stdin, and the game's saves stay unconfirmed.
+     * A game server's settings, the core's declared `game` (0.2.15): `console` says how a console
+     * command reaches the game. `linuxgsm`: a relay from the game's own image types it into the
+     * game's tmux session in a GameServerManagers LinuxGSM image. `attach`, the core's default,
+     * writes to the container's stdin, which a LinuxGSM game never reads, and the reply says
+     * `unconfirmed`.
      */
     game: z.strictObject({ console: z.enum(["linuxgsm", "attach"]).optional() }).optional(),
   })
