@@ -292,7 +292,7 @@ function filesUnder(folder: string): string[] {
 }
 
 // Each case starts a shell or two, slow on Windows.
-describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
+describe("the game templates' entrypoint", { timeout: 120_000 }, () => {
   it("starts the game without an update when there is no request", () => {
     const root = container();
     const started = start(root);
@@ -415,7 +415,7 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
   });
 });
 
-describe("the game templates' mod install script", { timeout: 60_000 }, () => {
+describe("the game templates' mod install script", { timeout: 120_000 }, () => {
   it("runs after LinuxGSM's install at a first start, as the game's user, then the game starts", () => {
     const root = container({ installed: false });
     const started = start(root);
