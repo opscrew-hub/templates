@@ -1,21 +1,66 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
   type CatalogEntry,
+  findSecretShapes,
   type Generation,
   generate,
   validateCatalog,
 } from "../../schema/src/index";
-import { coreCheck } from "../../scripts/core-check";
+import { CORE_TAG, coreCheck, NEXT_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
-const IMAGE =
-  "docker.io/stalwartlabs/stalwart@sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2";
+
+/** The images the template pins, by their index digests. */
+const PINS = {
+  app: {
+    repository: "docker.io/stalwartlabs/stalwart",
+    tag: "v1.2.2",
+    digest: "sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2",
+  },
+  // The same pin as the game templates' and the DNS node's Node binary.
+  node: {
+    repository: "docker.io/library/node",
+    tag: "26.14.0-trixie-slim",
+    digest: "sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389",
+  },
+} as const;
+
+const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[name].digest}`;
+
+/**
+ * The SHA-256 of the mail agent's file as committed here, LF line ends: MailSrv's build of the
+ * agent, copied byte for byte. A new build is a new copy of the file and a new pin.
+ */
+const AGENT_SHA256 = "5aca6c403d5527659ca568b25fdc3246594f114accd1b9c723a3a48da4a0ca0f";
+const AGENT = "opscrew-mail-agent.mjs";
+const AGENT_COMMAND = `/opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/${AGENT}`;
+
+/** The agent's token: a reference the vault fills with a token of the project's agents. */
+const AGENT_TOKEN = {
+  key: "agent-token",
+  label:
+    "A token of one of the project's agents, from the OpsCrew dashboard, which the mail agent reports with",
+  env: "OPSCREW_MAIL_AGENT_TOKEN",
+  source: "agent",
+  module: "mailsrv",
+};
 
 let entry: CatalogEntry;
-let generation: Generation;
+
+function run(coreVersion?: string): Generation {
+  const generated = generate(entry.template, entry.files, entry.sampleInputs, {
+    ...CATALOG,
+    ...(coreVersion !== undefined && { coreVersion }),
+  });
+  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
+  return generated.generation;
+}
 
 beforeAll(async () => {
   const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/stalwart"]));
@@ -23,9 +68,6 @@ beforeAll(async () => {
   const [found] = result.templates;
   if (found === undefined) throw new Error("the catalog has the Stalwart template");
   entry = found;
-  const generated = generate(entry.template, entry.files, entry.sampleInputs, CATALOG);
-  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
-  generation = generated.generation;
 });
 
 describe("the Stalwart template", () => {
@@ -35,26 +77,126 @@ describe("the Stalwart template", () => {
     expect(entry.template.category).toBe("mail");
   });
 
-  it("generates a Dockerfile that runs the pinned index digest, its config in the data folder", () => {
-    const lines = (generation.files.Dockerfile ?? "")
+  it("pins Stalwart and the official Node image by their index digests", () => {
+    expect(entry.template.images).toEqual(PINS);
+    expect(run().pins).toEqual(PINS);
+  });
+
+  it("builds Stalwart's image with the agent and its Node binary, both owned by root and read-only", () => {
+    const lines = (run().files.Dockerfile ?? "")
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(lines).toEqual([
-      `FROM ${IMAGE}`,
+      `FROM ${pinned("app")}`,
       "ENV CONFIG_PATH=/var/lib/stalwart/config.json",
+      "USER root",
+      "RUN apt-get update \\",
+      "    && apt-get install -y --no-install-recommends libatomic1 \\",
+      "    && rm -rf /var/lib/apt/lists/* \\",
+      "    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent",
+      `COPY --from=${pinned("node")} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-mail-agent/node`,
+      `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-mail-agent/${AGENT}`,
+      "USER stalwart",
+      "ENTRYPOINT []",
+      'CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]',
       "WORKDIR /var/lib",
     ]);
-    expect(Object.keys(generation.files)).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
-    expect(generation.pins).toEqual({
-      app: {
-        repository: "docker.io/stalwartlabs/stalwart",
-        tag: "v1.2.2",
-        digest: IMAGE.split("@")[1],
-      },
+    expect(Object.keys(run().files).sort()).toEqual(["Dockerfile", AGENT, "opscrew/declared.yaml"]);
+  });
+
+  describe("the mail agent's file", () => {
+    const bytes = readFileSync(new URL(`./files/${AGENT}`, import.meta.url));
+    const text = bytes.toString("utf8");
+
+    it("is the pinned build, byte for byte, with LF line ends", () => {
+      expect(bytes.includes(0x0d), "the file has a CR: check it out with LF line ends").toBe(false);
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(AGENT_SHA256);
+    });
+
+    it("is copied into the user's repository as it is", () => {
+      expect(run(NEXT_CORE).files[AGENT]).toBe(text);
+    });
+
+    it("reads the settings the worker gets, Stalwart's hostname, and Stalwart at `app` by default", () => {
+      expect(text).toContain('const ENV_PREFIX = "OPSCREW_MAIL";');
+      expect(text).toContain('need("OPSCREW_MAILSRV_URL")');
+      expect(text).toMatch(/need\(`\$\{ENV_PREFIX\}_SERVER_ID`\)/);
+      expect(text).toMatch(/need\(`\$\{ENV_PREFIX\}_AGENT_TOKEN`\)/);
+      expect(text).toContain("env.STALWART_HOSTNAME?.trim()");
+      expect(text).toContain('"http://app:8080"');
     });
   });
 
+  it("runs the agent as the worker `agent` from the app's image, with no port and no folder", () => {
+    expect(entry.template.workers).toEqual([
+      { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
+    ]);
+    for (const core of [undefined, NEXT_CORE]) {
+      expect(run(core).declared.processes.workers).toEqual([
+        { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
+      ]);
+    }
+    // The ports and the kept folder are the app's: none names another image.
+    for (const port of entry.template.ports ?? []) expect(port.image).toBeUndefined();
+    for (const folder of entry.template.storage ?? []) expect(folder.image).toBeUndefined();
+    // The worker's command replaces the image's CMD, not its ENTRYPOINT.
+    expect(run().files.Dockerfile).toMatch(/^ENTRYPOINT \[\]$/m);
+  });
+
+  it("gives the agent five entries: four settings, one taken from the hostname, and its token", () => {
+    const generation = run(NEXT_CORE);
+    expect(generation.declared.app.env).toEqual([
+      { name: "STALWART_HOSTNAME", secret: false },
+      { name: "OPSCREW_MAILSRV_URL", secret: false },
+      { name: "OPSCREW_MAIL_SERVER_ID", secret: false },
+      { name: "OPSCREW_MAIL_DOMAIN", secret: false },
+      { name: "OPSCREW_MAIL_AGENT_TOKEN", secret: true },
+    ]);
+    expect(generation.variables).toEqual({
+      STALWART_HOSTNAME: "mail.example.com",
+      OPSCREW_MAILSRV_URL: "https://dashboard.example.com/m/mailsrv",
+      OPSCREW_MAIL_SERVER_ID: "00000000-0000-4000-8000-000000000000",
+      OPSCREW_MAIL_DOMAIN: "example.com",
+    });
+    const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
+    // The hostname is the template's own setting, filled from the domain: the member types no
+    // second one for the agent.
+    expect(settings.get("STALWART_HOSTNAME")).toMatchObject({ type: "hostname", fill: "domain" });
+    expect(settings.get("OPSCREW_MAIL_DOMAIN")).toMatchObject({ type: "hostname", required: true });
+    for (const env of ["OPSCREW_MAILSRV_URL", "OPSCREW_MAIL_SERVER_ID"]) {
+      expect(settings.get(env)).toMatchObject({ type: "string", required: true });
+      expect(settings.get(env)).not.toHaveProperty("default");
+    }
+    expect(entry.template.secrets).toEqual([AGENT_TOKEN]);
+    expect(generation.agentSecrets).toEqual([
+      { env: "OPSCREW_MAIL_AGENT_TOKEN", module: "mailsrv" },
+    ]);
+    expect(generation.generatedSecrets).toEqual([]);
+  });
+
+  it("holds no secret in a setting: no default, sample value or variable is one", () => {
+    const secretEnvs = (entry.template.secrets ?? []).map((secret) => secret.env);
+    const secretKeys = (entry.template.secrets ?? []).map((secret) => secret.key);
+    for (const setting of entry.template.settings ?? []) {
+      expect(secretEnvs).not.toContain(setting.env);
+      if (setting.default !== undefined) {
+        expect(findSecretShapes(String(setting.default))).toEqual([]);
+      }
+    }
+    expect(secretKeys).toEqual(["agent-token"]);
+    for (const key of secretKeys) {
+      expect(Object.keys(entry.sampleInputs.settings)).not.toContain(key);
+    }
+    const generation = run(NEXT_CORE);
+    for (const [name, value] of Object.entries(generation.variables)) {
+      expect(secretEnvs).not.toContain(name);
+      expect(findSecretShapes(String(value))).toEqual([]);
+    }
+    expect(findSecretShapes(generation.files["opscrew/declared.yaml"] ?? "")).toEqual([]);
+  });
+
   it("serves the plain HTTP listener behind the edge and keeps the data folder", () => {
+    const generation = run();
     expect(generation.declared.app).toMatchObject({
       port: 8080,
       healthPath: "/healthz/live",
@@ -64,11 +206,10 @@ describe("the Stalwart template", () => {
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/lib");
     expect(generation.declared.storage).toEqual({ files: { dir: "stalwart" } });
-    expect(generation.declared.app.env).toEqual([{ name: "STALWART_HOSTNAME", secret: false }]);
-    expect(generation.variables).toEqual({ STALWART_HOSTNAME: "mail.example.com" });
   });
 
   it("keeps the mail ports, what it provides and its mail needs for the preflight", () => {
+    const generation = run();
     expect(generation.requirements.ports?.map((p) => p.port)).toEqual([25, 465, 993, 995, 4190]);
     expect(generation.requirements.provides).toEqual({
       smtp: { implicitTls: 465 },
@@ -80,11 +221,15 @@ describe("the Stalwart template", () => {
     });
   });
 
-  it("passes the core check", () => {
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+  it("passes the core check on the released schema and on 0.2.15's", () => {
+    expect(coreCheck(run().declared, CORE_TAG)).toEqual({ ok: true });
+    const file = parse(run(NEXT_CORE).files["opscrew/declared.yaml"] ?? "");
+    expect(file).toEqual(run(NEXT_CORE).declared);
+    expect(coreCheck(file, NEXT_CORE)).toEqual({ ok: true });
   });
 
-  it("reports exactly blocker G3 (the mail ports)", () => {
+  it("reports exactly blocker G3 (the mail ports) without a core version", () => {
+    const generation = run();
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
     expect(generation.blockers[0]?.message).toContain("25/tcp");
   });

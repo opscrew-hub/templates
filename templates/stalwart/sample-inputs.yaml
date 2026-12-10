@@ -1,2 +1,5 @@
 domain: mail.example.com
-settings: {}
+settings:
+  agent-mailsrv-url: https://dashboard.example.com/m/mailsrv
+  agent-server-id: 00000000-0000-4000-8000-000000000000
+  mail-domain: example.com

@@ -15,7 +15,40 @@
 #             Docker-Content-Digest of the OCI image index; `v1` resolves to the same index.
 #             Its manifests: linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6. The amd64
 #             image's config: user `stalwart`, working folder `/var/lib/stalwart`, command
-#             `--config /etc/stalwart/config.json`, volumes `/etc/stalwart` and `/var/lib/stalwart`.)
+#             `--config /etc/stalwart/config.json`, volumes `/etc/stalwart` and `/var/lib/stalwart`.
+#             Read again on 2026-12-10: entrypoint `/usr/local/bin/stalwart`; based on Debian trixie
+#             with `ca-certificates curl tzdata libcap2-bin` installed, and no libatomic1.)
+#
+# The mail agent and the Node binary it runs on, read on 2026-12-10 unless a date is given:
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#             The Docker-Content-Digest of the OCI image index (read on 2026-12-09, checked again
+#             on 2026-12-10); its manifests: linux/amd64, linux/arm64/v8, linux/ppc64le, linux/s390x.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#             The official Node.js 26.14.0 image, on Debian trixie-slim too: the release's own binary,
+#             checked against its signed SHA-256 list, in /usr/local/bin/node. It installs
+#             `libatomic1` and keeps each package whose library the binary links (`ldd`).
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
+#             Node.js is under the MIT licence.
+# [agent]     files/opscrew-mail-agent.mjs
+#             MailSrv's mail agent, copied byte for byte from its build and pinned by its SHA-256
+#             (the template's test). It reads Stalwart's health, queue length and TLS certificate
+#             expiry and posts them to MailSrv on the OpsCrew dashboard with a token of the
+#             project's agents; it only reads and only calls out. It runs on Node.js 22.18 or later
+#             and reads OPSCREW_MAILSRV_URL (https only), OPSCREW_MAIL_AGENT_TOKEN,
+#             OPSCREW_MAIL_SERVER_ID and OPSCREW_MAIL_HOSTNAME or else STALWART_HOSTNAME; optionally
+#             OPSCREW_MAIL_STALWART_URL (default http://app:8080, Stalwart's HTTP listener at the
+#             app's service), OPSCREW_MAIL_TLS_HOST (default `app`), OPSCREW_MAIL_TLS_PORT (default
+#             993), OPSCREW_MAIL_DATA_DIR, OPSCREW_MAIL_CERT_FILE and OPSCREW_MAIL_METRICS_USER /
+#             OPSCREW_MAIL_METRICS_PASS. The queue length comes from Stalwart's Prometheus metrics,
+#             null until the member turns them on.
+# [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
+#             OpsCrew's guide: workers run from the app's own image, each in its own container with
+#             a memory limit, and publish no port. "A command of plain words, such as `php artisan
+#             queue:work`, runs as it is, without a shell, so an `ENTRYPOINT` of your own
+#             Dockerfile gets the command itself."
+# [core-env]  https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/databases.md
+#             OpsCrew's guide: "The workers read `worker.db.env` after `app.env`": a worker gets the
+#             app's variables.
 id: stalwart
 name: Stalwart
 summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail.
@@ -24,8 +57,10 @@ stage: available
 upstream:
   homepage: https://stalw.art
   source: https://github.com/stalwartlabs/stalwart
-  # [licence]: dual-licensed, AGPL-3.0 or the proprietary Stalwart Enterprise License v2.
-  licence: AGPL-3.0-only OR LicenseRef-SEL
+  # [licence]: dual-licensed, AGPL-3.0 or the proprietary Stalwart Enterprise License v2;
+  # [node-licence]: the Node binary the mail agent runs on. The agent itself is this catalog's
+  # file, under the catalog's licence.
+  licence: (AGPL-3.0-only OR LicenseRef-SEL) AND MIT
 version: 1.2.2
 images:
   app:
@@ -33,6 +68,13 @@ images:
     repository: docker.io/stalwartlabs/stalwart
     tag: v1.2.2
     digest: sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2
+  # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
+  # binary, which the mail agent runs on. Its index has no linux/arm/v7 or linux/arm/v6 image, so
+  # the template builds on amd64 and arm64 servers only.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # The image works in `/var/lib/stalwart` [registry], which is also its data folder [docker]. The
 # core keeps one folder relative to the app's working folder, never the working folder itself, so
 # the starter Dockerfile works one level up and the whole data folder is the kept one.
@@ -68,6 +110,15 @@ storage:
   # Dockerfile points `CONFIG_PATH` [env] into the data folder, so one folder keeps both.
   - path: /var/lib/stalwart
     purpose: Mail, accounts and settings, with config.json.
+# [agent]: the mail agent, run from the app's image [core-workers], which the Dockerfile gives the
+# agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
+# Stalwart. It publishes no port and the template gives it no folder: it reads Stalwart only over
+# the app's network, at `app`, and calls out to MailSrv. Its memory is the template's own
+# judgement: one small Node process.
+workers:
+  - name: agent
+    command: /opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/opscrew-mail-agent.mjs
+    memoryMb: 128
 resources:
   memoryMb:
     # [reqs] gives no minimum: with every setting at its default, Stalwart's limits add up to about
@@ -79,16 +130,47 @@ resources:
   diskGb: 10
 settings:
   # [env]: the node's name, which the setup wizard proposes as the server's hostname. A mail
-  # server's hostname is the domain it is deployed at, such as `mail.example.com`.
+  # server's hostname is the domain it is deployed at, such as `mail.example.com`. [agent],
+  # [core-env]: the mail agent reads it too, for the TLS certificate expiry, so the member gives
+  # the hostname once.
   - key: hostname
     label: Mail server's hostname
     env: STALWART_HOSTNAME
     type: hostname
     fill: domain
     required: true
-# No secrets: on its first start Stalwart prints a temporary administrator's random password once
-# to its output [docker], which the member reads with `logs`. Every other setting lives in its
-# data store and is set in its WebUI [env].
+  # [agent]: where the mail agent posts its heartbeat, and the id of the mail server it reports as.
+  # MailSrv fills in both when a member adds the mail server in its tab.
+  - key: agent-mailsrv-url
+    label: MailSrv's https address on the OpsCrew dashboard, which the mail agent reports to
+    env: OPSCREW_MAILSRV_URL
+    type: string
+    required: true
+  - key: agent-server-id
+    label: The mail server's id in MailSrv, which the mail agent reports as
+    env: OPSCREW_MAIL_SERVER_ID
+    type: string
+    required: true
+  # The domain the server handles mail for, such as `example.com`, which MailSrv reads; the
+  # hostname above is the server's own name within it.
+  - key: mail-domain
+    label: The mail domain, such as example.com
+    env: OPSCREW_MAIL_DOMAIN
+    type: hostname
+    required: true
+# Stalwart itself takes no secret: on its first start it prints a temporary administrator's random
+# password once to its output [docker], which the member reads with `logs`. Every other setting
+# lives in its data store and is set in its WebUI [env].
+secrets:
+  # [agent]: the member's browser makes a token of the project's agents for MailSrv, registers it
+  # and seals it into the vault, which fills OPSCREW_MAIL_AGENT_TOKEN in the app, so the worker
+  # gets it too [core-env].
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the mail agent
+      reports with
+    env: OPSCREW_MAIL_AGENT_TOKEN
+    source: agent
+    module: mailsrv
 provides:
   smtp:
     implicitTls: 465

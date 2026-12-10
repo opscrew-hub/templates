@@ -1,7 +1,37 @@
-# Stalwart's official image, pinned by its index digest.
+# Stalwart's official image, pinned by its index digest, with OpsCrew's mail agent and the Node
+# binary it runs on. The agent runs from this image as the worker `agent` (template.yaml's [agent]).
 FROM {{image:app}}
 # Keep config.json in the data folder, so one kept folder holds both: CONFIG_PATH replaces the
 # image's `--config /etc/stalwart/config.json` (https://stalw.art/docs/configuration/environment-variables/).
 ENV CONFIG_PATH=/var/lib/stalwart/config.json
+
+# template.yaml's [node-image]: the official Node binary links libatomic, which Stalwart's Debian
+# trixie image lacks [registry]: install it from the image's own distribution. The agent's
+# folder is created here, readable by every user.
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent
+
+# The one Node binary the agent runs on, from the official Node.js image ([node-image]), and the
+# agent ([agent]), in their own folder, off `PATH`. Owned by root and read-only to the `stalwart`
+# user that Stalwart and the agent run as.
+COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-mail-agent/node
+COPY --chown=root:root --chmod=0644 opscrew-mail-agent.mjs /opt/opscrew-mail-agent/opscrew-mail-agent.mjs
+
+# [registry]: back to the image's own user.
+USER stalwart
+
+# [registry]: the image's ENTRYPOINT is Stalwart itself, with `--config /etc/stalwart/config.json`
+# as its CMD. Both move to the CMD, so the app runs Stalwart with the same arguments as before, and
+# the worker `agent`'s command (`/opt/opscrew-mail-agent/node
+# /opt/opscrew-mail-agent/opscrew-mail-agent.mjs`) replaces it ([core-workers]). Under Stalwart's
+# ENTRYPOINT, that command would reach Stalwart as its arguments. The vault fills the agent's token
+# in the app's environment too: `env -u` drops it before Stalwart starts, so only the agent holds
+# it (as the game templates' entrypoint unsets theirs).
+ENTRYPOINT []
+CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]
+
 # One level above the data folder, which OpsCrew keeps as the app's folder `stalwart`.
 WORKDIR /var/lib
