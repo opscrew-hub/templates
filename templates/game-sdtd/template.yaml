@@ -17,6 +17,10 @@
 #   to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs
 #   that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm`
 #   user, and exits with its status.
+# [base-user] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint-user.sh
+#   A start without a command installs the game (`auto-install`) only while LGSM_SERVERFILES is
+#   empty. While it is empty, a command other than an install is refused: "Other commands can
+#   create files in serverfiles, which would make the next normal start skip the install."
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
 #   The Docker-Content-Digest of the OCI image index, read on 2026-12-09; its manifests:
 #   linux/amd64, linux/arm64/v8, linux/ppc64le, linux/s390x.
@@ -28,12 +32,12 @@
 #   Node.js is under the MIT licence.
 # [agent] files/opscrew-game-agent.mjs
 #   The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's
-#   state, build, player count and console and posts them to GameSrv on the OpsCrew dashboard
-#   with a token of the project's agents; it only reads and only calls out. It runs on Node.js
-#   22.18 or later, stops on SIGTERM, and reads GAMESRV_URL (https only), GAMESRV_AGENT_TOKEN,
-#   GAMESRV_SERVER_ID, GAMESRV_DATA_DIR (default /data), GAMESRV_INSTANCE (default the image's
-#   GAMESERVER), GAMESRV_QUERY_PORT (none: no player count) and GAMESRV_QUERY_HOST (default
-#   `app`, the game's service).
+#   state, build, player count, mod install records and console and posts them to GameSrv on the
+#   OpsCrew dashboard with a token of the project's agents; it only reads and only calls out. It
+#   runs on Node.js 22.18 or later, stops on SIGTERM, and reads GAMESRV_URL (https only),
+#   GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR (default /data), GAMESRV_INSTANCE
+#   (default the image's GAMESERVER), GAMESRV_QUERY_PORT (none: no player count) and
+#   GAMESRV_QUERY_HOST (default `app`, the game's service).
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
 #   OpsCrew's guide: workers run from the app's own image, each in its own container with a
 #   memory limit, and publish no port. "A command of plain words, such as `php artisan
@@ -48,6 +52,10 @@
 #   `/opscrew-control`"; workers placed on other servers get neither. Workers "get no `capAdd`",
 #   so "the entrypoint must hand a worker's command straight to `exec "$@"`, with no `chown` or
 #   `gosu`", and the game's own update runs only in the container that starts the game.
+# [core-deploys] https://github.com/opscrew-hub/opscrew/blob/ebe17a77346e02369fd2e4e83410f421d8f58a83/docs/guide/when-deploys-run.md
+#   OpsCrew's guide: "An app whose folder is the repository root reads nearly everything, so its
+#   deploy runs on any push except one that changes only OpsCrew's own files under `opscrew/`,
+#   other deploy workflows, or the folders of the repository's other apps."
 # [ports] https://support.7daystodie.com/hc/en-us/articles/48451426400916-Opening-Ports-in-Firewall
 #   The Fun Pimps' support article: BasePort 26900 TCP (game details query port), BasePort+0
 #   26900 UDP (Steam's master server list interface), BasePort+1 26901 UDP (Steam communication),
@@ -99,6 +107,17 @@
 # [no-srv] https://7daystodie.wiki.gg/wiki/Server
 #   Not published: the wiki names no DNS SRV lookup; players join by address and port, or through
 #   the server list. False, so GameSrv publishes no SRV record.
+
+# Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
+# the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
+# one installs nothing; GameSrv replaces it, with `opscrew/game/sdtd/mods.yaml`, when a member pins
+# a mod. It sits outside `opscrew/` because a push that changes only `opscrew/` doesn't deploy an
+# app whose folder is the root [core-deploys], so a mod change there would never reach the server.
+# The starter entrypoint runs it at each start of the game, as the game's user. At the first start,
+# while `serverfiles` is empty, it runs LinuxGSM's `auto-install` first, because LinuxGSM installs
+# the game only while `serverfiles` is empty and a mod folder made before the install would stop it
+# [base-user]. A failed install or a failed script stops the start, so the game never runs without
+# its pinned mods.
 
 # Note: The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by
 # default, and telnet without a password listens only on the server itself.

@@ -29,7 +29,8 @@ export const OVERLAY_DIR = "overlays/games";
 
 /**
  * The entrypoint every game template starts through, copied as it is into its starter files: it
- * runs LinuxGSM's update once for each new update request, then hands over to LinuxGSM's own.
+ * runs LinuxGSM's update once for each new update request, installs the game at its first start,
+ * runs GameSrv's mod install script, then hands over to LinuxGSM's own.
  */
 export const ENTRYPOINT_FILE = "scripts/games/opscrew-game-entrypoint.sh";
 const ENTRYPOINT_NAME = "opscrew-game-entrypoint.sh";
@@ -55,6 +56,31 @@ const AGENT_DIR = "/opt/opscrew-game-agent";
 /** The worker's command, plain words, so the core runs it in exec form in place of the image's CMD. */
 export const AGENT_COMMAND = `${AGENT_DIR}/node ${AGENT_DIR}/${AGENT_NAME}`;
 
+/**
+ * GameSrv's mod install script: a starter file at the repository's root, beside the Dockerfile,
+ * which bakes it into the image at {@link MODS_SCRIPT_PATH}, owned by root and outside `/data`.
+ * The shared entrypoint runs it at each start of the game, as the game's user.
+ */
+const MODS_SCRIPT_NAME = "gamesrv-mods.sh";
+const MODS_SCRIPT_PATH = "/opt/gamesrv/mods.sh";
+
+/**
+ * The starter mod install script of the game `gameId`: it installs nothing and writes nothing.
+ * GameSrv replaces it, with the game's `mods.yaml`, when a member pins a mod.
+ */
+export function starterModsScript(gameId: string): string {
+  return [
+    "#!/bin/sh",
+    `# GameSrv replaces this file: the mod install script for ${gameId}. No mod is pinned yet, so it`,
+    "# installs nothing and writes nothing. When a member pins a mod in GameSrv, GameSrv writes this",
+    `# file again, with opscrew/game/${gameId}/mods.yaml, in a pull request to this repository.`,
+    "# The game's container runs it at every start of the game, before the server starts, as the",
+    "# game's user. Change the mods in GameSrv, not here.",
+    "exit 0",
+    "",
+  ].join("\n");
+}
+
 /** The worker's memory in MB, the template's own judgement: one small Node process. */
 const AGENT_MEMORY_MB = 128;
 
@@ -71,6 +97,12 @@ export const NODE_IMAGE = {
 /** The core's guide and change the game agent's worker relies on, at the commit they were read. */
 const CORE = "https://github.com/opscrew-hub/opscrew";
 const CORE_COMMIT = "997e262e3baef514370e9e2ad8462ccb8cce6c68";
+/** The commit the core's guide on which pushes deploy was read at (2026-12-10). */
+const CORE_DEPLOYS_COMMIT = "ebe17a77346e02369fd2e4e83410f421d8f58a83";
+
+/** LinuxGSM's base image's scripts, at the commit they were read. */
+const LINUXGSM_BASE =
+  "https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea";
 
 /** The sample inputs' values of the agent's two settings GameSrv fills in. */
 const SAMPLE_AGENT_URL = "https://dashboard.example.com/m/gamesrv";
@@ -293,8 +325,13 @@ export function renderGame(input: {
     ],
     [
       "base",
-      "https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint.sh",
+      `${LINUXGSM_BASE}/entrypoint.sh`,
       "The image's entrypoint is `./entrypoint.sh` in its working folder `/app`; the script changes to `/app` itself and sets the `linuxgsm` user's home to `/data`. Given arguments, it runs that one LinuxGSM command (such as `update`) through entrypoint-user.sh as the `linuxgsm` user, and exits with its status.",
+    ],
+    [
+      "base-user",
+      `${LINUXGSM_BASE}/entrypoint-user.sh`,
+      'A start without a command installs the game (`auto-install`) only while LGSM_SERVERFILES is empty. While it is empty, a command other than an install is refused: "Other commands can create files in serverfiles, which would make the next normal start skip the install."',
     ],
     [
       "node-registry",
@@ -314,7 +351,7 @@ export function renderGame(input: {
     [
       "agent",
       `files/${AGENT_NAME}`,
-      "The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's state, build, player count and console and posts them to GameSrv on the OpsCrew dashboard with a token of the project's agents; it only reads and only calls out. It runs on Node.js 22.18 or later, stops on SIGTERM, and reads GAMESRV_URL (https only), GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR (default /data), GAMESRV_INSTANCE (default the image's GAMESERVER), GAMESRV_QUERY_PORT (none: no player count) and GAMESRV_QUERY_HOST (default `app`, the game's service).",
+      "The game agent's build, copied byte for byte and pinned by its SHA-256. It reads the game's state, build, player count, mod install records and console and posts them to GameSrv on the OpsCrew dashboard with a token of the project's agents; it only reads and only calls out. It runs on Node.js 22.18 or later, stops on SIGTERM, and reads GAMESRV_URL (https only), GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR (default /data), GAMESRV_INSTANCE (default the image's GAMESERVER), GAMESRV_QUERY_PORT (none: no player count) and GAMESRV_QUERY_HOST (default `app`, the game's service).",
     ],
     [
       "core-workers",
@@ -331,6 +368,11 @@ export function renderGame(input: {
       `${CORE}/blob/77da4ced6fa5db62194a140f69d4c45a62a250bc/docs/guide/game-server-agent.md`,
       'OpsCrew\'s guide, from 0.2.15: "The app\'s workers on its own server mount it read-only at `appDataPath` too, and with `game-update` the agent\'s control folder read-only at `/opscrew-control`"; workers placed on other servers get neither. Workers "get no `capAdd`", so "the entrypoint must hand a worker\'s command straight to `exec "$@"`, with no `chown` or `gosu`", and the game\'s own update runs only in the container that starts the game.',
     ],
+    [
+      "core-deploys",
+      `${CORE}/blob/${CORE_DEPLOYS_COMMIT}/docs/guide/when-deploys-run.md`,
+      "OpsCrew's guide: \"An app whose folder is the repository root reads nearly everything, so its deploy runs on any push except one that changes only OpsCrew's own files under `opscrew/`, other deploy workflows, or the folders of the repository's other apps.\"",
+    ],
     ...Object.entries(overlay.sources).map(
       ([label, source]) => [label, source.url, source.says] as [string, string, string],
     ),
@@ -341,6 +383,10 @@ export function renderGame(input: {
     comment(`Sources, read on ${overlay.read} (the overlay's) and at generation (the registry's):`),
     ...sources.map(([label, url, says]) =>
       [` [${label}] ${url}`, ...wrap(says, 93).map((line) => `   ${line}`)].join("\n"),
+    ),
+    "",
+    comment(
+      `Note: Mods: GameSrv's mod install script is \`${MODS_SCRIPT_NAME}\` at the repository's root, beside the Dockerfile, which bakes it into the image as ${MODS_SCRIPT_PATH}, owned by root. The starter one installs nothing; GameSrv replaces it, with \`opscrew/game/${shortname}/mods.yaml\`, when a member pins a mod. It sits outside \`opscrew/\` because a push that changes only \`opscrew/\` doesn't deploy an app whose folder is the root [core-deploys], so a mod change there would never reach the server. The starter entrypoint runs it at each start of the game, as the game's user. At the first start, while \`serverfiles\` is empty, it runs LinuxGSM's \`auto-install\` first, because LinuxGSM installs the game only while \`serverfiles\` is empty and a mod folder made before the install would stop it [base-user]. A failed install or a failed script stops the start, so the game never runs without its pinned mods.`,
     ),
     ...(overlay.notes ?? []).flatMap((note) => ["", comment(`Note: ${note}`)]),
   ].join("\n");
@@ -631,7 +677,7 @@ export function renderGame(input: {
     hash(generated),
     "#",
     hash(
-      `LinuxGSM's ${row.gamename} image, pinned by its index digest, with OpsCrew's game agent. The game starts through ${startStep === undefined ? "" : `${START_STEP_NAME}, the game's own start step, which then hands over to `}${ENTRYPOINT_NAME}: it runs LinuxGSM's update once for each new update request, then hands over to LinuxGSM's entrypoint, \`/app/entrypoint.sh\`. It runs as root, so it is owned by root and kept outside \`/app\`, which LinuxGSM's entrypoint hands to the game's user. OpsCrew keeps \`/data\` relative to the working folder \`/\`, so LinuxGSM's entrypoint is named by its full path (the script changes to \`/app\` itself).`,
+      `LinuxGSM's ${row.gamename} image, pinned by its index digest, with OpsCrew's game agent. The game starts through ${startStep === undefined ? "" : `${START_STEP_NAME}, the game's own start step, which then hands over to `}${ENTRYPOINT_NAME}: it runs LinuxGSM's update once for each new update request, installs the game at its first start, runs GameSrv's mod install script, then hands over to LinuxGSM's entrypoint, \`/app/entrypoint.sh\`. It runs as root, so it is owned by root and kept outside \`/app\`, which LinuxGSM's entrypoint hands to the game's user. OpsCrew keeps \`/data\` relative to the working folder \`/\`, so LinuxGSM's entrypoint is named by its full path (the script changes to \`/app\` itself).`,
     ),
     "FROM {{image:app}}",
     "",
@@ -655,6 +701,11 @@ export function renderGame(input: {
       : [`COPY --chown=root:root --chmod=0755 ${START_STEP_NAME} /usr/local/bin/`]),
     "",
     hash(
+      `GameSrv's mod install script, which ${ENTRYPOINT_NAME} runs as the game's user at each start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root and outside \`/data\`, so neither the game nor a mod can change it.`,
+    ),
+    `COPY --chown=root:root --chmod=0755 ${MODS_SCRIPT_NAME} ${MODS_SCRIPT_PATH}`,
+    "",
+    hash(
       `The start-up script is the image's CMD, not its ENTRYPOINT: the app runs it as before, and the worker \`agent\`'s command (\`${AGENT_COMMAND}\`) replaces it ([core-workers]). LinuxGSM's ENTRYPOINT would get that command as arguments and run it as a LinuxGSM command.`,
     ),
     "ENTRYPOINT []",
@@ -674,6 +725,7 @@ export function renderGame(input: {
       "",
     ].join("\n"),
     "files/Dockerfile": dockerfile,
+    [`files/${MODS_SCRIPT_NAME}`]: starterModsScript(shortname),
     [`files/${ENTRYPOINT_NAME}`]: entrypoint,
     [`files/${AGENT_NAME}`]: agent,
     ...(startStep !== undefined && { [`files/${START_STEP_NAME}`]: startStep }),

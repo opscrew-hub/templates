@@ -17,6 +17,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 /** The shared entrypoint the generator puts in every LinuxGSM game template. */
 const SCRIPT = fileURLToPath(new URL("./opscrew-game-entrypoint.sh", import.meta.url));
+/** FiveM's start step, which hands over to the shared entrypoint. */
+const FIVEM_STEP = fileURLToPath(new URL("./start-steps/fivem.sh", import.meta.url));
 const SH =
   process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
     ? "C:\\Program Files\\Git\\bin\\sh.exe"
@@ -25,8 +27,10 @@ const SH =
 /**
  * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call (`start` when it has
  * no arguments) with the id applied at that moment, and ends an `update` with
- * `FAKE_UPDATE_STATUS`. With `FAKE_RUNS` set, a start keeps running until the file `stop` exists.
- * It also logs to `token.log` whether it got the game agent's token, GAMESRV_AGENT_TOKEN.
+ * `FAKE_UPDATE_STATUS`. Its `auto-install` ends with `FAKE_INSTALL_STATUS`, and installs the game
+ * (a server.cfg in serverfiles) only when that is 0. With `FAKE_RUNS` set, a start keeps running
+ * until the file `stop` exists. It also logs to `token.log` whether it got the game agent's token,
+ * GAMESRV_AGENT_TOKEN.
  */
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
@@ -38,6 +42,13 @@ const FAKE_LINUXGSM = [
   'token="${GAMESRV_AGENT_TOKEN+set}"',
   'printf \'%s [token: %s]\\n\' "$call" "$token" >> "$OPSCREW_GAME_ROOT/token.log"',
   'if [ "$call" = update ]; then exit "$FAKE_UPDATE_STATUS"; fi',
+  'if [ "$call" = auto-install ]; then',
+  '  if [ "$FAKE_INSTALL_STATUS" = 0 ]; then',
+  '    mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
+  "    printf '# installed by LinuxGSM\\n' > \"$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg\"",
+  "  fi",
+  '  exit "$FAKE_INSTALL_STATUS"',
+  "fi",
   'if [ -n "$FAKE_RUNS" ]; then',
   '  while [ ! -e "$OPSCREW_GAME_ROOT/stop" ]; do /bin/sleep 0.05; done',
   "fi",
@@ -45,19 +56,49 @@ const FAKE_LINUXGSM = [
 ].join("\n");
 
 /**
- * Stand-ins for the image's commands the liveness loop uses. `gosu <user> <command>…` runs the
- * command (as the user, in the image) and `sleep` sleeps a moment, so a test needn't wait 30
- * seconds; both log their calls, in order, to `loop.log`. `tmux -L <socket> …` logs its call to
- * `tmux.log` and prints the session names in the file `tmux/<socket>`; without that file it fails
- * as tmux does when no server runs on the socket.
+ * Stands in for the mod install script GameSrv renders, `/opt/gamesrv/mods.sh`: logs to
+ * `calls.log` the user it runs as (OPSCREW_AS, which the stand-in `gosu` sets) and whether the
+ * game was installed as it ran, to `token.log` whether it got the game agent's token, and keeps a
+ * copy of server.cfg as it found it in `seen.cfg`. With `FAKE_MODS_STATUS` other than 0 it fails
+ * as the script's `fail` does: its reason on its own output, then that status.
+ */
+const FAKE_MODS = [
+  "#!/bin/sh",
+  'cfg="$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg"',
+  'if [ -f "$cfg" ]; then installed=yes; cp "$cfg" "$OPSCREW_GAME_ROOT/seen.cfg"; else installed=no; fi',
+  'printf \'mods [as: %s] [installed: %s]\\n\' "$OPSCREW_AS" "$installed" >> "$OPSCREW_GAME_ROOT/calls.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
+  'printf \'mods [token: %s]\\n\' "${GAMESRV_AGENT_TOKEN+set}" >> "$OPSCREW_GAME_ROOT/token.log"',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR:-0}`, in a script.
+  'if [ "${FAKE_MODS_STATUS:-0}" != 0 ]; then',
+  "  printf 'GameSrv mods: the pinned file could not be downloaded.\\n' >&2",
+  '  exit "$FAKE_MODS_STATUS"',
+  "fi",
+  "",
+].join("\n");
+
+/** The mod install script's line in `calls.log`: run as the game's user, after the install. */
+const MODS = "mods [as: linuxgsm] [installed: yes]";
+
+/**
+ * Stand-ins for the image's commands the entrypoint uses. `gosu <user> <command>…` runs the
+ * command (as the user, in the image; here with OPSCREW_AS set to the user) and `sleep` sleeps a
+ * moment, so a test needn't wait 30 seconds; both log their calls (gosu's with its user and the
+ * command's file name), in order, to `loop.log`. `tmux -L <socket> …` logs its call to `tmux.log`
+ * and prints the session names in the file `tmux/<socket>`; without that file it fails as tmux
+ * does when no server runs on the socket. `chown`, which FiveM's start step runs, only logs its
+ * call: tests don't run as root.
  */
 const FAKE_COMMANDS = {
   gosu: [
     "#!/bin/sh",
-    'printf \'gosu %s\\n\' "$1" >> "$OPSCREW_GAME_ROOT/loop.log"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${2##*/}`, in a script.
+    'printf \'gosu %s %s\\n\' "$1" "${2##*/}" >> "$OPSCREW_GAME_ROOT/loop.log"',
+    "OPSCREW_AS=$1; export OPSCREW_AS",
     "shift",
     'exec "$@"',
   ],
+  chown: ["#!/bin/sh", 'printf \'%s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/chown.log"'],
   tmux: [
     "#!/bin/sh",
     'printf \'%s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/tmux.log"',
@@ -87,14 +128,25 @@ afterEach(async () => {
   }
 });
 
-/** A container's root: LinuxGSM's stand-in, its data folder and, given one, the update request. */
-function container(files: { request?: string; applied?: string } = {}): string {
+/**
+ * A container's root: LinuxGSM's stand-in, its data folder with the game installed (unless
+ * `installed` is false), the mod install script's stand-in and, given one, the update request.
+ */
+function container(
+  files: { request?: string; applied?: string; installed?: boolean } = {},
+): string {
   const root = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "game-entrypoint-"));
   roots.push(root);
   mkdirSync(join(root, "app"));
   mkdirSync(join(root, "data"));
   mkdirSync(join(root, "bin"));
+  mkdirSync(join(root, "opt", "gamesrv"), { recursive: true });
   writeFileSync(join(root, "app", "entrypoint.sh"), FAKE_LINUXGSM);
+  writeFileSync(join(root, "opt", "gamesrv", "mods.sh"), FAKE_MODS, { mode: 0o755 });
+  if (files.installed !== false) {
+    mkdirSync(join(root, "data", "serverfiles"));
+    writeFileSync(join(root, "data", "serverfiles", "server.cfg"), "# installed by LinuxGSM\n");
+  }
   for (const [name, lines] of Object.entries(FAKE_COMMANDS)) {
     writeFileSync(join(root, "bin", name), `${lines.join("\n")}\n`, { mode: 0o755 });
   }
@@ -112,9 +164,9 @@ function container(files: { request?: string; applied?: string } = {}): string {
  * The arguments that run the entrypoint with the stand-ins first on the path. The path is set
  * inside the shell, because Git for Windows' `sh` puts its own folders first as it starts.
  */
-function entrypoint(args: string[] = []): string[] {
+function entrypoint(args: string[] = [], script = SCRIPT): string[] {
   const path = 'PATH=$(cd -- "$OPSCREW_GAME_ROOT/bin" && pwd):$PATH; export PATH; exec sh "$@"';
-  return ["-c", path, "sh", SCRIPT, ...args];
+  return ["-c", path, "sh", script, ...args];
 }
 
 /** The container's environment: the variables the image sets. */
@@ -125,6 +177,7 @@ function environment(root: string, extra: Record<string, string> = {}): NodeJS.P
     // As the image sets them: docker-linuxgsm's Dockerfile, and the Valheim image's game.
     USER: "linuxgsm",
     LGSM_DATADIR: "/data/data",
+    LGSM_SERVERFILES: "/data/serverfiles",
     GAMESERVER: "vhserver",
     ...extra,
   };
@@ -142,12 +195,21 @@ function lines(root: string, name: string): string[] {
 /** Starts the container: runs the entrypoint, then reads what LinuxGSM was asked and recorded. */
 function start(
   root: string,
-  options: { updateStatus?: number; args?: string[]; env?: Record<string, string> } = {},
+  options: {
+    updateStatus?: number;
+    installStatus?: number;
+    modsStatus?: number;
+    args?: string[];
+    env?: Record<string, string>;
+    script?: string;
+  } = {},
 ) {
-  const result = spawnSync(SH, entrypoint(options.args), {
+  const result = spawnSync(SH, entrypoint(options.args, options.script), {
     encoding: "utf8",
     env: environment(root, {
       FAKE_UPDATE_STATUS: String(options.updateStatus ?? 0),
+      FAKE_INSTALL_STATUS: String(options.installStatus ?? 0),
+      FAKE_MODS_STATUS: String(options.modsStatus ?? 0),
       ...options.env,
     }),
   });
@@ -234,14 +296,18 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
   it("starts the game without an update when there is no request", () => {
     const root = container();
     const started = start(root);
-    expect(started).toMatchObject({ status: 0, calls: ["start [applied: ]"], applied: undefined });
+    expect(started).toMatchObject({
+      status: 0,
+      calls: [MODS, "start [applied: ]"],
+      applied: undefined,
+    });
     expect(started.output).toBe("");
 
     // The control folder is mounted, but no update was asked for yet.
     mkdirSync(join(root, "opscrew-control"));
     expect(start(root, { args: ["details"] })).toMatchObject({
       status: 0,
-      calls: ["start [applied: ]", "details [applied: ]"],
+      calls: [MODS, "start [applied: ]", "details [applied: ]"],
       applied: undefined,
     });
   });
@@ -251,7 +317,7 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
     const started = start(root);
     expect(started).toMatchObject({
       status: 0,
-      calls: ["update [applied: ]", "start [applied: req-2026.12.07_1]"],
+      calls: ["update [applied: ]", MODS, "start [applied: req-2026.12.07_1]"],
       applied: "req-2026.12.07_1\n",
     });
     expect(started.output).toContain(
@@ -262,7 +328,7 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
     const next = container({ request: `${longest}\n`, applied: "req-2026.12.07_1\n" });
     expect(start(next)).toMatchObject({
       status: 0,
-      calls: ["update [applied: req-2026.12.07_1]", `start [applied: ${longest}]`],
+      calls: ["update [applied: req-2026.12.07_1]", MODS, `start [applied: ${longest}]`],
       applied: `${longest}\n`,
     });
   });
@@ -272,7 +338,11 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
     const env = { GAMESRV_AGENT_TOKEN: "the-agent-token" };
     const root = container({ request: "req-1\n" });
     expect(start(root, { env })).toMatchObject({ status: 0 });
-    expect(lines(root, "token.log")).toEqual(["update [token: ]", "start [token: ]"]);
+    expect(lines(root, "token.log")).toEqual([
+      "update [token: ]",
+      "mods [token: ]",
+      "start [token: ]",
+    ]);
     expect(start(root, { env, args: ["details"] })).toMatchObject({ status: 0 });
     expect(lines(root, "token.log").at(-1)).toBe("details [token: ]");
   });
@@ -283,7 +353,9 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
     const again = start(root);
     expect(again.calls).toEqual([
       "update [applied: ]",
+      MODS,
       "start [applied: req-1]",
+      MODS,
       "start [applied: req-1]",
     ]);
     expect(again).toMatchObject({ status: 0, applied: "req-1\n" });
@@ -295,13 +367,15 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
     const failed = start(root, { updateStatus: 7 });
     expect(failed).toMatchObject({
       status: 0,
-      calls: ["update [applied: ]", "start [applied: req-1]"],
+      calls: ["update [applied: ]", MODS, "start [applied: req-1]"],
       applied: "req-1\n",
     });
     expect(failed.output).toContain("LinuxGSM's update failed (exit status 7)");
     expect(start(root).calls).toEqual([
       "update [applied: ]",
+      MODS,
       "start [applied: req-1]",
+      MODS,
       "start [applied: req-1]",
     ]);
   });
@@ -329,7 +403,7 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
       const started = start(root);
       expect(started, JSON.stringify(request)).toMatchObject({
         status: 0,
-        calls: ["start [applied: req-0]"],
+        calls: [MODS, "start [applied: req-0]"],
         applied: "req-0\n",
       });
       expect(started.output, JSON.stringify(request)).toContain(
@@ -338,6 +412,128 @@ describe("the game templates' entrypoint", { timeout: 60_000 }, () => {
       expect(existsSync(join(root, "pwned")), JSON.stringify(request)).toBe(false);
       if (injections.includes(request)) expect(started.output).not.toContain("touch");
     }
+  });
+});
+
+describe("the game templates' mod install script", { timeout: 60_000 }, () => {
+  it("runs after LinuxGSM's install at a first start, as the game's user, then the game starts", () => {
+    const root = container({ installed: false });
+    const started = start(root);
+    expect(started).toMatchObject({
+      status: 0,
+      calls: ["auto-install [applied: ]", MODS, "start [applied: ]"],
+    });
+    expect(started.output).toContain("OpsCrew: installing the game before its first start");
+    // It ran, and ended, before the liveness loop started.
+    expect(lines(root, "loop.log")[0]).toBe("gosu linuxgsm mods.sh");
+  });
+
+  it("runs at every later start, without an install", () => {
+    const root = container();
+    start(root);
+    expect(start(root)).toMatchObject({
+      status: 0,
+      calls: [MODS, "start [applied: ]", MODS, "start [applied: ]"],
+      output: "",
+    });
+  });
+
+  it("runs after the update an update request asks for", () => {
+    const root = container({ request: "req-1\n" });
+    expect(start(root).calls).toEqual(["update [applied: ]", MODS, "start [applied: req-1]"]);
+  });
+
+  it("stops the start when it fails: the game never starts without its mods", () => {
+    const root = container();
+    const failed = start(root, { modsStatus: 1 });
+    expect(failed).toMatchObject({ status: 1, calls: [MODS] });
+    // The script's own reason, then the entrypoint's.
+    expect(failed.output).toContain("GameSrv mods: the pinned file could not be downloaded.");
+    expect(failed.output).toContain(
+      "OpsCrew: the game didn't start because its mods didn't install",
+    );
+    // No liveness loop either.
+    expect(lines(root, "loop.log")).toEqual(["gosu linuxgsm mods.sh"]);
+  });
+
+  it("stops the start, without running the script, when LinuxGSM's first install fails", () => {
+    const root = container({ installed: false });
+    const failed = start(root, { installStatus: 5 });
+    expect(failed).toMatchObject({ status: 1, calls: ["auto-install [applied: ]"] });
+    expect(failed.output).toContain(
+      "OpsCrew: LinuxGSM's install failed (exit status 5), so the game didn't start",
+    );
+    // serverfiles stays empty, so the next start installs again.
+    expect(lines(root, "loop.log")).toEqual([]);
+    expect(start(root).calls).toEqual([
+      "auto-install [applied: ]",
+      "auto-install [applied: ]",
+      MODS,
+      "start [applied: ]",
+    ]);
+  });
+
+  it("runs neither the install nor the script for a command with arguments", () => {
+    const root = container({ installed: false });
+    expect(start(root, { args: ["details"] })).toMatchObject({
+      status: 0,
+      calls: ["details [applied: ]"],
+    });
+    const installed = container();
+    expect(start(installed, { args: ["update"] })).toMatchObject({
+      status: 0,
+      calls: ["update [applied: ]"],
+    });
+    for (const folder of [root, installed]) {
+      expect(lines(folder, "loop.log")).not.toContain("gosu linuxgsm mods.sh");
+    }
+  });
+
+  describe("on FiveM", () => {
+    /** A FiveM container: its start step first, handing over to the shared entrypoint. */
+    function fivem(): string {
+      const root = container({ installed: false });
+      mkdirSync(join(root, "usr", "local", "bin"), { recursive: true });
+      writeFileSync(
+        join(root, "usr", "local", "bin", "opscrew-game-entrypoint.sh"),
+        readFileSync(SCRIPT),
+        { mode: 0o755 },
+      );
+      return root;
+    }
+    const env = { FIVEM_LICENSE_KEY: "fixture-license-value-1", GAMESERVER: "fivemserver" };
+
+    it("installs, adds the license lines, then runs the script, then starts the game", () => {
+      const root = fivem();
+      const started = start(root, { script: FIVEM_STEP, env });
+      expect(started).toMatchObject({
+        status: 0,
+        calls: ["auto-install [applied: ]", MODS, "start [applied: ]"],
+      });
+      // The script found server.cfg with the start step's lines already in it.
+      expect(readFileSync(join(root, "seen.cfg"), "utf8")).toBe(
+        [
+          "# installed by LinuxGSM",
+          "# OpsCrew: FXServer reads the Cfx.re license key from the vault at each start; keep these lines.",
+          'sv_licenseKey "from-vault"',
+          "exec /run/opscrew-fivem/license.cfg",
+          "",
+        ].join("\n"),
+      );
+    });
+
+    it("tries the install once more after the start step's install failed, then stops", () => {
+      const root = fivem();
+      const failed = start(root, { script: FIVEM_STEP, env, installStatus: 5 });
+      expect(failed).toMatchObject({
+        status: 1,
+        calls: ["auto-install [applied: ]", "auto-install [applied: ]"],
+      });
+      expect(failed.output).toContain(
+        "OpsCrew: LinuxGSM's install failed (exit status 5), so the game didn't start",
+      );
+      expect(lines(root, "loop.log")).toEqual([]);
+    });
   });
 });
 
@@ -380,22 +576,27 @@ describe("the game templates' liveness file", { timeout: 120_000 }, () => {
     expect(statSync(alive).mtimeMs).toBe(LONG_AGO.getTime());
     expect(readFileSync(alive, "utf8")).toBe("alive\n");
 
-    // It waits 30 seconds before each round, the first too, so no process of the game's user runs
-    // while LinuxGSM's entrypoint changes that user. Each round runs as the game's user, only lists
-    // the sessions, and writes only that file.
+    // The mod install script ran, and ended, before the loop started. The loop waits 30 seconds
+    // before each round, the first too, so no process of the game's user runs while LinuxGSM's
+    // entrypoint changes that user. Each round runs as the game's user, only lists the sessions,
+    // and writes only that file.
     const loop = lines(root, "loop.log");
-    expect(loop[0]).toBe("sleep 30");
-    expect(new Set(loop)).toEqual(new Set(["sleep 30", "gosu linuxgsm"]));
+    expect(loop.slice(0, 2)).toEqual(["gosu linuxgsm mods.sh", "sleep 30"]);
+    expect(new Set(loop.slice(1))).toEqual(new Set(["sleep 30", "gosu linuxgsm sh"]));
     expect(new Set(lines(root, "tmux.log"))).toEqual(
       new Set(["-L vhserver-1a2b3c4d list-sessions -F #{session_name}"]),
     );
-    expect(filesUnder(join(root, "data"))).toEqual([".opscrew-alive", "data/vhserver.uid"]);
+    expect(filesUnder(join(root, "data"))).toEqual([
+      ".opscrew-alive",
+      "data/vhserver.uid",
+      "serverfiles/server.cfg",
+    ]);
 
     // It never stopped the game, holds none of the container's output and ends with the game.
     expect(existsSync(join(root, "stop"))).toBe(false);
     game.stop();
     expect(await game.stopped).toEqual({ status: 0, output: "" });
-    expect(lines(root, "calls.log")).toEqual(["start [applied: ]"]);
+    expect(lines(root, "calls.log")).toEqual([MODS, "start [applied: ]"]);
     await loopEnded(root);
   });
 });
