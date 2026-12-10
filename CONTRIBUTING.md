@@ -45,7 +45,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 
 - **Identity:** `id` (the folder's name), `name`, `summary` (one sentence), `category`, `stage`
   (`available`, or `example` for validation only), `upstream` (home page, source, SPDX licence)
-  and `version` (the product's version the image carries).
+  and `version` (the product's version the image carries). Optional: `releaseNotes` (an https://
+  link to that version's official notes) and `upgradeNote` (one paragraph, at most 600 characters,
+  on what an existing project must do to move to it).
 - **Images:** `images.app` is required. It is the image the starter `Dockerfile` runs. Each image
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
