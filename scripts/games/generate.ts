@@ -71,8 +71,8 @@ export const NODE_IMAGE = {
 /** The core's guide and change the game agent's worker relies on, at the commit they were read. */
 const CORE = "https://github.com/opscrew-hub/opscrew";
 const CORE_COMMIT = "997e262e3baef514370e9e2ad8462ccb8cce6c68";
-/** The core's commit that records the console decision (ADR 0043's amendment of 2026-12-10). */
-const CORE_CONSOLE_COMMIT = "0c3d9059cba05e48461198ff5c91ec870cecafe7";
+/** The core's commit that records the console decision and its relay (ADR 0043, 2026-12-10). */
+const CORE_CONSOLE_COMMIT = "b3ccf1a37dbbb9ef991689e6296298d9abd6ff9e";
 
 /** The sample inputs' values of the agent's two settings GameSrv fills in. */
 const SAMPLE_AGENT_URL = "https://dashboard.example.com/m/gamesrv";
@@ -336,7 +336,7 @@ export function renderGame(input: {
     [
       "core-console",
       `${CORE}/blob/${CORE_CONSOLE_COMMIT}/docs/adr/0043-game-server-standing-approval.md`,
-      'OpsCrew\'s ADR 0043, its amendment of 2026-12-10: on LinuxGSM images "nothing reads the container\'s stdin", so a command written there "never reaches the game". "The game settings get `console: "attach" | "linuxgsm"`, `attach` by default", and for `linuxgsm` the agent types the command into the game\'s tmux session; for `attach` "the reply carries `delivery: "unconfirmed"`". The ADR has design set it; the core\'s lead then decided, the same day, that from core 0.2.15 the declared app\'s `game.console` carries it too, which design copies into the plan\'s game server unless the plan sets one.',
+      'OpsCrew\'s ADR 0043, its amendment of 2026-12-10: on LinuxGSM images "nothing reads the container\'s stdin", so a command written there "never reaches the game". "The game settings get `console: "attach" | "linuxgsm"` (`gameServer.agent.console`), `attach` by default. It is set explicitly (by the dashboard\'s catalog template or the user): the game\'s image is built from the repository\'s Dockerfile, and the plan doesn\'t record its base image." For `linuxgsm`, a console relay that "starts from the game\'s own pinned image" and "runs as the game\'s user" types the command into the game\'s tmux session; for `attach` "the reply carries `delivery: "unconfirmed"`". The core\'s lead decided the same day that from core 0.2.15 the declared app\'s `game.console` carries it too, which design copies into the plan\'s game server unless the plan sets one.',
     ],
     ...Object.entries(overlay.sources).map(
       ([label, source]) => [label, source.url, source.says] as [string, string, string],
@@ -634,7 +634,7 @@ export function renderGame(input: {
 
   note(
     ["game"],
-    "[core-console]: every game here runs on LinuxGSM's image, in its tmux session, so the game agent types console commands there and their delivery is confirmed. Generation writes it into the declared app from core 0.2.15; an earlier core gets none, uses `attach`, and a save stays unconfirmed.",
+    "[core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay from the game's own image types console commands there and their delivery is confirmed. Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses `attach`, which never reaches the game on this image: saves and broadcasts are lost, and the agent replies `unconfirmed`.",
   );
 
   /** `text` as Dockerfile comment lines. */

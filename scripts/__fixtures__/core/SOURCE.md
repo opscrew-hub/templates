@@ -26,6 +26,6 @@ relay (ADR 0043's amendment of that day), but no commit of the core had it yet. 
 that of the copy before the hand edit. The re-sync from the `v0.2.15` tag replaces it.
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
-`declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy
-it again from that tag (the CLI version the control plane's workflow pins), update this table
+`declared.schema.json`. Never edit `declared.schema.json` by hand, except as noted above for
+0.2.15: when a newer core release tag updates the file, copy it again from that tag (the CLI version the control plane's workflow pins), update this table
 (`git hash-object <file>` gives the blob) and `CORE_TAG` in `scripts/core-check.ts`.

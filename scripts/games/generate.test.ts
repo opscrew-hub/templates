@@ -625,7 +625,7 @@ describe("generateGames", () => {
     });
     const text = files.get("templates/game-tg/template.yaml") ?? "";
     expect(text).toContain(
-      "# [core-console] https://github.com/opscrew-hub/opscrew/blob/0c3d9059cba05e48461198ff5c91ec870cecafe7/docs/adr/0043-game-server-standing-approval.md",
+      "# [core-console] https://github.com/opscrew-hub/opscrew/blob/b3ccf1a37dbbb9ef991689e6296298d9abd6ff9e/docs/adr/0043-game-server-standing-approval.md",
     );
     expect(text.replace(/\n\s*# /g, " ")).toMatch(
       / \[core-console\][^\n]*\ngame:\n {2}console: linuxgsm\n/,
