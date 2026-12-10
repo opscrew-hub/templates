@@ -12,7 +12,9 @@ Each game gets a template only when it has an overlay here, `<shortname>.yaml`. 
 what LinuxGSM doesn't publish (ports with their protocols and purposes, memory and disk, the saves
 folder, the editable configs, the terms the operator must accept, the secrets the member gives,
 GameSrv's flags and, for a game that answers Steam's A2S queries, the UDP port the game agent asks
-for the player count, `queryPort`), each fact citing its sources. Its schema is
+for the player count, `queryPort`; and the console commands that save the world and tell every
+player a message, `saveCommand` and `broadcastCommand`, only where the game's or LinuxGSM's own
+pages document them), each fact citing its sources. Its schema is
 `scripts/games/overlay.ts`.
 
 A game that needs a step of its own before it starts (FiveM's is meant to hand the server its

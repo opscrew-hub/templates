@@ -477,6 +477,13 @@ export function renderGame(input: {
         editableConfigs: overlay.editableConfigs.map((config) => config.path),
         modFolders: overlay.modFolders.map((folder) => folder.path),
         allowedActions: [...GAME_ACTIONS],
+        ...(overlay.saveCommand !== undefined && { saveCommand: overlay.saveCommand.command }),
+        ...(overlay.saveSettleSeconds !== undefined && {
+          saveSettleSeconds: overlay.saveSettleSeconds.value,
+        }),
+        ...(overlay.broadcastCommand !== undefined && {
+          broadcastCommand: overlay.broadcastCommand.command,
+        }),
       },
     },
   };
@@ -584,6 +591,38 @@ export function renderGame(input: {
       ? `Where the mod loader reads mods, relative to \`/data\`: ${overlay.modFolders.map((f) => `\`${f.path}\` ${cite(f.source)}`).join("; ")}.`
       : "None: the overlay names no folder the server reads mods from; its notes say why.",
   );
+  const { saveCommand, saveSettleSeconds, broadcastCommand } = overlay;
+  const missing = [
+    ...(saveCommand === undefined
+      ? [
+          "No `saveCommand`: the overlay's sources document no console command that saves the world, so a backup stops the game first.",
+        ]
+      : []),
+    ...(broadcastCommand === undefined
+      ? [
+          `No \`broadcastCommand\`: ${saveCommand === undefined ? "they" : "the overlay's sources"} document none that tells every player a message, so GameSrv gives no countdown.`,
+        ]
+      : []),
+  ];
+  if (missing.length > 0) note(["extensions", "gamesrv", "allowedActions"], missing.join(" "));
+  if (saveCommand !== undefined) {
+    note(
+      ["extensions", "gamesrv", "saveCommand"],
+      `${cite(saveCommand.source)}: the console command that saves the world while the game runs; a backup sends it, waits for the save, then copies the world.${saveSettleSeconds === undefined ? " No `saveSettleSeconds`: no source says how long the save takes, so GameSrv waits its default." : ""}`,
+    );
+  }
+  if (saveSettleSeconds !== undefined) {
+    note(
+      ["extensions", "gamesrv", "saveSettleSeconds"],
+      `${cite(saveSettleSeconds.source)}: how long the save takes, in seconds, before the copy.`,
+    );
+  }
+  if (broadcastCommand !== undefined) {
+    note(
+      ["extensions", "gamesrv", "broadcastCommand"],
+      `${cite(broadcastCommand.source)}: the console command that tells every player a message; GameSrv's countdown puts its message at \`{message}\`.`,
+    );
+  }
 
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;

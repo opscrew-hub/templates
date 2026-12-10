@@ -97,6 +97,13 @@
 #   Memory is the wiki's 4 GB minimum (see bds); the recommended 8 GB is the overlay's own
 #   judgement for more than 10 players. Disk: the wiki's 1 GB for worlds (see bds); the 5 GB is
 #   the overlay's own judgement, with room for LinuxGSM's backups.
+# [ms-say] https://learn.microsoft.com/en-us/minecraft/creator/commands/commands/say?view=minecraft-bedrock-stable
+#   Microsoft's Bedrock command reference (updated 2025-07-31): say "Sends a message in the chat
+#   to other players", used as `/say <message: message>`, the message "Plain text that can
+#   include spaces and selectors"; it needs no cheats. Read on 2026-12-10.
+# [cmd-say] https://minecraft.wiki/w/Commands/say
+#   Bedrock Edition's syntax is `say <message: message>`; it "Broadcasts message in the chat to
+#   all players on the server." Read on 2026-12-10.
 
 # Note: Mojang's EULA covers all Minecraft services, the server included (eula, bds). LinuxGSM
 # writes no acceptance for Bedrock, but the template still asks the member for it, as for Java.
@@ -117,10 +124,13 @@
 # and GameSrv's config editor shows and writes the whole file. Its other keys are edited through
 # GameSrv's settings editor.
 
-# Note: No RCON (bds): commands go to the server's own console. Save and broadcast commands
-# (https://minecraft.wiki/w/Commands/save, https://minecraft.wiki/w/Commands/say): `save hold`,
-# `save query` and `save resume` pause and resume world writes for a consistent copy (Bedrock has
-# no save-all), and `say {message}` broadcasts to every player.
+# Note: No RCON (bds): commands go to the server's own console. No save command: Microsoft's
+# reference for Bedrock's save
+# (https://learn.microsoft.com/en-us/minecraft/creator/commands/commands/save?view=minecraft-bedrock-stable,
+# read on 2026-12-10) lists the modes hold, query and resume, which pause world writes until a
+# later resume, while its argument's text names save-all and save-all flush. GameSrv sends one save
+# command and never a resume, and that page doesn't settle which single command saves the world, so
+# a backup stops the server first.
 
 # Note: The world is serverfiles/worlds/<level-name>, "Bedrock level" by default (props,
 # lgsm-game-config); the saves folder is worlds, as a world's name may hold spaces.
@@ -302,6 +312,8 @@ extensions:
       - serverfiles/permissions.json
     # None: the overlay names no folder the server reads mods from; its notes say why.
     modFolders: []
+    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
+    # a backup stops the game first.
     allowedActions:
       - start
       - stop
@@ -310,3 +322,6 @@ extensions:
       - backup
       - command
       - config
+    # [ms-say], [cmd-say]: the console command that tells every player a message; GameSrv's
+    # countdown puts its message at `{message}`.
+    broadcastCommand: say {message}

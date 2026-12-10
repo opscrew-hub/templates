@@ -66,6 +66,17 @@ sources:
     says: >-
       Not published: neither LinuxGSM's CS2 page nor the sources above name a DNS SRV lookup;
       players join by address and port. False, so GameSrv publishes no SRV record.
+  vdc-commands:
+    url: https://developer.valvesoftware.com/wiki/List_of_Counter-Strike_2_console_commands_and_variables
+    says: >-
+      Valve Developer Community's list of CS2's console commands: `say`, a command with the sv
+      flag, "Display player message". Read through a web search's extract on 2026-12-10: the site
+      refuses automated reads.
+  vdc-console:
+    url: https://developer.valvesoftware.com/wiki/Developer_console
+    says: >-
+      Valve Developer Community's developer console page: a value with spaces goes in quote marks,
+      as in say "Hello everyone on the server". Read through a web search's extract on 2026-12-10.
 ports:
   - port: 27015
     protocol: udp
@@ -97,6 +108,9 @@ a2sQueryProtection:
 queryPort:
   port: 27015
   source: [lgsm-ports, lgsm-config]
+broadcastCommand:
+  command: say "{message}"
+  source: [vdc-commands, vdc-console]
 notes:
   - >-
     No editable configs. The server's config, serverfiles/game/csgo/cfg/cs2server.cfg (lgsm-config),
@@ -106,7 +120,8 @@ notes:
     its single settings that aren't secret are edited through GameSrv's settings editor.
   - >-
     CS2 keeps no world save: a match starts from its map. The overlay's saves folder is the server's
-    config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping.
+    config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping. So it has no
+    save command, and a backup stops the server first.
   - >-
     RCON's TCP 27015 (steam-ports; LinuxGSM's "Query" tcp) stays private, though the image's
     example publishes it (readme): GameSrv reaches RCON on the server itself. SourceTV's 27020/udp

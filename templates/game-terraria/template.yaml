@@ -83,6 +83,11 @@
 # [no-srv] https://terraria.wiki.gg/wiki/Server
 #   Not published: the wiki names no DNS SRV lookup; players join by address and port. False, so
 #   GameSrv publishes no SRV record.
+# [wiki-commands] https://terraria.wiki.gg/wiki/Server
+#   The wiki's server commands, typed at the server's console: `save`, "Save the game world.";
+#   `say <message>`, "Send a message to all players. They will see the message in yellow prefixed
+#   with <server> in the chat."; `exit`, "Shutdown the server and save." It gives no figure for
+#   how long a save takes. Read on 2026-12-10.
 
 # Note: No editable configs. The server's config, serverfiles/terrariaserver.txt (lgsm-config),
 # holds the server's join password (lgsm-servercfg). GameSrv's config editor shows and writes the
@@ -269,3 +274,10 @@ extensions:
       - backup
       - command
       - config
+    # [wiki-commands]: the console command that saves the world while the game runs; a backup sends
+    # it, waits for the save, then copies the world. No `saveSettleSeconds`: no source says how
+    # long the save takes, so GameSrv waits its default.
+    saveCommand: save
+    # [wiki-commands]: the console command that tells every player a message; GameSrv's countdown
+    # puts its message at `{message}`.
+    broadcastCommand: say {message}

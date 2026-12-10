@@ -1,8 +1,8 @@
 /**
  * A game's curated overlay, `overlays/games/<shortname>.yaml`: what LinuxGSM doesn't publish for a
  * game (ports with their protocols and purposes, memory and disk, the saves folder, the editable
- * configs, the mod folders, the secrets the member gives and GameSrv's flags), each fact citing the
- * sources it comes from. `pnpm games:generate` writes a game's template only when its overlay
+ * configs, the mod folders, the secrets the member gives, GameSrv's flags and the console's save and
+ * broadcast commands), each fact citing the sources it comes from. `pnpm games:generate` writes a game's template only when its overlay
  * exists, so it never guesses a port.
  */
 import { z } from "zod";
@@ -84,6 +84,21 @@ export function isCode(path: string): boolean {
 
 /** A yes-or-no fact about the game, with its sources. */
 const FlagSchema = z.strictObject({ value: z.boolean(), source: CitesSchema });
+
+/** Where a broadcast command takes GameSrv's message, as GameSrv's own block names it. */
+const BROADCAST_PLACEHOLDER = "{message}";
+
+/**
+ * A command typed at the game server's console, as GameSrv's block takes it: one line of printable
+ * ASCII, at most 120 characters, with no space at either end.
+ */
+const ConsoleCommandSchema = z
+  .string()
+  .max(120)
+  .regex(/^[\x21-\x7E](?:[\x20-\x7E]*[\x21-\x7E])?$/, {
+    message:
+      "must be one line of at most 120 printable ASCII characters, with no space at either end",
+  });
 
 /** One game's overlay. */
 export const OverlaySchema = z
@@ -207,6 +222,33 @@ export const OverlaySchema = z
      * asks it for the player count. Only, and always, for a server that answers them.
      */
     queryPort: z.strictObject({ port: z.int().min(1).max(65535), source: CitesSchema }).optional(),
+    /**
+     * The console command that saves the world while the game runs, such as `save`: a backup sends
+     * it, waits for the save, then copies the world. Only where the game's or LinuxGSM's own pages
+     * document it; without one, a backup stops the game first.
+     */
+    saveCommand: z.strictObject({ command: ConsoleCommandSchema, source: CitesSchema }).optional(),
+    /**
+     * How long the save takes, in 5 to 60 whole seconds, before the copy. Only where a source says
+     * so, and only with a `saveCommand`; without it, GameSrv waits its default.
+     */
+    saveSettleSeconds: z
+      .strictObject({ value: z.int().min(5).max(60), source: CitesSchema })
+      .optional(),
+    /**
+     * The console command that tells every player a message, with `{message}` once where the
+     * message goes, such as `say {message}`. Only where the game's or LinuxGSM's own pages document
+     * it; without one, GameSrv gives players no countdown.
+     */
+    broadcastCommand: z
+      .strictObject({
+        command: ConsoleCommandSchema.refine(
+          (command) => command.split(BROADCAST_PLACEHOLDER).length === 2,
+          { message: "must hold `{message}` exactly once, where GameSrv's message goes" },
+        ),
+        source: CitesSchema,
+      })
+      .optional(),
     /** What else a reader of the template must know, such as a login the install needs. */
     notes: z.array(z.string().min(1)).optional(),
   })
@@ -243,6 +285,16 @@ export const OverlaySchema = z
       cites([flag], overlay[flag].source);
     }
     if (overlay.queryPort !== undefined) cites(["queryPort"], overlay.queryPort.source);
+    for (const field of ["saveCommand", "saveSettleSeconds", "broadcastCommand"] as const) {
+      const fact = overlay[field];
+      if (fact !== undefined) cites([field], fact.source);
+    }
+    if (overlay.saveSettleSeconds !== undefined && overlay.saveCommand === undefined) {
+      issue(
+        ["saveSettleSeconds"],
+        "is only for a game with a `saveCommand`: it is how long that save takes",
+      );
+    }
     for (const label of labels) {
       if (!used.has(label)) issue(["sources", label], "is cited by no fact; remove it");
     }

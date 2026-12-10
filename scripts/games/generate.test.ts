@@ -1042,3 +1042,152 @@ describe("generateGames", () => {
     ).rejects.toThrow(/overlays\/games\/tg.yaml: ports:/);
   });
 });
+
+describe("the game's save and broadcast commands", () => {
+  /** A test game whose guide names a save command, how long it takes, and a broadcast command. */
+  const commands = {
+    saveCommand: { command: "save", source: ["guide"] },
+    saveSettleSeconds: { value: 30, source: ["guide"] },
+    broadcastCommand: { command: 'say "{message}"', source: ["guide", "sizes"] },
+  };
+  const issues = (changes: Record<string, unknown>) =>
+    OverlaySchema.safeParse(overlay(changes)).error?.issues ?? [];
+
+  it("are optional in an overlay: none by default", () => {
+    const parsed = OverlaySchema.parse(overlay());
+    expect(parsed.saveCommand).toBeUndefined();
+    expect(parsed.saveSettleSeconds).toBeUndefined();
+    expect(parsed.broadcastCommand).toBeUndefined();
+    expect(OverlaySchema.parse(overlay(commands))).toMatchObject(commands);
+  });
+
+  it("refuses a command that isn't one trimmed line of at most 120 printable characters", () => {
+    const longest = `say ${"x".repeat(116)}`;
+    expect(issues({ saveCommand: { command: longest, source: ["guide"] } })).toEqual([]);
+    for (const command of ["", " ", " save", "save "]) {
+      expect(
+        issues({ saveCommand: { command, source: ["guide"] } }).length,
+        JSON.stringify(command),
+      ).toBeGreaterThan(0);
+    }
+    for (const command of [" say {message}", "say {message} "]) {
+      expect(
+        issues({ broadcastCommand: { command, source: ["guide"] } }).length,
+        JSON.stringify(command),
+      ).toBeGreaterThan(0);
+    }
+    for (const command of [
+      `${longest}x`,
+      "save\nstop",
+      "save\rstop",
+      "save\tall",
+      "s\u00e4ve",
+      "save\x1b[2J",
+      "save\x7f",
+    ]) {
+      expect(
+        issues({ saveCommand: { command, source: ["guide"] } }).length,
+        JSON.stringify(command),
+      ).toBeGreaterThan(0);
+      expect(
+        issues({ broadcastCommand: { command: `${command} {message}`, source: ["guide"] } }).length,
+        JSON.stringify(command),
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("needs `{message}` exactly once in the broadcast command", () => {
+    expect(issues({ broadcastCommand: { command: "say {message}", source: ["guide"] } })).toEqual(
+      [],
+    );
+    for (const command of ["say hello", "say {message} {message}", "say {Message}", "say {msg}"]) {
+      expect(
+        issues({ broadcastCommand: { command, source: ["guide"] } }).map((i) => i.message),
+        command,
+      ).toEqual(["must hold `{message}` exactly once, where GameSrv's message goes"]);
+    }
+  });
+
+  it("takes the save's 5 to 60 whole seconds, and only with a save command", () => {
+    for (const value of [5, 60]) {
+      expect(issues({ ...commands, saveSettleSeconds: { value, source: ["guide"] } })).toEqual([]);
+    }
+    for (const value of [4, 61, 7.5, 0]) {
+      expect(
+        issues({ ...commands, saveSettleSeconds: { value, source: ["guide"] } }).length,
+        String(value),
+      ).toBeGreaterThan(0);
+    }
+    expect(
+      issues({ saveSettleSeconds: commands.saveSettleSeconds }).map((issue) => issue.message),
+    ).toEqual(["is only for a game with a `saveCommand`: it is how long that save takes"]);
+  });
+
+  it("refuses a command that cites a source the overlay doesn't list", () => {
+    for (const field of ["saveCommand", "saveSettleSeconds", "broadcastCommand"] as const) {
+      const cited = { ...commands, [field]: { ...commands[field], source: ["nowhere"] } };
+      expect(issues(cited).map((issue) => issue.message)).toEqual([
+        "cites `nowhere`, which `sources` doesn't list",
+      ]);
+    }
+  });
+
+  it("are written into the gamesrv block, each citing its sources", async () => {
+    const files = await generateGames({
+      tag: TAG,
+      overlays: new Map([["overlays/games/tg.yaml", stringify(overlay(commands))]]),
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const [entry] = checked(files);
+    expect(entry?.template.extensions?.gamesrv).toMatchObject({
+      saveCommand: "save",
+      saveSettleSeconds: 30,
+      broadcastCommand: 'say "{message}"',
+    });
+    const text = (files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*# /g, " ");
+    expect(text).toMatch(
+      / \[guide\]: the console command that saves [^\n]*\n\s*saveCommand: save /,
+    );
+    expect(text).toMatch(/ \[guide\]: how long the save takes[^\n]*\n\s*saveSettleSeconds: 30 /);
+    expect(text).toMatch(
+      / \[guide\], \[sizes\]: the console command that tells every player [^\n]*\n\s*broadcastCommand: /,
+    );
+  });
+
+  it("leave out the save's seconds the sources don't give: GameSrv waits its default", async () => {
+    const { saveSettleSeconds: _, ...rest } = commands;
+    const files = await generateGames({
+      tag: TAG,
+      overlays: new Map([["overlays/games/tg.yaml", stringify(overlay(rest))]]),
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const [entry] = checked(files);
+    expect(entry?.template.extensions?.gamesrv).toMatchObject({ saveCommand: "save" });
+    expect(entry?.template.extensions?.gamesrv).not.toHaveProperty("saveSettleSeconds");
+    expect((files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*# /g, " ")).toMatch(
+      /No `saveSettleSeconds`: no source says how long the save takes, so GameSrv waits its default\./,
+    );
+  });
+
+  it("are none for a game whose sources document none: it backs up stopped, with no countdown", async () => {
+    const files = await generateGames({
+      tag: TAG,
+      overlays: new Map([["overlays/games/tg.yaml", stringify(overlay())]]),
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const [entry] = checked(files);
+    const block = entry?.template.extensions?.gamesrv ?? {};
+    for (const field of ["saveCommand", "saveSettleSeconds", "broadcastCommand"]) {
+      expect(block).not.toHaveProperty(field);
+    }
+    expect((files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*# /g, " ")).toMatch(
+      /No `saveCommand`: the overlay's sources document no console command that saves the world, so a backup stops the game first\. No `broadcastCommand`: they document none that tells every player a message, so GameSrv gives no countdown\.\n\s*allowedActions:/,
+    );
+  });
+});

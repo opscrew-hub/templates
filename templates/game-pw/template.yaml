@@ -270,6 +270,9 @@ extensions:
     editableConfigs: []
     # None: the overlay names no folder the server reads mods from; its notes say why.
     modFolders: []
+    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
+    # a backup stops the game first. No `broadcastCommand`: they document none that tells every
+    # player a message, so GameSrv gives no countdown.
     allowedActions:
       - start
       - stop
