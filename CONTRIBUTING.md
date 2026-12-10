@@ -45,7 +45,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 
 - **Identity:** `id` (the folder's name), `name`, `summary` (one sentence), `category`, `stage`
   (`available`, or `example` for validation only), `upstream` (home page, source, SPDX licence)
-  and `version` (the product's version the image carries).
+  and `version` (the product's version the image carries). Optional: `releaseNotes` (an https://
+  link to that version's official notes) and `upgradeNote` (one paragraph, at most 600 characters,
+  on what an existing project must do to move to it).
 - **Images:** `images.app` is required. It is the image the starter `Dockerfile` runs. Each image
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
@@ -238,6 +240,9 @@ questions:
 - **No self-update drift.** The pin is the version that runs. The product's own updater is off,
   or it updates only what OpsCrew keeps. New versions come through a new pin, never through an
   update the product makes to itself.
+- **Release notes on a new version.** When `version` changes, does `releaseNotes` point to that
+  version's official notes? Does `upgradeNote` say what an existing project must do to move to it,
+  or is it removed when nothing is needed?
 - **Code owned by root.** The product's code stays owned by root and read-only to the app's user.
   Only the `storage` folders and other data are writable.
 - **No open setup wizard.** No public install or setup page stays open for anyone to claim. It is
