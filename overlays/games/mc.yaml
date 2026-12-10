@@ -69,6 +69,24 @@ sources:
       world saves (https://minecraft.wiki/w/Server/Requirements: "At least 200MB for world saves"
       for 5-10 players). The 5 GB is the overlay's own judgement: the server's files, a growing
       world and LinuxGSM's backups.
+  paper-commands:
+    url: https://docs.papermc.io/paper/reference/permissions/
+    says: >-
+      PaperMC's permissions reference lists the vanilla server's commands save-all (permission
+      minecraft.command.save-all) and say (minecraft.command.say), each linked to its page on the
+      Minecraft Wiki (cmd-save-all, cmd-say) for what it does. Read on 2026-12-10.
+  cmd-save-all:
+    url: https://minecraft.wiki/w/Commands/save-all
+    says: >-
+      Java Edition's syntax is `save-all` or `save-all flush`. Without flush, player data is saved
+      at once and chunks "get saved over time"; with it, "All the players and chunks are saved to
+      the data storage device immediately, freezing the server for a short time." It gives no
+      figure for how long the save takes. Read on 2026-12-10.
+  cmd-say:
+    url: https://minecraft.wiki/w/Commands/say
+    says: >-
+      Java Edition's syntax is `say <message>`; it "Broadcasts message in the chat to all players
+      on the server." Read on 2026-12-10.
 ports:
   - port: 25565
     protocol: tcp
@@ -103,6 +121,12 @@ srvSupported:
 a2sQueryProtection:
   value: false
   source: [lgsm-config]
+saveCommand:
+  command: save-all flush
+  source: [paper-commands, cmd-save-all]
+broadcastCommand:
+  command: "say {message}"
+  source: [paper-commands, cmd-say]
 notes:
   - >-
     Mojang's EULA is the member's explicit input: LinuxGSM's auto-install writes eula=true
@@ -122,9 +146,9 @@ notes:
     LinuxGSM starts Java with -Xmx1024M (javaram, lgsm-config), below the template's 2 GB
     minimum; raise javaram through GameSrv's settings for LinuxGSM to use the memory.
   - >-
-    Save and broadcast commands (https://minecraft.wiki/w/Commands/save,
-    https://minecraft.wiki/w/Commands/say): `save-all flush` writes the world to disk at once,
-    and `say {message}` broadcasts to every player.
+    The save command is `save-all flush`, not `save-all`: without flush, chunks are saved over
+    time (cmd-save-all), so a copy taken after it could miss some. No source gives how long the
+    save takes, so GameSrv waits its default before the copy.
   - >-
     The vanilla server loads no mods or plugins, so no mod folder is listed; PaperMC's own
     template (game-pmc) takes plugins.

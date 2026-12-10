@@ -85,6 +85,13 @@
 # [no-srv] https://docs.linuxgsm.com/game-servers/counter-strike-2
 #   Not published: neither LinuxGSM's CS2 page nor the sources above name a DNS SRV lookup;
 #   players join by address and port. False, so GameSrv publishes no SRV record.
+# [vdc-commands] https://developer.valvesoftware.com/wiki/List_of_Counter-Strike_2_console_commands_and_variables
+#   Valve Developer Community's list of CS2's console commands: `say`, a command with the sv
+#   flag, "Display player message". Read through a web search's extract on 2026-12-10: the site
+#   refuses automated reads.
+# [vdc-console] https://developer.valvesoftware.com/wiki/Developer_console
+#   Valve Developer Community's developer console page: a value with spaces goes in quote marks,
+#   as in say "Hello everyone on the server". Read through a web search's extract on 2026-12-10.
 
 # Note: No editable configs. The server's config, serverfiles/game/csgo/cfg/cs2server.cfg
 # (lgsm-config), starts from LinuxGSM's default
@@ -94,7 +101,8 @@
 # through GameSrv's settings editor.
 
 # Note: CS2 keeps no world save: a match starts from its map. The overlay's saves folder is the
-# server's config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping.
+# server's config folder, serverfiles/game/csgo/cfg (lgsm-config), the state worth keeping. So it
+# has no save command, and a backup stops the server first.
 
 # Note: RCON's TCP 27015 (steam-ports; LinuxGSM's "Query" tcp) stays private, though the image's
 # example publishes it (readme): GameSrv reaches RCON on the server itself. SourceTV's 27020/udp
@@ -194,7 +202,7 @@ settings:
     default: "false"
     required: true
   # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
-  # server it reports as: the member gives both, from GameSrv.
+  # server it reports as. GameSrv fills in both when a member creates the game server in its tab.
   - key: agent-gamesrv-url
     label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
     env: GAMESRV_URL
@@ -235,14 +243,16 @@ settings:
     default: "27015"
     required: true
 secrets:
-  # [agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the
-  # worker gets it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the
-  # game and its mods never inherit it.
+  # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
+  # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
+  # it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the game and its
+  # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
       reports with
     env: GAMESRV_AGENT_TOKEN
-    source: user
+    source: agent
+    module: gamesrv
 targets:
   - server
 # No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its
@@ -279,6 +289,8 @@ extensions:
     # [lgsm-config], [lgsm-image].
     modFolders:
       - serverfiles/game/csgo/addons/counterstrikesharp/plugins
+    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
+    # a backup stops the game first.
     allowedActions:
       - start
       - stop
@@ -287,3 +299,6 @@ extensions:
       - backup
       - command
       - config
+    # [vdc-commands], [vdc-console]: the console command that tells every player a message;
+    # GameSrv's countdown puts its message at `{message}`.
+    broadcastCommand: say "{message}"

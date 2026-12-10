@@ -175,7 +175,14 @@
 
 # Note: The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
 # LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,
-# lgsm-update). No source read here names a world save of FiveM's own.
+# lgsm-update). No source read here names a world save of FiveM's own, so there is no save command,
+# and a backup stops the server first.
+
+# Note: No broadcast command, though Cfx.re's server commands (cfx-commands, read on 2026-12-10)
+# name `say [message]`, which "Sends a message in the chat as console": it "is provided by the chat
+# resource", and LinuxGSM's server.cfg (lgsm-game-config) ensures mapmanager, spawnmanager,
+# basic-gamemode, baseevents and playernames, not chat. So GameSrv gives no countdown until a
+# server is known to run chat.
 
 # Note: Resources are FiveM's mods: each goes in a folder under serverfiles/resources and starts
 # only with an `ensure` line in server.cfg (lgsm-docs), which isn't an editable config, so an
@@ -283,7 +290,7 @@ settings:
       - "true"
     required: true
   # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
-  # server it reports as: the member gives both, from GameSrv.
+  # server it reports as. GameSrv fills in both when a member creates the game server in its tab.
   - key: agent-gamesrv-url
     label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
     env: GAMESRV_URL
@@ -320,14 +327,16 @@ secrets:
     label: Cfx.re server license key (from portal.cfx.re)
     env: FIVEM_LICENSE_KEY
     source: user
-  # [agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the
-  # worker gets it too [core-env]. The start-up scripts unset it before LinuxGSM starts, so the
-  # game and its mods never inherit it.
+  # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
+  # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
+  # it too [core-env]. The start-up scripts unset it before LinuxGSM starts, so the game and its
+  # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
       reports with
     env: GAMESRV_AGENT_TOKEN
-    source: user
+    source: agent
+    module: gamesrv
 targets:
   - server
 # No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its
@@ -363,6 +372,9 @@ extensions:
     # [lgsm-update], [lgsm-image].
     modFolders:
       - serverfiles/resources
+    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
+    # a backup stops the game first. No `broadcastCommand`: they document none that tells every
+    # player a message, so GameSrv gives no countdown.
     allowedActions:
       - start
       - stop

@@ -207,7 +207,14 @@ notes:
   - >-
     The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
     LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,
-    lgsm-update). No source read here names a world save of FiveM's own.
+    lgsm-update). No source read here names a world save of FiveM's own, so there is no save
+    command, and a backup stops the server first.
+  - >-
+    No broadcast command, though Cfx.re's server commands (cfx-commands, read on 2026-12-10) name
+    `say [message]`, which "Sends a message in the chat as console": it "is provided by the chat
+    resource", and LinuxGSM's server.cfg (lgsm-game-config) ensures mapmanager, spawnmanager,
+    basic-gamemode, baseevents and playernames, not chat. So GameSrv gives no countdown until a
+    server is known to run chat.
   - >-
     Resources are FiveM's mods: each goes in a folder under serverfiles/resources and starts only
     with an `ensure` line in server.cfg (lgsm-docs), which isn't an editable config, so an

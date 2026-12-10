@@ -32,13 +32,17 @@ const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
  */
 const AGENT_SHA256 = "4d96796d59dc5a9a6172d9bdb82251a1fddcca7f610fe0e64f431c54c6cfe83f";
 
-/** The agent token's declaration, the same in every game template. */
+/**
+ * The agent token's declaration, the same in every game template: a token of the project's agents
+ * that reaches GameSrv, which the member's browser makes and the vault fills.
+ */
 const AGENT_TOKEN = {
   key: "agent-token",
   label:
     "A token of one of the project's agents, from the OpsCrew dashboard, which the game agent reports with",
   env: "GAMESRV_AGENT_TOKEN",
-  source: "user",
+  source: "agent",
+  module: "gamesrv",
 };
 
 /** The games' own start steps, by shortname. */
@@ -128,6 +132,10 @@ describe("the generated game templates", () => {
           allowedActions: [...GAME_ACTIONS],
         });
         for (const action of GAME_ACTIONS) expect(template.actions).toContain(`gamesrv.${action}`);
+        const block = template.extensions?.gamesrv ?? {};
+        expect(block.saveCommand).toBe(overlay.saveCommand?.command);
+        expect(block.saveSettleSeconds).toBe(overlay.saveSettleSeconds?.value);
+        expect(block.broadcastCommand).toBe(overlay.broadcastCommand?.command);
       });
 
       it("starts through the shared entrypoint, after its own step, as the generator copied them", () => {
@@ -192,6 +200,10 @@ describe("the generated game templates", () => {
           name: "GAMESRV_AGENT_TOKEN",
           secret: true,
         });
+        expect(result.generation.agentSecrets).toEqual([
+          { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
+        ]);
+        expect(result.generation.generatedSecrets).toEqual([]);
         if (overlay.eula !== undefined) {
           const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
           expect(silent.ok).toBe(false);
@@ -235,6 +247,45 @@ describe("the generated games' published ports", () => {
           ({ port, protocol }: { port: number; protocol: string }) => `${port}/${protocol}`,
         ),
       ).toEqual(ports);
+    });
+  }
+});
+
+/**
+ * Each game's save and broadcast commands in its gamesrv block, only where the game's or
+ * LinuxGSM's own pages document them (the overlay cites them). A change must change this list too,
+ * so it is never silent; a game without a save command backs up stopped, and one without a
+ * broadcast command gets no countdown.
+ */
+const CONSOLE_COMMANDS: Record<string, { saveCommand?: string; broadcastCommand?: string }> = {
+  "game-ark": {},
+  "game-cs2": { broadcastCommand: 'say "{message}"' },
+  "game-fivem": {},
+  "game-mc": { saveCommand: "save-all flush", broadcastCommand: "say {message}" },
+  "game-mcb": { broadcastCommand: "say {message}" },
+  "game-pmc": { saveCommand: "save-all flush", broadcastCommand: "say {message}" },
+  "game-pw": {},
+  "game-pz": { saveCommand: "save", broadcastCommand: 'servermsg "{message}"' },
+  "game-rust": {},
+  "game-sdtd": {},
+  "game-terraria": { saveCommand: "save", broadcastCommand: "say {message}" },
+  "game-vh": {},
+};
+
+describe("the generated games' save and broadcast commands", () => {
+  it("are pinned for every game template, and no others", () => {
+    expect(Object.keys(CONSOLE_COMMANDS).sort()).toEqual([...gameFolders].sort());
+  });
+
+  for (const [id, commands] of Object.entries(CONSOLE_COMMANDS)) {
+    it(`${id} has ${JSON.stringify(commands)}`, () => {
+      const block = parse(readFileSync(`${ROOT}/templates/${id}/template.yaml`, "utf8")).extensions
+        .gamesrv;
+      expect({
+        ...(block.saveCommand !== undefined && { saveCommand: block.saveCommand }),
+        ...(block.broadcastCommand !== undefined && { broadcastCommand: block.broadcastCommand }),
+      }).toEqual(commands);
+      expect(block).not.toHaveProperty("saveSettleSeconds");
     });
   }
 });

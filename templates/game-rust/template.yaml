@@ -104,6 +104,13 @@
 # from the vault and its single settings that aren't secret are edited through GameSrv's settings
 # editor.
 
+# Note: No save or broadcast command. LinuxGSM's Rust page
+# (https://docs.linuxgsm.com/game-servers/rust, read on 2026-12-10) lists server.save ("Force save
+# the current game") and global.say ("Sends a message in chat") in its commands block, and sends
+# readers to Rust's RCON (find .) for the full list; it names no server console for them, and the
+# console is where GameSrv sends a game's commands. So a backup stops the server first, and GameSrv
+# gives no countdown.
+
 # Note: The 15 GB disk is Facepunch's figure for the server (facepunch). Larger maps need more, and
 # LinuxGSM's backups of the server need room of their own.
 
@@ -205,7 +212,7 @@ settings:
     default: "false"
     required: true
   # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
-  # server it reports as: the member gives both, from GameSrv.
+  # server it reports as. GameSrv fills in both when a member creates the game server in its tab.
   - key: agent-gamesrv-url
     label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
     env: GAMESRV_URL
@@ -246,14 +253,16 @@ settings:
     default: "28017"
     required: true
 secrets:
-  # [agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the
-  # worker gets it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the
-  # game and its mods never inherit it.
+  # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
+  # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
+  # it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the game and its
+  # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
       reports with
     env: GAMESRV_AGENT_TOKEN
-    source: user
+    source: agent
+    module: gamesrv
 targets:
   - server
 # No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its
@@ -289,6 +298,9 @@ extensions:
     # [lgsm-mods], [lgsm-image].
     modFolders:
       - serverfiles/oxide/plugins
+    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
+    # a backup stops the game first. No `broadcastCommand`: they document none that tells every
+    # player a message, so GameSrv gives no countdown.
     allowedActions:
       - start
       - stop

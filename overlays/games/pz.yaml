@@ -72,6 +72,14 @@ sources:
     says: >-
       Not published: the wiki names no DNS SRV lookup; players join by address and port. False,
       so GameSrv publishes no SRV record.
+  admin-commands:
+    url: https://pzwiki.net/wiki/Admin_commands
+    says: >-
+      The wiki's admin commands run in the server's console window, or in game with a slash in
+      front by an admin: `save` saves the current world; `servermsg` sends a message to all
+      connected players, used as /servermsg "My Message"; `quit` saves and shuts the server down.
+      It gives no figure for how long a save takes. Read through a web search's extract on
+      2026-12-10: the wiki refuses automated reads.
 ports:
   - port: 16261
     protocol: udp
@@ -107,6 +115,12 @@ a2sQueryProtection:
 queryPort:
   port: 16261
   source: [devblog, lgsm-ports, lgsm-config]
+saveCommand:
+  command: save
+  source: [admin-commands]
+broadcastCommand:
+  command: servermsg "{message}"
+  source: [admin-commands]
 notes:
   - >-
     The saves folder is all of Zomboid, the game's folder in LinuxGSM's home: it holds the world

@@ -93,6 +93,12 @@
 # [no-srv] https://pzwiki.net/wiki/Dedicated_server
 #   Not published: the wiki names no DNS SRV lookup; players join by address and port. False, so
 #   GameSrv publishes no SRV record.
+# [admin-commands] https://pzwiki.net/wiki/Admin_commands
+#   The wiki's admin commands run in the server's console window, or in game with a slash in
+#   front by an admin: `save` saves the current world; `servermsg` sends a message to all
+#   connected players, used as /servermsg "My Message"; `quit` saves and shuts the server down.
+#   It gives no figure for how long a save takes. Read through a web search's extract on
+#   2026-12-10: the wiki refuses automated reads.
 
 # Note: The saves folder is all of Zomboid, the game's folder in LinuxGSM's home: it holds the
 # world (Zomboid/Saves/Multiplayer/pzserver, wiki), the server's settings (Zomboid/Server,
@@ -205,7 +211,7 @@ settings:
     default: "false"
     required: true
   # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
-  # server it reports as: the member gives both, from GameSrv.
+  # server it reports as. GameSrv fills in both when a member creates the game server in its tab.
   - key: agent-gamesrv-url
     label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
     env: GAMESRV_URL
@@ -246,14 +252,16 @@ settings:
     default: "16261"
     required: true
 secrets:
-  # [agent]: the member gives the token; the vault fills GAMESRV_AGENT_TOKEN in the app, so the
-  # worker gets it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the
-  # game and its mods never inherit it.
+  # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
+  # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
+  # it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the game and its
+  # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
       reports with
     env: GAMESRV_AGENT_TOKEN
-    source: user
+    source: agent
+    module: gamesrv
 targets:
   - server
 # No `rollback`: a game update changes its saves in place. GameSrv's Day-2 actions run under its
@@ -296,3 +304,10 @@ extensions:
       - backup
       - command
       - config
+    # [admin-commands]: the console command that saves the world while the game runs; a backup
+    # sends it, waits for the save, then copies the world. No `saveSettleSeconds`: no source says
+    # how long the save takes, so GameSrv waits its default.
+    saveCommand: save
+    # [admin-commands]: the console command that tells every player a message; GameSrv's countdown
+    # puts its message at `{message}`.
+    broadcastCommand: servermsg "{message}"
