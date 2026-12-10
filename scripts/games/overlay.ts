@@ -16,6 +16,7 @@ export const GENERATOR_LABELS: readonly string[] = [
   "registry",
   "image",
   "base",
+  "base-user",
   "node-registry",
   "node-image",
   "node-licence",
@@ -23,6 +24,7 @@ export const GENERATOR_LABELS: readonly string[] = [
   "core-workers",
   "core-env",
   "core-mounts",
+  "core-deploys",
 ];
 
 /** The labels of the sources a fact comes from: at least one. */

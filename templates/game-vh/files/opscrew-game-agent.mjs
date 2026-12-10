@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * OpsCrew's game agent for GameSrv, built into this one file with Rolldown; don't edit it by hand.
- * It reads a game server's state, build, player count and console and posts them to GameSrv on the
- * OpsCrew dashboard with a token of the project's agents. It only reads, and only calls out.
+ * It reads a game server's state, build, player count, mod install records and console and posts
+ * them to GameSrv on the OpsCrew dashboard with the project's game agent token. It only reads, and
+ * only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-game-agent.mjs`. Its settings come from the
  * environment: GAMESRV_URL, GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR,
@@ -142,15 +143,21 @@ var Files = class {
 		return null;
 	}
 	async readConfined(path, max) {
+		return (await this.readConfinedFile(path, max))?.text ?? null;
+	}
+	async readConfinedFile(path, max) {
 		const handle = await this.openConfined(path);
 		if (!handle) return null;
 		try {
-			const { size } = await handle.stat();
+			const { size, mtimeMs } = await handle.stat();
 			if (size > max) {
 				this.once(path, `Skipped ${path}: it is larger than ${max / 1024} KB.`);
 				return null;
 			}
-			return new TextDecoder().decode(await handle.read(0, max));
+			return {
+				text: new TextDecoder().decode(await handle.read(0, max)),
+				mtimeMs
+			};
 		} finally {
 			await handle.close();
 		}
@@ -170,6 +177,23 @@ var Files = class {
 		this.warn(message);
 	}
 };
+// src/mods.ts
+const MAX_MODS_RECORD = 1024;
+const SHA256 = /^[0-9a-f]{64}$/;
+async function readMods(files, dataDir, redact) {
+	const mods = {};
+	const [appliedHash = ""] = (await files.readConfined(`${dataDir}/.opscrew-mods-applied`, 1024))?.split("\n") ?? [];
+	if (SHA256.test(appliedHash)) mods.applied = appliedHash;
+	const failed = await files.readConfinedFile(`${dataDir}/.opscrew-mods-failed`, MAX_MODS_RECORD);
+	const [failedHash = "", reason = ""] = failed?.text.split("\n") ?? [];
+	const at = failed ? new Date(failed.mtimeMs).toISOString() : "";
+	if (failed && SHA256.test(failedHash) && /^\d{4}-/.test(at)) mods.failed = {
+		sha256: failedHash,
+		reason: redact(reason).slice(0, 300).replace(/[\uD800-\uDBFF]$/, ""),
+		at
+	};
+	return mods.applied || mods.failed ? mods : null;
+}
 // src/status.ts
 const CONTROL_DIR = "/opscrew-control";
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -313,9 +337,17 @@ function createAgent(config, deps, redact) {
 		if (problem && problem !== lastProblem) deps.log(problem);
 		lastProblem = problem;
 	};
+	const messageOf = async (answer) => {
+		try {
+			const message = JSON.parse(await answer.text())?.message;
+			return typeof message === "string" ? redact(message).slice(0, 300) : "";
+		} catch {
+			return "";
+		}
+	};
 	const post = async (kind, body) => {
 		try {
-			const { status, body: answer } = await deps.fetch(`${config.url}/agent/servers/${config.serverId}/${kind}`, {
+			const answer = await deps.fetch(`${config.url}/agent/servers/${config.serverId}/${kind}`, {
 				method: "POST",
 				headers: {
 					authorization: `Bearer ${config.token}`,
@@ -324,12 +356,19 @@ function createAgent(config, deps, redact) {
 				body: JSON.stringify(body),
 				redirect: "error"
 			});
-			await answer?.cancel().catch(() => {});
+			const { status } = answer;
+			if (status >= 400 && status < 500) {
+				const message = await messageOf(answer);
+				const says = message ? ` GameSrv says: ${message}` : "";
+				report(status === 401 ? `GameSrv refused the agent's token. GAMESRV_AGENT_TOKEN must be the game agent token the OpsCrew dashboard makes when the project is created from a game template.${says}` : `GameSrv answered ${status}; the agent keeps trying.${says}`);
+				return false;
+			}
+			await answer.body?.cancel().catch(() => {});
 			if (status >= 200 && status < 300) {
 				report("");
 				return true;
 			}
-			report(status === 401 ? "GameSrv refused the agent's token. Give the worker a token of one of the project's agents." : `GameSrv answered ${status}; the agent keeps trying.`);
+			report(`GameSrv answered ${status}; the agent keeps trying.`);
 		} catch {
 			report("GameSrv could not be reached; the agent keeps trying.");
 		}
@@ -343,6 +382,8 @@ function createAgent(config, deps, redact) {
 		};
 		const build = await readBuild(files, config.dataDir);
 		if (build) body.gameVersion = build;
+		const mods = await readMods(files, config.dataDir, redact);
+		if (mods) body.mods = mods;
 		if (config.queryPort) {
 			const info = await queryInfo(deps, config.queryHost, config.queryPort);
 			if (info) {

@@ -1,4 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { generate, validateCatalog } from "../../schema/src/index";
@@ -14,8 +18,14 @@ import {
   readImageIndex,
   readTag,
   registryToken,
+  starterModsScript,
 } from "./generate";
 import { OverlaySchema } from "./overlay";
+
+const SH =
+  process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
+    ? "C:\\Program Files\\Git\\bin\\sh.exe"
+    : "sh";
 
 const TAG = "v26.6.0";
 const SERVERLIST = [
@@ -57,6 +67,9 @@ const AGENT_LINES = [
   "COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-game-agent/node",
   "COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-agent/opscrew-game-agent.mjs",
 ];
+
+/** The Dockerfile's line that bakes GameSrv's mod install script into the image, owned by root. */
+const MODS_COPY = "COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh";
 
 /** The sample inputs' values of the agent's two settings GameSrv fills in. */
 const SAMPLE_AGENT_SETTINGS = {
@@ -450,6 +463,7 @@ describe("generateGames", () => {
     });
     expect([...files.keys()].sort()).toEqual([
       "templates/game-tg/files/Dockerfile",
+      "templates/game-tg/files/gamesrv-mods.sh",
       "templates/game-tg/files/opscrew-game-agent.mjs",
       "templates/game-tg/files/opscrew-game-entrypoint.sh",
       "templates/game-tg/sample-inputs.yaml",
@@ -585,6 +599,7 @@ describe("generateGames", () => {
       "FROM {{image:app}}",
       ...AGENT_LINES,
       "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
+      MODS_COPY,
       "ENTRYPOINT []",
       'CMD ["/usr/local/bin/opscrew-game-entrypoint.sh"]',
       "WORKDIR /",
@@ -956,6 +971,69 @@ describe("generateGames", () => {
     });
   });
 
+  describe("the mod install script", () => {
+    it("is a starter that installs and writes nothing, and says GameSrv replaces it", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const script = files.get("templates/game-tg/files/gamesrv-mods.sh") ?? "";
+      expect(script).toBe(starterModsScript("tg"));
+      expect(script.split("\n")[0]).toBe("#!/bin/sh");
+      expect(script).toContain("GameSrv replaces this file");
+      expect(script).toContain("opscrew/game/tg/mods.yaml");
+
+      // Run as the image runs it: no output, no file written, success.
+      const folder = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "starter-mods-"));
+      try {
+        writeFileSync(join(folder, "mods.sh"), script);
+        const result = spawnSync(SH, ["mods.sh"], { cwd: folder, encoding: "utf8" });
+        expect(result).toMatchObject({ status: 0, stdout: "", stderr: "" });
+        expect(readdirSync(folder)).toEqual(["mods.sh"]);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
+    it("is baked into the image, owned by root, outside /data", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const dockerfile = files.get("templates/game-tg/files/Dockerfile") ?? "";
+      expect(dockerfile.split("\n")).toContain(MODS_COPY);
+      const [entry] = checked(files);
+      if (entry === undefined) throw new Error("the generated template is in the catalog");
+      expect(entry.files["gamesrv-mods.sh"]).toBe(starterModsScript("tg"));
+    });
+
+    it("cites in the template's notes why it sits at the root and runs after the install", async () => {
+      const files = await generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const text = files.get("templates/game-tg/template.yaml") ?? "";
+      expect(text).toContain(
+        "# [core-deploys] https://github.com/opscrew-hub/opscrew/blob/ebe17a77346e02369fd2e4e83410f421d8f58a83/docs/guide/when-deploys-run.md",
+      );
+      expect(text).toContain(
+        "# [base-user] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/entrypoint-user.sh",
+      );
+      const note = text.slice(text.indexOf("# Note: Mods:"));
+      expect(note.indexOf("[core-deploys]")).toBeGreaterThan(0);
+      expect(note.indexOf("[base-user]")).toBeGreaterThan(0);
+    });
+  });
+
   describe("a game with a start step of its own", () => {
     const STEP =
       '#!/bin/sh\n# Test Game\'s start step.\nexec /usr/local/bin/opscrew-game-entrypoint.sh "$@"\n';
@@ -978,6 +1056,7 @@ describe("generateGames", () => {
           ...AGENT_LINES,
           "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
           "COPY --chown=root:root --chmod=0755 opscrew-game-start-step.sh /usr/local/bin/",
+          MODS_COPY,
           "ENTRYPOINT []",
           'CMD ["/usr/local/bin/opscrew-game-start-step.sh"]',
           "WORKDIR /",

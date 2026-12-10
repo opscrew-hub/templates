@@ -1,7 +1,8 @@
 #!/bin/sh
 # OpsCrew's entrypoint for a LinuxGSM game server. Before the game server starts, it runs the
-# game's own update once when OpsCrew's game agent asked for one, starts a loop that keeps a
-# liveness file fresh while the game runs, then starts the game through LinuxGSM's entrypoint.
+# game's own update once when OpsCrew's game agent asked for one, installs the game at its first
+# start, runs the game's mod install script, starts a loop that keeps a liveness file fresh while
+# the game runs, then starts the game through LinuxGSM's entrypoint.
 #
 # `pnpm games:generate` copies this file from the catalog's `scripts/games/` into every LinuxGSM
 # game template. Edit it there and run the generator again; never edit a template's copy.
@@ -22,6 +23,24 @@
 #   digit, is ignored and logged. The file's text is never run, and only a checked id is printed.
 # Then LinuxGSM's entrypoint replaces this script and starts the game with the container's
 # arguments. LinuxGSM's own update at each start (`UPDATE_ON_START`) stays off.
+#
+# The mods: when it starts the game (no arguments), after the update request, it runs GameSrv's mod
+# install script, /opt/gamesrv/mods.sh, which the image bakes in from the repository's
+# gamesrv-mods.sh (owned by root, outside /data, so neither the game nor a mod can change it). The
+# template's starter script installs nothing; GameSrv replaces it, in a pull request, when a member
+# pins a mod.
+# - First, when serverfiles is empty, LinuxGSM's `auto-install` runs, as FiveM's start step runs
+#   it. A mod folder made before the install (serverfiles/plugins) would leave serverfiles
+#   non-empty, and LinuxGSM's entrypoint installs the game only while it is empty. When the
+#   install fails, the start stops (exit 1) and the script doesn't run: an empty serverfiles must
+#   stay empty, so the next start (Compose restarts the container) installs again. On FiveM, whose
+#   start step goes on after a failed install, this is one more try before the start stops.
+# - Then the script runs as the game's user, through the image's gosu, as LinuxGSM's own commands
+#   run (LinuxGSM refuses root). It has ended before LinuxGSM's entrypoint changes that user.
+# - When it fails, the start stops (exit 1): the game never starts without its pinned mods. The
+#   reason is in the script's own output, and in /data/.opscrew-mods-failed for the game agent.
+# Given arguments (one LinuxGSM command, such as `update`), it runs neither the install nor the
+# script.
 #
 # The liveness file: OpsCrew's game agent runs in a container of its own and can't see the game's
 # processes, so it tells a running game from a crashed one by the time /data/.opscrew-alive was
@@ -54,6 +73,8 @@ request=$root/opscrew-control/update-request
 applied=$root/data/.opscrew-update-applied
 linuxgsm=$root/app/entrypoint.sh
 alive=$root/data/.opscrew-alive
+serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
+mods=$root/opt/gamesrv/mods.sh
 
 # LinuxGSM's names (linuxgsm.sh): the game's tmux session is named after its game script, which
 # the image names in GAMESERVER (such as `vhserver`), and its socket is `<session>-<id>`, with the
@@ -116,6 +137,22 @@ if [ -f "$request" ]; then
       log "LinuxGSM's update failed (exit status $status); the game starts with the build it has (on a fresh install, the start installs the latest build), and a new update request tries again"
     fi
     record "$id"
+  fi
+fi
+
+if [ "$#" -eq 0 ]; then
+  if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
+    log "installing the game before its first start, so its mods go in after LinuxGSM's install"
+    /bin/bash "$linuxgsm" auto-install
+    status=$?
+    if [ "$status" -ne 0 ]; then
+      log "LinuxGSM's install failed (exit status $status), so the game didn't start; the next start installs it again"
+      exit 1
+    fi
+  fi
+  if ! gosu "$game_user" "$mods"; then
+    log "the game didn't start because its mods didn't install (the mod install script's output above says why); it tries again at its next start"
+    exit 1
   fi
 fi
 

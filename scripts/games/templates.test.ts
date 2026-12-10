@@ -18,6 +18,7 @@ import {
   OVERLAY_DIR,
   readTag,
   START_STEP_DIR,
+  starterModsScript,
 } from "./generate";
 import { type Overlay, OverlaySchema } from "./overlay";
 
@@ -30,7 +31,7 @@ const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
  * The SHA-256 of the game agent's build, vendored byte for byte: a new build of the agent changes
  * this pin on purpose, in the same change as the file.
  */
-const AGENT_SHA256 = "4d96796d59dc5a9a6172d9bdb82251a1fddcca7f610fe0e64f431c54c6cfe83f";
+const AGENT_SHA256 = "92fa1666cc54a137b20461747ca81178e66136dba948048425dd9b3bf34ec10c";
 
 /**
  * The agent token's declaration, the same in every game template: a token of the project's agents
@@ -146,6 +147,15 @@ describe("the generated game templates", () => {
         expect(files.Dockerfile).toContain(
           `\nENTRYPOINT []\nCMD ["/usr/local/bin/opscrew-game-${step === undefined ? "entrypoint" : "start-step"}.sh"]\n`,
         );
+      });
+
+      it("bakes in the starter mod install script, which GameSrv replaces", () => {
+        const { files } = entry();
+        expect(files["gamesrv-mods.sh"]).toBe(starterModsScript(shortname));
+        expect(files.Dockerfile).toContain(
+          "\nCOPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh\n",
+        );
+        expect(text()).toContain("# Note: Mods:");
       });
 
       it("runs the game agent as its worker, from the file the generator copied", () => {

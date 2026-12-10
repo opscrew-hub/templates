@@ -24,9 +24,14 @@ copies it into that game's template, where it runs first and then hands over to 
 entrypoint.
 
 Every game template also runs OpsCrew's game agent as its worker `agent`: it reads the game's state,
-build, player count and console and posts them to GameSrv on the OpsCrew dashboard. The agent is
-one file, `scripts/games/opscrew-game-agent.mjs`, a build vendored byte for byte and pinned by its
-SHA-256 in `scripts/games/templates.test.ts`; a new build replaces the file and its pin together.
-Each game's Dockerfile copies it, with the one Node.js binary it runs on from the official Node.js
-image pinned by digest (`NODE_IMAGE` in `scripts/games/generate.ts`), into
+build, player count, mod install records and console and posts them to GameSrv on the OpsCrew
+dashboard. The agent is one file, `scripts/games/opscrew-game-agent.mjs`, a build vendored byte for
+byte and pinned by its SHA-256 in `scripts/games/templates.test.ts`; a new build replaces the file
+and its pin together. Each game's Dockerfile copies it, with the one Node.js binary it runs on from
+the official Node.js image pinned by digest (`NODE_IMAGE` in `scripts/games/generate.ts`), into
 `/opt/opscrew-game-agent/`, owned by root.
+
+Every game template also gets a starter `gamesrv-mods.sh`, which installs nothing; GameSrv replaces
+it when a member pins a mod. The Dockerfile copies it, owned by root, to `/opt/gamesrv/mods.sh`, and
+the shared entrypoint runs it as the game's user at each start of the game, after LinuxGSM's install
+(a failed install or a failed script stops the start).
