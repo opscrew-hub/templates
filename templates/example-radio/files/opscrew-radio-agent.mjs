@@ -1369,7 +1369,7 @@ async function readIcecast(icecastUrl, deps, signal) {
 }
 // src/azuracast.ts
 const AZURACAST_NOW_PLAYING_PATH = "/api/nowplaying";
-const ListenersSchema = object({ current: int().check(_nonnegative()) });
+const ListenersSchema = object({ total: int().check(_nonnegative()) });
 const AzuraCastMountSchema = object({
 	path: string(),
 	bitrate: optional(nullable(int())),
@@ -1495,7 +1495,7 @@ function azuracastHeartbeat(status, azuracast, redact) {
 			path: mount.path,
 			codec: mount.format?.trim().toLowerCase() || void 0,
 			bitrateKbps: mount.bitrate ?? void 0,
-			listeners: mount.listeners.current,
+			listeners: mount.listeners.total,
 			sourceConnected: azuracast.is_online
 		}, redact);
 		if (checked && mounts.length < MAX_MOUNTS) mounts.push(checked);
@@ -1504,7 +1504,7 @@ function azuracastHeartbeat(status, azuracast, redact) {
 		v: 1,
 		type: "heartbeat",
 		status,
-		listenersOnline: Math.min(azuracast.listeners.current, MAX_LISTENERS),
+		listenersOnline: Math.min(azuracast.listeners.total, MAX_LISTENERS),
 		mounts
 	};
 	const song = azuracast.is_online ? azuracast.now_playing?.song.text.trim() ?? "" : "";

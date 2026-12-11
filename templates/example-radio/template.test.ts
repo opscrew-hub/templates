@@ -41,7 +41,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * the agent that reads AzuraCast (its `build.test.ts` pins the same hash), copied byte for byte. A
  * new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "4e5425bb4db1d11957002b12204b8cfe097a7bac6a5792a511daa37f5d6a0d51";
+const AGENT_SHA256 = "71622806e2c9273a81dff87439550a42e7c78059d7f96b926f549640e12c37b2";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 

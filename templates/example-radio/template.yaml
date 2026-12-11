@@ -126,9 +126,12 @@
 #             Dockerfile sets, every 60 seconds it reads AzuraCast's public now playing
 #             ([nowplaying]: `/api/nowplaying` at http://app, no credential), reports the station
 #             with the lowest id, and posts one heartbeat to the dashboard with a token of the
-#             project's agents; it only reads and only calls out. A station online has a source on
-#             each of its AutoDJ mounts; until a station exists with its public page on, the
-#             station shows unknown. With "Always Use HTTPS" on, AzuraCast redirects the agent's
+#             project's agents; it only reads and only calls out. AzuraCast calls a station online
+#             while its Liquidsoap runs (backend/src/Entity/ApiGenerator/NowPlayingApiGenerator.php
+#             at 0.24.1), not when Icecast takes the stream, and the agent reports a source on each
+#             AutoDJ mount while it is online: a station whose Icecast stopped while Liquidsoap
+#             runs reads as on air. Until a station exists with its public page on, the station
+#             shows unknown. With "Always Use HTTPS" on, AzuraCast redirects the agent's
 #             plain-HTTP read [https], which the agent doesn't follow: the station shows unknown
 #             and the agent's log says to turn the setting off. It runs on Node.js 22.18 or later
 #             and reads OPSCREW_RADIOSRV_URL (https only), OPSCREW_RADIO_STATION_ID and
