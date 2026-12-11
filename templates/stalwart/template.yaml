@@ -48,6 +48,33 @@
 #             has the manifest `{"id":"webui","version":"2.2.0","minServerVersion":"1.2.4"}`. The
 #             release `v2` carries the same file: upstream replaces it with each WebUI release.
 #
+# [log]       Where Stalwart's log goes, read in its source at the pinned tag on 2026-12-11. No
+#             file of this template sets it, and it can't be preset:
+#             - config.json holds only the data store's connection:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/store/src/registry/local.rs#L91-L128
+#             - Tracers are `Tracer` objects in the data store, read at every start, and outside
+#               recovery and bootstrap mode no environment variable sets one:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/config/telemetry.rs#L331-L399
+#               What a member sets in the WebUI (Settings > Telemetry > Tracers) is that stored
+#               object, so nothing in this template's files or image competes with it.
+#             - On a fresh deploy the setup wizard's Screen 4 writes the tracer. Its default is a
+#               Log file in `/var/log/stalwart/` with ANSI colours on:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/jmap/src/registry/mapping/bootstrap.rs#L740-L761
+#               A normal start adds the same Log tracer only when the store holds none, as in a
+#               declarative deployment:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/manager/defaults.rs#L540-L552
+#             - For `logs` to show it, Stalwart's Docker page says to pick Console with "Use ANSI
+#               colors" off (https://stalw.art/docs/install/platform/docker/). That is the Console
+#               tracer {"@type":"Stdout","level":"info","ansi":false,"multiline":false}: one line
+#               per event, no colour.
+#             - The default Log tracer writes nothing in this image. It creates only its file,
+#               never its folder, and the image has no `/var/log/stalwart`, which the `stalwart`
+#               user can't create. It isn't pointed into the data folder: rotation starts new
+#               files and never deletes old ones, so the folder would grow without limit:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/telemetry/tracers/log.rs#L170-L200
+#             - Adding the tracer through Stalwart's API at start would need a full-access
+#               recovery administrator, so the template doesn't.
+#
 # The mail agent and the Node binary it runs on, read on 2026-12-10 unless a date is given:
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
 #             The Docker-Content-Digest of the OCI image index (read on 2026-12-09, checked again

@@ -30,6 +30,10 @@ USER stalwart
 # ENTRYPOINT, that command would reach Stalwart as its arguments. The vault fills the agent's token
 # in the app's environment too: `env -u` drops it before Stalwart starts, so only the agent holds
 # it (as the game templates' entrypoint unsets theirs).
+#
+# Stalwart's log: nothing here sets where it goes. The tracer is an object in Stalwart's data
+# store, which the setup wizard writes; the container's output shows it only with the Console
+# tracer. See template.yaml's [log].
 ENTRYPOINT []
 CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]
 
