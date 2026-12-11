@@ -20,6 +20,7 @@ export { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "
 export { findSecretShapes, type SecretFinding } from "./secrets";
 export { type SmtpSettings, SmtpSettingsSchema, type SmtpUse, SmtpUseSchema } from "./smtp";
 export {
+  CAP_ADD_ALLOWLIST,
   type CatalogFile,
   CatalogFileSchema,
   IMAGE_PLACEHOLDER,

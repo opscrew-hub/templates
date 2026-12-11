@@ -65,6 +65,13 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     left out when the member gives no SMTP server.
   - The app's web port is never one of its `ports` over TCP: it would reach the app past
     the edge.
+- **Capabilities:** OpsCrew starts the app's container with every Linux capability dropped.
+  `app.capAdd` adds some back, for an image that needs them, such as `[SETUID, SETGID]` for one
+  that drops to its own user at start. It takes 1 to 8 of `CHOWN`, `SETUID`, `SETGID`,
+  `DAC_OVERRIDE`, `NET_BIND_SERVICE`, `FOWNER`, `FSETID` and `KILL`, each once (never
+  `SYS_ADMIN`, `NET_ADMIN` or `ALL`). Both targets keep it. Generation writes it into
+  `opscrew/declared.yaml` for OpsCrew 0.2.15 and later; an older release's declared app has no
+  such field, so the output for it leaves `app.capAdd` out and keeps a blocker (G8).
 - **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
   variable's name and whether the member gives it (`user`), OpsCrew generates it (`generated`),
   or it holds the token of an agent of the project (`agent`, with `module` naming the dashboard
@@ -161,13 +168,15 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 | G3 | Publish a public port other than the web one, TCP or UDP | The template has `ports` |
 | G4 | Keep more than one persistent folder per app | The template has more than one `storage` folder |
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
+| G8 | Give the app's container back a Linux capability | The template has `app.capAdd` |
 
 (`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
 
 From OpsCrew 0.2.15, generation for that release writes the ports, the folders and the companions
 into `opscrew/declared.yaml`. It then keeps a blocker only for what it can't write: a port (G3) or a
 folder (G4) whose `image` is neither `app` nor one of `companions`, and an image that would run
-as a container of its own without a `companions` entry (G6). On Portainer the core opens no
+as a container of its own without a `companions` entry (G6). It writes `app.capAdd` too, so G8
+appears only for an older release. On Portainer the core opens no
 public port, so a template with ports that lists `portainer` keeps G3 for that target only: the
 blocker's `targets` says `portainer`, and the template deploys its ports on a server.
 `pnpm validate` lists the blockers without a core version, and checks the 0.2.15 output against

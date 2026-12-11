@@ -36,6 +36,8 @@ export const CORE_DEPLOYS = {
   volumes: "0.2.15",
   /** `companions`: the images that run as containers of their own (G6). */
   companions: "0.2.15",
+  /** `app.capAdd`: the capabilities the app's container gets back (G8). */
+  capAdd: "0.2.15",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -67,11 +69,13 @@ export function coreDeploys(part: CorePart, coreVersion: string | undefined): bo
 
 /**
  * What the core's plan can't express yet (spec, "The core's plan and these templates"): G3 no
- * public port but the web one, G4 one persistent folder only, G6 no container from another image.
+ * public port but the web one, G4 one persistent folder only, G6 no container from another image,
+ * G8 no Linux capability added back to the app's container.
  * G1 (declared app as design input) and G7 (apps without a web process) shipped in OpsCrew 0.2.14.
  * From the core release {@link CORE_DEPLOYS} names, generation writes those parts and keeps a
  * blocker only for what it couldn't write: a port or a folder of an image that runs as neither the
- * app nor a companion (G3, G4), and an image without a companion (G6).
+ * app nor a companion (G3, G4), and an image without a companion (G6). G8: below core 0.2.15 the
+ * app's container gets back no Linux capability, so the template's `app.capAdd` stays a blocker.
  */
 export type Blocker =
   | {
@@ -96,6 +100,12 @@ export type Blocker =
       message: string;
       /** The images that would each run as a container of their own, in name order. */
       images: string[];
+    }
+  | {
+      code: "G8";
+      message: string;
+      /** The template's `app.capAdd`, in its order, which generation left out. */
+      capabilities: string[];
     };
 
 /**
@@ -129,6 +139,8 @@ export interface DeclaredApp {
     releaseCommand?: string;
     memoryMb: number;
     maxBodyMb?: number;
+    /** From core 0.2.15: the template's `app.capAdd`. */
+    capAdd?: NonNullable<Template["app"]>["capAdd"];
     env: DeclaredVariable[];
     /**
      * The starter Dockerfile. The core reads the app's folder from its last stage's `WORKDIR`,
@@ -388,6 +400,7 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
       memoryMb: template.resources.memoryMb.recommended,
       ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
+      ...(written.capAdd !== undefined && { capAdd: written.capAdd }),
       env,
       build: { builder: "own-dockerfile", runtime: { language: "other" }, probe: "none" },
     },
@@ -419,6 +432,8 @@ interface Parts {
   on: Record<CorePart, boolean>;
   /** The app's public ports. */
   appPorts: DeclaredPublicPort[];
+  /** The app's added capabilities, for a core that takes them. */
+  capAdd: DeclaredApp["app"]["capAdd"];
   /** The kept folders: one as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
@@ -445,6 +460,7 @@ function parts(
     publicPorts: coreDeploys("publicPorts", coreVersion),
     volumes: coreDeploys("volumes", coreVersion),
     companions: coreDeploys("companions", coreVersion),
+    capAdd: coreDeploys("capAdd", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -484,6 +500,8 @@ function parts(
   return {
     on,
     appPorts: portsOf("app"),
+    // An older core's declared app has no such field and refuses the whole file with it.
+    capAdd: on.capAdd && template.app ? [...template.app.capAdd] : undefined,
     storage: written,
     companions: listed.map((companion) => {
       const mounts = mountsOf(companion.image);
@@ -619,6 +637,14 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
         ? `The core runs another image only as a companion, which the template lists with its memory; this template's other ${images} would each run as a container of its own without one.`
         : `The core's plan runs no container from another image: workers run the app's image and backing services come only from its service catalog; this template's other ${images} would each run as a container of its own.`,
       images: separate,
+    });
+  }
+  if (template.app !== undefined && left.capAdd === undefined) {
+    const capabilities = [...template.app.capAdd];
+    found.push({
+      code: "G8",
+      message: `The core gives the app's container back no Linux capability; this template needs ${capabilities.join(", ")}.`,
+      capabilities,
     });
   }
   return found;
