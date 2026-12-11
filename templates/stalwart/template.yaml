@@ -105,6 +105,32 @@
 #               and the worker `agent` gets the app's variables [core-env]. The template has no
 #               companions, which get only the variables they name, so nothing else does.
 #
+# [read-key]  The optional read key, OPSCREW_MAIL_STALWART_KEY: a Stalwart API key the member
+#             makes, for the DKIM keys and the queued messages, which the exporter doesn't show.
+#             Read on 2026-12-11: https://stalw.art/docs/auth/authentication/api-key/ and
+#             https://stalw.art/docs/ref/object/api-key/
+#             - No template can make it: making a key takes an account's credential, and at first
+#               start the only one a template could use is the recovery administrator's, which
+#               holds full access. So the member makes it once, in the WebUI under Account >
+#               Credentials > API Keys, and adds it to the vault. Left empty, the app deploys
+#               without it and the mail agent reports what it reads without it [metrics].
+#             - What it holds: permissions `Replace` (a key left at `Inherit` holds every
+#               permission of the administrator), listing only `authenticate`,
+#               `sysDkimSignatureGet`, `sysDkimSignatureQuery`, `sysQueuedMessageGet` and
+#               `sysQueuedMessageQuery`
+#               (https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/registry/src/schema/enums.rs#L2517-L2748),
+#               and `allowedIps` limited to where the mail agent's requests come from. Besides the
+#               DKIM keys, it reads the queued messages, their recipients' full addresses included.
+#             - A mail agent that reads the key first tries one read the key must not allow
+#               (`sysAccountGet`). If it succeeds, the key is too wide: the agent refuses the key
+#               and says so. The agent pinned here doesn't read it yet [agent].
+#             - Who holds it: the worker `agent` gets it with the app's variables [core-env]; the
+#               Dockerfile's command drops it before Stalwart starts, as it does the agent's token.
+#             - OpsCrew never asks for the administrator's password. The WebUI form's exact labels,
+#               and the address `allowedIps` needs, are not yet checked on a live server: the
+#               agent runs in its own container and reaches Stalwart at `app` [core-workers], so
+#               its requests don't come from the loopback address.
+#
 # The mail agent and the Node binary it runs on, read on 2026-12-10 unless a date is given:
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
 #             The Docker-Content-Digest of the OCI image index (read on 2026-12-09, checked again
@@ -290,6 +316,14 @@ secrets:
       figures with
     env: OPSCREW_MAIL_METRICS_PASS
     source: generated
+  # [read-key]: the read key, which the member makes in Stalwart's WebUI and may leave empty. The
+  # Dockerfile's command drops it, so only the worker `agent` holds it.
+  - key: stalwart-key
+    label: A read-only Stalwart API key, which the mail agent reads the DKIM keys and the queued
+      messages with (optional)
+    env: OPSCREW_MAIL_STALWART_KEY
+    source: user
+    optional: true
 provides:
   smtp:
     implicitTls: 465
