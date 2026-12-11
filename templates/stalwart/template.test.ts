@@ -175,7 +175,7 @@ describe("the Stalwart template", () => {
       expect(block.length).toBeGreaterThan(0);
       for (const figure of [
         "last 24 hours' traffic",
-        "mailbox count",
+        "account count",
         "DKIM public keys",
         "deferred queue",
         "OPSCREW_MAIL_STALWART_KEY",

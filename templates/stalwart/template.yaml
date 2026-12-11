@@ -145,7 +145,7 @@
 #             The dashboard's mail agent, copied byte for byte from its build and pinned by its
 #             SHA-256 (the template's test). It reads Stalwart's health, queue length and TLS
 #             certificate expiry; once the member connects them, the last 24 hours' traffic (sent
-#             and bounced) and the mailbox count from the Prometheus exporter [metrics];
+#             and bounced) and the account count from the Prometheus exporter [metrics];
 #             and, with the read key OPSCREW_MAIL_STALWART_KEY [read-key], the DKIM public keys and
 #             up to 50 entries of the deferred queue, each recipient cut to its domain. It posts
 #             them to the OpsCrew dashboard with a token of the project's agents; it only reads and
@@ -157,8 +157,8 @@
 #             OPSCREW_MAIL_DATA_DIR, OPSCREW_MAIL_CERT_FILE, OPSCREW_MAIL_METRICS_USER /
 #             OPSCREW_MAIL_METRICS_PASS, which the template fills [metrics], and
 #             OPSCREW_MAIL_STALWART_KEY, which the member may leave empty [read-key]. The queue
-#             length and the traffic come from Stalwart's Prometheus metrics, null until the
-#             member turns them on [metrics].
+#             length comes from Stalwart's Prometheus metrics, null until the member turns them on,
+#             and the traffic and the account count are left out until then [metrics].
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
 #             OpsCrew's guide: workers run from the app's own image, each in its own container with
 #             a memory limit, and publish no port. "A command of plain words, such as `php artisan
