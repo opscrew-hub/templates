@@ -137,6 +137,49 @@ describe("the Stalwart template", () => {
     });
   });
 
+  describe("how Stalwart's log reaches the container's output", () => {
+    const yaml = readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
+    // The comments' text as one line, so a fact may wrap across comment lines.
+    const comments = yaml
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("#"))
+      .map((line) => line.replace(/^#\s*/, ""))
+      .join(" ");
+    const source = "https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates";
+
+    it("cites, at the pinned tag, why no file of the template sets the tracer", () => {
+      // config.json is only the data store's connection; tracers live in the store.
+      expect(comments).toContain(`${source}/store/src/registry/local.rs#L91-L128`);
+      expect(comments).toContain(`${source}/common/src/config/telemetry.rs#L331-L399`);
+      expect(comments).toContain("no environment variable sets one");
+      // The setup wizard's Screen 4 writes it, a Log file with ANSI on by default.
+      expect(comments).toContain(`${source}/jmap/src/registry/mapping/bootstrap.rs#L740-L761`);
+      expect(comments).toContain("Screen 4");
+      expect(comments).toContain("https://stalw.art/docs/install/platform/docker/");
+      // A normal start adds the same Log tracer only when the store has none.
+      expect(comments).toContain(`${source}/common/src/manager/defaults.rs#L540-L552`);
+    });
+
+    it("gives the Console tracer's settings", () => {
+      expect(comments).toContain(
+        '{"@type":"Stdout","level":"info","ansi":false,"multiline":false}',
+      );
+    });
+
+    it("keeps the default file tracer writing nothing, outside the data folder", () => {
+      // Rotation never deletes old files, so the data folder would grow without limit.
+      expect(comments).toContain(`${source}/common/src/telemetry/tracers/log.rs#L170-L200`);
+      expect(comments).toContain("grow without limit");
+      // The image never makes the Log tracer's folder, and sets nothing that competes with the
+      // stored tracer: a member's settings stay as they are.
+      const dockerfile = run().files.Dockerfile ?? "";
+      const instructions = dockerfile.split("\n").filter((line) => !line.startsWith("#"));
+      expect(instructions.join("\n")).not.toContain("/var/log");
+      expect(instructions.join("\n")).not.toMatch(/\b(?:STALWART_RECOVERY\w*|LOG)[= ]/);
+      expect(dockerfile).toContain("template.yaml's [log]");
+    });
+  });
+
   it("runs the agent as the worker `agent` from the app's image, with no port and no folder", () => {
     expect(entry.template.workers).toEqual([
       { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
