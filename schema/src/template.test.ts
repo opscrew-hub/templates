@@ -494,6 +494,31 @@ describe("TemplateSchema: an agent's token as a secret", () => {
   );
 });
 
+describe("TemplateSchema: an optional secret", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+  function withOptional(source: string, optional: unknown = true): any {
+    const t = fixtureTemplate();
+    t.secrets[1].source = source;
+    if (source === "agent") t.secrets[1].module = "notes";
+    t.secrets[1].optional = optional;
+    return t;
+  }
+
+  it("takes `optional: true` on a secret the member gives", () => {
+    expect(problems(withOptional("user"))).toEqual([]);
+  });
+
+  it.each(["generated", "agent"])("refuses `optional` on a `%s` secret", (source) => {
+    expect(problems(withOptional(source))).toEqual([
+      "secrets.1.optional: is only for `source: user`, a secret the member may leave empty",
+    ]);
+  });
+
+  it.each([false, "yes", 1])("refuses `optional: %s`", (optional) => {
+    expect(problems(withOptional("user", optional))[0]).toMatch(/^secrets\.1\.optional: /);
+  });
+});
+
 describe("TemplateSchema: container paths", () => {
   it.each(["/", "/srv/app", "/var/www/html", "/opt/app-1.2_x"])(
     "takes the workdir %s",
