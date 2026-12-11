@@ -17,6 +17,10 @@ checked now:
 |---|---|---|
 | `0.2.15/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `488a04a11f924ba6d09550bd771f7fa190b701a2` |
 
+It was copied again from commit `7be380e018660817563a38b306f48c781e0d6551`, which adds the app's
+own added capabilities (`app.capAdd`); the file there is Git blob
+`d6ab622514b34031e4cb53492522aba3a29a0133`.
+
 Once `v0.2.15` is tagged, copy it again from the tag and make it the released schema above.
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
