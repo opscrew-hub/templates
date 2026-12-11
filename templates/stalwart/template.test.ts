@@ -37,7 +37,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * The SHA-256 of the mail agent's file as committed here, LF line ends: MailSrv's build of the
  * agent, copied byte for byte. A new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "5aca6c403d5527659ca568b25fdc3246594f114accd1b9c723a3a48da4a0ca0f";
+const AGENT_SHA256 = "938f7955917ffdc6cbc1ed3297b3f8d0be51c761a16d8c1da08c60f856b00c23";
 const AGENT = "opscrew-mail-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/${AGENT}`;
 
@@ -157,6 +157,38 @@ describe("the Stalwart template", () => {
       expect(text).toMatch(/need\(`\$\{ENV_PREFIX\}_AGENT_TOKEN`\)/);
       expect(text).toContain("env.STALWART_HOSTNAME?.trim()");
       expect(text).toContain('"http://app:8080"');
+    });
+  });
+
+  describe("the mail agent's citation", () => {
+    const yaml = readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
+    const block = yaml.slice(
+      yaml.indexOf("# [agent]     files/"),
+      yaml.indexOf("# [core-workers]"),
+    );
+    const comments = block
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^#\s*/, ""))
+      .join(" ");
+
+    it("names what the agent reads, the read key, and that it only reads", () => {
+      expect(block.length).toBeGreaterThan(0);
+      for (const figure of [
+        "last 24 hours' traffic",
+        "mailbox count",
+        "DKIM public keys",
+        "deferred queue",
+        "OPSCREW_MAIL_STALWART_KEY",
+        "only reads",
+      ]) {
+        expect(comments).toContain(figure);
+      }
+    });
+
+    it("names no dashboard module in its prose", () => {
+      expect(comments.replaceAll("OPSCREW_MAILSRV_URL", "").toLowerCase()).not.toContain(
+        AGENT_TOKEN.module,
+      );
     });
   });
 
@@ -302,9 +334,11 @@ describe("the Stalwart template", () => {
       expect(comments).toMatch(/never asks for the administrator's password/);
     });
 
-    it("isn't read by the pinned agent yet, whose file stays as it was", () => {
-      expect(agent).not.toContain("STALWART_KEY");
-      expect(comments).toMatch(/pinned here doesn't read it yet/);
+    it("is read by the pinned agent, which first tries the read the key must not allow", () => {
+      expect(agent).toMatch(/env\[`\$\{ENV_PREFIX\}_STALWART_KEY`\]/);
+      expect(agent).toContain('"x:Account/get"');
+      expect(comments).toMatch(/The agent pinned here reads it \[agent\]/);
+      expect(comments).not.toMatch(/doesn't read it yet/);
     });
 
     it("names no dashboard module in its text", () => {

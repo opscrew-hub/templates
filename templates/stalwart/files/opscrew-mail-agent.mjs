@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 /**
  * OpsCrew's mail agent for MailSrv, built into this one file with Rolldown; don't edit it by hand.
- * It reads a Stalwart mail server's health, queue length and TLS certificate expiry and posts them
- * to MailSrv on the OpsCrew dashboard with the project's agent token. It only reads, and only
- * calls out.
+ * It reads a Stalwart mail server's health, queue length and TLS certificate expiry, and, once the
+ * member connects them, its last 24 hours' traffic and account count from the Prometheus exporter
+ * and, with a read-only API key, its DKIM public keys and deferred queue (each recipient cut to its
+ * domain), and posts them to MailSrv on the OpsCrew dashboard with the project's agent token. It
+ * only reads, and only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-mail-agent.mjs`. Its settings come from the
  * environment: OPSCREW_MAILSRV_URL, OPSCREW_MAIL_AGENT_TOKEN, OPSCREW_MAIL_SERVER_ID and
  * OPSCREW_MAIL_HOSTNAME (or STALWART_HOSTNAME); optionally OPSCREW_MAIL_STALWART_URL,
  * OPSCREW_MAIL_DATA_DIR, OPSCREW_MAIL_CERT_FILE, OPSCREW_MAIL_TLS_HOST, OPSCREW_MAIL_TLS_PORT,
- * OPSCREW_MAIL_METRICS_USER and OPSCREW_MAIL_METRICS_PASS.
+ * OPSCREW_MAIL_METRICS_USER, OPSCREW_MAIL_METRICS_PASS and OPSCREW_MAIL_STALWART_KEY.
  */
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import { connect } from "node:tls";
+import { domainToASCII } from "node:url";
 import { X509Certificate } from "node:crypto";
 // src/files.ts
 const MAX_CERT_BYTES = 65536;
@@ -73,17 +76,48 @@ var Files = class {
 // src/stalwart.ts
 const MAX_METRICS_BYTES = 524288;
 const MAX_QUEUE_LENGTH = 1e8;
-function parseStalwartQueueLength(metricsText) {
+const MAX_API_BYTES = 262144;
+const JMAP_USING = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"];
+const METRIC_LINE = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|NaN|[+-]?Inf)(?:\s|$)/;
+function parseStalwartScrape(metricsText) {
+	let queueLength;
+	let accounts = null;
+	let figuresValid = true;
+	const counters = {
+		delivered: 0,
+		bounced: 0,
+		all: 0
+	};
+	const count = (value) => Number.isFinite(value) && value >= 0 && value <= MAX_QUEUE_LENGTH ? Math.round(value) : null;
 	for (const rawLine of metricsText.split(/\r?\n/)) {
 		const line = rawLine.trim();
 		if (!line || line.startsWith("#")) continue;
-		const match = /^stalwart_queue_messages(?:\{[^}]*\})?\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s|$)/.exec(line);
-		if (!match?.[1]) continue;
-		const parsed = Number(match[1]);
-		if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_QUEUE_LENGTH) return null;
-		return Math.round(parsed);
+		const match = METRIC_LINE.exec(line);
+		if (!match?.[1] || match[2] === void 0) continue;
+		const name = match[1];
+		const value = Number(match[2]);
+		if (name === "stalwart_queue_messages") {
+			if (queueLength === void 0) queueLength = count(value);
+		} else if (name === "stalwart_users") {
+			accounts = count(value);
+			if (accounts === null) figuresValid = false;
+		} else if (name.endsWith("_total")) {
+			if (!Number.isFinite(value) || value < 0) {
+				figuresValid = false;
+				continue;
+			}
+			counters.all += value;
+			if (name === "stalwart_delivery_delivered_total") counters.delivered = value;
+			if (name === "stalwart_delivery_dsn_perm_fail_total") counters.bounced = value;
+		}
 	}
-	return null;
+	return {
+		queueLength: queueLength ?? null,
+		metrics: figuresValid && accounts !== null ? {
+			accounts,
+			counters
+		} : null
+	};
 }
 function parseCertificateExpiryForHost(pemText, hostname) {
 	const match = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/.exec(pemText);
@@ -154,7 +188,7 @@ async function readStalwartHealth(config, deps) {
 		}
 	}
 }
-async function readStalwartQueueLength(config, deps) {
+async function readMetricsText(config, deps) {
 	const headers = { accept: "text/plain; version=0.0.4" };
 	if (config.metricsUsername !== null && config.metricsPassword !== null) headers.authorization = `Basic ${Buffer.from(`${config.metricsUsername}:${config.metricsPassword}`, "utf8").toString("base64")}`;
 	try {
@@ -167,11 +201,125 @@ async function readStalwartQueueLength(config, deps) {
 			await res.body?.cancel().catch(() => {});
 			return null;
 		}
-		const text = await readBoundedText(res.body, MAX_METRICS_BYTES);
-		return text === null ? null : parseStalwartQueueLength(text);
+		return await readBoundedText(res.body, MAX_METRICS_BYTES);
 	} catch {
 		return null;
 	}
+}
+async function callStalwartApi(config, deps, methodCalls, maxBytes = MAX_API_BYTES) {
+	if (!config.stalwartKey || !deps.localPost) return null;
+	try {
+		const res = await deps.localPost(`${config.stalwartUrl}/jmap/`, {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${config.stalwartKey}`,
+				"content-type": "application/json"
+			},
+			body: JSON.stringify({
+				using: JMAP_USING,
+				methodCalls
+			}),
+			redirect: "error"
+		});
+		if (res.status !== 200) {
+			await res.body?.cancel().catch(() => {});
+			return {
+				status: res.status,
+				methodResponses: null
+			};
+		}
+		const text = await readBoundedText(res.body, maxBytes);
+		if (text === null) return {
+			status: res.status,
+			methodResponses: null
+		};
+		const parsed = JSON.parse(text);
+		return {
+			status: res.status,
+			methodResponses: Array.isArray(parsed?.methodResponses) ? parsed.methodResponses : null
+		};
+	} catch {
+		return null;
+	}
+}
+const refused = (answer) => answer !== null && (answer.status === 401 || answer.status === 403);
+function responseOf(responses, callId) {
+	for (const entry of responses) if (Array.isArray(entry) && entry.length === 3 && typeof entry[0] === "string" && entry[2] === callId && typeof entry[1] === "object" && entry[1] !== null) return {
+		name: entry[0],
+		args: entry[1]
+	};
+	return null;
+}
+async function checkStalwartKey(config, deps) {
+	const answer = await callStalwartApi(config, deps, [[
+		"x:Account/get",
+		{
+			ids: null,
+			properties: ["id"]
+		},
+		"guard"
+	]]);
+	if (refused(answer)) return "rejected";
+	const response = answer?.methodResponses ? responseOf(answer.methodResponses, "guard") : null;
+	if (!response) return "unknown";
+	if (response.name === "x:Account/get") return "too-wide";
+	if (response.name === "error" && response.args.type === "forbidden") return "narrow";
+	return "unknown";
+}
+const SELECTOR = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const DOMAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const STAGE_ORDER = [
+	"active",
+	"pending",
+	"retiring",
+	"retired"
+];
+function publicFields(item) {
+	if (typeof item !== "object" || item === null) return null;
+	const { selector, publicKey, stage, domainId } = item;
+	if (typeof selector !== "string" || selector.length > 63 || !SELECTOR.test(selector)) return null;
+	if (typeof publicKey !== "string" || publicKey.length > 4096 || !BASE64.test(publicKey)) return null;
+	if (typeof stage !== "string" || !STAGE_ORDER.includes(stage)) return null;
+	if (typeof domainId !== "string" || !DOMAIN_ID.test(domainId)) return null;
+	return {
+		selector,
+		publicKey,
+		stage,
+		domainId
+	};
+}
+async function readStalwartDkim(config, deps) {
+	const answer = await callStalwartApi(config, deps, [[
+		"x:DkimSignature/query",
+		{},
+		"q"
+	], [
+		"x:DkimSignature/get",
+		{
+			"#ids": {
+				resultOf: "q",
+				name: "x:DkimSignature/query",
+				path: "/ids"
+			},
+			properties: [
+				"selector",
+				"publicKey",
+				"stage",
+				"domainId"
+			]
+		},
+		"g"
+	]]);
+	if (refused(answer)) return "rejected";
+	const response = answer?.methodResponses ? responseOf(answer.methodResponses, "g") : null;
+	if (response?.name !== "x:DkimSignature/get" || !Array.isArray(response.args.list)) return null;
+	const keys = [];
+	for (const item of response.args.list) {
+		const key = publicFields(item);
+		if (key) keys.push(key);
+	}
+	return keys.sort((a, b) => STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage) || a.selector.localeCompare(b.selector)).slice(0, 8);
 }
 async function readStalwartCertExpiry(config, deps) {
 	if (config.certFile) try {
@@ -187,18 +335,155 @@ async function readStalwartCertExpiry(config, deps) {
 	return null;
 }
 async function readStalwartStatus(config, deps) {
-	const [up, queueLength, certExpiresAt] = await Promise.all([
+	const [up, metricsText, certExpiresAt] = await Promise.all([
 		readStalwartHealth(config, deps).catch(() => false),
-		readStalwartQueueLength(config, deps).catch(() => null),
+		readMetricsText(config, deps).catch(() => null),
 		readStalwartCertExpiry(config, deps).catch(() => null)
 	]);
+	const scrape = metricsText === null ? null : parseStalwartScrape(metricsText);
 	return {
 		up,
-		queueLength,
-		certExpiresAt
+		queueLength: scrape?.queueLength ?? null,
+		certExpiresAt,
+		metrics: scrape?.metrics ?? null
 	};
 }
+const MAX_QUEUE_AGE_SECONDS = 3456e4;
+const MAX_QUEUE_API_BYTES = 1048576;
+const QUEUE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const TOKEN = /<?[^\s<>]+>?/g;
+const ADDRESS_MARK = /@|%40/i;
+const ERROR_TYPES = {
+	dnsError: "DNS error",
+	unexpectedResponse: "Unexpected response",
+	connectionError: "Connection error",
+	tlsError: "TLS error",
+	daneError: "DANE error",
+	mtaStsError: "MTA-STS error",
+	rateLimited: "Rate limited",
+	concurrencyLimited: "Too many connections at once",
+	io: "Input/output error",
+	encryptionError: "Encryption error"
+};
+const text = (value) => typeof value === "string" ? value : "";
+function localPartPattern(localParts) {
+	const unique = [...new Set(localParts.filter(Boolean).map((part) => part.toLowerCase()))];
+	if (unique.length === 0) return null;
+	const alternatives = unique.sort((a, b) => b.length - a.length).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+	return new RegExp(`(?<![\\w.%+-])(?:${alternatives.join("|")})(?![\\w+-])`, "gi");
+}
+function scrubReason(reason, localParts) {
+	let out = reason.replace(/[\p{Cc}\p{Cs}]+/gu, " ").replace(TOKEN, (token) => ADDRESS_MARK.test(token) ? "<address>" : token);
+	if (localParts) out = out.replace(localParts, "<local part>");
+	return out.replace(/\s+/g, " ").trim();
+}
+function capReason(reason) {
+	return reason.slice(0, 300).replace(/\p{Cs}$/u, "").trim() || "No reason given";
+}
+function domainOf(address) {
+	const at = address.lastIndexOf("@");
+	if (at < 0) return null;
+	const domain = domainToASCII(address.slice(at + 1).toLowerCase());
+	return domain && domain.length <= 253 && HOSTNAME.test(domain) ? domain : null;
+}
+function entryOf(queueId, age, address, recipient, localParts) {
+	if (typeof recipient !== "object" || recipient === null) return null;
+	const status = recipient.status;
+	if (typeof status !== "object" || status === null) return null;
+	const fields = status;
+	if (fields["@type"] !== "TemporaryFailure") return null;
+	const domain = domainOf(address);
+	if (!domain) return null;
+	const code = fields.responseCode;
+	const reason = text(fields.responseMessage) || [ERROR_TYPES[text(fields.errorType)], text(fields.errorMessage)].filter(Boolean).join(": ");
+	return {
+		queueId,
+		domain,
+		age,
+		code: typeof code === "number" && Number.isInteger(code) && code >= 200 && code <= 599 ? code : null,
+		reason: capReason(scrubReason(reason, localParts))
+	};
+}
+async function readStalwartQueue(config, deps, now) {
+	const answer = await callStalwartApi(config, deps, [[
+		"x:QueuedMessage/query",
+		{ limit: 200 },
+		"qq"
+	], [
+		"x:QueuedMessage/get",
+		{
+			"#ids": {
+				resultOf: "qq",
+				name: "x:QueuedMessage/query",
+				path: "/ids"
+			},
+			properties: ["createdAt", "recipients"]
+		},
+		"qg"
+	]], MAX_QUEUE_API_BYTES);
+	if (refused(answer)) return "rejected";
+	const response = answer?.methodResponses ? responseOf(answer.methodResponses, "qg") : null;
+	if (response?.name !== "x:QueuedMessage/get" || !Array.isArray(response.args.list)) return null;
+	const entries = [];
+	for (const item of response.args.list) {
+		if (typeof item !== "object" || item === null) continue;
+		const { id, createdAt, recipients } = item;
+		if (typeof id !== "string" || !QUEUE_ID.test(id)) continue;
+		const created = typeof createdAt === "string" ? Date.parse(createdAt) : NaN;
+		if (!Number.isFinite(created)) continue;
+		if (typeof recipients !== "object" || recipients === null || Array.isArray(recipients)) continue;
+		const age = Math.min(Math.max(Math.round((now - created) / 1e3), 0), MAX_QUEUE_AGE_SECONDS);
+		const localParts = localPartPattern(Object.keys(recipients).filter((address) => address.includes("@")).map((address) => address.slice(0, address.lastIndexOf("@"))));
+		for (const [address, recipient] of Object.entries(recipients)) {
+			const entry = entryOf(id, age, address, recipient, localParts);
+			if (entry) entries.push(entry);
+		}
+	}
+	return entries.sort((a, b) => b.age - a.age).slice(0, 50);
+}
+const MAX_TRAFFIC_FIGURE = 1e8;
+const MAX_SAMPLES = 2e3;
+var TrafficWindow = class {
+	samples = [];
+	add(at, counters) {
+		const last = this.samples.at(-1);
+		if (!last || at <= last.at || at - last.at > 3e5) {
+			this.samples = [{
+				at,
+				...counters,
+				sentStep: 0,
+				bouncedStep: 0
+			}];
+			return;
+		}
+		const restarted = counters.all < last.all || counters.delivered < last.delivered || counters.bounced < last.bounced;
+		this.samples.push({
+			at,
+			...counters,
+			sentStep: restarted ? counters.delivered : counters.delivered - last.delivered,
+			bouncedStep: restarted ? counters.bounced : counters.bounced - last.bounced
+		});
+		while (this.samples.length > MAX_SAMPLES || this.samples[0] !== void 0 && this.samples[0].at < at - 864e5) this.samples.shift();
+	}
+	figures() {
+		const [first, ...rest] = this.samples;
+		if (!first || rest.length === 0) return null;
+		let sent = 0;
+		let bounced = 0;
+		for (const sample of rest) {
+			sent += sample.sentStep;
+			bounced += sample.bouncedStep;
+		}
+		return {
+			since: first.at,
+			sent: Math.min(sent, MAX_TRAFFIC_FIGURE),
+			bounced: Math.min(bounced, MAX_TRAFFIC_FIGURE)
+		};
+	}
+};
 const HEARTBEAT_MS = 6e4;
+const TOO_WIDE = "The key in OPSCREW_MAIL_STALWART_KEY holds more than read access, so the agent doesn't use it. Create an API key in Stalwart with only the read permissions MailSrv's tab lists, and replace it.";
 const ENV_PREFIX = "OPSCREW_MAIL";
 const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 function isLiteralLoopback(host) {
@@ -238,6 +523,7 @@ function configFrom(env) {
 	}
 	const metricsUsername = env[`${ENV_PREFIX}_METRICS_USER`]?.trim() || null;
 	const metricsPassword = env[`${ENV_PREFIX}_METRICS_PASS`]?.trim() || null;
+	const stalwartKey = env[`${ENV_PREFIX}_STALWART_KEY`]?.trim() || null;
 	return {
 		url,
 		token: need(`${ENV_PREFIX}_AGENT_TOKEN`),
@@ -249,7 +535,8 @@ function configFrom(env) {
 		tlsHost,
 		tlsPort,
 		metricsUsername,
-		metricsPassword
+		metricsPassword,
+		stalwartKey
 	};
 }
 function createAgent(config, deps, redact) {
@@ -260,13 +547,62 @@ function createAgent(config, deps, redact) {
 		if (problem && problem !== lastProblem) safeLog(problem);
 		lastProblem = problem;
 	};
+	const probeDeps = {
+		localGet: deps.localGet,
+		localPost: deps.localPost,
+		tlsProbe: deps.tlsProbe,
+		files,
+		retryDelay: () => deps.sleep(250)
+	};
+	const traffic = new TrafficWindow();
+	let keyState = config.stalwartKey ? "unchecked" : null;
+	let dkim = null;
+	let deferred = null;
+	let keyCheckedAt = Number.NEGATIVE_INFINITY;
+	let dkimReadAt = Number.NEGATIVE_INFINITY;
+	const refreshKey = async (now) => {
+		if (!config.stalwartKey) return;
+		if ((keyState === "too-wide" || keyState === "rejected") && now - keyCheckedAt < 9e5) return;
+		deferred = null;
+		const guard = await checkStalwartKey(config, probeDeps);
+		if (guard !== "narrow") {
+			dkim = null;
+			if (guard === "unknown") {
+				keyState = "unchecked";
+				return;
+			}
+			keyCheckedAt = now;
+			if (guard === "too-wide" && keyState !== "too-wide") safeLog(TOO_WIDE);
+			keyState = guard;
+			return;
+		}
+		if (keyState !== "connected" || now - dkimReadAt >= 9e5) {
+			const keys = await readStalwartDkim(config, probeDeps);
+			if (keys === "rejected" || keys === null) {
+				dkim = null;
+				keyState = keys === "rejected" ? "rejected" : "unchecked";
+				if (keys === "rejected") keyCheckedAt = now;
+				return;
+			}
+			dkim = keys;
+			dkimReadAt = now;
+		}
+		keyState = "connected";
+		const entries = await readStalwartQueue(config, probeDeps, now);
+		if (entries === "rejected") {
+			dkim = null;
+			keyState = "rejected";
+			keyCheckedAt = now;
+			return;
+		}
+		deferred = entries;
+	};
 	const heartbeat = async () => {
-		const reading = await readStalwartStatus(config, {
-			localGet: deps.localGet,
-			tlsProbe: deps.tlsProbe,
-			files,
-			retryDelay: () => deps.sleep(250)
-		});
+		const [reading] = await Promise.all([readStalwartStatus(config, probeDeps), refreshKey(deps.now()).catch(() => {
+			keyState = "unchecked";
+			dkim = null;
+			deferred = null;
+		})]);
 		const body = {
 			v: 1,
 			type: "heartbeat",
@@ -274,6 +610,21 @@ function createAgent(config, deps, redact) {
 			queueLength: reading.queueLength,
 			certExpiresAt: reading.certExpiresAt
 		};
+		if (reading.metrics) {
+			traffic.add(deps.now(), reading.metrics.counters);
+			const figures = traffic.figures();
+			if (figures) body.traffic = {
+				since: new Date(figures.since).toISOString(),
+				sent: figures.sent,
+				bounced: figures.bounced
+			};
+			body.accounts = reading.metrics.accounts;
+		}
+		if (keyState !== null) {
+			if (keyState === "connected" && dkim) body.dkim = dkim;
+			body.stalwartKey = keyState;
+			if (keyState === "connected" && deferred) body.deferred = deferred;
+		}
 		try {
 			const { status, body: answer } = await deps.post(`${config.url}/agent/servers/${config.serverId}/heartbeat`, {
 				method: "POST",
@@ -386,6 +737,10 @@ const deps = {
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 	}),
 	localGet: (url, init) => fetch(url, {
+		...init,
+		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+	}),
+	localPost: (url, init) => fetch(url, {
 		...init,
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 	}),
