@@ -263,7 +263,7 @@ settings:
   # [metrics]: the exporter's user name, which the member gives Stalwart's Metrics object once and
   # the mail agent sends with the password. Not a secret.
   - key: metrics-user
-    label: The user name of Stalwart's Prometheus exporter, which the mail agent reads it with
+    label: The user name the mail agent signs in to Stalwart's Prometheus exporter with
     env: OPSCREW_MAIL_METRICS_USER
     type: string
     default: opscrew
