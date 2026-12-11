@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { bytes, fixtureTemplate, fixtureTree } from "./__fixtures__/catalog";
 import { fakeSecret } from "./__fixtures__/fake-secrets";
-import { relativeToWorkdir, SHARED_ACTIONS, TemplateSchema } from "./template";
+import {
+  CAP_ADD_ALLOWLIST,
+  CAP_ADD_KEPT_ON,
+  relativeToWorkdir,
+  SHARED_ACTIONS,
+  TemplateSchema,
+} from "./template";
 import { validateCatalog } from "./validate";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
@@ -868,6 +874,69 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
         expect.stringMatching(/control character/),
       ]);
     });
+  });
+});
+
+describe("TemplateSchema: the app's added capabilities (`app.capAdd`, the core's 0.2.15)", () => {
+  const withCaps = (capAdd: unknown) => ({ ...fixtureTemplate(), app: { capAdd } });
+
+  it("takes 1 to 8 capabilities from the core's allowlist, each once", () => {
+    expect(problems(withCaps(["SETUID", "SETGID"]))).toEqual([]);
+    expect(problems(withCaps([...CAP_ADD_ALLOWLIST]))).toEqual([]);
+  });
+
+  it("has the core's allowlist, in its order", () => {
+    expect(CAP_ADD_ALLOWLIST).toEqual([
+      "CHOWN",
+      "SETUID",
+      "SETGID",
+      "DAC_OVERRIDE",
+      "NET_BIND_SERVICE",
+      "FOWNER",
+      "FSETID",
+      "KILL",
+    ]);
+  });
+
+  it.each(["SYS_ADMIN", "NET_ADMIN", "ALL", "setuid", "CAP_SETUID"])(
+    "refuses %s, which the allowlist lacks",
+    (cap) => {
+      expect(problems(withCaps(["CHOWN", cap]))).toEqual([
+        expect.stringMatching(/^app\.capAdd\.1: /),
+      ]);
+    },
+  );
+
+  it("refuses an empty list: leave `app` out instead", () => {
+    expect(problems(withCaps([]))).toEqual([
+      "app.capAdd: must list at least one capability, or omit capAdd",
+    ]);
+  });
+
+  it("refuses a capability listed twice, naming it", () => {
+    expect(problems(withCaps(["SETUID", "SETGID", "SETUID"]))).toEqual([
+      'app.capAdd.2: duplicate capability "SETUID"; list each capability once',
+    ]);
+  });
+
+  it("refuses more than 8", () => {
+    expect(problems(withCaps([...CAP_ADD_ALLOWLIST, "CHOWN"]))[0]).toMatch(/^app\.capAdd: /);
+  });
+
+  it("refuses an `app` block without capabilities, or with a field it doesn't know", () => {
+    expect(problems({ ...fixtureTemplate(), app: {} })[0]).toMatch(/^app\.capAdd: /);
+    expect(problems({ ...fixtureTemplate(), app: { capAdd: ["KILL"], memoryMb: 512 } })).toEqual([
+      expect.stringMatching(/^app: .*memoryMb/),
+    ]);
+  });
+
+  // The core leaves `app.capAdd` out on serverless, hosting and managed-cloud targets; the catalog
+  // has none of them, and `CAP_ADD_KEPT_ON`'s type makes a new target say whether it keeps it.
+  it("is kept on both of the catalog's targets, as the core keeps it on a server and Portainer", () => {
+    expect(CAP_ADD_KEPT_ON).toEqual({ server: true, portainer: true });
+    for (const targets of [["server"], ["portainer"], ["server", "portainer"]]) {
+      expect(problems({ ...withCaps(["SETUID"]), targets })).toEqual([]);
+    }
   });
 });
 

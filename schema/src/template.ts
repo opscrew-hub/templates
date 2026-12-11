@@ -122,6 +122,55 @@ const CommandArgumentSchema = z
     message: "holds a control character (such as a line break or a tab): use printable text only",
   });
 
+/**
+ * Linux capabilities a template may add back to the app's container after the core's
+ * `cap_drop: [ALL]` (the core's `COMPANION_CAP_ALLOWLIST`, 0.2.15): never SYS_ADMIN, NET_ADMIN or
+ * ALL.
+ */
+export const CAP_ADD_ALLOWLIST = [
+  "CHOWN",
+  "SETUID",
+  "SETGID",
+  "DAC_OVERRIDE",
+  "NET_BIND_SERVICE",
+  "FOWNER",
+  "FSETID",
+  "KILL",
+] as const;
+
+/** 1 to 8 of {@link CAP_ADD_ALLOWLIST}, each once (the core's `CapAddSchema`, 0.2.15). */
+const CapAddSchema = z
+  .array(z.enum(CAP_ADD_ALLOWLIST))
+  .min(1, { message: "must list at least one capability, or omit capAdd" })
+  .max(CAP_ADD_ALLOWLIST.length)
+  .superRefine((caps, ctx) => {
+    for (const [i, cap] of caps.entries()) {
+      if (caps.indexOf(cap) !== i) {
+        ctx.addIssue({
+          code: "custom",
+          path: [i],
+          message: `duplicate capability "${cap}"; list each capability once`,
+        });
+      }
+    }
+  });
+
+/** Where a template can be deployed: a server, or a Portainer the member runs. */
+const TemplateTargetSchema = z.enum(["server", "portainer"]);
+export type TemplateTarget = z.infer<typeof TemplateTargetSchema>;
+
+/**
+ * Whether the core keeps `app.capAdd` on each target (0.2.15): it runs the app's container on a
+ * server and in a Portainer stack, and leaves the field out on serverless, hosting and
+ * managed-cloud targets, which run no container of the app. A new target must say which it is;
+ * the schema refuses `app.capAdd` on a template that lists one that leaves it out, since the app
+ * would start there without the capabilities it needs.
+ */
+export const CAP_ADD_KEPT_ON: Readonly<Record<TemplateTarget, boolean>> = {
+  server: true,
+  portainer: true,
+};
+
 /** Ports the core keeps for itself: SSH, and the edge's HTTP and HTTPS (0.2.15). */
 const RESERVED_PORTS: ReadonlySet<string> = new Set(["22/tcp", "80/tcp", "443/tcp", "443/udp"]);
 
@@ -618,7 +667,7 @@ export const TemplateSchema = z
       })
       .optional(),
     /** Where it can be deployed. */
-    targets: z.array(z.enum(["server", "portainer"])).min(1),
+    targets: z.array(TemplateTargetSchema).min(1),
     /** The lifecycle actions it supports: shared ones, or `<extension id>.<action>`. */
     actions: z.array(z.string()),
     /** One block per extension, keyed by the extension's id: its own settings, at most 8 KB as JSON. */
@@ -636,6 +685,18 @@ export const TemplateSchema = z
       .optional(),
     /** A command the core runs before each release starts, such as the app's migrations. */
     releaseCommand: CommandLineSchema.optional(),
+    /** What the app's own container needs beyond the core's defaults. */
+    app: z
+      .strictObject({
+        /**
+         * Linux capabilities added back to the app's container after the core's
+         * `cap_drop: [ALL]`, such as `[SETUID, SETGID]` for an image that drops to its own user
+         * at start: 1 to 8 of {@link CAP_ADD_ALLOWLIST}, each once (the core's `app.capAdd`,
+         * 0.2.15). Only on targets that keep it ({@link CAP_ADD_KEPT_ON}).
+         */
+        capAdd: CapAddSchema,
+      })
+      .optional(),
   })
   .superRefine((template, ctx) => {
     // A bad `workdir` is reported on its own; no folder can be inside it then.
@@ -649,6 +710,16 @@ export const TemplateSchema = z
       });
     }
     containerParts(template, ctx);
+    if (template.app !== undefined) {
+      for (const [i, target] of template.targets.entries()) {
+        if (CAP_ADD_KEPT_ON[target]) continue;
+        ctx.addIssue({
+          code: "custom",
+          path: ["targets", i],
+          message: `leaves out \`app.capAdd\`, so the app would start there without the capabilities it needs: remove this target or \`app\``,
+        });
+      }
+    }
     unique(
       ctx,
       "variable",
