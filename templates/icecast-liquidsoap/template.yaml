@@ -1,0 +1,315 @@
+# Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ: the Icecast template's app (built from
+# Xiph's official tarballs, one HTTP port, the radio agent as a worker), plus Liquidsoap's official
+# image as a companion that streams a music folder, or a fallback file, into Icecast's mount. The
+# live DJ harbor, Liquidsoap's telnet and socket servers, and Icecast's YP directory stay off.
+# Every fact below names the official page it comes from, as read on 2026-12-11 unless a date is
+# given.
+#
+# Icecast, as the Icecast template (templates/icecast) cites it, read on 2026-12-04:
+# [release]   https://downloads.xiph.org/releases/icecast/icecast-2.5.0.tar.gz (Icecast 2.5.0
+#             official source tarball, SHA-256 verified in the starter Dockerfile)
+# [igloo]     https://downloads.xiph.org/releases/igloo/libigloo-0.9.5.tar.gz (libigloo 0.9.5
+#             official source tarball; configure.ac requires igloo >= 0.9.4)
+# [source]    https://gitlab.xiph.org/xiph/icecast-server/-/tree/v2.5.0 (tag v2.5.0)
+# [licence]   https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/COPYING (GPL-2.0-only)
+# [config]    https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/conf/icecast.xml.in
+#             (port 8000, <limits>, <authentication>, <http-headers>, <paths>, <logging>,
+#             <yp-directory> https://dir.xiph.org/cgi-bin/yp-cgi); one port serves listeners,
+#             `/status-json.xsl` and source clients such as Liquidsoap.
+# [status]    https://gitlab.xiph.org/xiph/icecast-server/-/blob/v2.5.0/web/status-json.xsl
+#             (public JSON status route `GET /status-json.xsl`)
+# [registry]  https://registry-1.docker.io/v2/library/debian/manifests/trixie-slim (the
+#             Docker-Content-Digest of the OCI image index; manifests include linux/amd64 and
+#             linux/arm64/v8)
+# [icecast-admin] doc/config_file/index.html in the [release] tarball, "TCP Port settings", and
+#             src/cfgfile.c and src/connection_handle.c: `/admin/` answers only on the loopback
+#             port 8001 (files/opscrew-entrypoint.sh says how).
+#
+# The radio agent and the Node binary it runs on, as the Icecast template cites them:
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#             The Docker-Content-Digest of the OCI image index (read on 2026-12-09); its manifests:
+#             linux/amd64, linux/arm64/v8, linux/ppc64le, linux/s390x.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#             The official Node.js 26.14.0 image: the release's own binary in /usr/local/bin/node.
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE (MIT)
+# [agent]     files/opscrew-radio-agent.mjs
+#             The radio module's agent, the same build as the Icecast template's, copied byte for
+#             byte and pinned by its SHA-256 (the template's test). Every 60 seconds it reads
+#             Icecast's public status (`/status-json.xsl` at http://app:8000, no credential) and
+#             posts one heartbeat to the radio module on the OpsCrew dashboard with a token of the
+#             project's agents; it only reads and only calls out. It reads OPSCREW_RADIOSRV_URL
+#             (https only), OPSCREW_RADIO_STATION_ID and OPSCREW_RADIO_AGENT_TOKEN.
+# [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
+#             Workers run from the app's own image, each in its own container with a memory limit,
+#             and publish no port; a command of plain words runs as it is, without a shell.
+# [core-env]  https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/databases.md
+#             "The workers read `worker.db.env` after `app.env`": a worker gets the app's variables.
+#
+# Liquidsoap:
+# [liq-release] https://github.com/savonet/liquidsoap/releases/tag/v2.4.7 (2026-12-05, the newest
+#             stable release; 2.5.0 has release candidates only)
+# [liq-licence] https://github.com/savonet/liquidsoap/blob/v2.4.7/README.md, "License": "either
+#             version 2 of the License, or (at your option) any later version" (GPL-2.0-or-later;
+#             COPYING at the tag is the GPL version 2 text).
+# [liq-install] https://github.com/savonet/liquidsoap/blob/v2.4.7/doc/content/install.md
+#             Production Docker images on Docker Hub; "images tagged with a release tag may change
+#             while images tagged with a commit sha will not", so the pin is the index digest.
+# [liq-registry] https://registry-1.docker.io/v2/savonet/liquidsoap/manifests/v2.4.7
+#             The Docker-Content-Digest of the OCI image index, read with an `Accept` header for an
+#             OCI image index; its manifests: linux/amd64 and linux/arm64. The same digest as
+#             `docker buildx imagetools inspect docker.io/savonet/liquidsoap:v2.4.7`.
+# [liq-image] https://github.com/savonet/liquidsoap/blob/v2.4.7/.github/docker/debian-release.dockerfile
+#             `debian:13-slim`, the release's .deb, `USER liquidsoap`, `RUN liquidsoap
+#             --cache-stdlib`, `ENTRYPOINT ["/usr/bin/liquidsoap"]`; no `EXPOSE`, no `VOLUME`. Its
+#             image config ([liq-registry]) has `"User": "liquidsoap"` and that entrypoint, so the
+#             companion's `command` arrives as Liquidsoap's own arguments.
+# [liq-deb]   https://github.com/savonet/liquidsoap/blob/v2.4.7/.github/debian/postinst
+#             `adduser --system ... --home /var/cache/liquidsoap --ingroup liquidsoap liquidsoap`:
+#             a system user with no fixed id. In the pinned image it is uid 100, gid 101
+#             (`id` in a container of the [liq-registry] digest, Docker 29.10, 2026-12-11).
+# [liq-loading] https://github.com/savonet/liquidsoap/blob/v2.4.7/doc/content/script_loading.md
+#             "liquidsoap script_or_expr_1 ... script_or_expr_N": each argument is a script or an
+#             expression, and what one defines is available to the next.
+# [liq-quickstart] https://github.com/savonet/liquidsoap/blob/v2.4.7/doc/content/quick_start.md
+#             `fallback([your_fallible_source_here, single("failure.ogg")])`, and "you can pass the
+#             parameter `fallible=true` to most outputs ... the output will accept a fallible
+#             source, and stop whenever the source fails and restart when it is ready to produce
+#             data again"; `output.icecast(%vorbis, host = ..., port = 8000, password = ..., mount
+#             = ..., ...)`; a directory as a playlist is read recursively.
+# [liq-playlist] https://github.com/savonet/liquidsoap/blob/v2.4.7/src/libs/playlist.liq
+#             `playlist(~reload=0, ~reload_mode="seconds", ...)`: `reload` seconds between reloads.
+#             `reload_mode="watch"` sets no watcher on a folder that doesn't exist yet, so the
+#             script reloads every 60 seconds instead and finds a folder added later.
+# [liq-single] https://github.com/savonet/liquidsoap/blob/v2.4.7/src/libs/request.liq, `single`:
+#             with `fallible=true` it makes a new request each time, so a fallback file added later
+#             plays; without it a missing file is never looked for again.
+# [liq-server] https://github.com/savonet/liquidsoap/blob/v2.4.7/doc/content/server.md
+#             The command server is turned on with `settings.server.telnet := true` or
+#             `server.socket`; the script sets neither, so it stays off.
+# [liq-harbor] https://github.com/savonet/liquidsoap/blob/v2.4.7/src/core/base/sources/harbor_input.ml
+#             `input.harbor` listens (default port 8005) only when a script calls it; this one
+#             doesn't.
+#
+# OpsCrew's companions:
+# [core-companions] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/companions.md
+#             A companion runs with `cap_drop: ["ALL"]`, `no-new-privileges`, a memory limit and
+#             the app's network only; with `envFrom` it gets only those variables, in its own
+#             `0600` file.
+# [core-deploy] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/switch.ts
+#             `switchCommands`: each deploy runs `docker compose up -d --wait <companions>` before
+#             the app's new release starts. So a companion can't read a file the app would write on
+#             its first start: the starter script is the companion's `command`, not a file.
+#
+# [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv` (stack
+#             `icecast-liquidsoap`, streamingRoute unbuffered, dnsOnlyStreamHost true; skip-track
+#             and disconnect-dj come with a later version).
+id: icecast-liquidsoap
+name: Icecast with Liquidsoap
+summary: Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ, which streams a music folder or a fallback file into the station's mount.
+category: radio
+stage: available
+upstream:
+  homepage: https://icecast.org
+  source: https://gitlab.xiph.org/xiph/icecast-server
+  # [licence]: Icecast; [liq-licence]: Liquidsoap; [node-licence]: the Node binary the radio agent
+  # runs on. The agent itself is this catalog's file, under the catalog's licence.
+  licence: GPL-2.0-only AND GPL-2.0-or-later AND MIT
+# Icecast's, the app's. Liquidsoap's is its image's tag, v2.4.7 [liq-release].
+version: 2.5.0
+images:
+  app:
+    # [registry]: official Debian Trixie slim multi-arch OCI index (amd64 + arm64); compiles
+    # official Xiph libigloo 0.9.5 and Icecast 2.5.0 tarballs verified by SHA-256.
+    repository: docker.io/library/debian
+    tag: trixie-slim
+    digest: sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+  # [node-registry], [node-image]: the Dockerfile copies only its Node binary, for the radio agent.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+  # [liq-install], [liq-registry], [liq-image]: the official image (not `-minimal`, which leaves out
+  # the extra libraries), run as it is by the companion below.
+  liquidsoap:
+    repository: docker.io/savonet/liquidsoap
+    tag: v2.4.7
+    digest: sha256:df13c9fd44a38b0dc5f7bf6f9123906384bd7618041647ca3fa999d8e1b94797
+# OpsCrew keeps both folders relative to `WORKDIR /var/lib`, never `WORKDIR` itself.
+workdir: /var/lib
+web:
+  # [config]: listeners, `/status-json.xsl` and Liquidsoap, over the app's network, on port 8000.
+  port: 8000
+  # [status]: public XSL status endpoint returning JSON once Icecast is up. A mount without a
+  # source shows there as one, so the station's health stays Icecast's; Liquidsoap has no route.
+  healthPath: /status-json.xsl
+# Each program keeps its own folder, since neither writes the other's. Icecast runs as uid 1000
+# (files/Dockerfile) and writes its access log into its folder, mode 0750. Liquidsoap runs as the
+# image's `liquidsoap` user, uid 100 and gid 101 in this pin, a system id the package doesn't fix
+# [liq-deb], and only reads its folder. That folder is new to the Liquidsoap image (nothing is at
+# its path there [liq-image]), so Docker creates it owned by root, mode 0755, readable by both users
+# (checked with Docker 29.10 on the [liq-registry] digest). Files put in it need to be readable by
+# every user (mode 0644, as a root umask of 022 gives).
+storage:
+  - path: /var/lib/icecast
+    # The error log goes to the container's output; the access log, which holds every listener's
+    # IP address, stays here (files/opscrew-entrypoint.sh).
+    purpose: Icecast's access log.
+  # [core-companions]: mounted at this path in the companion, and in the app too, which never
+  # uses it.
+  - path: /var/lib/liquidsoap
+    purpose: Liquidsoap's music folder (music/) and its fallback file (fallback.mp3), which it only reads; keep them mode 0644.
+    image: liquidsoap
+companions:
+  # [core-companions]: Liquidsoap, with no port, no capability and no folder but its own, on the
+  # app's network, where it reaches Icecast at `app:8000`.
+  - image: liquidsoap
+    # Not stated in official sources; measured with this pin and this script under the companion's
+    # hardening (Docker 29.10, amd64, 2026-12-11): Liquidsoap peaks at about 420 MiB while it
+    # starts, then streams in about 80 MiB. Under a 256 or 384 MB limit it is killed for memory as
+    # it starts, so 512 MB is the least, and this template's figure.
+    memoryMb: 512
+    # [config]: the source password Icecast checks; the script reads it from its variable.
+    envFrom:
+      - ICECAST_SOURCE_PASSWORD
+    # The starter script, one Liquidsoap expression per argument [liq-loading], here rather than in
+    # a file, since the companion starts before the app's first release [core-deploy]. Edit it in
+    # opscrew/declared.yaml's `companions`; it holds no secret.
+    # - `radio` plays the music folder, reloaded every 60 seconds [liq-playlist], and falls back to
+    #   the fallback file [liq-quickstart], [liq-single] when the folder has nothing to play.
+    # - It streams to each mountpoint of the radio block, at its bitrate (the template's test
+    #   keeps the three in step with files/opscrew-entrypoint.sh). `fallible=true`: with neither
+    #   music nor a fallback file, Liquidsoap stops streaming [liq-quickstart], so the mount has no
+    #   source and the radio module reports dead air, instead of streaming silence that hides it.
+    # - Off until the member turns them on: the live DJ harbor [liq-harbor] (an `input.harbor` in
+    #   the script, a generated password and the port in the companion's `publicPorts`) and the
+    #   command server [liq-server]. A live DJ then reaches this same mount through `radio`, so no
+    #   mount sits idle without a source.
+    command:
+      - 'radio = fallback([playlist(reload=60, "/var/lib/liquidsoap/music"), single(fallible=true, "/var/lib/liquidsoap/fallback.mp3")])'
+      - 'output.icecast(%mp3(bitrate=128), fallible=true, host="app", port=8000, password=environment.get("ICECAST_SOURCE_PASSWORD"), mount="/radio.mp3", radio)'
+# [agent]: the radio agent, run from the app's image [core-workers]; its command replaces the
+# image's CMD. It publishes no port and reads Icecast only over the app's network, at `app`. Its
+# memory is the template's own judgement: one small Node process.
+workers:
+  - name: agent
+    command: /opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/opscrew-radio-agent.mjs
+    memoryMb: 128
+resources:
+  memoryMb:
+    # Icecast alone, as the Icecast template judges it; Liquidsoap and the agent have their own.
+    minimum: 128
+    recommended: 256
+  # The template's own judgement: room for a modest music library beside Icecast's log.
+  diskGb: 20
+settings:
+  # [config]: public hostname Icecast writes into generated playlist URLs and YP metadata.
+  - key: hostname
+    label: Stream hostname
+    env: ICECAST_HOSTNAME
+    type: hostname
+    fill: domain
+    required: true
+  # [config]: server location shown in `/status-json.xsl` and server metadata.
+  - key: location
+    label: Station location
+    env: ICECAST_LOCATION
+    type: string
+    default: Earth
+    required: true
+  # [config]: station administrator email written to `<admin>`.
+  - key: admin-email
+    label: Admin email
+    env: ICECAST_ADMIN_EMAIL
+    type: email
+    required: true
+  # [config]: administrator login username written to `<admin-user>`.
+  - key: admin-user
+    label: Admin username
+    env: ICECAST_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+  # [config]: maximum concurrent clients (`<limits><clients>`).
+  - key: max-clients
+    label: Maximum concurrent clients
+    env: ICECAST_MAX_CLIENTS
+    type: number
+    default: 250
+    required: true
+  # [config]: maximum concurrent sources (`<limits><sources>`); Liquidsoap takes one per mount.
+  - key: max-sources
+    label: Maximum concurrent sources
+    env: ICECAST_MAX_SOURCES
+    type: number
+    default: 2
+    required: true
+  # [config]: stays off by default so private stations do not announce to Xiph's YP directory.
+  - key: public-directory
+    label: Announce to Xiph YP directory
+    env: ICECAST_PUBLIC_DIRECTORY
+    type: boolean
+    default: false
+    required: true
+  # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
+  # The radio module fills in both when a member adds a station in its tab.
+  - key: agent-radiosrv-url
+    label: The radio module's https address on the OpsCrew dashboard, which the radio agent reports
+      to
+    env: OPSCREW_RADIOSRV_URL
+    type: string
+    required: true
+  - key: agent-station-id
+    label: The station's id in the radio module, which the radio agent reports as
+    env: OPSCREW_RADIO_STATION_ID
+    type: string
+    required: true
+secrets:
+  # [config]: generated password for source clients: Liquidsoap (the companion's only variable)
+  # and encoders; rendered into an ephemeral `0600` runtime config, never stored in an editable
+  # file.
+  - key: source-password
+    label: Source password, which Liquidsoap and encoders stream with
+    env: ICECAST_SOURCE_PASSWORD
+    source: generated
+  # [config]: generated password for secondary relay servers.
+  - key: relay-password
+    label: Relay password
+    env: ICECAST_RELAY_PASSWORD
+    source: generated
+  # [config], [icecast-admin]: generated password for Icecast's `/admin/` interface, which answers
+  # only on the loopback port 8001 inside the app's container, except `/admin/metadata`.
+  - key: admin-password
+    label: Admin password
+    env: ICECAST_ADMIN_PASSWORD
+    source: generated
+  # [agent]: the member's browser makes a token of the project's agents for the radio module,
+  # registers it and seals it into the vault, which fills OPSCREW_RADIO_AGENT_TOKEN in the app, so
+  # the worker gets it too [core-env]. The Dockerfile's CMD drops it before Icecast starts; the
+  # companion never gets it.
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the radio agent
+      reports with
+    env: OPSCREW_RADIO_AGENT_TOKEN
+    source: agent
+    module: radiosrv
+# [core-companions]: a companion runs on a server and on Portainer; this one publishes no port.
+targets: [server, portainer]
+actions: [deploy, upgrade, rollback, logs, restore, destroy]
+extensions:
+  # [radiosrv]: the radio module's metadata for this station. No secrets here.
+  radiosrv:
+    stack: icecast-liquidsoap
+    frontend: icecast
+    # Only the mount Liquidsoap feeds all the time: a mount meant to sit idle, such as a live DJ's
+    # own, would count as dead air while the station is on air.
+    mountpoints:
+      - path: /radio.mp3
+        codec: mp3
+        bitrateKbps: 128
+    maxListeners: 250
+    publicDirectory: false
+    streamingRoute: unbuffered
+    dnsOnlyStreamHost: true
+    # skip-track and disconnect-dj need Liquidsoap's telnet or socket server, which stays off
+    # [liq-server]; they come with a later version [radiosrv].
+    allowedActions: [start, stop, restart, reload, backup, config]
