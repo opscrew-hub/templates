@@ -121,7 +121,10 @@ umask 077
   # the same). As a source connects, `source_init` sets the mount's `listenurl` to the server's
   # address without the mount; only `source_recheck_mounts`, for declared mounts only, writes the
   # full address back (src/source.c), and the radio agent reads a mount's path from it. <bitrate>
-  # is the mount's `bitrate` in Icecast's status, which the agent reports (doc/config_file).
+  # is the mount's `bitrate` in Icecast's status, which the agent reports (doc/config_file); it
+  # replaces the encoder's own `ice-bitrate` or `icy-br` there (src/source.c, `source_apply_mount`),
+  # so the reported bitrate is the template's, not the encoder's. Without it, an MP3 encoder that
+  # sends no bitrate header leaves the mount without one, and the agent can't report it.
   printf '  <mount type="normal">\n'
   printf '    <mount-name>/radio.mp3</mount-name>\n'
   printf '    <bitrate>128</bitrate>\n'
@@ -137,18 +140,23 @@ umask 077
   # an admin command (src/connection_handle.c, `connection_handle_client`: `_handle_resources`,
   # then `_update_admin_command`). On the public port, `/admin/...` becomes a path of no file, so
   # it answers 404. The encoders' metadata update, `/admin/metadata` with the source password,
-  # stays on the public port: an MP3 source sends its song titles there.
+  # stays on the public port: an MP3 source sends its song titles there. SHOUTcast's
+  # `/admin.cgi` (its metadata command, src/admin.c) is refused there too, so the public port
+  # takes no admin password at all.
+  printf '    <resource source="/admin.cgi" port="8000" destination="/opscrew-admin-refused/admin.cgi"/>\n'
   printf '    <resource source="/admin/metadata" port="8000"/>\n'
   printf '    <resource source="/admin/" prefixmatch="true" port="8000" destination="/opscrew-admin-refused/"/>\n'
   printf '    <alias source="/" destination="/status.xsl"/>\n'
   printf '  </paths>\n'
   # The error log goes to the container's output: a log file named `-` is standard error
   # (doc/config_file, "Logging Settings"; src/main.c, `_start_logging`). The access log stays in
-  # its file in the kept folder, since it holds every listener's IP address.
+  # its file in the kept folder, since it holds every listener's IP address. Level 2 is warnings:
+  # at 3 (information), the error log also names each source's IP address and a dropped slow
+  # listener's, and logs every request and listener, which would crowd out the warnings.
   printf '  <logging>\n'
   printf '    <accesslog>access.log</accesslog>\n'
   printf '    <errorlog>-</errorlog>\n'
-  printf '    <loglevel>3</loglevel>\n'
+  printf '    <loglevel>2</loglevel>\n'
   printf '  </logging>\n'
   printf '  <security>\n'
   printf '    <chroot>false</chroot>\n'

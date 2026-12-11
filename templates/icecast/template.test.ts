@@ -410,10 +410,11 @@ describe("the Icecast 2.5.0 template", () => {
       ]);
     }, 30_000);
 
-    it("refuses /admin/ on the public port, except the encoders' metadata update", () => {
+    it("refuses /admin/ and SHOUTcast's /admin.cgi on the public port, except the encoders' metadata update", () => {
       const { xml } = startEntrypoint();
       const resources = [...xml.matchAll(/<(?:resource|alias) [^>]*\/>/g)].map((m) => m[0]);
       expect(resources).toEqual([
+        '<resource source="/admin.cgi" port="8000" destination="/opscrew-admin-refused/admin.cgi"/>',
         '<resource source="/admin/metadata" port="8000"/>',
         '<resource source="/admin/" prefixmatch="true" port="8000" destination="/opscrew-admin-refused/"/>',
         '<alias source="/" destination="/status.xsl"/>',
@@ -424,6 +425,8 @@ describe("the Icecast 2.5.0 template", () => {
       const { xml } = startEntrypoint();
       expect(xml).toContain("<accesslog>access.log</accesslog>");
       expect(xml).toContain("<errorlog>-</errorlog>");
+      // Warnings only: info lines name sources' and listeners' IP addresses.
+      expect(xml).toContain("<loglevel>2</loglevel>");
       expect(xml).toMatch(/<logdir>[^<]+\/logs<\/logdir>/);
     }, 30_000);
 

@@ -201,7 +201,8 @@ secrets:
     env: ICECAST_RELAY_PASSWORD
     source: generated
   # [config]: generated password for Icecast's `/admin/` interface and stats API, which answer only
-  # on the loopback port 8001 inside the app's container [icecast-admin].
+  # on the loopback port 8001 inside the app's container, except `/admin/metadata`, the encoders'
+  # song-title update, on the public port [icecast-admin].
   - key: admin-password
     label: Admin password
     env: ICECAST_ADMIN_PASSWORD
