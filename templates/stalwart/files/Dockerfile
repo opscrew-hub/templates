@@ -28,15 +28,16 @@ USER stalwart
 # the worker `agent`'s command (`/opt/opscrew-mail-agent/node
 # /opt/opscrew-mail-agent/opscrew-mail-agent.mjs`) replaces it ([core-workers]). Under Stalwart's
 # ENTRYPOINT, that command would reach Stalwart as its arguments. The vault fills the agent's token
-# in the app's environment too: `env -u` drops it before Stalwart starts, so only the agent holds
-# it (as the game templates' entrypoint unsets theirs). The exporter's password stays: Stalwart
-# reads it from its environment (template.yaml's [metrics]).
+# and the optional read key (template.yaml's [read-key]) in the app's environment too: `env -u`
+# drops both before Stalwart starts, so only the agent holds them (as the game templates'
+# entrypoint unsets theirs). The exporter's password stays: Stalwart reads it from its environment
+# (template.yaml's [metrics]).
 #
 # Stalwart's log: nothing here sets where it goes. The tracer is an object in Stalwart's data
 # store, which the setup wizard writes; the container's output shows it only with the Console
 # tracer. See template.yaml's [log].
 ENTRYPOINT []
-CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]
+CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "-u", "OPSCREW_MAIL_STALWART_KEY", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]
 
 # One level above the data folder, which OpsCrew keeps as the app's folder `stalwart`.
 WORKDIR /var/lib

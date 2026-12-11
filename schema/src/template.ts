@@ -357,17 +357,30 @@ const SecretSchema = z
     source: z.enum(["user", "generated", "agent"]),
     /** With `source: agent` only: the module the agent's token reaches. */
     module: ModuleIdSchema.optional(),
+    /**
+     * With `source: user` only: the member may leave it empty, and the app deploys without it.
+     * Left out, the member must give it.
+     */
+    optional: z.literal(true).optional(),
   })
   .superRefine((secret, ctx) => {
-    if ((secret.source === "agent") === (secret.module !== undefined)) return;
-    ctx.addIssue({
-      code: "custom",
-      path: ["module"],
-      message:
-        secret.source === "agent"
-          ? "names the module the agent's token reaches: `source: agent` needs it"
-          : "is only for `source: agent`, whose token reaches a module",
-    });
+    if ((secret.source === "agent") !== (secret.module !== undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["module"],
+        message:
+          secret.source === "agent"
+            ? "names the module the agent's token reaches: `source: agent` needs it"
+            : "is only for `source: agent`, whose token reaches a module",
+      });
+    }
+    if (secret.optional && secret.source !== "user") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["optional"],
+        message: "is only for `source: user`, a secret the member may leave empty",
+      });
+    }
   });
 
 /** One product's deployment template. */

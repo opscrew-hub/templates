@@ -60,6 +60,20 @@ const METRICS_PASSWORD = {
   source: "generated",
 };
 
+/** The read key: optional, made by the member in Stalwart's WebUI and added to the vault. */
+const READ_KEY = {
+  key: "stalwart-key",
+  label:
+    "A read-only Stalwart API key, which the mail agent reads the DKIM keys and the queued messages with (optional)",
+  env: "OPSCREW_MAIL_STALWART_KEY",
+  source: "user",
+  optional: true,
+};
+
+/** The Dockerfile's command: Stalwart, without the agent's token and the read key. */
+const CMD =
+  'CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "-u", "OPSCREW_MAIL_STALWART_KEY", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]';
+
 let entry: CatalogEntry;
 
 function run(coreVersion?: string): Generation {
@@ -117,7 +131,7 @@ describe("the Stalwart template", () => {
       `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-mail-agent/${AGENT}`,
       "USER stalwart",
       "ENTRYPOINT []",
-      'CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]',
+      CMD,
       "WORKDIR /var/lib",
     ]);
     expect(Object.keys(run().files).sort()).toEqual(["Dockerfile", AGENT, "opscrew/declared.yaml"]);
@@ -242,6 +256,64 @@ describe("the Stalwart template", () => {
     });
   });
 
+  describe("the optional read key", () => {
+    const yaml = readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
+    const block = yaml.slice(yaml.indexOf("# [read-key]"), yaml.indexOf("# The mail agent and"));
+    const comments = block
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^#\s*/, ""))
+      .join(" ");
+    const agent = readFileSync(new URL(`./files/${AGENT}`, import.meta.url), "utf8");
+
+    it("is a secret the member may leave empty, declared optional", () => {
+      expect(entry.template.secrets?.find((s) => s.env === READ_KEY.env)).toEqual(READ_KEY);
+      expect(run(NEXT_CORE).declared.app.env).toContainEqual({
+        name: READ_KEY.env,
+        secret: true,
+        optional: true,
+      });
+      // The member gives it: it is neither generated nor an agent's token.
+      expect(run().generatedSecrets).not.toContain(READ_KEY.env);
+      expect(run().agentSecrets?.map((a) => a.env)).not.toContain(READ_KEY.env);
+    });
+
+    it("never reaches Stalwart: the command drops it with the agent's token", () => {
+      const lines = (run().files.Dockerfile ?? "").split("\n");
+      expect(lines.filter((line) => line.startsWith("CMD"))).toEqual([CMD]);
+    });
+
+    it("says what the key holds, where the member makes it and that a wider key is refused", () => {
+      expect(block.length).toBeGreaterThan(0);
+      expect(comments).toContain("https://stalw.art/docs/auth/authentication/api-key/");
+      expect(comments).toContain("Account > Credentials > API Keys");
+      expect(comments).toContain("`Replace`");
+      for (const permission of [
+        "authenticate",
+        "sysDkimSignatureGet",
+        "sysDkimSignatureQuery",
+        "sysQueuedMessageGet",
+        "sysQueuedMessageQuery",
+      ]) {
+        expect(comments).toContain(`\`${permission}\``);
+      }
+      expect(comments).toContain("`allowedIps`");
+      expect(comments).toContain("`sysAccountGet`");
+      expect(comments).toMatch(/refuses the key/);
+      expect(comments).toMatch(/never asks for the administrator's password/);
+    });
+
+    it("isn't read by the pinned agent yet, whose file stays as it was", () => {
+      expect(agent).not.toContain("STALWART_KEY");
+      expect(comments).toMatch(/pinned here doesn't read it yet/);
+    });
+
+    it("names no dashboard module in its text", () => {
+      for (const text of [block, READ_KEY.label]) {
+        expect(text.toLowerCase()).not.toContain(AGENT_TOKEN.module);
+      }
+    });
+  });
+
   it("runs the agent as the worker `agent` from the app's image, with no port and no folder", () => {
     expect(entry.template.workers).toEqual([
       { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
@@ -258,7 +330,7 @@ describe("the Stalwart template", () => {
     expect(run().files.Dockerfile).toMatch(/^ENTRYPOINT \[\]$/m);
   });
 
-  it("gives the agent seven entries: five settings, one taken from the hostname, its token and the exporter's password", () => {
+  it("gives the agent eight entries: five settings, one taken from the hostname, its token, the exporter's password and the optional read key", () => {
     const generation = run(NEXT_CORE);
     expect(generation.declared.app.env).toEqual([
       { name: "STALWART_HOSTNAME", secret: false },
@@ -268,6 +340,7 @@ describe("the Stalwart template", () => {
       { name: "OPSCREW_MAIL_METRICS_USER", secret: false },
       { name: "OPSCREW_MAIL_AGENT_TOKEN", secret: true },
       { name: "OPSCREW_MAIL_METRICS_PASS", secret: true },
+      { name: "OPSCREW_MAIL_STALWART_KEY", secret: true, optional: true },
     ]);
     expect(generation.variables).toEqual({
       STALWART_HOSTNAME: "mail.example.com",
@@ -291,7 +364,7 @@ describe("the Stalwart template", () => {
       default: "opscrew",
       required: true,
     });
-    expect(entry.template.secrets).toEqual([AGENT_TOKEN, METRICS_PASSWORD]);
+    expect(entry.template.secrets).toEqual([AGENT_TOKEN, METRICS_PASSWORD, READ_KEY]);
     expect(generation.agentSecrets).toEqual([
       { env: "OPSCREW_MAIL_AGENT_TOKEN", module: "mailsrv" },
     ]);
@@ -307,7 +380,7 @@ describe("the Stalwart template", () => {
         expect(findSecretShapes(String(setting.default))).toEqual([]);
       }
     }
-    expect(secretKeys).toEqual(["agent-token", "metrics-password"]);
+    expect(secretKeys).toEqual([AGENT_TOKEN.key, METRICS_PASSWORD.key, READ_KEY.key]);
     for (const key of secretKeys) {
       expect(Object.keys(entry.sampleInputs.settings)).not.toContain(key);
     }
