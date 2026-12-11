@@ -106,8 +106,9 @@ export interface DeclaredVariable {
   name: string;
   secret: boolean;
   /**
-   * True when provision may leave it unset: a setting that isn't required and has no value, and an
-   * SMTP login's variables (a relay without a login needs neither).
+   * True when provision may leave it unset: a setting that isn't required and has no value, a
+   * secret the template marks `optional`, and an SMTP login's variables (a relay without a login
+   * needs neither).
    */
   optional?: true;
 }
@@ -356,7 +357,8 @@ function environment(
     user(setting.env, value === undefined ? undefined : String(value));
   }
   for (const secret of template.secrets ?? []) {
-    env.push({ name: secret.env, secret: true });
+    // Only an optional one says so, so another template's output, and its hash, stay as they were.
+    env.push({ name: secret.env, secret: true, ...(secret.optional && { optional: true }) });
   }
   const smtp = template.smtp;
   if (smtp !== undefined && inputs.smtp !== undefined) {

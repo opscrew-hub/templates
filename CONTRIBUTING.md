@@ -68,8 +68,10 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
   variable's name and whether the member gives it (`user`), OpsCrew generates it (`generated`),
   or it holds the token of an agent of the project (`agent`, with `module` naming the dashboard
-  module the token reaches), which the member's browser makes and registers. A template never
-  holds a secret's value.
+  module the token reaches), which the member's browser makes and registers. A `user` secret
+  may add `optional: true` when the app works without it: the member may leave it empty, and the
+  app deploys without the variable. A `generated` or `agent` secret is never optional. A template
+  never holds a secret's value.
 - **Mail:** `smtp` says whether the app needs SMTP and which variables it reads. A mail server
   says what it `provides` and what `mail` records it needs.
 - **Lifecycle:** `targets` (`server`, `portainer`) and `actions`. Actions are the shared ones

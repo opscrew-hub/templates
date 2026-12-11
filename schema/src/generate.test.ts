@@ -291,6 +291,32 @@ describe("generate: the variables", () => {
     expect(generation.variables).not.toHaveProperty("API_TOKEN");
   });
 
+  it("lists an optional secret the member gives as optional, and only that one", () => {
+    // No secret of the fixture's template is optional, so its only optional secrets are the SMTP
+    // login's, and its hash stays as it was.
+    expect(run().declared.app.env.filter((v) => v.secret && v.optional)).toEqual([
+      { name: "SMTP_USER", secret: true, optional: true },
+      { name: "SMTP_PASSWORD", secret: true, optional: true },
+    ]);
+    const t = changed((t) => {
+      for (const secret of t.secrets ?? []) {
+        if (secret.env === "API_TOKEN") secret.optional = true;
+      }
+    });
+    const generation = run(t);
+    expect(envOf(generation, "API_TOKEN")).toEqual({
+      name: "API_TOKEN",
+      secret: true,
+      optional: true,
+    });
+    expect(envOf(generation, "APP_KEY")).toEqual({ name: "APP_KEY", secret: true });
+    expect(generation.variables).not.toHaveProperty("API_TOKEN");
+    expect(generation.files["opscrew/declared.yaml"]).toContain(
+      "    - name: API_TOKEN\n      secret: true\n      optional: true\n",
+    );
+    expect(generation.sha256).not.toBe(run().sha256);
+  });
+
   it("names the secrets OpsCrew generates, sorted, outside the declared app and in the hash", () => {
     expect(run().generatedSecrets).toEqual(["APP_KEY"]);
     const t = changed((t) => {
