@@ -142,10 +142,14 @@
 # v26.6.0), and Valheim's config doesn't set preexecutable (lgsm-config). So the step exports
 # preexecutable naming itself; as the game starts, after the mod install script, it checks for the
 # pack and sets the variables for the game process alone. LinuxGSM's own fix_vh.sh sets them only
-# when its installed-mods.txt lists bepinexvh, which the mod install script doesn't write, so the
-# template doesn't rely on it. A preexecutable set in LinuxGSM's config replaces the step's, and a
-# game started by a LinuxGSM command run any other way than the container's start (docker exec)
-# runs without BepInEx. Not checked live: that BepInEx loads on the server this way.
+# when its installed-mods.txt lists bepinexvh
+# (https://github.com/GameServerManagers/LinuxGSM/blob/9ca2e951c6e15d4db7184a60e1fd8a831b2cdb0f/lgsm/modules/fix_vh.sh,
+# v26.6.0), which the mod install script doesn't write, so the template doesn't rely on it. A
+# preexecutable set in LinuxGSM's config replaces the step's, and a game started by a LinuxGSM
+# command run any other way than the container's start (docker exec) runs without BepInEx; so does
+# a game restarted by LinuxGSM's monitor, which the base image's health check runs (OpsCrew's
+# Compose turns that health check off for a game). Not checked live: that BepInEx loads on the
+# server this way.
 
 id: game-vh
 # [serverlist]: the game's name.

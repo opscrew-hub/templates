@@ -36,7 +36,9 @@
 # - fix_vh.sh sets the same variables only when LinuxGSM's own mods list, installed-mods.txt, names
 #   `bepinexvh`; the mod install script doesn't write that list, and this script doesn't rely on it.
 # - A LinuxGSM command run any other way than the container's start (`docker exec`, cron) doesn't
-#   get the exported value, so a game it starts runs without BepInEx.
+#   get the exported value, so a game it starts runs without BepInEx. Nor does LinuxGSM's monitor,
+#   which the base image's health check runs and which restarts a crashed game; OpsCrew's Compose
+#   turns that health check off for a game.
 #
 # The pack is there when serverfiles/BepInEx/core/BepInEx.Preloader.dll is a plain file and neither
 # it nor BepInEx or BepInEx/core is a symbolic link, so a link never points the check out of
@@ -60,9 +62,8 @@ if [ "${1:-}" = --launch-game ]; then
   shift
   bepinex=$serverfiles/BepInEx
   preloader=$bepinex/core/BepInEx.Preloader.dll
-  if [ -d "$bepinex" ] && [ ! -L "$bepinex" ] &&
-    [ -d "$bepinex/core" ] && [ ! -L "$bepinex/core" ] &&
-    [ -f "$preloader" ] && [ ! -L "$preloader" ]; then
+  if [ -f "$preloader" ] && [ ! -L "$bepinex" ] && [ ! -L "$bepinex/core" ] &&
+    [ ! -L "$preloader" ]; then
     printf 'OpsCrew: %s\n' "BepInEx is in the server's folder, so Valheim starts with it"
     export DOORSTOP_ENABLED=1
     export DOORSTOP_TARGET_ASSEMBLY=./BepInEx/core/BepInEx.Preloader.dll
