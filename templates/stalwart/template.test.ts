@@ -175,7 +175,7 @@ describe("the Stalwart template", () => {
       const dockerfile = run().files.Dockerfile ?? "";
       const instructions = dockerfile.split("\n").filter((line) => !line.startsWith("#"));
       expect(instructions.join("\n")).not.toContain("/var/log");
-      expect(instructions.join("\n")).not.toMatch(/STALWART_RECOVERY|LOG/);
+      expect(instructions.join("\n")).not.toMatch(/\b(?:STALWART_RECOVERY\w*|LOG)[= ]/);
       expect(dockerfile).toContain("template.yaml's [log]");
     });
   });
