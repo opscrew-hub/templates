@@ -42,7 +42,7 @@ function logVariables(log: string): string[] {
 
 /**
  * Stands in for the shared entrypoint the step hands over to, `opscrew-game-entrypoint.sh`: logs its
- * call and the variables it got, runs GameSrv's mod install script's stand-in (which, with
+ * call and the variables it got, runs the mod install script's stand-in (which, with
  * FAKE_MODS_UNPACK set, puts the pack in place at this start, after the step ran, as the real one
  * unpacks a newly pinned pack), then hands over to LinuxGSM's entrypoint, as the real one does.
  */

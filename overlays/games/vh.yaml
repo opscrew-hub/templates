@@ -126,5 +126,27 @@ notes:
     through a relay, and the ports still tell servers on one address apart (guide).
   - >-
     The vanilla server loads no mods. Its mod folder, serverfiles/BepInEx/plugins, is read only once
-    BepInEx is in the server's folder (LinuxGSM's bepinexvh mod, lgsm-mods) and the server starts
-    through the pack's start_server_bepinex.sh (bepinex-pack).
+    BepInEx is in the server's folder (the pack's BepInExPack_Valheim folder, bepinex-pack) and the
+    game process starts with BepInEx's variables, which the pack's start_server_bepinex.sh sets
+    (bepinex-pack).
+  - >-
+    BepInEx at start: Valheim's start step (scripts/games/start-steps/vh.sh, copied into the starter
+    files) gives the game process BepInEx's five variables when
+    serverfiles/BepInEx/core/BepInEx.Preloader.dll is a plain file and neither it nor BepInEx or
+    BepInEx/core is a link, and none of them otherwise. Their values are the ones the pack's
+    start_server_bepinex.sh exports: DOORSTOP_ENABLED=1,
+    DOORSTOP_TARGET_ASSEMBLY=./BepInEx/core/BepInEx.Preloader.dll,
+    LD_LIBRARY_PATH="./doorstop_libs:$LD_LIBRARY_PATH", LD_PRELOAD="libdoorstop_x64.so:$LD_PRELOAD"
+    and SteamAppId=892970 (read in the pack's 5.4.2360 archive,
+    https://thunderstore.io/package/download/denikson/BepInExPack_Valheim/5.4.2360/, on
+    2026-12-11). LinuxGSM starts the game in tmux from the game's folder with the line
+    "${preexecutable} ${executable} ${startparameters}"
+    (https://github.com/GameServerManagers/LinuxGSM/blob/9ca2e951c6e15d4db7184a60e1fd8a831b2cdb0f/lgsm/modules/command_start.sh,
+    v26.6.0), and Valheim's config doesn't set preexecutable (lgsm-config). So the step exports
+    preexecutable naming itself; as the game starts, after the mod install script, it checks for
+    the pack and sets the variables for the game process alone. LinuxGSM's own fix_vh.sh sets them
+    only when its installed-mods.txt lists bepinexvh, which the mod install script doesn't write,
+    so the template doesn't rely on it. A preexecutable set in LinuxGSM's config replaces the
+    step's, and a game started by a LinuxGSM command run any other way than the container's start
+    (docker exec) runs without BepInEx. Not checked live: that BepInEx loads on the server this
+    way.

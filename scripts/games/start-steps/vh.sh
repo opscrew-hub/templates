@@ -27,15 +27,14 @@
 #   LinuxGSM's common and instance config templates set it, so the value this script exports
 #   reaches LinuxGSM's own Bash as it is. A `preexecutable` set in LinuxGSM's config replaces it.
 # - That value names this script with `--launch-game`. Run so, as the game's user, it checks for the
-#   pack at the moment the game starts, after LinuxGSM's install and update and GameSrv's mod
-#   install script (which unpacks a newly pinned pack at that same start), sets the variables when
-#   the pack is there, and replaces itself with the game.
+#   pack at the moment the game starts, after LinuxGSM's install and update and the mod install
+#   script (which unpacks a newly pinned pack at that same start), sets the variables when the pack
+#   is there, and replaces itself with the game.
 # - So no other process gets them. An LD_PRELOAD exported to LinuxGSM would preload Doorstop into
 #   tmux and every command LinuxGSM runs from the game's folder; fix_vh.sh puts LD_PRELOAD into
 #   `preexecutable` for that reason too.
 # - fix_vh.sh sets the same variables only when LinuxGSM's own mods list, installed-mods.txt, names
-#   `bepinexvh`; GameSrv's mod install script doesn't write that list, and this script doesn't rely
-#   on it.
+#   `bepinexvh`; the mod install script doesn't write that list, and this script doesn't rely on it.
 # - A LinuxGSM command run any other way than the container's start (`docker exec`, cron) doesn't
 #   get the exported value, so a game it starts runs without BepInEx.
 #
