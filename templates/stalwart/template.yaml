@@ -123,7 +123,7 @@
 #               DKIM keys, it reads the queued messages, their recipients' full addresses included.
 #             - A mail agent that reads the key first tries one read the key must not allow
 #               (`sysAccountGet`). If it succeeds, the key is too wide: the agent refuses the key
-#               and says so. The agent pinned here doesn't read it yet [agent].
+#               and says so. The agent pinned here reads it [agent].
 #             - Who holds it: the worker `agent` gets it with the app's variables [core-env]; the
 #               Dockerfile's command drops it before Stalwart starts, as it does the agent's token.
 #             - OpsCrew never asks for the administrator's password. The WebUI form's exact labels,
@@ -142,17 +142,23 @@
 # [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
 #             Node.js is under the MIT licence.
 # [agent]     files/opscrew-mail-agent.mjs
-#             MailSrv's mail agent, copied byte for byte from its build and pinned by its SHA-256
-#             (the template's test). It reads Stalwart's health, queue length and TLS certificate
-#             expiry and posts them to MailSrv on the OpsCrew dashboard with a token of the
-#             project's agents; it only reads and only calls out. It runs on Node.js 22.18 or later
-#             and reads OPSCREW_MAILSRV_URL (https only), OPSCREW_MAIL_AGENT_TOKEN,
-#             OPSCREW_MAIL_SERVER_ID and OPSCREW_MAIL_HOSTNAME or else STALWART_HOSTNAME; optionally
-#             OPSCREW_MAIL_STALWART_URL (default http://app:8080, Stalwart's HTTP listener at the
-#             app's service), OPSCREW_MAIL_TLS_HOST (default `app`), OPSCREW_MAIL_TLS_PORT (default
-#             993), OPSCREW_MAIL_DATA_DIR, OPSCREW_MAIL_CERT_FILE and OPSCREW_MAIL_METRICS_USER /
-#             OPSCREW_MAIL_METRICS_PASS, which the template fills [metrics]. The queue length comes
-#             from Stalwart's Prometheus metrics, null until the member turns them on [metrics].
+#             The dashboard's mail agent, copied byte for byte from its build and pinned by its
+#             SHA-256 (the template's test). It reads Stalwart's health, queue length and TLS
+#             certificate expiry; once the member connects them, the last 24 hours' traffic (sent
+#             and bounced) and the account count from the Prometheus exporter [metrics];
+#             and, with the read key OPSCREW_MAIL_STALWART_KEY [read-key], the DKIM public keys and
+#             up to 50 entries of the deferred queue, each recipient cut to its domain. It posts
+#             them to the OpsCrew dashboard with a token of the project's agents; it only reads and
+#             only calls out. It runs on Node.js 22.18 or later and reads OPSCREW_MAILSRV_URL
+#             (https only), OPSCREW_MAIL_AGENT_TOKEN, OPSCREW_MAIL_SERVER_ID and
+#             OPSCREW_MAIL_HOSTNAME or else STALWART_HOSTNAME; optionally OPSCREW_MAIL_STALWART_URL
+#             (default http://app:8080, Stalwart's HTTP listener at the app's service),
+#             OPSCREW_MAIL_TLS_HOST (default `app`), OPSCREW_MAIL_TLS_PORT (default 993),
+#             OPSCREW_MAIL_DATA_DIR, OPSCREW_MAIL_CERT_FILE, OPSCREW_MAIL_METRICS_USER /
+#             OPSCREW_MAIL_METRICS_PASS, which the template fills [metrics], and
+#             OPSCREW_MAIL_STALWART_KEY, which the member may leave empty [read-key]. The queue
+#             length comes from Stalwart's Prometheus metrics, null until the member turns them on,
+#             and the traffic and the account count are left out until then [metrics].
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
 #             OpsCrew's guide: workers run from the app's own image, each in its own container with
 #             a memory limit, and publish no port. "A command of plain words, such as `php artisan
