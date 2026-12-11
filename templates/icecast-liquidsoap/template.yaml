@@ -1,6 +1,6 @@
 # Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ: the Icecast template's app (built from
 # Xiph's official tarballs, one HTTP port, the radio agent as a worker), plus Liquidsoap's official
-# image as a companion that streams a music folder, or a fallback file, into Icecast's mount. The
+# image as a companion that streams a music folder, or a fallback folder, into Icecast's mount. The
 # live DJ harbor, Liquidsoap's telnet and socket servers, and Icecast's YP directory stay off.
 # Every fact below names the official page it comes from, as read on 2026-12-11 unless a date is
 # given.
@@ -22,8 +22,8 @@
 #             Docker-Content-Digest of the OCI image index; manifests include linux/amd64 and
 #             linux/arm64/v8)
 # [icecast-admin] doc/config_file/index.html in the [release] tarball, "TCP Port settings", and
-#             src/cfgfile.c and src/connection_handle.c: `/admin/` answers only on the loopback
-#             port 8001 (files/opscrew-entrypoint.sh says how).
+#             src/cfgfile.c and src/connection_handle.c (read on 2026-12-11): `/admin/` answers only
+#             on the loopback port 8001 (files/opscrew-entrypoint.sh says how).
 #
 # The radio agent and the Node binary it runs on, as the Icecast template cites them:
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
@@ -81,8 +81,10 @@
 #             `reload_mode="watch"` sets no watcher on a folder that doesn't exist yet, so the
 #             script reloads every 60 seconds instead and finds a folder added later.
 # [liq-single] https://github.com/savonet/liquidsoap/blob/v2.4.7/src/libs/request.liq, `single`:
-#             with `fallible=true` it makes a new request each time, so a fallback file added later
-#             plays; without it a missing file is never looked for again.
+#             with `fallible=true` it makes a new request each time it is checked; with the file
+#             missing that logged about 11 lines a second (measured, Docker 29.10). A playlist looks
+#             once a reload (6 to 7 lines a minute for both folders, measured), so the fallback is a
+#             folder too.
 # [liq-server] https://github.com/savonet/liquidsoap/blob/v2.4.7/doc/content/server.md
 #             The command server is turned on with `settings.server.telnet := true` or
 #             `server.socket`; the script sets neither, so it stays off.
@@ -99,13 +101,22 @@
 #             `switchCommands`: each deploy runs `docker compose up -d --wait <companions>` before
 #             the app's new release starts. So a companion can't read a file the app would write on
 #             its first start: the starter script is the companion's `command`, not a file.
+# [core-seal] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/build.ts
+#             `keptFoldersSeal`: an own-Dockerfile image is sealed with `WORKDIR <folder>` for every
+#             kept folder, which creates each one in the image as the image's user.
+# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/snapshots.md
+#             and docs/guide/rollback.md, "Snapshots before each release": a snapshot archives each
+#             kept volume (`volumes/<name>.tar.gz`) in `.snapshots` on the app's own server; the
+#             last 3 versions' snapshots stay by default (`deploy.keepSnapshots`, 1 to 10), a
+#             schedule keeps 4 more by default, and with under 10% of the disk (or 1 GiB) free a
+#             deploy goes ahead without its snapshot.
 #
 # [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv` (stack
 #             `icecast-liquidsoap`, streamingRoute unbuffered, dnsOnlyStreamHost true; skip-track
 #             and disconnect-dj come with a later version).
 id: icecast-liquidsoap
 name: Icecast with Liquidsoap
-summary: Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ, which streams a music folder or a fallback file into the station's mount.
+summary: Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ, which streams a music folder or a fallback folder into the station's mount.
 category: radio
 stage: available
 upstream:
@@ -142,13 +153,16 @@ web:
   # [status]: public XSL status endpoint returning JSON once Icecast is up. A mount without a
   # source shows there as one, so the station's health stays Icecast's; Liquidsoap has no route.
   healthPath: /status-json.xsl
-# Each program keeps its own folder, since neither writes the other's. Icecast runs as uid 1000
-# (files/Dockerfile) and writes its access log into its folder, mode 0750. Liquidsoap runs as the
-# image's `liquidsoap` user, uid 100 and gid 101 in this pin, a system id the package doesn't fix
-# [liq-deb], and only reads its folder. That folder is new to the Liquidsoap image (nothing is at
-# its path there [liq-image]), so Docker creates it owned by root, mode 0755, readable by both users
-# (checked with Docker 29.10 on the [liq-registry] digest). Files put in it need to be readable by
-# every user (mode 0644, as a root umask of 022 gives).
+# Each program keeps its own folder. Icecast runs as uid 1000, gid 999 (files/Dockerfile) and writes
+# its access log into its own, mode 0750. Liquidsoap runs as the image's `liquidsoap` user, uid 100
+# and gid 101 in this pin, a system id the package doesn't fix [liq-deb], and only reads its folder.
+# The core seals the app's image with both folders, owned by its user [core-seal], so Liquidsoap's
+# folder is Icecast's in the image, 1000:999 mode 0755. Liquidsoap starts first, on an empty volume
+# root-owned 0755 (nothing is at its path in its image [liq-image]); Docker then copies the app
+# image's owner onto it while it is still empty, as the app's container is created. Checked with
+# Docker 29.10, the companion first, then a sealed app image: 0:0 0755, then 1000:999 0755. So
+# Liquidsoap reads it, and Icecast and the radio agent could write into it. Files put in it need to
+# be readable by every user (mode 0644, as a root umask of 022 gives).
 storage:
   - path: /var/lib/icecast
     # The error log goes to the container's output; the access log, which holds every listener's
@@ -157,7 +171,7 @@ storage:
   # [core-companions]: mounted at this path in the companion, and in the app too, which never
   # uses it.
   - path: /var/lib/liquidsoap
-    purpose: Liquidsoap's music folder (music/) and its fallback file (fallback.mp3), which it only reads; keep them mode 0644.
+    purpose: Liquidsoap's music (music/) and fallback audio (fallback/), folders it only reads; keep the files mode 0644.
     image: liquidsoap
 companions:
   # [core-companions]: Liquidsoap, with no port, no capability and no folder but its own, on the
@@ -174,18 +188,19 @@ companions:
     # The starter script, one Liquidsoap expression per argument [liq-loading], here rather than in
     # a file, since the companion starts before the app's first release [core-deploy]. Edit it in
     # opscrew/declared.yaml's `companions`; it holds no secret.
-    # - `radio` plays the music folder, reloaded every 60 seconds [liq-playlist], and falls back to
-    #   the fallback file [liq-quickstart], [liq-single] when the folder has nothing to play.
+    # - `radio` plays the music folder and falls back to the fallback folder [liq-quickstart] when
+    #   it has nothing to play. Each folder reloads every 60 seconds [liq-playlist], so one added
+    #   later plays, and a missing one logs once a reload [liq-single].
     # - It streams to each mountpoint of the radio block, at its bitrate (the template's test
     #   keeps the three in step with files/opscrew-entrypoint.sh). `fallible=true`: with neither
-    #   music nor a fallback file, Liquidsoap stops streaming [liq-quickstart], so the mount has no
+    #   music nor fallback audio, Liquidsoap stops streaming [liq-quickstart], so the mount has no
     #   source and the radio module reports dead air, instead of streaming silence that hides it.
     # - Off until the member turns them on: the live DJ harbor [liq-harbor] (an `input.harbor` in
     #   the script, a generated password and the port in the companion's `publicPorts`) and the
     #   command server [liq-server]. A live DJ then reaches this same mount through `radio`, so no
     #   mount sits idle without a source.
     command:
-      - 'radio = fallback([playlist(reload=60, "/var/lib/liquidsoap/music"), single(fallible=true, "/var/lib/liquidsoap/fallback.mp3")])'
+      - 'radio = fallback([playlist(reload=60, "/var/lib/liquidsoap/music"), playlist(reload=60, "/var/lib/liquidsoap/fallback")])'
       - 'output.icecast(%mp3(bitrate=128), fallible=true, host="app", port=8000, password=environment.get("ICECAST_SOURCE_PASSWORD"), mount="/radio.mp3", radio)'
 # [agent]: the radio agent, run from the app's image [core-workers]; its command replaces the
 # image's CMD. It publishes no port and reads Icecast only over the app's network, at `app`. Its
@@ -199,8 +214,13 @@ resources:
     # Icecast alone, as the Icecast template judges it; Liquidsoap and the agent have their own.
     minimum: 128
     recommended: 256
-  # The template's own judgement: room for a modest music library beside Icecast's log.
-  diskGb: 20
+  # The template's own judgement. Each snapshot copies the library onto the same disk, barely
+  # smaller (MP3 hardly compresses), and keeps 10% of the disk free [core-snapshots]. With the 3
+  # snapshots before a release kept by default, the library fits four times: 40 GB holds about 8 GB
+  # of music (some 2,000 songs of 4 MB), or about 17 GB with one snapshot kept. A snapshot schedule
+  # adds a copy for each one it keeps. 20 GB would hold about 4 GB, too little for a modest
+  # library. Snapshots without the media need the core.
+  diskGb: 40
 settings:
   # [config]: public hostname Icecast writes into generated playlist URLs and YP metadata.
   - key: hostname

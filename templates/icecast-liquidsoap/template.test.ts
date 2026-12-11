@@ -188,6 +188,8 @@ describe("the Icecast with Liquidsoap template", () => {
     expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("radio");
     expect(entry.template.version).toBe("2.5.0");
+    // The library, plus the copies the core's snapshots keep on the same disk (template.yaml).
+    expect(entry.template.resources.diskGb).toBe(40);
     // Icecast's, Liquidsoap's, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND GPL-2.0-or-later AND MIT");
     expect(entry.template.extensions?.radiosrv).toEqual({
@@ -283,12 +285,20 @@ describe("the Icecast with Liquidsoap template", () => {
       }
     });
 
-    it("plays the music folder, falls back to the fallback file, both in Liquidsoap's own folder", () => {
+    it("plays the music folder, falls back to the fallback folder, both in Liquidsoap's own folder", () => {
       const folder = entry.template.storage?.find((f) => f.image === "liquidsoap");
       expect(folder?.path).toBe(LIQUIDSOAP_DIR);
+      expect(folder?.purpose).toContain("fallback/");
       expect(script()).toContain(
-        `fallback([playlist(reload=60, "${LIQUIDSOAP_DIR}/music"), single(fallible=true, "${LIQUIDSOAP_DIR}/fallback.mp3")])`,
+        `fallback([playlist(reload=60, "${LIQUIDSOAP_DIR}/music"), playlist(reload=60, "${LIQUIDSOAP_DIR}/fallback")])`,
       );
+    });
+
+    it("looks for missing audio once a reload, never on every check: no `single`, no `request`", () => {
+      // `single(fallible=true, …)` makes a new request each time the source is checked, so a
+      // missing file logs about 11 lines a second; a playlist logs its failure once a reload.
+      expect(script()).not.toMatch(/\bsingle\(|\brequest\./);
+      expect(script().match(/playlist\(reload=60, /g)).toHaveLength(2);
     });
 
     it("streams each block mountpoint to Icecast at `app` with the source password from its variable", () => {
