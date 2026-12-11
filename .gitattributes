@@ -6,4 +6,4 @@ templates/dnssrv-node/files/dnssrv-node-agent.mjs -text
 scripts/games/opscrew-game-agent.mjs -text
 templates/game-*/files/opscrew-game-agent.mjs -text
 templates/stalwart/files/opscrew-mail-agent.mjs -text
-templates/icecast/files/opscrew-radio-agent.mjs -text
+templates/*/files/opscrew-radio-agent.mjs -text

@@ -1,2 +1,4 @@
 domain: radio.example.com
-settings: {}
+settings:
+  agent-radiosrv-url: https://dashboard.example.com/m/radiosrv
+  agent-station-id: 00000000-0000-4000-8000-000000000000
