@@ -48,6 +48,63 @@
 #             has the manifest `{"id":"webui","version":"2.2.0","minServerVersion":"1.2.4"}`. The
 #             release `v2` carries the same file: upstream replaces it with each WebUI release.
 #
+# [log]       Where Stalwart's log goes, read in its source at the pinned tag on 2026-12-11. No
+#             file of this template sets it, and it can't be preset:
+#             - config.json holds only the data store's connection:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/store/src/registry/local.rs#L91-L128
+#             - Tracers are `Tracer` objects in the data store, read at every start, and outside
+#               recovery and bootstrap mode no environment variable sets one:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/config/telemetry.rs#L331-L399
+#               What a member sets in the WebUI (Settings > Telemetry > Tracers) is that stored
+#               object, so nothing in this template's files or image competes with it.
+#             - On a fresh deploy the setup wizard's Screen 4 writes the tracer. Its default is a
+#               Log file in `/var/log/stalwart/` with ANSI colours on:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/jmap/src/registry/mapping/bootstrap.rs#L740-L761
+#               A normal start adds the same Log tracer only when the store holds none, as in a
+#               declarative deployment:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/manager/defaults.rs#L540-L552
+#             - For `logs` to show it, Stalwart's Docker page says to pick Console with "Use ANSI
+#               colors" off (https://stalw.art/docs/install/platform/docker/). That is the Console
+#               tracer {"@type":"Stdout","level":"info","ansi":false,"multiline":false}: one line
+#               per event, no colour.
+#             - The default Log tracer writes nothing in this image. It creates only its file,
+#               never its folder, and the image has no `/var/log/stalwart`, which the `stalwart`
+#               user can't create. It isn't pointed into the data folder: rotation starts new
+#               files and never deletes old ones, so the folder would grow without limit:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/telemetry/tracers/log.rs#L170-L200
+#             - Adding the tracer through Stalwart's API at start would need a full-access
+#               recovery administrator, so the template doesn't.
+#
+# [metrics]   Where Stalwart reads its Prometheus exporter's user name and password, read in its
+#             source at the pinned tag on 2026-12-11:
+#             - They are `authUsername` and `authSecret` in the `prometheus` field of the `Metrics`
+#               object, which lives in the data store like the tracers and is `Disabled` until set:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/registry/src/schema/structs.rs#L4686-L4753
+#             - `authSecret` is a value, a file or an environment variable:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/registry/src/schema/structs.rs#L6103-L6108
+#               An environment variable is read from Stalwart's own environment, by its name:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/registry/src/utils/secret.rs#L153-L163
+#             - Both set gives Basic authentication; neither leaves the exporter open to anyone,
+#               rate-limited; one without the other is an error that turns it off:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/config/telemetry.rs#L167-L190
+#             - Outside recovery and bootstrap mode no environment variable sets the object itself:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/store/src/registry/local.rs#L54-L81
+#               So the template supplies the password, which OpsCrew generates, and the user name,
+#               and the member turns the exporter on once.
+#             - The one-time step, in the WebUI: Settings > Telemetry > Metrics > Prometheus
+#               (https://stalw.art/docs/ref/object/metrics/): Enabled, user name `opscrew` (the
+#               setting OPSCREW_MAIL_METRICS_USER, changed in both places together), and the secret
+#               as an environment variable named OPSCREW_MAIL_METRICS_PASS. Nobody types or pastes
+#               the password: Stalwart and the mail agent both read it from the container's
+#               environment. The form's exact labels, and whether the change applies without a
+#               restart, are not yet checked on a live server.
+#             - The exporter then answers `GET /metrics/prometheus` on the HTTP listener
+#               (https://stalw.art/docs/telemetry/metrics/prometheus/), which the mail agent reads
+#               at `app`. This credential opens nothing else in Stalwart.
+#             - Who holds it: the vault fills it in the app's environment, where Stalwart reads it,
+#               and the worker `agent` gets the app's variables [core-env]. The template has no
+#               companions, which get only the variables they name, so nothing else does.
+#
 # The mail agent and the Node binary it runs on, read on 2026-12-10 unless a date is given:
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
 #             The Docker-Content-Digest of the OCI image index (read on 2026-12-09, checked again
@@ -68,8 +125,8 @@
 #             OPSCREW_MAIL_STALWART_URL (default http://app:8080, Stalwart's HTTP listener at the
 #             app's service), OPSCREW_MAIL_TLS_HOST (default `app`), OPSCREW_MAIL_TLS_PORT (default
 #             993), OPSCREW_MAIL_DATA_DIR, OPSCREW_MAIL_CERT_FILE and OPSCREW_MAIL_METRICS_USER /
-#             OPSCREW_MAIL_METRICS_PASS. The queue length comes from Stalwart's Prometheus metrics,
-#             null until the member turns them on.
+#             OPSCREW_MAIL_METRICS_PASS, which the template fills [metrics]. The queue length comes
+#             from Stalwart's Prometheus metrics, null until the member turns them on [metrics].
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
 #             OpsCrew's guide: workers run from the app's own image, each in its own container with
 #             a memory limit, and publish no port. "A command of plain words, such as `php artisan
@@ -203,9 +260,18 @@ settings:
     env: OPSCREW_MAIL_DOMAIN
     type: hostname
     required: true
-# Stalwart itself takes no secret: on its first start it prints a temporary administrator's random
-# password once to its output [docker], which the member reads with `logs`. Every other setting
-# lives in its data store and is set in its WebUI [env].
+  # [metrics]: the exporter's user name, which the member gives Stalwart's Metrics object once and
+  # the mail agent sends with the password. Not a secret.
+  - key: metrics-user
+    label: The user name the mail agent signs in to Stalwart's Prometheus exporter with
+    env: OPSCREW_MAIL_METRICS_USER
+    type: string
+    default: opscrew
+    required: true
+# Stalwart takes no secret at start: on its first start it prints a temporary administrator's
+# random password once to its output [docker], which the member reads with `logs`. Every other
+# setting lives in its data store and is set in its WebUI [env]; the exporter's password is read
+# from the environment once the member points the Metrics object at it [metrics].
 secrets:
   # [agent]: the member's browser makes a token of the project's agents for MailSrv, registers it
   # and seals it into the vault, which fills OPSCREW_MAIL_AGENT_TOKEN in the app, so the worker
@@ -216,6 +282,14 @@ secrets:
     env: OPSCREW_MAIL_AGENT_TOKEN
     source: agent
     module: mailsrv
+  # [metrics]: the exporter's password, which OpsCrew generates and the vault fills in the app.
+  # Stalwart reads it by its name once the member turns the exporter on, and the worker gets it
+  # too [core-env]; the Dockerfile's command keeps it for Stalwart.
+  - key: metrics-password
+    label: The password of Stalwart's Prometheus exporter, which the mail agent reads Stalwart's
+      figures with
+    env: OPSCREW_MAIL_METRICS_PASS
+    source: generated
 provides:
   smtp:
     implicitTls: 465

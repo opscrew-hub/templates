@@ -51,6 +51,15 @@ const AGENT_TOKEN = {
   module: "mailsrv",
 };
 
+/** The exporter's password: generated, then read by Stalwart and the agent from the environment. */
+const METRICS_PASSWORD = {
+  key: "metrics-password",
+  label:
+    "The password of Stalwart's Prometheus exporter, which the mail agent reads Stalwart's figures with",
+  env: "OPSCREW_MAIL_METRICS_PASS",
+  source: "generated",
+};
+
 let entry: CatalogEntry;
 
 function run(coreVersion?: string): Generation {
@@ -137,6 +146,102 @@ describe("the Stalwart template", () => {
     });
   });
 
+  describe("how Stalwart's log reaches the container's output", () => {
+    const yaml = readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
+    // The comments' text as one line, so a fact may wrap across comment lines.
+    const comments = yaml
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("#"))
+      .map((line) => line.replace(/^#\s*/, ""))
+      .join(" ");
+    const source = "https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates";
+
+    it("cites, at the pinned tag, why no file of the template sets the tracer", () => {
+      // config.json is only the data store's connection; tracers live in the store.
+      expect(comments).toContain(`${source}/store/src/registry/local.rs#L91-L128`);
+      expect(comments).toContain(`${source}/common/src/config/telemetry.rs#L331-L399`);
+      expect(comments).toContain("no environment variable sets one");
+      // The setup wizard's Screen 4 writes it, a Log file with ANSI on by default.
+      expect(comments).toContain(`${source}/jmap/src/registry/mapping/bootstrap.rs#L740-L761`);
+      expect(comments).toContain("Screen 4");
+      expect(comments).toContain("https://stalw.art/docs/install/platform/docker/");
+      // A normal start adds the same Log tracer only when the store has none.
+      expect(comments).toContain(`${source}/common/src/manager/defaults.rs#L540-L552`);
+    });
+
+    it("gives the Console tracer's settings", () => {
+      expect(comments).toContain(
+        '{"@type":"Stdout","level":"info","ansi":false,"multiline":false}',
+      );
+    });
+
+    it("keeps the default file tracer writing nothing, outside the data folder", () => {
+      // Rotation never deletes old files, so the data folder would grow without limit.
+      expect(comments).toContain(`${source}/common/src/telemetry/tracers/log.rs#L170-L200`);
+      expect(comments).toContain("grow without limit");
+      // The image never makes the Log tracer's folder, and sets nothing that competes with the
+      // stored tracer: a member's settings stay as they are.
+      const dockerfile = run().files.Dockerfile ?? "";
+      const instructions = dockerfile.split("\n").filter((line) => !line.startsWith("#"));
+      expect(instructions.join("\n")).not.toContain("/var/log");
+      expect(instructions.join("\n")).not.toMatch(/\b(?:STALWART_RECOVERY\w*|LOG)[= ]/);
+      expect(dockerfile).toContain("template.yaml's [log]");
+    });
+  });
+
+  describe("the Prometheus exporter's credential", () => {
+    const yaml = readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
+    const comments = yaml
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("#"))
+      .map((line) => line.replace(/^#\s*/, ""))
+      .join(" ");
+    const source = "https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates";
+    const agent = readFileSync(new URL(`./files/${AGENT}`, import.meta.url), "utf8");
+
+    it("uses the variables the pinned agent already reads", () => {
+      expect(agent).toMatch(/env\[`\$\{ENV_PREFIX\}_METRICS_USER`\]/);
+      expect(agent).toMatch(/env\[`\$\{ENV_PREFIX\}_METRICS_PASS`\]/);
+    });
+
+    it("reaches only Stalwart and the worker `agent`", () => {
+      // Workers read the app's variables; companions only those they name, and there are none.
+      expect(entry.template.companions).toBeUndefined();
+      expect(entry.template.services).toBeUndefined();
+      expect(entry.template.workers?.map((worker) => worker.name)).toEqual(["agent"]);
+      // Stalwart reads the password from its own environment, so its command keeps it.
+      const cmd = (run().files.Dockerfile ?? "").split("\n").find((line) => line.startsWith("CMD"));
+      expect(cmd).toContain('"-u", "OPSCREW_MAIL_AGENT_TOKEN"');
+      expect(cmd).not.toContain("METRICS");
+    });
+
+    it("cites, at the pinned tag, where Stalwart reads the user name and the password", () => {
+      expect(comments).toContain(`${source}/registry/src/schema/structs.rs#L4686-L4753`);
+      expect(comments).toContain(`${source}/registry/src/schema/structs.rs#L6103-L6108`);
+      expect(comments).toContain(`${source}/common/src/config/telemetry.rs#L167-L190`);
+      expect(comments).toContain(`${source}/registry/src/utils/secret.rs#L153-L163`);
+      expect(comments).toContain(`${source}/store/src/registry/local.rs#L54-L81`);
+    });
+
+    it("gives the member's one-time step in Stalwart's WebUI", () => {
+      expect(comments).toContain("Settings > Telemetry > Metrics > Prometheus");
+      expect(comments).toMatch(/user name `opscrew`/);
+      expect(comments).toMatch(/environment variable named OPSCREW_MAIL_METRICS_PASS/);
+    });
+
+    it("names no dashboard module in its new text", () => {
+      const block = yaml.slice(yaml.indexOf("# [metrics]"), yaml.indexOf("# The mail agent and"));
+      expect(block.length).toBeGreaterThan(0);
+      const labels = [
+        METRICS_PASSWORD.label,
+        ...(entry.template.settings ?? []).map((s) => s.label),
+      ];
+      for (const text of [block, ...labels.filter((l) => /exporter/i.test(l))]) {
+        expect(text.toLowerCase()).not.toContain(AGENT_TOKEN.module);
+      }
+    });
+  });
+
   it("runs the agent as the worker `agent` from the app's image, with no port and no folder", () => {
     expect(entry.template.workers).toEqual([
       { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
@@ -153,20 +258,23 @@ describe("the Stalwart template", () => {
     expect(run().files.Dockerfile).toMatch(/^ENTRYPOINT \[\]$/m);
   });
 
-  it("gives the agent five entries: four settings, one taken from the hostname, and its token", () => {
+  it("gives the agent seven entries: five settings, one taken from the hostname, its token and the exporter's password", () => {
     const generation = run(NEXT_CORE);
     expect(generation.declared.app.env).toEqual([
       { name: "STALWART_HOSTNAME", secret: false },
       { name: "OPSCREW_MAILSRV_URL", secret: false },
       { name: "OPSCREW_MAIL_SERVER_ID", secret: false },
       { name: "OPSCREW_MAIL_DOMAIN", secret: false },
+      { name: "OPSCREW_MAIL_METRICS_USER", secret: false },
       { name: "OPSCREW_MAIL_AGENT_TOKEN", secret: true },
+      { name: "OPSCREW_MAIL_METRICS_PASS", secret: true },
     ]);
     expect(generation.variables).toEqual({
       STALWART_HOSTNAME: "mail.example.com",
       OPSCREW_MAILSRV_URL: "https://dashboard.example.com/m/mailsrv",
       OPSCREW_MAIL_SERVER_ID: "00000000-0000-4000-8000-000000000000",
       OPSCREW_MAIL_DOMAIN: "example.com",
+      OPSCREW_MAIL_METRICS_USER: "opscrew",
     });
     const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
     // The hostname is the template's own setting, filled from the domain: the member types no
@@ -177,11 +285,17 @@ describe("the Stalwart template", () => {
       expect(settings.get(env)).toMatchObject({ type: "string", required: true });
       expect(settings.get(env)).not.toHaveProperty("default");
     }
-    expect(entry.template.secrets).toEqual([AGENT_TOKEN]);
+    expect(settings.get("OPSCREW_MAIL_METRICS_USER")).toMatchObject({
+      key: "metrics-user",
+      type: "string",
+      default: "opscrew",
+      required: true,
+    });
+    expect(entry.template.secrets).toEqual([AGENT_TOKEN, METRICS_PASSWORD]);
     expect(generation.agentSecrets).toEqual([
       { env: "OPSCREW_MAIL_AGENT_TOKEN", module: "mailsrv" },
     ]);
-    expect(generation.generatedSecrets).toEqual([]);
+    expect(generation.generatedSecrets).toEqual(["OPSCREW_MAIL_METRICS_PASS"]);
   });
 
   it("holds no secret in a setting: no default, sample value or variable is one", () => {
@@ -193,7 +307,7 @@ describe("the Stalwart template", () => {
         expect(findSecretShapes(String(setting.default))).toEqual([]);
       }
     }
-    expect(secretKeys).toEqual(["agent-token"]);
+    expect(secretKeys).toEqual(["agent-token", "metrics-password"]);
     for (const key of secretKeys) {
       expect(Object.keys(entry.sampleInputs.settings)).not.toContain(key);
     }
