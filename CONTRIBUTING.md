@@ -65,6 +65,13 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     left out when the member gives no SMTP server.
   - The app's web port is never one of its `ports` over TCP: it would reach the app past
     the edge.
+- **Capabilities:** OpsCrew starts the app's container with every Linux capability dropped.
+  `app.capAdd` adds some back, for an image that needs them, such as `[SETUID, SETGID]` for one
+  that drops to its own user at start. It takes 1 to 8 of `CHOWN`, `SETUID`, `SETGID`,
+  `DAC_OVERRIDE`, `NET_BIND_SERVICE`, `FOWNER`, `FSETID` and `KILL`, each once (never
+  `SYS_ADMIN`, `NET_ADMIN` or `ALL`). Both targets keep it. Generation writes it into
+  `opscrew/declared.yaml` for OpsCrew 0.2.15 and later; an older release's declared app has no
+  such field, so the output for it leaves `app.capAdd` out.
 - **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
   variable's name and whether the member gives it (`user`), OpsCrew generates it (`generated`),
   or it holds the token of an agent of the project (`agent`, with `module` naming the dashboard

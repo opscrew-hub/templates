@@ -36,6 +36,8 @@ export const CORE_DEPLOYS = {
   volumes: "0.2.15",
   /** `companions`: the images that run as containers of their own (G6). */
   companions: "0.2.15",
+  /** `app.capAdd`: the capabilities the app's container gets back (the template's `app.capAdd`). */
+  capAdd: "0.2.15",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -129,6 +131,8 @@ export interface DeclaredApp {
     releaseCommand?: string;
     memoryMb: number;
     maxBodyMb?: number;
+    /** From core 0.2.15: the template's `app.capAdd`. */
+    capAdd?: NonNullable<Template["app"]>["capAdd"];
     env: DeclaredVariable[];
     /**
      * The starter Dockerfile. The core reads the app's folder from its last stage's `WORKDIR`,
@@ -388,6 +392,7 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
       memoryMb: template.resources.memoryMb.recommended,
       ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
+      ...(written.capAdd !== undefined && { capAdd: written.capAdd }),
       env,
       build: { builder: "own-dockerfile", runtime: { language: "other" }, probe: "none" },
     },
@@ -419,6 +424,8 @@ interface Parts {
   on: Record<CorePart, boolean>;
   /** The app's public ports. */
   appPorts: DeclaredPublicPort[];
+  /** The app's added capabilities, for a core that takes them. */
+  capAdd: DeclaredApp["app"]["capAdd"];
   /** The kept folders: one as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
@@ -445,6 +452,7 @@ function parts(
     publicPorts: coreDeploys("publicPorts", coreVersion),
     volumes: coreDeploys("volumes", coreVersion),
     companions: coreDeploys("companions", coreVersion),
+    capAdd: coreDeploys("capAdd", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -484,6 +492,8 @@ function parts(
   return {
     on,
     appPorts: portsOf("app"),
+    // An older core's declared app has no such field and refuses the whole file with it.
+    capAdd: on.capAdd && template.app ? [...template.app.capAdd] : undefined,
     storage: written,
     companions: listed.map((companion) => {
       const mounts = mountsOf(companion.image);

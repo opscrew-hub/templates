@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { coreCheck, NEXT_CORE } from "../../scripts/core-check";
+import { CORE_TAG, coreCheck, NEXT_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 import { fixtureTree } from "./__fixtures__/catalog";
 import {
@@ -1161,6 +1161,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         publicPorts: "0.2.15",
         volumes: "0.2.15",
         companions: "0.2.15",
+        capAdd: "0.2.15",
       });
     });
 
@@ -1173,6 +1174,67 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
           at("mailcow", coreVersion, mailcow(["postfix"])).blockers,
         );
       }
+    });
+  });
+
+  describe("the app's added capabilities (`app.capAdd`)", () => {
+    const withCaps = (t: Template) => {
+      t.app = { capAdd: ["SETUID", "SETGID"] };
+    };
+    const appInFile = (generation: Generation) =>
+      parse(generation.files["opscrew/declared.yaml"] ?? "").app as Record<string, unknown>;
+
+    it("is written into the declared app as the template gives it, from core 0.2.15", () => {
+      const generation = at("paperless-ngx", "0.2.15", withCaps);
+      expect(generation.declared.app.capAdd).toEqual(["SETUID", "SETGID"]);
+      expect(generation.files["opscrew/declared.yaml"]).toContain(
+        "  capAdd:\n    - SETUID\n    - SETGID\n",
+      );
+      fits(generation);
+    });
+
+    it("comes after the body limit and before the variables, in the core's order", () => {
+      const keys = Object.keys(appInFile(at("paperless-ngx", "0.2.15", withCaps)));
+      expect(keys.slice(keys.indexOf("maxBodyMb"))).toEqual([
+        "maxBodyMb",
+        "capAdd",
+        "env",
+        "build",
+      ]);
+    });
+
+    it("fits the core's 0.2.15 schema with the whole allowlist, on an app without a web process", () => {
+      const all = [
+        "CHOWN",
+        "SETUID",
+        "SETGID",
+        "DAC_OVERRIDE",
+        "NET_BIND_SERVICE",
+        "FOWNER",
+        "FSETID",
+        "KILL",
+      ] as const;
+      const generation = at("game-mcb", "0.2.15", (t) => {
+        t.app = { capAdd: [...all] };
+      });
+      expect(generation.declared.app.capAdd).toEqual(all);
+      fits(generation);
+    });
+
+    it.each([undefined, "0.2.14"])(
+      "isn't written for core %s, whose declared app has no such field",
+      (coreVersion) => {
+        const generation = at("paperless-ngx", coreVersion, withCaps);
+        expect(generation.declared.app).not.toHaveProperty("capAdd");
+        expect(appInFile(generation)).not.toHaveProperty("capAdd");
+        expect(coreCheck(parse(generation.files["opscrew/declared.yaml"] ?? ""), CORE_TAG)).toEqual(
+          { ok: true },
+        );
+      },
+    );
+
+    it("leaves a template without it as it was", () => {
+      expect(at("paperless-ngx", "0.2.15").declared.app).not.toHaveProperty("capAdd");
     });
   });
 });
