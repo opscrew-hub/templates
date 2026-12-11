@@ -15,10 +15,10 @@
 #   `opscrew/plan.yaml`: the declared app refuses it and this schema has no field for it, so a
 #   template can't carry it. A member deploying this by hand adds
 #   `app.capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]` there.
-# - The radio module's agent isn't carried: it reads Icecast 2.5's `/status-json.xsl`, and
-#   AzuraCast's Icecast-KH ([icecast-kh], [icecast-json]) gives no `stream_start_iso8601` and no
-#   `bitrate` there, even with a source connected. The agent would report every mount without a
-#   source, so the station would never register correctly or would show dead air while on air.
+#
+# The radio agent reads AzuraCast's own now playing ([agent], [nowplaying]), not Icecast-KH's
+# `/status-json.xsl`, which gives no `stream_start_iso8601` and no `bitrate` even with a source
+# connected ([icecast-kh], [icecast-json]).
 #
 # AzuraCast:
 # [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the newest tag; the repository
@@ -33,7 +33,9 @@
 # [dockerfile] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/Dockerfile
 #             One image: MariaDB, "Icecast-KH with AzuraCast customizations" from
 #             `ghcr.io/azuracast/icecast-ac`, PHP 8.5 on Debian trixie; `MYSQL_HOST=localhost`,
-#             `ENABLE_REDIS=true`, and a fixed `MYSQL_PASSWORD` default this template replaces.
+#             `ENABLE_REDIS=true`, and a fixed `MYSQL_PASSWORD` default this template replaces. It
+#             starts with `ENTRYPOINT ["tini", "--", "/usr/local/bin/my_init"]` and
+#             `CMD ["--no-main-command"]`.
 # [compose]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/docker-compose.sample.yml (the web
 #             app on 80 and 443, SFTP on 2022, station ports from 8000; the volumes; the separate
 #             `updater` service, which mounts docker.sock and is left out)
@@ -46,7 +48,8 @@
 #             (`chown -R azuracast:azuracast /var/azuracast` at build). In the pinned image the four
 #             kept folders are uid 1000 (`azuracast`), mode 0755, and `/var/lib/mysql` is 101:103.
 # [init]      https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/common/scripts/my_init
-#             (writes every variable into `/container.env`, mode 0744, then runs supervisord)
+#             (writes every variable into `/container.env`, mode 0744, then runs supervisord;
+#             with `--no-main-command`, as its only program)
 # [persist]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/web/startup_scripts/03_persist_dir.sh
 #             (`mkdir -p` of the folders under `/var/azuracast/storage` at each start)
 # [supervisor] /etc/supervisor in the pinned image: supervisord as root, MariaDB as `mysql`, Valkey
@@ -89,8 +92,49 @@
 # [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             (the public `GET /api/status`). Measured: a fresh install answers 200
 #             `{"online":true,...}` about 45 seconds after it starts, before its setup.
+# [nowplaying] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_station.php
+#             `GET /api/nowplaying/{station_id}`, a station by its id, behind
+#             backend/src/Middleware/StationPublicApi.php, which asks for a login only when the
+#             station's public API is off; backend/src/Entity/Station.php keeps it on by default
+#             and whenever the station's public page is on. backend/src/Controller/Api/NowPlayingAction.php
+#             answers backend/src/Entity/Api/NowPlaying/NowPlaying.php: `is_online`, the station's
+#             listeners, its song, and each public mount's path, listeners and, for a mount AutoDJ
+#             streams to, its format and bitrate. A station's id is the database's auto-increment,
+#             so a new installation's first station is 1.
 # [reqs]      https://www.azuracast.com/docs/getting-started/requirements/ (at least 2 GB of RAM
 #             and 20 GB of disk; 4 GB and 40 GB recommended; x86_64 or ARM64)
+#
+# The radio agent and the Node binary it runs on, read on 2026-12-11 unless a date is given:
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#             The Docker-Content-Digest of the OCI image index (read on 2026-12-09, the same pin as
+#             the Icecast templates'); its manifests: linux/amd64, linux/arm64/v8, linux/ppc64le,
+#             linux/s390x.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#             The official Node.js 26.14.0 image, on Debian trixie too, as AzuraCast's
+#             [dockerfile]: the release's own binary, checked against its signed SHA-256 list, in
+#             /usr/local/bin/node. It installs `libatomic1` and keeps each package whose library
+#             the binary links (`ldd`).
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
+#             Node.js is under the MIT licence.
+# [agent]     files/opscrew-radio-agent.mjs
+#             The dashboard's radio agent, copied byte for byte from its build and pinned by its
+#             SHA-256 (the template's test). With `OPSCREW_RADIO_STACK=azuracast`, which the
+#             Dockerfile sets, every 60 seconds it reads the first station's public now playing
+#             ([nowplaying]: `/api/nowplaying/1` at http://app, no credential) and posts one
+#             heartbeat to the dashboard with a token of the project's agents; it only reads and
+#             only calls out. A station online has a source on each of its AutoDJ mounts; until
+#             the first station exists, or with its public page and API off, AzuraCast answers 404
+#             and the station shows unknown. It runs on Node.js 22.18 or later and reads
+#             OPSCREW_RADIOSRV_URL (https only), OPSCREW_RADIO_STATION_ID and
+#             OPSCREW_RADIO_AGENT_TOKEN.
+# [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
+#             OpsCrew's guide: workers run from the app's own image, each in its own container with
+#             a memory limit, and publish no port. "A command of plain words, such as `php artisan
+#             queue:work`, runs as it is, without a shell, so an `ENTRYPOINT` of your own
+#             Dockerfile gets the command itself."
+# [core-env]  https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/databases.md
+#             OpsCrew's guide: "The workers read `worker.db.env` after `app.env`": a worker gets the
+#             app's variables.
 #
 # OpsCrew's core:
 # [core-hardening] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/builders.md
@@ -120,7 +164,9 @@ stage: example
 upstream:
   homepage: https://www.azuracast.com
   source: https://github.com/AzuraCast/AzuraCast
-  licence: AGPL-3.0-or-later
+  # [licence]; [node-licence]: the Node binary the radio agent runs on. The agent itself is this
+  # catalog's file, under the catalog's licence.
+  licence: AGPL-3.0-or-later AND MIT
 version: 0.24.1
 images:
   app:
@@ -128,6 +174,12 @@ images:
     repository: ghcr.io/azuracast/azuracast
     tag: 0.24.1
     digest: sha256:ed517bef827c9f074370d48f61d1cbba5bb05f40dd04b46b031ec107443583a2
+  # [node-registry], [node-image]: the official Node.js image on the same Debian release (trixie);
+  # the Dockerfile copies only its Node binary, which the radio agent runs on.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # The kept folders sit under `/var/azuracast` and `/var/lib/mysql` [compose], so the working folder
 # is `/var`, above both. Measured: AzuraCast starts and answers [status] with `/var` as its working
 # folder.
@@ -159,6 +211,15 @@ storage:
     purpose: Uploaded artwork and files.
   - path: /var/azuracast/backups
     purpose: AzuraCast's own backups.
+# [agent]: the radio agent, run from the app's image [core-workers], which the Dockerfile gives
+# the agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
+# AzuraCast, as the image's user, root, with no `my_init`. It publishes no port and the template
+# gives it no folder: it reads AzuraCast only over the app's network, at `app`, and calls out to
+# the dashboard. Its memory is the template's own judgement: one small Node process.
+workers:
+  - name: agent
+    command: /opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/opscrew-radio-agent.mjs
+    memoryMb: 128
 resources:
   memoryMb:
     # [reqs]. Measured: about 690 MiB on a fresh install with no station.
@@ -171,6 +232,19 @@ resources:
   # 26 GB with one snapshot kept. AzuraCast's scheduled backups, off by default, add a copy each
   # in `backups` unless they leave the media out [backup].
   diskGb: 80
+settings:
+  # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
+  # The dashboard fills in both when a member adds a station.
+  - key: agent-radiosrv-url
+    label: The radio module's https address on the OpsCrew dashboard, which the radio agent reports to
+    env: OPSCREW_RADIOSRV_URL
+    type: string
+    required: true
+  - key: agent-station-id
+    label: The station's id on the OpsCrew dashboard, which the radio agent reports as
+    env: OPSCREW_RADIO_STATION_ID
+    type: string
+    required: true
 secrets:
   # [env], [dockerfile]: the bundled MariaDB's password for AzuraCast's own user, generated here
   # instead of the image's fixed default.
@@ -185,6 +259,16 @@ secrets:
     label: Bundled database's root password
     env: MYSQL_ROOT_PASSWORD
     source: generated
+  # [agent]: the member's browser makes a token of the project's agents, registers it and seals
+  # it into the vault, which fills OPSCREW_RADIO_AGENT_TOKEN in the app, so the worker gets it too
+  # [core-env]. The Dockerfile's CMD drops it before `my_init` starts, so it never reaches
+  # `/container.env` [init] and only the agent holds it.
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the radio agent
+      reports with
+    env: OPSCREW_RADIO_AGENT_TOKEN
+    source: agent
+    module: radiosrv
 # [blockers]: the stream's port is public, which the core opens only on a server.
 targets: [server]
 # A rollback to an earlier AzuraCast version isn't supported: every start runs the database

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -14,16 +16,34 @@ import { readTree } from "../../scripts/read-tree";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 
-/** AzuraCast's official image at the 0.24.1 tag, by its index digest: linux/amd64 and linux/arm64. */
+/**
+ * AzuraCast's official image at the 0.24.1 tag, by its index digest (linux/amd64 and linux/arm64),
+ * and the Node binary the radio agent runs on.
+ */
 const PINS = {
   app: {
     repository: "ghcr.io/azuracast/azuracast",
     tag: "0.24.1",
     digest: "sha256:ed517bef827c9f074370d48f61d1cbba5bb05f40dd04b46b031ec107443583a2",
   },
+  // The same pin as the Icecast templates' Node binary.
+  node: {
+    repository: "docker.io/library/node",
+    tag: "26.14.0-trixie-slim",
+    digest: "sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389",
+  },
 } as const;
 
-const IMAGE = `${PINS.app.repository}@${PINS.app.digest}`;
+const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[name].digest}`;
+
+/**
+ * The SHA-256 of the radio agent's file as committed here, LF line ends: the dashboard's build of
+ * the agent that reads AzuraCast (its `build.test.ts` pins the same hash), copied byte for byte. A
+ * new build is a new copy of the file and a new pin.
+ */
+const AGENT_SHA256 = "bb73764c9cc1c090c018c3bc791be97ed8129775e911f764d605fd86b3572bda";
+const AGENT = "opscrew-radio-agent.mjs";
+const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
 /** The folders AzuraCast keeps a station's data in, relative to `WORKDIR /var`. */
 const KEPT = [
@@ -59,7 +79,8 @@ describe("the AzuraCast template", () => {
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("radio");
     expect(entry.template.version).toBe("0.24.1");
-    expect(entry.template.upstream.licence).toBe("AGPL-3.0-or-later");
+    // AzuraCast's licence, and the Node binary's the radio agent runs on.
+    expect(entry.template.upstream.licence).toBe("AGPL-3.0-or-later AND MIT");
     // AzuraCast's own 20 GB, plus the library four times over for the core's snapshots.
     expect(entry.template.resources).toEqual({
       memoryMb: { minimum: 2048, recommended: 4096 },
@@ -93,22 +114,101 @@ describe("the AzuraCast template", () => {
     expect(entry.template.actions.filter((action) => action.includes("."))).toEqual([]);
   });
 
-  it("pins AzuraCast's official image by its index digest", () => {
+  it("pins AzuraCast's official image and the agent's Node binary by their index digests", () => {
     expect(entry.template.images).toEqual(PINS);
     expect(run(NEXT_CORE).pins).toEqual(PINS);
   });
 
-  it("runs AzuraCast's image as it is, from `/var`, with no agent, worker or companion", () => {
+  it("runs AzuraCast's own start from `/var`, with the agent's token dropped before `my_init`", () => {
     const generation = run(NEXT_CORE);
     const lines = (generation.files.Dockerfile ?? "")
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
-    expect(lines).toEqual([`FROM ${IMAGE}`, "WORKDIR /var"]);
-    expect(Object.keys(generation.files).sort()).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
-    expect(entry.template.workers).toBeUndefined();
+    expect(lines).toEqual([
+      `FROM ${pinned("app")}`,
+      "RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \\",
+      "    && rm -rf /var/lib/apt/lists/* \\",
+      "    && install -d -o root -g root -m 0755 /opt/opscrew-radio-agent",
+      `COPY --from=${pinned("node")} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-radio-agent/node`,
+      `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-radio-agent/${AGENT}`,
+      "ENV OPSCREW_RADIO_STACK=azuracast",
+      "WORKDIR /var",
+      // The image's own `tini -- my_init --no-main-command`, under `env -u`: `my_init` writes
+      // every variable it gets into `/container.env`.
+      "ENTRYPOINT []",
+      'CMD ["/usr/bin/env", "-u", "OPSCREW_RADIO_AGENT_TOKEN", "tini", "--", "/usr/local/bin/my_init", "--no-main-command"]',
+    ]);
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      AGENT,
+      "opscrew/declared.yaml",
+    ]);
     expect(entry.template.companions).toBeUndefined();
-    expect(entry.template.settings).toBeUndefined();
-    expect(generation.agentSecrets ?? []).toEqual([]);
+  });
+
+  describe("the radio agent's file", () => {
+    const bytes = readFileSync(new URL(`./files/${AGENT}`, import.meta.url));
+    const text = bytes.toString("utf8");
+
+    it("is the pinned build, byte for byte, with LF line ends", () => {
+      expect(bytes.includes(0x0d), "the file has a CR: check it out with LF line ends").toBe(false);
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(AGENT_SHA256);
+    });
+
+    it("is copied into the user's repository as it is", () => {
+      expect(run(NEXT_CORE).files[AGENT]).toBe(text);
+    });
+
+    it("reads the worker's three entries, and with the stack set, AzuraCast's now playing at `app`", () => {
+      expect(text).toContain('need("OPSCREW_RADIOSRV_URL")');
+      expect(text).toContain('need("OPSCREW_RADIO_STATION_ID")');
+      expect(text).toContain('need("OPSCREW_RADIO_AGENT_TOKEN")');
+      expect(text).toContain("OPSCREW_RADIO_STACK");
+      expect(text).toContain('url: "http://app"');
+      expect(text).toContain('"/api/nowplaying/1"');
+    });
+  });
+
+  it("runs the agent as the worker `agent` from the app's image, with no port and no folder of its own", () => {
+    const worker = { name: "agent", command: AGENT_COMMAND, memoryMb: 128 };
+    expect(entry.template.workers).toEqual([worker]);
+    for (const core of [undefined, NEXT_CORE]) {
+      expect(run(core).declared.processes.workers).toEqual([worker]);
+    }
+    for (const folder of entry.template.storage ?? []) expect(folder.image).toBeUndefined();
+  });
+
+  it("gives the agent its three entries: two settings the dashboard fills, and its token", () => {
+    const generation = run(NEXT_CORE);
+    const env = generation.declared.app.env ?? [];
+    expect(env.filter((entry) => entry.name.startsWith("OPSCREW_"))).toEqual([
+      { name: "OPSCREW_RADIOSRV_URL", secret: false },
+      { name: "OPSCREW_RADIO_STATION_ID", secret: false },
+      { name: "OPSCREW_RADIO_AGENT_TOKEN", secret: true },
+    ]);
+    const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
+    expect([...settings.keys()]).toEqual(["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]);
+    expect(settings.get("OPSCREW_RADIOSRV_URL")).toMatchObject({ key: "agent-radiosrv-url" });
+    expect(settings.get("OPSCREW_RADIO_STATION_ID")).toMatchObject({ key: "agent-station-id" });
+    for (const setting of settings.values()) {
+      expect(setting).toMatchObject({ type: "string", required: true });
+      expect(setting).not.toHaveProperty("default");
+    }
+    expect(entry.template.secrets?.find((secret) => secret.source === "agent")).toEqual({
+      key: "agent-token",
+      label:
+        "A token of one of the project's agents, from the OpsCrew dashboard, which the radio agent reports with",
+      env: "OPSCREW_RADIO_AGENT_TOKEN",
+      source: "agent",
+      module: "radiosrv",
+    });
+    expect(generation.agentSecrets).toEqual([
+      { env: "OPSCREW_RADIO_AGENT_TOKEN", module: "radiosrv" },
+    ]);
+    expect(generation.variables).toEqual({
+      OPSCREW_RADIOSRV_URL: "https://dashboard.example.com/m/radiosrv",
+      OPSCREW_RADIO_STATION_ID: "00000000-0000-4000-8000-000000000000",
+    });
   });
 
   describe("generated for core 0.2.15", () => {
@@ -162,10 +262,12 @@ describe("the AzuraCast template", () => {
   it("generates both MariaDB passwords, so the bundled database starts and prints none", () => {
     const generation = run(NEXT_CORE);
     expect(generation.generatedSecrets).toEqual(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
-    expect(generation.declared.app.env).toEqual([
-      { name: "MYSQL_PASSWORD", secret: true },
-      { name: "MYSQL_ROOT_PASSWORD", secret: true },
-    ]);
+    expect(generation.declared.app.env?.filter((entry) => entry.name.startsWith("MYSQL_"))).toEqual(
+      [
+        { name: "MYSQL_PASSWORD", secret: true },
+        { name: "MYSQL_ROOT_PASSWORD", secret: true },
+      ],
+    );
     expect(findSecretShapes(generation.files["opscrew/declared.yaml"] ?? "")).toEqual([]);
   });
 });
