@@ -25,7 +25,8 @@
       "!scripts/games/opscrew-game-agent.mjs",
       "!templates/game-*/files/opscrew-game-agent.mjs",
       "!templates/stalwart/files/opscrew-mail-agent.mjs",
-      "!templates/icecast/files/opscrew-radio-agent.mjs"
+      "!templates/icecast/files/opscrew-radio-agent.mjs",
+      "!templates/icecast-liquidsoap/files/opscrew-radio-agent.mjs"
     ]
   },
   "formatter": {
