@@ -11,10 +11,10 @@
 #   its own user ([supervisor]), stops because it can't reach its log's folder.
 # - With CHOWN, SETUID, SETGID, DAC_OVERRIDE and FOWNER added back, and `no-new-privileges` kept,
 #   it starts, every program runs as its own user and `/api/status` answers 200, before a station
-#   exists. The core's
-#   `app.capAdd` does exactly that ([core-capadd]), but only in `opscrew/plan.yaml`: the declared
-#   app refuses it and this schema has no field for it, so a template can't carry it. A member
-#   deploying this by hand adds `app.capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]` there.
+#   exists. The core's `app.capAdd` does exactly that ([core-capadd]), but only in
+#   `opscrew/plan.yaml`: the declared app refuses it and this schema has no field for it, so a
+#   template can't carry it. A member deploying this by hand adds
+#   `app.capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]` there.
 # - The radio module's agent isn't carried: it reads Icecast 2.5's `/status-json.xsl`, and
 #   AzuraCast's Icecast-KH ([icecast-kh], [icecast-json]) gives no `stream_start_iso8601` and no
 #   `bitrate` there, even with a source connected. The agent would report every mount without a
