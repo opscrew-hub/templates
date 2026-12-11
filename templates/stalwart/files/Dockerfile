@@ -29,7 +29,8 @@ USER stalwart
 # /opt/opscrew-mail-agent/opscrew-mail-agent.mjs`) replaces it ([core-workers]). Under Stalwart's
 # ENTRYPOINT, that command would reach Stalwart as its arguments. The vault fills the agent's token
 # in the app's environment too: `env -u` drops it before Stalwart starts, so only the agent holds
-# it (as the game templates' entrypoint unsets theirs).
+# it (as the game templates' entrypoint unsets theirs). The exporter's password stays: Stalwart
+# reads it from its environment (template.yaml's [metrics]).
 #
 # Stalwart's log: nothing here sets where it goes. The tracer is an object in Stalwart's data
 # store, which the setup wizard writes; the container's output shows it only with the Console
