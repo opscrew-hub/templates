@@ -292,7 +292,8 @@ describe("generate: the variables", () => {
   });
 
   it("lists an optional secret the member gives as optional, and only that one", () => {
-    // None in the fixture: no secret of its output says `optional`, so its hash stays as it was.
+    // No secret of the fixture's template is optional, so its only optional secrets are the SMTP
+    // login's, and its hash stays as it was.
     expect(run().declared.app.env.filter((v) => v.secret && v.optional)).toEqual([
       { name: "SMTP_USER", secret: true, optional: true },
       { name: "SMTP_PASSWORD", secret: true, optional: true },
