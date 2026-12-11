@@ -73,7 +73,8 @@ export function coreDeploys(part: CorePart, coreVersion: string | undefined): bo
  * G1 (declared app as design input) and G7 (apps without a web process) shipped in OpsCrew 0.2.14.
  * From the core release {@link CORE_DEPLOYS} names, generation writes those parts and keeps a
  * blocker only for what it couldn't write: a port or a folder of an image that runs as neither the
- * app nor a companion (G3, G4), and an image without a companion (G6).
+ * app nor a companion (G3, G4), and an image without a companion (G6). G8: below core 0.2.15 the
+ * app's container gets back no Linux capability, so the template's `app.capAdd` stays a blocker.
  */
 export type Blocker =
   | {
@@ -98,6 +99,12 @@ export type Blocker =
       message: string;
       /** The images that would each run as a container of their own, in name order. */
       images: string[];
+    }
+  | {
+      code: "G8";
+      message: string;
+      /** The template's `app.capAdd`, in its order, which generation left out. */
+      capabilities: string[];
     };
 
 /**
@@ -629,6 +636,14 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
         ? `The core runs another image only as a companion, which the template lists with its memory; this template's other ${images} would each run as a container of its own without one.`
         : `The core's plan runs no container from another image: workers run the app's image and backing services come only from its service catalog; this template's other ${images} would each run as a container of its own.`,
       images: separate,
+    });
+  }
+  if (template.app !== undefined && left.capAdd === undefined) {
+    const capabilities = [...template.app.capAdd];
+    found.push({
+      code: "G8",
+      message: `The core gives the app's container back no Linux capability; this template needs ${capabilities.join(", ")}.`,
+      capabilities,
     });
   }
   return found;

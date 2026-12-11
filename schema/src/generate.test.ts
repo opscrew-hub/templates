@@ -1233,6 +1233,48 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       },
     );
 
+    it("has no G8 blocker from core 0.2.15, which writes it", () => {
+      expect(codes(at("paperless-ngx", "0.2.15", withCaps))).not.toContain("G8");
+      expect(
+        blockers(withCapsTemplate(), entryOf("paperless-ngx").files, { coreVersion: "0.2.15" }),
+      ).not.toContainEqual(expect.objectContaining({ code: "G8" }));
+    });
+
+    it.each([undefined, "0.2.14"])(
+      "keeps a G8 blocker for core %s, naming the capabilities in the template's order",
+      (coreVersion) => {
+        const generation = at("paperless-ngx", coreVersion, (t) => {
+          t.app = { capAdd: ["SETUID", "CHOWN"] };
+        });
+        expect(generation.blockers.filter((blocker) => blocker.code === "G8")).toEqual([
+          {
+            code: "G8",
+            message:
+              "The core gives the app's container back no Linux capability; this template needs SETUID, CHOWN.",
+            capabilities: ["SETUID", "CHOWN"],
+          },
+        ]);
+        expect(
+          blockers(withCapsTemplate(), entryOf("paperless-ngx").files, { coreVersion }),
+        ).toContainEqual(
+          expect.objectContaining({ code: "G8", capabilities: ["SETUID", "SETGID"] }),
+        );
+      },
+    );
+
+    it("has no G8 blocker for a template without it, on any core", () => {
+      for (const coreVersion of [undefined, "0.2.14", "0.2.15"]) {
+        expect(codes(at("paperless-ngx", coreVersion))).not.toContain("G8");
+      }
+    });
+
+    /** paperless-ngx with `withCaps` applied. */
+    function withCapsTemplate(): Template {
+      const t = structuredClone(entryOf("paperless-ngx").template);
+      withCaps(t);
+      return t;
+    }
+
     it("leaves a template without it as it was", () => {
       expect(at("paperless-ngx", "0.2.15").declared.app).not.toHaveProperty("capAdd");
     });
