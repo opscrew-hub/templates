@@ -334,3 +334,44 @@ describe("game-fivem's license key", () => {
     expect(readers).toEqual(["files/opscrew-game-start-step.sh"]);
   });
 });
+
+/**
+ * Counter-Strike 2's mod folders: the four fixed folders its plugins' parts go to, never `addons`
+ * or `cfg` as a whole. A Metamod:Source plugin's own `addons/<name>` and a plugin's `cfg/<name>`
+ * are named after each plugin, so the template's note names that rule instead.
+ */
+describe("Counter-Strike 2's mod folders", () => {
+  const text = readFileSync(`${ROOT}/templates/game-cs2/template.yaml`, "utf8");
+  const folders: string[] = parse(text).extensions.gamesrv.modFolders;
+
+  it("are CounterStrikeSharp's plugins, shared and gamedata folders and addons/metamod", () => {
+    expect(folders).toEqual([
+      "serverfiles/game/csgo/addons/counterstrikesharp/plugins",
+      "serverfiles/game/csgo/addons/counterstrikesharp/shared",
+      "serverfiles/game/csgo/addons/counterstrikesharp/gamedata",
+      "serverfiles/game/csgo/addons/metamod",
+    ]);
+  });
+
+  it("never name addons, cfg or the game folder as a whole", () => {
+    for (const broad of [
+      "serverfiles/game/csgo",
+      "serverfiles/game/csgo/addons",
+      "serverfiles/game/csgo/cfg",
+    ]) {
+      expect(folders).not.toContain(broad);
+    }
+  });
+
+  it("each have a source, and the note names the per-plugin folders", () => {
+    for (const cite of [
+      "[cssharp-shared]",
+      "[cssharp-gamedata]",
+      "[mms-vdf]",
+      "[plugin-layouts]",
+    ]) {
+      expect(text).toContain(cite);
+    }
+    expect(text).toMatch(/addons\/<name> and a plugin's config folder cfg\/<name>/);
+  });
+});
