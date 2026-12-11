@@ -1,31 +1,98 @@
-# A validation-only example for RadioSrv: AzuraCast, the self-hosted web radio suite, the default
-# stack RadioSrv's own plan lists (`azuracast`). It proves the schema and loader carry a radio
-# station's stream and DJ ports and RadioSrv's block; it is never offered for deployment
-# (`stage: example`). Every fact below names the official page it comes from, as read on
-# 2026-12-02.
+# AzuraCast 0.24.1, the self-hosted web radio suite, as one all-in-one container: its web app,
+# MariaDB, Valkey, nginx, PHP-FPM, Icecast-KH, Liquidsoap and SFTPGo, under supervisord. Every fact
+# below names the official source it comes from, as read on 2026-12-11.
 #
-# Sources:
-# [compose]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/docker-compose.sample.yml (image
-#             `ghcr.io/azuracast/azuracast`; ports 80, 443, 2022 and 8000 to 8500; the volumes)
+# Why `stage: example`, never offered (each point measured with Docker 29.10, amd64, 2026-12-11):
+# - Under the core's hardening of the app's container ([core-hardening]: every capability dropped,
+#   `no-new-privileges`) the image exits with code 2 about 5 seconds after it starts. Its init runs
+#   as root, which without DAC_OVERRIDE can't enter `/var/azuracast` (mode 0700, owned by
+#   `azuracast`, [chown]); MariaDB's entrypoint can't switch to `mysql` without SETUID ("failed
+#   switching to "mysql": operation not permitted"); and supervisord, which starts each program as
+#   its own user ([supervisor]), stops because it can't reach its log's folder.
+# - With CHOWN, SETUID, SETGID, DAC_OVERRIDE and FOWNER added back, and `no-new-privileges` kept,
+#   it starts, every program runs as its own user and `/api/status` answers 200. The core's
+#   `app.capAdd` does exactly that ([core-capadd]), but only in `opscrew/plan.yaml`: the declared
+#   app refuses it and this schema has no field for it, so a template can't carry it. A member
+#   deploying this by hand adds `app.capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]` there.
+# - The radio module's agent isn't carried: it reads Icecast 2.5's `/status-json.xsl`, and
+#   AzuraCast's Icecast-KH ([icecast-kh]) gives no `stream_start_iso8601` and no `bitrate` there,
+#   even with a source connected. The agent would report every mount without a source, so the
+#   station would never register correctly or would show dead air while on air.
+#
+# AzuraCast:
+# [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the newest tag; the repository
+#             publishes no GitHub release for it)
+# [registry]  https://ghcr.io/v2/azuracast/azuracast/manifests/0.24.1, read with `docker buildx
+#             imagetools inspect`: the OCI image index, with linux/amd64 and linux/arm64. Its
+#             config: user `root`, `ENTRYPOINT ["tini", "--", "/usr/local/bin/my_init"]`, working
+#             folder `/var/azuracast/www`, ten volumes, label `org.opencontainers.image.revision`
+#             f8b98eb (the tag's commit).
+# [licence]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/composer.json (`AGPL-3.0-or-later`;
+#             LICENSE.md at the tag is the AGPL version 3 text)
+# [dockerfile] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/Dockerfile
+#             One image: MariaDB, "Icecast-KH with AzuraCast customizations" from
+#             `ghcr.io/azuracast/icecast-ac`, PHP 8.5 on Debian trixie; `MYSQL_HOST=localhost`,
+#             `ENABLE_REDIS=true`, and a fixed `MYSQL_PASSWORD` default this template replaces.
+# [compose]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/docker-compose.sample.yml (the web
+#             app on 80 and 443, SFTP on 2022, station ports from 8000; the volumes; the separate
+#             `updater` service, which mounts docker.sock and is left out)
 # [env]       https://github.com/AzuraCast/AzuraCast/blob/0.24.1/azuracast.sample.env
-#             (`AUTO_ASSIGN_PORT_MIN=8000`, `MYSQL_RANDOM_ROOT_PASSWORD=yes`, `MYSQL_PASSWORD`)
+#             (`MYSQL_RANDOM_ROOT_PASSWORD=yes`: MariaDB's first start needs a root password option)
+# [chown]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/common/chown_dirs.sh
+#             (`chown -R azuracast:azuracast /var/azuracast` at build). In the pinned image the four
+#             kept folders are uid 1000 (`azuracast`), mode 0755, and `/var/lib/mysql` is 101:103.
+# [init]      https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/common/scripts/my_init
+#             (writes every variable into `/container.env`, mode 0744, then runs supervisord)
+# [persist]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/web/startup_scripts/03_persist_dir.sh
+#             (`mkdir -p` of the folders under `/var/azuracast/storage` at each start)
+# [supervisor] /etc/supervisor in the pinned image: supervisord as root, MariaDB as `mysql`, Valkey
+#             as `valkey`, and the web app's programs as `azuracast`.
 # [ports]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Configuration.php
-#             (each station takes the first free block of 10 ports from 8000: its broadcast port
-#             is the block's first, its DJ port the first plus 5)
+#             (a station takes the first free block of ten ports from 8000: its stream on the
+#             first, its live DJ on the first plus 5)
+# [mounts]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Entity/Repository/StationRepository.php
+#             `resetMounts`: a new station gets one mount, `/radio.mp3`, MP3, at the station's
+#             `max_bitrate` or 192 kbps when it has none (the default, `Station.php`).
+# [icecast]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Frontend/Icecast.php
+#             AzuraCast writes each station's Icecast configuration from its database: `clients`
+#             2500 when the station sets no listener limit.
+# [icecast-kh] `icecast -v` in the pinned image: "Icecast 2.4.0-kh22".
+# [liquidsoap] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Backend/Liquidsoap/ConfigWriter.php
+#             AzuraCast writes each station's Liquidsoap script; a live DJ's `input.harbor` feeds
+#             `fallback([live, radio])`, the same mounts as AutoDJ, never a mount of its own.
+# [fallback]  https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/stations/liquidsoap/azuracast.liq
+#             `azuracast.add_fallback`: with nothing to play, a station streams its error jingle.
+# [services]  https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Controller/Api/Stations/ServicesController.php
+#             and backend/config/routes/api_station.php: skip and disconnect are
+#             `POST /api/station/{id}/backend/{skip|disconnect}`, for a user or API key with the
+#             station's Broadcasting permission.
+# [backup]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Console/Command/Backup/BackupCommand.php
+#             (`azuracast:backup --exclude-media` leaves station media out) and
+#             backend/src/Entity/Settings.php (scheduled backups off by default; on, they keep the
+#             media unless `backup_exclude_media` is set).
 # [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
-#             (the public `GET /api/status`)
+#             (the public `GET /api/status`). Measured: a fresh install answers 200
+#             `{"online":true,...}` about 45 seconds after it starts, before its setup.
 # [reqs]      https://www.azuracast.com/docs/getting-started/requirements/ (at least 2 GB of RAM
 #             and 20 GB of disk; 4 GB and 40 GB recommended; x86_64 or ARM64)
-# [licence]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/composer.json
-#             (`AGPL-3.0-or-later`)
-# [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the latest tag, 2026-11-19)
-# [registry]  https://ghcr.io/v2/azuracast/azuracast/manifests/0.24.1 (the Docker-Content-Digest
-#             of the OCI image index. Its manifests: linux/amd64, linux/arm64. The amd64 image's
-#             config: user `root`, working folder `/var/azuracast/www`, exposed 80, 443, 2022 and
-#             9000/tcp, and ten volumes under `/var/azuracast` and `/var/lib/mysql`.)
-# [radiosrv]  RadioSrv's docs/research.md (Day-2 actions start, stop, restart, reload, skip-track,
-#             disconnect-dj, backup, config; mountpoint fields path, codec, bitrateKbps) and
-#             docs/plan.md (the stack catalog).
+#
+# OpsCrew's core:
+# [core-hardening] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/builders.md
+#             "OpsCrew runs the app's containers with every Linux capability dropped (`cap_drop:
+#             ALL`)" and `no-new-privileges`.
+# [core-capadd] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/game-server-agent.md
+#             `app.capAdd`, from the allowlist CHOWN, SETUID, SETGID, DAC_OVERRIDE,
+#             NET_BIND_SERVICE, FOWNER, FSETID and KILL, where the app runs as a Compose service; in
+#             no release yet. packages/plan-schema/src/declared.ts: set by design, never declared.
+# [core-seal] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/build.ts
+#             `keptFoldersSeal`: `WORKDIR <folder>` for each kept folder, which leaves a folder the
+#             image already has as it is.
+# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/snapshots.md
+#             and docs/guide/rollback.md: each kept volume archived (`volumes/<name>.tar.gz`) on the
+#             app's own server, the last 3 versions' snapshots kept by default, and none taken with
+#             under 10% of the disk free.
+#
+# [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv`.
 id: example-radio
 name: AzuraCast
 summary: A self-hosted web radio suite with AutoDJ, live DJs, listener stats and a public player.
@@ -38,34 +105,31 @@ upstream:
 version: 0.24.1
 images:
   app:
-    # [compose]: `ghcr.io/azuracast/azuracast`; [tag]: 0.24.1; [registry]: digest.
+    # [registry], [tag]: the index digest, so a re-pushed tag never changes what runs.
     repository: ghcr.io/azuracast/azuracast
     tag: 0.24.1
     digest: sha256:ed517bef827c9f074370d48f61d1cbba5bb05f40dd04b46b031ec107443583a2
-# The kept folders sit under `/var/azuracast` and `/var/lib/mysql` [compose], so the working
-# folder is `/var`, above both. Untested: the image works in `/var/azuracast/www` [registry], and
-# this example, validation only, doesn't prove AzuraCast runs from another folder.
+# The kept folders sit under `/var/azuracast` and `/var/lib/mysql` [compose], so the working folder
+# is `/var`, above both. Measured: AzuraCast starts and answers [status] with `/var` as its working
+# folder.
 workdir: /var
 web:
-  # [compose]: the web dashboard, player pages and API on plain HTTP port 80.
+  # [compose]: the web app, its player pages and API on plain HTTP; the edge ends TLS, so 443 and
+  # the image's own certificates stay unused.
   port: 80
-  # [status]: a public route that answers once the app is up.
   healthPath: /api/status
 ports:
-  # [ports]: the first station's broadcast (Icecast) port and its live DJ port; [compose]
-  # publishes both, and SFTP for media uploads.
+  # [ports]: the first station's stream. Its live DJ port (8005), SFTP (2022) and the other
+  # stations' ports stay closed until a member opens them.
   - port: 8000
     protocol: tcp
     purpose: The first station's stream for listeners.
-  - port: 8005
-    protocol: tcp
-    purpose: The first station's live DJ connection.
-  - port: 2022
-    protocol: tcp
-    purpose: SFTP, uploading media.
+# Each folder is in the image already, owned as [chown] says, so the core's seal leaves it as it is
+# [core-seal] and Docker copies that owner onto the new volume (measured: 1000:1000 and 101:103,
+# mode 0755). The installer caches (shoutcast2, stereo_tool, rsas, geoip), sftpgo (SFTP stays
+# closed) and acme (the edge ends TLS) are left out: AzuraCast creates them again at each start
+# [persist].
 storage:
-  # [compose]: the volumes that hold a station's data; the installers' caches (shoutcast2,
-  # stereo_tool, rsas, geoip), sftpgo and acme are left out of this example.
   - path: /var/azuracast/stations
     purpose: Stations' media, playlists and configuration.
   - path: /var/lib/mysql
@@ -76,33 +140,53 @@ storage:
     purpose: AzuraCast's own backups.
 resources:
   memoryMb:
-    # [reqs]: at least 2 GB, 4 GB recommended.
+    # [reqs]. Measured: about 690 MiB on a fresh install with no station.
     minimum: 2048
     recommended: 4096
-  # [reqs]: 20 GB or more.
-  diskGb: 20
+  # The template's own judgement: AzuraCast's own 20 GB [reqs] (its image alone is 3.3 GB) plus the
+  # library, which every snapshot copies onto the same disk, barely smaller (MP3 hardly
+  # compresses), keeping 10% free [core-snapshots]. With the 3 snapshots kept by default the
+  # library fits four times: 80 GB holds about 13 GB of music (some 3,000 songs of 4 MB), or about
+  # 26 GB with one snapshot kept. AzuraCast's scheduled backups, off by default, add a copy each
+  # in `backups` unless they leave the media out [backup].
+  diskGb: 80
 secrets:
-  # [env]: the bundled MariaDB's password for AzuraCast's own user; generated here instead of the
-  # sample's fixed value.
+  # [env], [dockerfile]: the bundled MariaDB's password for AzuraCast's own user, generated here
+  # instead of the image's fixed default.
   - key: database-login
     label: Bundled database's password
     env: MYSQL_PASSWORD
     source: generated
-targets: [server, portainer]
-actions: [deploy, upgrade, logs, restore, destroy, radiosrv.skip-track]
+  # [env]: MariaDB's first start needs a root password option; without one it never creates its
+  # tables (measured). Generated, instead of a random one MariaDB would print in the log. Like
+  # every variable, AzuraCast writes it into `/container.env` in the container [init].
+  - key: database-root-login
+    label: Bundled database's root password
+    env: MYSQL_ROOT_PASSWORD
+    source: generated
+# [ports]: the stream's port is public, which the core opens only on a server.
+targets: [server]
+actions: [deploy, upgrade, rollback, logs, restore, destroy]
 extensions:
-  # RadioSrv's own settings: what its radio agent and dashboard need beyond the shared schema.
+  # [radiosrv]: the radio module's metadata for this station. No secrets here.
   radiosrv:
     stack: azuracast
+    # [dockerfile], [icecast-kh].
     frontend: icecast-kh
+    # [mounts]: the first station's default mount. A live DJ reaches it too [liquidsoap], so no
+    # mount sits idle without a source, and with nothing to play it streams AzuraCast's error
+    # jingle [fallback].
     mountpoints:
       - path: /radio.mp3
         codec: mp3
-        bitrateKbps: 128
-    maxListeners: 250
+        bitrateKbps: 192
+    # [icecast]: Icecast's client limit when the station sets no listener limit.
+    maxListeners: 2500
     publicDirectory: false
-    # [radiosrv]: streams bypass kamal-proxy's buffering, and the stream's host stays DNS-only.
     streamingRoute: unbuffered
     dnsOnlyStreamHost: true
-    # RadioSrv's standing bounds: the Day-2 actions its agent may run, in RadioSrv's own names.
-    allowedActions: [start, stop, restart, reload, skip-track, disconnect-dj, backup, config]
+    # The container's start, stop and restart, and a backup without the media [backup]. Left out:
+    # reload and config, since AzuraCast writes Icecast's and Liquidsoap's files from its database
+    # [icecast], [liquidsoap]; skip-track and disconnect-dj, which are AzuraCast's own API calls
+    # with a station's Broadcasting permission [services].
+    allowedActions: [start, stop, restart, backup]

@@ -55,7 +55,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
-| [`example-radio`](templates/example-radio) | AzuraCast, a web radio suite | radio | example |
+| [`example-radio`](templates/example-radio) | AzuraCast 0.24.1, an all-in-one web radio suite | radio | example |
 
 `available` templates are offered in the dashboard. `example` templates are checked by CI but
 never offered: they prove the schema fits other kinds of apps.
