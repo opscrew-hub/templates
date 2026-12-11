@@ -75,6 +75,28 @@
 #   `/game/csgo/`", the same for CounterStrikeSharp, and add "Game csgo/addons/metamod" to
 #   gameinfo.gi. Its folder tree under <server_path>/game/csgo/addons shows the plugins folder at
 #   addons/counterstrikesharp/plugins.
+# [cssharp-shared] https://github.com/roflmuffin/CounterStrikeSharp/blob/v1.0.381/configs/addons/counterstrikesharp/shared/README.md
+#   CounterStrikeSharp's shared folder, addons/counterstrikesharp/shared: "This folder should
+#   contain any shared APIs, in the same DLL structure as the plugins folder
+#   (MySharedApi/MySharedApi.dll)". Read on 2026-12-11.
+# [cssharp-gamedata] https://github.com/roflmuffin/CounterStrikeSharp/blob/v1.0.381/managed/CounterStrikeSharp.API/Core/GameData.cs
+#   CounterStrikeSharp loads every `*.json` file in its gamedata folder,
+#   addons/counterstrikesharp/gamedata (`Directory.EnumerateFiles(…, "*.json")`), so a plugin
+#   adds its own file there beside CounterStrikeSharp's gamedata.json. Read on 2026-12-11.
+# [mms-vdf] https://wiki.alliedmods.net/Metamod:Source_VDF_Files
+#   AlliedModders' wiki: a Metamod:Source plugin's loader file "must be .vdf and it must reside
+#   in addons/metamod", with a "file" key naming the plugin's library. Metamod:Source 2.0's code
+#   reads every *.vdf in addons/metamod at start
+#   (https://github.com/alliedmodders/metamod-source/blob/551efc551e811a88370d7d77e9199bc8dbfcde2a/core/metamod.cpp,
+#   mm_LoadPlugins). Read on 2026-12-11.
+# [plugin-layouts] https://github.com/shobhit-pathak/MatchZy/blob/0.9.3/documentation/docs/installation.md
+#   MatchZy's install page: extract the release "to the csgo/ directory"; it holds
+#   addons/counterstrikesharp/gamedata/matchzy.json, and MatchZy's .cfg files in cfg/MatchZy.
+#   MultiAddonManager's README
+#   (https://github.com/Source2ZE/MultiAddonManager/blob/v1.7.5/README.md): "Extract the package
+#   contents into `game/csgo`"; its release holds addons/metamod/multiaddonmanager.vdf, the
+#   plugin's folder addons/multiaddonmanager and its config folder cfg/multiaddonmanager. Read on
+#   2026-12-11.
 # [readme] https://github.com/GameServerManagers/docker-gameserver/blob/27c264790625db2d2b06b70151046d38172a95b9/README.md
 #   The image's own CS2 example publishes 27015 (TCP), 27015/udp, 27020/udp and 27005/udp.
 # [valve] https://developer.valvesoftware.com/wiki/Counter-Strike_2/Dedicated_Servers
@@ -133,10 +155,16 @@
 # Note: The 65 GB disk is Valve's figure for the server alone (valve). LinuxGSM's backups of the
 # server need room of their own.
 
-# Note: The vanilla server loads no plugins. Its mod folder,
-# serverfiles/game/csgo/addons/counterstrikesharp/plugins, is read only once Metamod:Source 2.0 and
-# CounterStrikeSharp are in serverfiles/game/csgo (LinuxGSM's metamodsource2 and counterstrikesharp
-# mods, lgsm-mods) and gameinfo.gi loads Metamod (cssharp).
+# Note: The vanilla server loads no plugins. Its mod folders are read only once Metamod:Source 2.0
+# and CounterStrikeSharp are in serverfiles/game/csgo (LinuxGSM's metamodsource2 and
+# counterstrikesharp mods, lgsm-mods) and gameinfo.gi loads Metamod (cssharp): CounterStrikeSharp's
+# plugins (cssharp), shared (cssharp-shared) and gamedata (cssharp-gamedata) folders, and
+# addons/metamod, where each Metamod:Source plugin's .vdf file goes (mms-vdf).
+
+# Note: A plugin's own folders aren't in that list, because each is named after the plugin: a
+# Metamod:Source plugin's addons/<name> and a plugin's config folder cfg/<name> (plugin-layouts).
+# The mod install script takes only those two, for the names the plugin's own archive gives, never
+# metamod or counterstrikesharp, so neither addons nor cfg is a mod folder as a whole.
 
 id: game-cs2
 # [serverlist]: the game's name.
@@ -305,9 +333,16 @@ extensions:
     editableConfigs: []
     # Where the mod loader reads mods, relative to `/data`:
     # `serverfiles/game/csgo/addons/counterstrikesharp/plugins` [cssharp], [lgsm-mods],
-    # [lgsm-config], [lgsm-image].
+    # [lgsm-config], [lgsm-image]; `serverfiles/game/csgo/addons/counterstrikesharp/shared`
+    # [cssharp-shared], [lgsm-config], [lgsm-image];
+    # `serverfiles/game/csgo/addons/counterstrikesharp/gamedata` [cssharp-gamedata],
+    # [plugin-layouts], [lgsm-config], [lgsm-image]; `serverfiles/game/csgo/addons/metamod`
+    # [mms-vdf], [plugin-layouts], [lgsm-config], [lgsm-image].
     modFolders:
       - serverfiles/game/csgo/addons/counterstrikesharp/plugins
+      - serverfiles/game/csgo/addons/counterstrikesharp/shared
+      - serverfiles/game/csgo/addons/counterstrikesharp/gamedata
+      - serverfiles/game/csgo/addons/metamod
     # No `saveCommand`: the overlay's sources document no console command that saves the world, so
     # a backup stops the game first.
     allowedActions:
