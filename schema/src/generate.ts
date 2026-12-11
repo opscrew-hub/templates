@@ -36,7 +36,7 @@ export const CORE_DEPLOYS = {
   volumes: "0.2.15",
   /** `companions`: the images that run as containers of their own (G6). */
   companions: "0.2.15",
-  /** `app.capAdd`: the capabilities the app's container gets back (the template's `app.capAdd`). */
+  /** `app.capAdd`: the capabilities the app's container gets back (G8). */
   capAdd: "0.2.15",
 } as const;
 
@@ -69,7 +69,8 @@ export function coreDeploys(part: CorePart, coreVersion: string | undefined): bo
 
 /**
  * What the core's plan can't express yet (spec, "The core's plan and these templates"): G3 no
- * public port but the web one, G4 one persistent folder only, G6 no container from another image.
+ * public port but the web one, G4 one persistent folder only, G6 no container from another image,
+ * G8 no Linux capability added back to the app's container.
  * G1 (declared app as design input) and G7 (apps without a web process) shipped in OpsCrew 0.2.14.
  * From the core release {@link CORE_DEPLOYS} names, generation writes those parts and keeps a
  * blocker only for what it couldn't write: a port or a folder of an image that runs as neither the

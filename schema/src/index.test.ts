@@ -79,7 +79,6 @@ describe("@opscrew/templates", () => {
       "SHARED_ACTIONS",
       "IMAGE_PLACEHOLDER",
       "CAP_ADD_ALLOWLIST",
-      "CAP_ADD_KEPT_ON",
     ]) {
       expect(templates, name).toHaveProperty(name);
     }

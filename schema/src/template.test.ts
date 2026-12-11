@@ -925,9 +925,9 @@ describe("TemplateSchema: the app's added capabilities (`app.capAdd`, the core's
 
   it("refuses an `app` block without capabilities, or with a field it doesn't know", () => {
     expect(problems({ ...fixtureTemplate(), app: {} })[0]).toMatch(/^app\.capAdd: /);
-    expect(
-      problems({ ...fixtureTemplate(), app: { capAdd: ["KILL"], memoryMb: 512 } }),
-    ).not.toEqual([]);
+    expect(problems({ ...fixtureTemplate(), app: { capAdd: ["KILL"], memoryMb: 512 } })).toEqual([
+      expect.stringMatching(/^app: .*memoryMb/),
+    ]);
   });
 
   // The core leaves `app.capAdd` out on serverless, hosting and managed-cloud targets; the catalog
