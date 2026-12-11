@@ -27,6 +27,50 @@
 #             libspeex1, libcurl4t64, libssl3t64, librhash1)
 # [radiosrv]  RadioSrv docs/plan.md and docs/research.md (Icecast 2.5.0 alone; streamingRoute
 #             unbuffered, dnsOnlyStreamHost true, kebab-case Day-2 actions)
+#
+# The radio agent, the Node binary it runs on, and the parts of Icecast's configuration it relies
+# on, read on 2026-12-11 unless a date is given. Icecast's files are those of the [release]
+# tarball, whose SHA-256 the Dockerfile checks:
+# [icecast-logs] doc/config_file/index.html, "Logging Settings": "If you set any of the filenames
+#             to a simple dash (e.g. <accesslog>-</accesslog>) then Icecast will direct the log
+#             output to STDERR instead of a file"; src/main.c, `_start_logging`, keeps the error
+#             log on standard error when it is named `-`.
+# [icecast-mounts] src/source.c: `source_init` sets a live mount's `listenurl` to the server's
+#             address without the mount; `source_recheck_mounts` writes the full address back,
+#             for the mounts `icecast.xml` declares only. doc/config_file/index.html, "Mount Specific
+#             Settings": <bitrate> "will add the specified bitrate to the stats".
+# [icecast-admin] doc/config_file/index.html, "TCP Port settings": <bind-address> "limits this
+#             port to only listen for connections from this address". src/cfgfile.c,
+#             `_parse_resource`: a <resource> matches a path (or, with `prefixmatch`, its start) on
+#             one `port` and rewrites it to `destination`. src/connection_handle.c,
+#             `connection_handle_client`: the rewrite comes before `_update_admin_command`, which
+#             makes a request starting `/admin/` an admin command.
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#             The Docker-Content-Digest of the OCI image index (read on 2026-12-09, the same pin as
+#             the Stalwart template's); its manifests: linux/amd64, linux/arm64/v8, linux/ppc64le,
+#             linux/s390x.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#             The official Node.js 26.14.0 image, on Debian trixie-slim too: the release's own
+#             binary, checked against its signed SHA-256 list, in /usr/local/bin/node. It installs
+#             `libatomic1` and keeps each package whose library the binary links (`ldd`).
+# [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
+#             Node.js is under the MIT licence.
+# [agent]     files/opscrew-radio-agent.mjs
+#             RadioSrv's radio agent, copied byte for byte from its build and pinned by its SHA-256
+#             (the template's test). Every 60 seconds it reads Icecast's public status
+#             (`/status-json.xsl` at http://app:8000, no credential) and posts one heartbeat to
+#             RadioSrv on the OpsCrew dashboard with a token of the project's agents; it only reads
+#             and only calls out. It runs on Node.js 22.18 or later and reads OPSCREW_RADIOSRV_URL
+#             (https only), OPSCREW_RADIO_STATION_ID and OPSCREW_RADIO_AGENT_TOKEN; optionally
+#             OPSCREW_RADIO_ICECAST_URL (default http://app:8000).
+# [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
+#             OpsCrew's guide: workers run from the app's own image, each in its own container with
+#             a memory limit, and publish no port. "A command of plain words, such as `php artisan
+#             queue:work`, runs as it is, without a shell, so an `ENTRYPOINT` of your own
+#             Dockerfile gets the command itself."
+# [core-env]  https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/databases.md
+#             OpsCrew's guide: "The workers read `worker.db.env` after `app.env`": a worker gets the
+#             app's variables.
 id: icecast
 name: Icecast
 summary: The Xiph.org open-source audio streaming server (Icecast 2.5.0) for live internet radio streams.
@@ -35,8 +79,9 @@ stage: available
 upstream:
   homepage: https://icecast.org
   source: https://gitlab.xiph.org/xiph/icecast-server
-  # [licence]: GNU General Public License v2.0 only.
-  licence: GPL-2.0-only
+  # [licence]: GNU General Public License v2.0 only; [node-licence]: the Node binary the radio
+  # agent runs on. The agent itself is this catalog's file, under the catalog's licence.
+  licence: GPL-2.0-only AND MIT
 version: 2.5.0
 images:
   app:
@@ -45,6 +90,12 @@ images:
     repository: docker.io/library/debian
     tag: trixie-slim
     digest: sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+  # [node-registry], [node-image]: the official Node.js image on the same Debian release (trixie);
+  # the Dockerfile copies only its Node binary, which the radio agent runs on.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # OpsCrew keeps `/var/lib/icecast` relative to `WORKDIR /var/lib`, never `WORKDIR` itself.
 workdir: /var/lib
 web:
@@ -56,7 +107,18 @@ web:
 # One kept folder under `workdir: /var/lib` so no G4 multi-volume blocker applies.
 storage:
   - path: /var/lib/icecast
-    purpose: Icecast access and error logs, plus optional intro or fallback audio files.
+    # [icecast-logs]: the error log goes to the container's output; the access log, which holds
+    # every listener's IP address, stays here.
+    purpose: Icecast's access log, plus optional intro or fallback audio files.
+# [agent]: the radio agent, run from the app's image [core-workers], which the Dockerfile gives
+# the agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
+# Icecast. It publishes no port and the template gives it no folder: it reads Icecast only over
+# the app's network, at `app`, and calls out to RadioSrv. Its memory is the template's own
+# judgement: one small Node process.
+workers:
+  - name: agent
+    command: /opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/opscrew-radio-agent.mjs
+    memoryMb: 128
 resources:
   memoryMb:
     # Icecast is a lightweight C daemon with low baseline memory; 128 MB minimum and 256 MB
@@ -114,6 +176,18 @@ settings:
     type: boolean
     default: false
     required: true
+  # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
+  # RadioSrv fills in both when a member adds a station in its tab.
+  - key: agent-radiosrv-url
+    label: RadioSrv's https address on the OpsCrew dashboard, which the radio agent reports to
+    env: OPSCREW_RADIOSRV_URL
+    type: string
+    required: true
+  - key: agent-station-id
+    label: The station's id in RadioSrv, which the radio agent reports as
+    env: OPSCREW_RADIO_STATION_ID
+    type: string
+    required: true
 secrets:
   # [config]: generated password for encoder/source clients (BUTT, Mixxx, Liquidsoap); rendered
   # into an ephemeral `0600` runtime config, never stored in an editable file.
@@ -126,11 +200,21 @@ secrets:
     label: Relay password
     env: ICECAST_RELAY_PASSWORD
     source: generated
-  # [config]: generated password for Icecast's `/admin/` interface and stats API.
+  # [config]: generated password for Icecast's `/admin/` interface and stats API, which answer only
+  # on the loopback port 8001 inside the app's container [icecast-admin].
   - key: admin-password
     label: Admin password
     env: ICECAST_ADMIN_PASSWORD
     source: generated
+  # [agent]: the member's browser makes a token of the project's agents for RadioSrv, registers it
+  # and seals it into the vault, which fills OPSCREW_RADIO_AGENT_TOKEN in the app, so the worker
+  # gets it too [core-env]. The Dockerfile's CMD drops it before Icecast starts.
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the radio agent
+      reports with
+    env: OPSCREW_RADIO_AGENT_TOKEN
+    source: agent
+    module: radiosrv
 targets: [server, portainer]
 actions: [deploy, upgrade, rollback, logs, restore, destroy]
 extensions:

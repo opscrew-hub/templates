@@ -101,25 +101,53 @@ umask 077
     printf '    <option name="timeout" value="15" />\n'
     printf '  </yp-directory>\n'
   fi
+  # The public port comes first: Icecast takes its own port, which a mount's `listenurl` names,
+  # from the first <listen-socket> (src/cfgfile.c, `_parse_listen_socket`). The second one listens
+  # on the loopback address only (doc/config_file: <bind-address> "limits this port to only listen
+  # for connections from this address"), and is the one place `/admin/` answers (see <paths>).
   printf '  <listen-socket>\n'
   printf '    <port>8000</port>\n'
+  printf '  </listen-socket>\n'
+  printf '  <listen-socket>\n'
+  printf '    <port>8001</port>\n'
+  printf '    <bind-address>127.0.0.1</bind-address>\n'
   printf '  </listen-socket>\n'
   printf '  <http-headers>\n'
   printf '    <header type="cors" name="Access-Control-Allow-Origin" />\n'
   printf '    <header type="cors" name="Access-Control-Allow-Headers" />\n'
   printf '    <header type="cors" name="Access-Control-Expose-Headers" />\n'
   printf '  </http-headers>\n'
+  # Each mountpoint of template.yaml's RadioSrv block, declared (the template's test keeps the two
+  # the same). As a source connects, `source_init` sets the mount's `listenurl` to the server's
+  # address without the mount; only `source_recheck_mounts`, for declared mounts only, writes the
+  # full address back (src/source.c), and the radio agent reads a mount's path from it. <bitrate>
+  # is the mount's `bitrate` in Icecast's status, which the agent reports (doc/config_file).
+  printf '  <mount type="normal">\n'
+  printf '    <mount-name>/radio.mp3</mount-name>\n'
+  printf '    <bitrate>128</bitrate>\n'
+  printf '  </mount>\n'
   printf '  <paths>\n'
   xml_escape "$BASE_DIR"; printf '    <basedir>%s</basedir>\n' "$XML_ESCAPED"
   xml_escape "$LOG_DIR"; printf '    <logdir>%s</logdir>\n' "$XML_ESCAPED"
   xml_escape "$BASE_DIR"; printf '    <webroot>%s/web</webroot>\n' "$XML_ESCAPED"
   xml_escape "$BASE_DIR"; printf '    <adminroot>%s/admin</adminroot>\n' "$XML_ESCAPED"
   xml_escape "$BASE_DIR"; printf '    <reportxmldb>%s/report-db.xml</reportxmldb>\n' "$XML_ESCAPED"
+  # `/admin/` answers only on the loopback port. Icecast matches each request's path against the
+  # <resource> entries in order, the first match winning, before it decides whether the request is
+  # an admin command (src/connection_handle.c, `connection_handle_client`: `_handle_resources`,
+  # then `_update_admin_command`). On the public port, `/admin/...` becomes a path of no file, so
+  # it answers 404. The encoders' metadata update, `/admin/metadata` with the source password,
+  # stays on the public port: an MP3 source sends its song titles there.
+  printf '    <resource source="/admin/metadata" port="8000"/>\n'
+  printf '    <resource source="/admin/" prefixmatch="true" port="8000" destination="/opscrew-admin-refused/"/>\n'
   printf '    <alias source="/" destination="/status.xsl"/>\n'
   printf '  </paths>\n'
+  # The error log goes to the container's output: a log file named `-` is standard error
+  # (doc/config_file, "Logging Settings"; src/main.c, `_start_logging`). The access log stays in
+  # its file in the kept folder, since it holds every listener's IP address.
   printf '  <logging>\n'
   printf '    <accesslog>access.log</accesslog>\n'
-  printf '    <errorlog>error.log</errorlog>\n'
+  printf '    <errorlog>-</errorlog>\n'
   printf '    <loglevel>3</loglevel>\n'
   printf '  </logging>\n'
   printf '  <security>\n'

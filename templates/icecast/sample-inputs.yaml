@@ -6,3 +6,5 @@ settings:
   max-clients: 250
   max-sources: 2
   public-directory: false
+  agent-radiosrv-url: https://dashboard.example.com/m/radiosrv
+  agent-station-id: 00000000-0000-4000-8000-000000000000

@@ -1,5 +1,7 @@
 # Multi-stage build compiling official Xiph libigloo 0.9.5 and Icecast 2.5.0 from SHA-256-verified
-# source tarballs on Debian Trixie slim (multi-arch: linux/amd64 and linux/arm64/v8).
+# source tarballs on Debian Trixie slim (multi-arch: linux/amd64 and linux/arm64/v8), with OpsCrew's
+# radio agent and the Node binary it runs on. The agent runs from this image as the worker `agent`
+# (template.yaml's [agent]).
 FROM {{image:app}} AS builder
 
 ARG LIBIGLOO_VERSION=0.9.5
@@ -42,8 +44,12 @@ RUN curl -fsSL "https://downloads.xiph.org/releases/icecast/icecast-${ICECAST_VE
 
 FROM {{image:app}}
 
+# Icecast's runtime libraries, and `libatomic1`, which the official Node binary links
+# (template.yaml's [node-image]), from the image's own distribution. The agent's folder is created
+# here, readable by every user.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
+      libatomic1 \
       libcurl4t64 \
       librhash1 \
       libspeex1 \
@@ -55,7 +61,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxslt1.1 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 1000 --home-dir /var/lib/icecast --shell /usr/sbin/nologin icecast \
-    && install -d -o icecast -g icecast -m 0750 /var/lib/icecast
+    && install -d -o icecast -g icecast -m 0750 /var/lib/icecast \
+    && install -d -o root -g root -m 0755 /opt/opscrew-radio-agent
 
 COPY --from=builder --chown=root:root /usr/local/bin/icecast /usr/local/bin/icecast
 COPY --from=builder --chown=root:root /usr/local/lib/libigloo* /usr/local/lib/
@@ -64,8 +71,21 @@ RUN ldconfig
 
 COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh
 
+# The one Node binary the agent runs on, from the official Node.js image ([node-image]), and the
+# agent ([agent]), in their own folder, off `PATH`. Owned by root and read-only to the `icecast`
+# user that Icecast and the agent run as.
+COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-radio-agent/node
+COPY --chown=root:root --chmod=0644 opscrew-radio-agent.mjs /opt/opscrew-radio-agent/opscrew-radio-agent.mjs
+
 # OpsCrew keeps `/var/lib/icecast` relative to this `WORKDIR`, never `WORKDIR` itself.
 WORKDIR /var/lib
 USER icecast
 EXPOSE 8000
-ENTRYPOINT ["/usr/local/bin/opscrew-entrypoint.sh"]
+
+# The entrypoint is the CMD, under no ENTRYPOINT, so the worker `agent`'s command
+# (`/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/opscrew-radio-agent.mjs`) replaces it
+# (template.yaml's [core-workers]); under an ENTRYPOINT, that command would reach the entrypoint as
+# its arguments. The vault fills the agent's token in the app's environment too: `env -u` drops it
+# before Icecast starts, so only the agent holds it (as the Stalwart template does).
+ENTRYPOINT []
+CMD ["/usr/bin/env", "-u", "OPSCREW_RADIO_AGENT_TOKEN", "/usr/local/bin/opscrew-entrypoint.sh"]
