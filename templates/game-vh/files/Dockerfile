@@ -2,12 +2,13 @@
 # don't edit it by hand: change the overlay and run the generator again.
 #
 # LinuxGSM's Valheim image, pinned by its index digest, with OpsCrew's game agent. The game starts
-# through opscrew-game-entrypoint.sh: it runs LinuxGSM's update once for each new update request,
-# installs the game at its first start, runs GameSrv's mod install script, then hands over to
-# LinuxGSM's entrypoint, `/app/entrypoint.sh`. It runs as root, so it is owned by root and kept
-# outside `/app`, which LinuxGSM's entrypoint hands to the game's user. OpsCrew keeps `/data`
-# relative to the working folder `/`, so LinuxGSM's entrypoint is named by its full path (the
-# script changes to `/app` itself).
+# through opscrew-game-start-step.sh, the game's own start step, which then hands over to
+# opscrew-game-entrypoint.sh: it runs LinuxGSM's update once for each new update request, installs
+# the game at its first start, runs GameSrv's mod install script, then hands over to LinuxGSM's
+# entrypoint, `/app/entrypoint.sh`. It runs as root, so it is owned by root and kept outside
+# `/app`, which LinuxGSM's entrypoint hands to the game's user. OpsCrew keeps `/data` relative to
+# the working folder `/`, so LinuxGSM's entrypoint is named by its full path (the script changes to
+# `/app` itself).
 FROM {{image:app}}
 
 # The game agent's folder, readable by every user, and `libatomic1`, which the official Node binary
@@ -24,6 +25,7 @@ COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /o
 COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-agent/opscrew-game-agent.mjs
 
 COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/
+COPY --chown=root:root --chmod=0755 opscrew-game-start-step.sh /usr/local/bin/
 
 # GameSrv's mod install script, which opscrew-game-entrypoint.sh runs as the game's user at each
 # start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root
@@ -35,5 +37,5 @@ COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh
 # /opt/opscrew-game-agent/opscrew-game-agent.mjs`) replaces it ([core-workers]). LinuxGSM's
 # ENTRYPOINT would get that command as arguments and run it as a LinuxGSM command.
 ENTRYPOINT []
-CMD ["/usr/local/bin/opscrew-game-entrypoint.sh"]
+CMD ["/usr/local/bin/opscrew-game-start-step.sh"]
 WORKDIR /
