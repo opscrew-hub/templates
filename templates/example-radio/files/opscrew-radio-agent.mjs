@@ -2,9 +2,9 @@
 /**
  * OpsCrew's radio agent for RadioSrv, built into this one file with Rolldown; don't edit it by hand.
  * Every 60 seconds it reads the station's public status with no credential, Icecast's
- * (/status-json.xsl) or AzuraCast's first station's now playing (/api/nowplaying/1), and posts one
- * heartbeat to RadioSrv on the OpsCrew dashboard with the project's agent token. It only reads,
- * and only calls out.
+ * (/status-json.xsl) or AzuraCast's now playing (/api/nowplaying, the station with the lowest id),
+ * follows no redirect, and posts one heartbeat to RadioSrv on the OpsCrew dashboard with the
+ * project's agent token. It only reads, and only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-radio-agent.mjs`. Its settings come from the
  * environment: OPSCREW_RADIOSRV_URL, OPSCREW_RADIO_STATION_ID and OPSCREW_RADIO_AGENT_TOKEN;
@@ -1307,7 +1307,7 @@ async function readStatus(url, deps, signal) {
 	const get = () => deps.fetch(url, {
 		method: "GET",
 		headers: {},
-		redirect: "error",
+		redirect: "manual",
 		signal
 	});
 	let answer;
@@ -1368,47 +1368,57 @@ async function readIcecast(icecastUrl, deps, signal) {
 	};
 }
 // src/azuracast.ts
-const AZURACAST_NOW_PLAYING_PATH = "/api/nowplaying/1";
+const AZURACAST_NOW_PLAYING_PATH = "/api/nowplaying";
 const ListenersSchema = object({ current: int().check(_nonnegative()) });
+const AzuraCastMountSchema = object({
+	path: string(),
+	bitrate: optional(nullable(int())),
+	format: optional(nullable(string())),
+	listeners: ListenersSchema
+});
 const AzuraCastNowPlayingSchema = object({
-	station: object({ mounts: array(object({
-		path: string(),
-		bitrate: optional(nullable(int())),
-		format: optional(nullable(string())),
-		listeners: ListenersSchema
-	})) }),
+	station: object({
+		id: int(),
+		mounts: array(AzuraCastMountSchema)
+	}),
 	listeners: ListenersSchema,
 	now_playing: optional(nullable(object({ song: object({ text: string() }) }))),
 	is_online: boolean()
 });
-function parseAzuraCastNowPlaying(text) {
+const REDIRECTED = ": AzuraCast redirects the agent's plain-HTTP read to HTTPS. Turn off \"Always Use HTTPS\" in AzuraCast's System Settings (Security & Privacy) for the agent to read the station";
+function parseAzuraCastStations(text) {
 	let json;
 	try {
 		json = JSON.parse(text);
 	} catch {
 		return null;
 	}
-	const parsed = AzuraCastNowPlayingSchema.safeParse(json);
+	const parsed = array(AzuraCastNowPlayingSchema).safeParse(json);
 	return parsed.success ? parsed.data : null;
 }
 async function readAzuraCast(azuracastUrl, deps, signal) {
 	const read = await readStatus(`${azuracastUrl}${AZURACAST_NOW_PLAYING_PATH}`, deps, signal);
 	if (read.status === "stopped") return read;
 	if (read.status === "unknown") {
-		const why = read.answer === 404 ? ": AzuraCast has no station 1 yet, or its public page and API are off" : "";
+		const redirected = read.answer !== void 0 && read.answer >= 300 && read.answer < 400;
 		return {
 			status: "unknown",
-			problem: `${read.problem}${why}`
+			problem: `${read.problem}${redirected ? REDIRECTED : ""}`
 		};
 	}
-	const azuracast = parseAzuraCastNowPlaying(read.text);
-	if (!azuracast) return {
+	const stations = parseAzuraCastStations(read.text);
+	if (!stations) return {
 		status: "unknown",
 		problem: "isn't AzuraCast's now-playing JSON"
 	};
+	const [first] = stations.toSorted((a, b) => a.station.id - b.station.id);
+	if (!first) return {
+		status: "unknown",
+		problem: "lists no station: AzuraCast has no station yet, or none with its public page on"
+	};
 	return {
-		status: azuracast.is_online ? "on_air" : "dead_air",
-		azuracast
+		status: first.is_online ? "on_air" : "dead_air",
+		azuracast: first
 	};
 }
 const MAX_MOUNTS = 32;

@@ -92,15 +92,19 @@
 # [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             (the public `GET /api/status`). Measured: a fresh install answers 200
 #             `{"online":true,...}` about 45 seconds after it starts, before its setup.
-# [nowplaying] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_station.php
-#             `GET /api/nowplaying/{station_id}`, a station by its id, behind
-#             backend/src/Middleware/StationPublicApi.php, which asks for a login only when the
-#             station's public API is off; backend/src/Entity/Station.php keeps it on by default
-#             and whenever the station's public page is on. backend/src/Controller/Api/NowPlayingAction.php
-#             answers backend/src/Entity/Api/NowPlaying/NowPlaying.php: `is_online`, the station's
-#             listeners, its song, and each public mount's path, listeners and, for a mount AutoDJ
-#             streams to, its format and bitrate. A station's id is the database's auto-increment,
-#             so a new installation's first station is 1.
+# [nowplaying] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
+#             The public `GET /api/nowplaying` (backend/src/Controller/Api/NowPlayingAction.php,
+#             `security: []`, cached 15 seconds): every station whose public page is on (the default,
+#             backend/src/Entity/Station.php) and whose now playing is cached
+#             (backend/src/Cache/NowPlayingCache.php, `getForAllStations(true)`), unsorted, `[]`
+#             with none. Each is backend/src/Entity/Api/NowPlaying/NowPlaying.php: the station's id,
+#             `is_online`, its listeners, its song, and each public mount's path, listeners and,
+#             for a mount AutoDJ streams to, its format and bitrate. A station's id is the
+#             database's auto-increment, so the lowest is the first station made.
+# [https]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Middleware/EnforceSecurity.php
+#             With "Always Use HTTPS" on (System Settings, Security & Privacy; off by default,
+#             backend/src/Entity/Settings.php), every plain-HTTP request is answered with a 307 to
+#             `https://`, except on an internal port nginx opens on 127.0.0.1 only.
 # [reqs]      https://www.azuracast.com/docs/getting-started/requirements/ (at least 2 GB of RAM
 #             and 20 GB of disk; 4 GB and 40 GB recommended; x86_64 or ARM64)
 #
@@ -119,13 +123,15 @@
 # [agent]     files/opscrew-radio-agent.mjs
 #             The dashboard's radio agent, copied byte for byte from its build and pinned by its
 #             SHA-256 (the template's test). With `OPSCREW_RADIO_STACK=azuracast`, which the
-#             Dockerfile sets, every 60 seconds it reads the first station's public now playing
-#             ([nowplaying]: `/api/nowplaying/1` at http://app, no credential) and posts one
-#             heartbeat to the dashboard with a token of the project's agents; it only reads and
-#             only calls out. A station online has a source on each of its AutoDJ mounts; until
-#             the first station exists, or with its public page and API off, AzuraCast answers 404
-#             and the station shows unknown. It runs on Node.js 22.18 or later and reads
-#             OPSCREW_RADIOSRV_URL (https only), OPSCREW_RADIO_STATION_ID and
+#             Dockerfile sets, every 60 seconds it reads AzuraCast's public now playing
+#             ([nowplaying]: `/api/nowplaying` at http://app, no credential), reports the station
+#             with the lowest id, and posts one heartbeat to the dashboard with a token of the
+#             project's agents; it only reads and only calls out. A station online has a source on
+#             each of its AutoDJ mounts; until a station exists with its public page on, the
+#             station shows unknown. With "Always Use HTTPS" on, AzuraCast redirects the agent's
+#             plain-HTTP read [https], which the agent doesn't follow: the station shows unknown
+#             and the agent's log says to turn the setting off. It runs on Node.js 22.18 or later
+#             and reads OPSCREW_RADIOSRV_URL (https only), OPSCREW_RADIO_STATION_ID and
 #             OPSCREW_RADIO_AGENT_TOKEN.
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
 #             OpsCrew's guide: workers run from the app's own image, each in its own container with
@@ -213,9 +219,11 @@ storage:
     purpose: AzuraCast's own backups.
 # [agent]: the radio agent, run from the app's image [core-workers], which the Dockerfile gives
 # the agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
-# AzuraCast, as the image's user, root, with no `my_init`. It publishes no port and the template
-# gives it no folder: it reads AzuraCast only over the app's network, at `app`, and calls out to
-# the dashboard. Its memory is the template's own judgement: one small Node process.
+# AzuraCast, as the image's user, root, with no `my_init`; root under the core's hardening of the
+# app's containers [core-hardening]: every capability dropped and `no-new-privileges`. It publishes
+# no port and the template gives it no folder: it reads AzuraCast only over the app's network, at
+# `app`, and calls out to the dashboard. Its memory is the template's own judgement: one small
+# Node process.
 workers:
   - name: agent
     command: /opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/opscrew-radio-agent.mjs

@@ -41,7 +41,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * the agent that reads AzuraCast (its `build.test.ts` pins the same hash), copied byte for byte. A
  * new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "bb73764c9cc1c090c018c3bc791be97ed8129775e911f764d605fd86b3572bda";
+const AGENT_SHA256 = "4e5425bb4db1d11957002b12204b8cfe097a7bac6a5792a511daa37f5d6a0d51";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
@@ -165,7 +165,8 @@ describe("the AzuraCast template", () => {
       expect(text).toContain('need("OPSCREW_RADIO_AGENT_TOKEN")');
       expect(text).toContain("OPSCREW_RADIO_STACK");
       expect(text).toContain('url: "http://app"');
-      expect(text).toContain('"/api/nowplaying/1"');
+      expect(text).toContain('"/api/nowplaying"');
+      expect(text).not.toContain("/api/nowplaying/1");
     });
   });
 
