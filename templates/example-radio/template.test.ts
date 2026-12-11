@@ -81,11 +81,15 @@ describe("the AzuraCast template", () => {
     expect(findSecretShapes(JSON.stringify(entry.template.extensions?.radiosrv))).toEqual([]);
   });
 
-  it("leaves out the actions AzuraCast does itself: reload, config, skip-track and disconnect-dj", () => {
-    const block = entry.template.extensions?.radiosrv as { allowedActions: string[] };
-    for (const action of ["reload", "config", "skip-track", "disconnect-dj"]) {
-      expect(block.allowedActions).not.toContain(action);
-    }
+  it("offers the other radio templates' actions, rollback included, and no module action", () => {
+    expect(entry.template.actions).toEqual([
+      "deploy",
+      "upgrade",
+      "rollback",
+      "logs",
+      "restore",
+      "destroy",
+    ]);
     expect(entry.template.actions.filter((action) => action.includes("."))).toEqual([]);
   });
 

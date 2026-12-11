@@ -5,19 +5,20 @@
 # Why `stage: example`, never offered (each point measured with Docker 29.10, amd64, 2026-12-11):
 # - Under the core's hardening of the app's container ([core-hardening]: every capability dropped,
 #   `no-new-privileges`) the image exits with code 2 about 5 seconds after it starts. Its init runs
-#   as root, which without DAC_OVERRIDE can't enter `/var/azuracast` (mode 0700, owned by
-#   `azuracast`, [chown]); MariaDB's entrypoint can't switch to `mysql` without SETUID ("failed
+#   as root, which without DAC_OVERRIDE can't enter `/var/azuracast` (mode 0700, the home folder
+#   of `azuracast` [user]); MariaDB's entrypoint can't switch to `mysql` without SETUID ("failed
 #   switching to "mysql": operation not permitted"); and supervisord, which starts each program as
 #   its own user ([supervisor]), stops because it can't reach its log's folder.
 # - With CHOWN, SETUID, SETGID, DAC_OVERRIDE and FOWNER added back, and `no-new-privileges` kept,
-#   it starts, every program runs as its own user and `/api/status` answers 200. The core's
+#   it starts, every program runs as its own user and `/api/status` answers 200, before a station
+#   exists. The core's
 #   `app.capAdd` does exactly that ([core-capadd]), but only in `opscrew/plan.yaml`: the declared
 #   app refuses it and this schema has no field for it, so a template can't carry it. A member
 #   deploying this by hand adds `app.capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]` there.
 # - The radio module's agent isn't carried: it reads Icecast 2.5's `/status-json.xsl`, and
-#   AzuraCast's Icecast-KH ([icecast-kh]) gives no `stream_start_iso8601` and no `bitrate` there,
-#   even with a source connected. The agent would report every mount without a source, so the
-#   station would never register correctly or would show dead air while on air.
+#   AzuraCast's Icecast-KH ([icecast-kh], [icecast-json]) gives no `stream_start_iso8601` and no
+#   `bitrate` there, even with a source connected. The agent would report every mount without a
+#   source, so the station would never register correctly or would show dead air while on air.
 #
 # AzuraCast:
 # [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the newest tag; the repository
@@ -38,6 +39,9 @@
 #             `updater` service, which mounts docker.sock and is left out)
 # [env]       https://github.com/AzuraCast/AzuraCast/blob/0.24.1/azuracast.sample.env
 #             (`MYSQL_RANDOM_ROOT_PASSWORD=yes`: MariaDB's first start needs a root password option)
+# [user]      https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/common/add_user.sh
+#             (`adduser --home /var/azuracast ... azuracast`, which makes the folder its home, mode
+#             0700 in the pinned image)
 # [chown]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/common/chown_dirs.sh
 #             (`chown -R azuracast:azuracast /var/azuracast` at build). In the pinned image the four
 #             kept folders are uid 1000 (`azuracast`), mode 0755, and `/var/lib/mysql` is 101:103.
@@ -53,10 +57,17 @@
 # [mounts]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Entity/Repository/StationRepository.php
 #             `resetMounts`: a new station gets one mount, `/radio.mp3`, MP3, at the station's
 #             `max_bitrate` or 192 kbps when it has none (the default, `Station.php`).
+# [mount]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Entity/StationMount.php
+#             (`is_public = false`: a new mount isn't announced to a public directory)
 # [icecast]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Frontend/Icecast.php
 #             AzuraCast writes each station's Icecast configuration from its database: `clients`
 #             2500 when the station sets no listener limit.
 # [icecast-kh] `icecast -v` in the pinned image: "Icecast 2.4.0-kh22".
+# [icecast-json] https://github.com/AzuraCast/icecast-azuracast-custom/blob/0e90dbe665dc27e0f3570a0694f013764c644532/web/status-json.xsl
+#             The source of `ghcr.io/azuracast/icecast-ac:2025-12-29` (its image's revision label),
+#             which builds karlheyes/icecast-kh's tag `icecast-2.4.0-kh22`: the file only turns
+#             KH's statistics into JSON. Measured with a source streaming: `stream_start` but no
+#             `stream_start_iso8601`, and `incoming_bitrate` but no `bitrate` or `audio_bitrate`.
 # [liquidsoap] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Backend/Liquidsoap/ConfigWriter.php
 #             AzuraCast writes each station's Liquidsoap script; a live DJ's `input.harbor` feeds
 #             `fallback([live, radio])`, the same mounts as AutoDJ, never a mount of its own.
@@ -67,9 +78,14 @@
 #             `POST /api/station/{id}/backend/{skip|disconnect}`, for a user or API key with the
 #             station's Broadcasting permission.
 # [backup]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Console/Command/Backup/BackupCommand.php
-#             (`azuracast:backup --exclude-media` leaves station media out) and
+#             (`azuracast:backup` dumps MariaDB into its archive; `--exclude-media` leaves station
+#             media out) and
 #             backend/src/Entity/Settings.php (scheduled backups off by default; on, they keep the
 #             media unless `backup_exclude_media` is set).
+# [startup]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/web/scripts/app_startup
+#             (`azuracast_cli azuracast:setup --init` at every start, run by supervisord's `startup`
+#             program) and backend/src/Console/Command/SetupCommand.php (it runs the database
+#             migrations)
 # [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             (the public `GET /api/status`). Measured: a fresh install answers 200
 #             `{"online":true,...}` about 45 seconds after it starts, before its setup.
@@ -88,9 +104,12 @@
 #             `keptFoldersSeal`: `WORKDIR <folder>` for each kept folder, which leaves a folder the
 #             image already has as it is.
 # [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/snapshots.md
-#             and docs/guide/rollback.md: each kept volume archived (`volumes/<name>.tar.gz`) on the
-#             app's own server, the last 3 versions' snapshots kept by default, and none taken with
-#             under 10% of the disk free.
+#             and docs/guide/rollback.md: each kept volume archived (`volumes/<name>.tar.gz`),
+#             "copied live while the app runs", on the app's own server, the last 3 versions'
+#             snapshots kept by default, and none taken with under 10% of the disk free.
+#
+# [blockers]  This catalog's CONTRIBUTING.md, "Blockers": the core opens no public port on
+#             Portainer, so a template with `ports` that lists `portainer` keeps G3 there.
 #
 # [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv`.
 id: example-radio
@@ -132,6 +151,8 @@ ports:
 storage:
   - path: /var/azuracast/stations
     purpose: Stations' media, playlists and configuration.
+  # Copied live into each snapshot [core-snapshots], so this folder alone is no consistent
+  # restore point for the database; AzuraCast's own backup, which dumps it, is [backup].
   - path: /var/lib/mysql
     purpose: The bundled MariaDB's data.
   - path: /var/azuracast/storage/uploads
@@ -164,8 +185,10 @@ secrets:
     label: Bundled database's root password
     env: MYSQL_ROOT_PASSWORD
     source: generated
-# [ports]: the stream's port is public, which the core opens only on a server.
+# [blockers]: the stream's port is public, which the core opens only on a server.
 targets: [server]
+# A rollback to an earlier AzuraCast version isn't supported: every start runs the database
+# migrations [startup], so the earlier version would start on a database already migrated past it.
 actions: [deploy, upgrade, rollback, logs, restore, destroy]
 extensions:
   # [radiosrv]: the radio module's metadata for this station. No secrets here.
@@ -182,6 +205,7 @@ extensions:
         bitrateKbps: 192
     # [icecast]: Icecast's client limit when the station sets no listener limit.
     maxListeners: 2500
+    # [mount]: a new mount stays out of public directories.
     publicDirectory: false
     streamingRoute: unbuffered
     dnsOnlyStreamHost: true
