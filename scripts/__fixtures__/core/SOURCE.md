@@ -10,15 +10,14 @@ core feature 068 — apps without a web process):
 
 The core's next release, 0.2.15, adds public ports, named volumes and companions (core features
 067, 069 and 070), the app's added capabilities (`app.capAdd`), and game server console settings
-(`game`). Its schema is copied byte for byte from the core's `main` branch at commit
-`c5da00005841bee6f8854de0916fb496617ca9b4`, before its tag, so generation for that release can be
-checked now:
+(`game`). Its schema is copied byte for byte from release tag `v0.2.15` (commit
+`97485c95077af6b3e2b9d81dc89bce53358b1fe7`), so generation for that release can be checked now:
 
-| File here | Path in the core at that commit | Git blob |
+| File here | Path in the core at that tag | Git blob |
 |---|---|---|
-| `0.2.15/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `4104a8946f9120cc718ed6ac7fb412d1177ab825` |
+| `0.2.15/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `867e408371732f22aad88e9069a559e08d4d55c9` |
 
-Once `v0.2.15` is tagged, copy it again from the tag and make it the released schema above.
+Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

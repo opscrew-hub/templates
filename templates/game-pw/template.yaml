@@ -56,7 +56,7 @@
 #   OpsCrew's guide: "An app whose folder is the repository root reads nearly everything, so its
 #   deploy runs on any push except one that changes only OpsCrew's own files under `opscrew/`,
 #   other deploy workflows, or the folders of the repository's other apps."
-# [core-console] https://github.com/opscrew-hub/opscrew/blob/62ed8c3c4cdc731005995e1242a1ca2aa3efa9da/docs/adr/0043-game-server-standing-approval.md
+# [core-console] https://github.com/opscrew-hub/opscrew/blob/97485c95077af6b3e2b9d81dc89bce53358b1fe7/docs/adr/0043-game-server-standing-approval.md
 #   OpsCrew's ADR 0043, its amendment of 2026-12-10: on LinuxGSM images "nothing reads the
 #   container's stdin", so a command written there "never reaches the game". "The game settings
 #   get `console: "attach" | "linuxgsm"` (`gameServer.agent.console`), `attach` by default. It is

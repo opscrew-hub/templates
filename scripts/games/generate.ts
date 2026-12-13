@@ -99,8 +99,8 @@ const CORE = "https://github.com/opscrew-hub/opscrew";
 const CORE_COMMIT = "997e262e3baef514370e9e2ad8462ccb8cce6c68";
 /** The commit the core's guide on which pushes deploy was read at (2026-12-10). */
 const CORE_DEPLOYS_COMMIT = "ebe17a77346e02369fd2e4e83410f421d8f58a83";
-/** The core's commit that records the console decision, its relay and declared precedence (ADR 0043). */
-const CORE_CONSOLE_COMMIT = "62ed8c3c4cdc731005995e1242a1ca2aa3efa9da";
+/** The core's v0.2.15 release commit recording the console decision, its relay and declared precedence (ADR 0043). */
+const CORE_CONSOLE_COMMIT = "97485c95077af6b3e2b9d81dc89bce53358b1fe7";
 
 /** LinuxGSM's base image's scripts, at the commit they were read. */
 const LINUXGSM_BASE =
