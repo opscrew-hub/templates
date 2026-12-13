@@ -1193,6 +1193,70 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
   });
 
+  describe("a game's console and RCON", () => {
+    const linuxgsm = (t: Template) => {
+      t.game = { console: "linuxgsm" };
+    };
+    const rcon = (t: Template) => {
+      t.game = { console: "rcon", rcon: { port: 25575, passwordVar: "RCON_PASSWORD" } };
+    };
+
+    it("is written as the declared app's last key, as the template gives it", () => {
+      const generation = at("game-mcb", "0.2.15", linuxgsm);
+      expect(generation.declared.game).toEqual({ console: "linuxgsm" });
+      const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+      expect(Object.keys(file).at(-1)).toBe("game");
+      fits(generation);
+    });
+
+    it("writes `rcon` with `console: rcon` and deep-copies it so mutating output leaves the template alone", () => {
+      const entry = entryOf("game-mcb");
+      const t = structuredClone(entry.template);
+      rcon(t);
+      const generation = ok(
+        generate(t, entry.files, entry.sampleInputs, { ...CATALOG, coreVersion: "0.2.15" }),
+      );
+      expect(generation.declared.game).toEqual({
+        console: "rcon",
+        rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+      });
+      fits(generation);
+      if (generation.declared.game?.rcon !== undefined) {
+        generation.declared.game.console = "attach";
+        generation.declared.game.rcon.port = 12345;
+      }
+      expect(t.game).toEqual({
+        console: "rcon",
+        rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+      });
+    });
+
+    it("is left out of a template without one", () => {
+      const generation = at("game-mcb", "0.2.15", (t) => {
+        delete t.game;
+      });
+      expect(generation.declared).not.toHaveProperty("game");
+      fits(generation);
+    });
+
+    it("isn't written below 0.2.15 or without a version, whose schema lacks it", () => {
+      const before = at("game-mcb", undefined, linuxgsm);
+      expect(before.declared).not.toHaveProperty("game");
+      expect(coreCheck(before.declared)).toEqual({ ok: true });
+      expect(at("game-mcb", "0.2.14", linuxgsm)).toEqual(before);
+    });
+
+    it("changes the output's SHA-256", () => {
+      const attach = at("game-mcb", "0.2.15", (t) => {
+        t.game = { console: "attach" };
+      });
+      expect(attach.sha256).not.toBe(at("game-mcb", "0.2.15", linuxgsm).sha256);
+      expect(at("game-mcb", "0.2.15", rcon).sha256).not.toBe(
+        at("game-mcb", "0.2.15", linuxgsm).sha256,
+      );
+    });
+  });
+
   describe("the version gate", () => {
     const cases: [string, (t: Template) => void][] = [
       ["game-mcb", () => {}],
@@ -1207,6 +1271,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         expect(before.declared.app).not.toHaveProperty("publicPorts");
         expect(before.declared.storage).not.toHaveProperty("volumes");
         expect(before.declared).not.toHaveProperty("companions");
+        expect(before.declared).not.toHaveProperty("game");
         expect(coreCheck(before.declared)).toEqual({ ok: true });
         for (const version of ["0.2.14", "0.1.99", "0.0.0"]) {
           expect(at(id, version, change)).toEqual(before);
@@ -1253,6 +1318,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         volumes: "0.2.15",
         companions: "0.2.15",
         capAdd: "0.2.15",
+        game: "0.2.15",
       });
     });
 

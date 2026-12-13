@@ -56,6 +56,16 @@
 #   OpsCrew's guide: "An app whose folder is the repository root reads nearly everything, so its
 #   deploy runs on any push except one that changes only OpsCrew's own files under `opscrew/`,
 #   other deploy workflows, or the folders of the repository's other apps."
+# [core-console] https://github.com/opscrew-hub/opscrew/blob/97485c95077af6b3e2b9d81dc89bce53358b1fe7/docs/adr/0043-game-server-standing-approval.md
+#   OpsCrew's ADR 0043, its amendment of 2026-12-10: on LinuxGSM images "nothing reads the
+#   container's stdin", so a command written there "never reaches the game". "The game settings
+#   get `console: "attach" | "linuxgsm"` (`gameServer.agent.console`), `attach` by default. It is
+#   set explicitly (by the dashboard's catalog template or the user): the game's image is built
+#   from the repository's Dockerfile, and the plan doesn't record its base image." For
+#   `linuxgsm`, a console relay that "starts from the game's own pinned image" and "runs as the
+#   game's user" types the command into the game's tmux session; for `attach` "the reply carries
+#   `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set
+#   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
 # [requirements] https://docs.palworldgame.com/getting-started/requirements
 #   Pocketpair's server requirements: CPU "4 Core +", memory "16GB" and "Recommended for larger
 #   than 32GB", and "8GB is also bootable, but increases the possibility of server crashes due to
@@ -300,3 +310,10 @@ extensions:
       - backup
       - command
       - config
+# [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay
+# from the game's own image types console commands there and their delivery is confirmed.
+# Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses
+# `attach`, which never reaches the game on this image: saves and broadcasts are lost, and the
+# agent replies `unconfirmed`.
+game:
+  console: linuxgsm

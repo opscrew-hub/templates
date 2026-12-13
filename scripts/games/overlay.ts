@@ -25,6 +25,7 @@ export const GENERATOR_LABELS: readonly string[] = [
   "core-env",
   "core-mounts",
   "core-deploys",
+  "core-console",
 ];
 
 /** The labels of the sources a fact comes from: at least one. */

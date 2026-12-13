@@ -39,6 +39,8 @@ export const CORE_DEPLOYS = {
   companions: "0.2.15",
   /** `app.capAdd`: the capabilities the app's container gets back (G8). */
   capAdd: "0.2.15",
+  /** `game`: how the game agent reaches the game's console. Below it, the core's default. */
+  game: "0.2.15",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -159,6 +161,8 @@ export interface DeclaredApp {
   storage?: { files: { dir: string } } | { volumes: DeclaredVolume[] };
   /** From core 0.2.15: the images that run as containers of their own. */
   companions?: DeclaredCompanion[];
+  /** From core 0.2.15: the template's `game`, which replaces `gameServer.agent`'s console and RCON in the plan. */
+  game?: NonNullable<Template["game"]>;
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -448,6 +452,13 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
     })),
     ...(written.storage !== undefined && { storage: written.storage }),
     ...(written.companions.length > 0 && { companions: written.companions }),
+    ...(written.on.game &&
+      template.game !== undefined && {
+        game: {
+          console: template.game.console,
+          ...(template.game.rcon !== undefined && { rcon: { ...template.game.rcon } }),
+        },
+      }),
   };
 }
 
@@ -492,6 +503,7 @@ function parts(
     volumes: coreDeploys("volumes", coreVersion),
     companions: coreDeploys("companions", coreVersion),
     capAdd: coreDeploys("capAdd", coreVersion),
+    game: coreDeploys("game", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
