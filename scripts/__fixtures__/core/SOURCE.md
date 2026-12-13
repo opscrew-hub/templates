@@ -9,13 +9,14 @@ core feature 068 — apps without a web process):
 | `declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `a1a684fe12a45c1f2483e3aa403c903dfdfd20fd` |
 
 The core's next release, 0.2.15, adds public ports, named volumes and companions (core features
-067, 069 and 070) and the app's added capabilities (`app.capAdd`). Its schema is copied byte for
-byte from the core's `main` branch at commit `7be380e018660817563a38b306f48c781e0d6551`, before its
-tag, so generation for that release can be checked now:
+067, 069 and 070), the app's added capabilities (`app.capAdd`), and game server console settings
+(`game`). Its schema is copied byte for byte from the core's `main` branch at commit
+`c5da00005841bee6f8854de0916fb496617ca9b4`, before its tag, so generation for that release can be
+checked now:
 
 | File here | Path in the core at that commit | Git blob |
 |---|---|---|
-| `0.2.15/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `d6ab622514b34031e4cb53492522aba3a29a0133` |
+| `0.2.15/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `4104a8946f9120cc718ed6ac7fb412d1177ab825` |
 
 Once `v0.2.15` is tagged, copy it again from the tag and make it the released schema above.
 

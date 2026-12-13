@@ -991,6 +991,125 @@ describe("TemplateSchema: the app's added capabilities (`app.capAdd`, the core's
   });
 });
 
+describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)", () => {
+  const validRcon = { port: 25575, passwordVar: "RCON_PASSWORD" };
+
+  it("takes `linuxgsm`, `attach`, or `rcon` with port and passwordVar", () => {
+    for (const game of [
+      { console: "linuxgsm" },
+      { console: "attach" },
+      { console: "rcon", rcon: validRcon },
+    ]) {
+      expect(problems({ ...fixtureTemplate(), game })).toEqual([]);
+    }
+  });
+
+  it("refuses `game: {}`, which omits the required `console`", () => {
+    expect(problems({ ...fixtureTemplate(), game: {} })).toEqual([
+      expect.stringMatching(/^game\.console: /),
+    ]);
+  });
+
+  it("refuses another console, or a key the core's `game` lacks", () => {
+    expect(problems({ ...fixtureTemplate(), game: { console: "stdin" } })).toEqual([
+      expect.stringMatching(/^game\.console: /),
+    ]);
+    expect(problems({ ...fixtureTemplate(), game: { console: "attach", tmux: true } })).toEqual([
+      expect.stringMatching(/^game: .*tmux/),
+    ]);
+  });
+
+  it("requires `rcon` when `console` is `rcon`", () => {
+    expect(problems({ ...fixtureTemplate(), game: { console: "rcon" } })).toEqual([
+      expect.stringMatching(/^game\.rcon: is required with `console: rcon`/),
+    ]);
+  });
+
+  it.each(["attach", "linuxgsm"])("refuses `rcon` when `console` is `%s`", (consoleKind) => {
+    expect(
+      problems({ ...fixtureTemplate(), game: { console: consoleKind, rcon: validRcon } }),
+    ).toEqual([expect.stringMatching(/^game\.rcon: is only for `console: rcon`/)]);
+  });
+
+  it.each([0, 65536, 25575.5, -1, "25575"])(
+    "refuses an `rcon.port` outside 1–65535 or non-integer (%j)",
+    (port) => {
+      expect(
+        problems({
+          ...fixtureTemplate(),
+          game: { console: "rcon", rcon: { port, passwordVar: "RCON_PASSWORD" } },
+        }),
+      ).toEqual([expect.stringMatching(/^game\.rcon\.port: /)]);
+    },
+  );
+
+  it.each(["RCON-PASSWORD", "1PASS", "", "RCON PASSWORD", "rcon.pass"])(
+    "refuses an invalid `rcon.passwordVar` (%j)",
+    (passwordVar) => {
+      expect(
+        problems({
+          ...fixtureTemplate(),
+          game: { console: "rcon", rcon: { port: 25575, passwordVar } },
+        }),
+      ).toEqual([expect.stringMatching(/^game\.rcon\.passwordVar: /)]);
+    },
+  );
+
+  it("refuses an unknown key on `rcon`", () => {
+    expect(
+      problems({
+        ...fixtureTemplate(),
+        game: { console: "rcon", rcon: { ...validRcon, host: "127.0.0.1" } },
+      }),
+    ).toEqual([expect.stringMatching(/^game\.rcon: .*host/)]);
+  });
+
+  it("refuses `rcon.passwordVar` when declared in `settings`, `secrets` or `smtp`", () => {
+    const tSetting = fixtureTemplate();
+    expect(
+      problems({
+        ...tSetting,
+        game: { console: "rcon", rcon: { port: 25575, passwordVar: tSetting.settings[0].env } },
+      }),
+    ).toEqual([expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/)]);
+
+    const tSecret = fixtureTemplate();
+    expect(
+      problems({
+        ...tSecret,
+        game: { console: "rcon", rcon: { port: 25575, passwordVar: tSecret.secrets[0].env } },
+      }),
+    ).toEqual([expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/)]);
+
+    const tSmtp = fixtureTemplate();
+    expect(
+      problems({
+        ...tSmtp,
+        game: { console: "rcon", rcon: { port: 25575, passwordVar: tSmtp.smtp.env.host } },
+      }),
+    ).toEqual([expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/)]);
+  });
+
+  it("refuses `rcon.port` when listed as an app TCP public port in `ports`", () => {
+    const t = fixtureTemplate();
+    t.ports = [{ port: 25575, protocol: "tcp", purpose: "RCON." }];
+    expect(problems({ ...t, game: { console: "rcon", rcon: validRcon } })).toEqual([
+      expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),
+    ]);
+  });
+
+  it("allows `rcon.port` when `ports` uses that number over UDP or on a companion", () => {
+    const t = fixtureTemplate();
+    t.images.sidecar = { ...t.images.app };
+    t.companions = [{ image: "sidecar", memoryMb: 64 }];
+    t.ports = [
+      { port: 25575, protocol: "udp", purpose: "Game traffic." },
+      { port: 25575, protocol: "tcp", purpose: "Sidecar.", image: "sidecar" },
+    ];
+    expect(problems({ ...t, game: { console: "rcon", rcon: validRcon } })).toEqual([]);
+  });
+});
+
 describe("relativeToWorkdir", () => {
   it.each([
     ["/srv/app", "/srv/app/data", "data"],

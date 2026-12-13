@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fixtureTree } from "../schema/src/__fixtures__/catalog";
 import { type DeclaredApp, generate, validateCatalog } from "../schema/src/index";
-import { CORE_TAG, coreCheck } from "./core-check";
+import { CORE_TAG, coreCheck, NEXT_CORE } from "./core-check";
 
 async function fixtureDeclared(): Promise<DeclaredApp> {
   const result = validateCatalog(await fixtureTree());
@@ -116,5 +116,72 @@ describe("coreCheck", () => {
       ok: false,
       problems: [expect.stringMatching(/^storage\.files\.dir: /)],
     });
+  });
+});
+
+describe("coreCheck: a game's console, from core 0.2.15", () => {
+  it.each([
+    { console: "linuxgsm" },
+    { console: "attach" },
+    { console: "rcon", rcon: { port: 25575, passwordVar: "RCON_PASSWORD" } },
+  ])("passes game %j in 0.2.15's schema", (game) => {
+    expect(coreCheck({ schemaVersion: 1, game }, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("fails `game: {}`, which omits the required `console`", () => {
+    expect(coreCheck({ schemaVersion: 1, game: {} }, NEXT_CORE)).toEqual({
+      ok: false,
+      problems: [expect.stringMatching(/^game\.console: /)],
+    });
+  });
+
+  it("fails another console, invalid rcon fields, or a key `game` lacks", () => {
+    expect(coreCheck({ schemaVersion: 1, game: { console: "stdin" } }, NEXT_CORE)).toEqual({
+      ok: false,
+      problems: [expect.stringMatching(/^game\.console: /)],
+    });
+    const extra = coreCheck(
+      { schemaVersion: 1, game: { console: "attach", tmux: true } },
+      NEXT_CORE,
+    );
+    expect(extra.ok).toBe(false);
+    expect(!extra.ok && extra.problems.join("\n")).toMatch(/game.*tmux/);
+
+    const badPort = coreCheck(
+      {
+        schemaVersion: 1,
+        game: { console: "rcon", rcon: { port: 0, passwordVar: "RCON_PASSWORD" } },
+      },
+      NEXT_CORE,
+    );
+    expect(badPort.ok).toBe(false);
+    expect(!badPort.ok && badPort.problems[0]).toMatch(/^game\.rcon\.port: /);
+
+    const badVar = coreCheck(
+      {
+        schemaVersion: 1,
+        game: { console: "rcon", rcon: { port: 25575, passwordVar: "1BAD" } },
+      },
+      NEXT_CORE,
+    );
+    expect(badVar.ok).toBe(false);
+    expect(!badVar.ok && badVar.problems[0]).toMatch(/^game\.rcon\.passwordVar: /);
+
+    const extraRcon = coreCheck(
+      {
+        schemaVersion: 1,
+        game: {
+          console: "rcon",
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", host: "127.0.0.1" },
+        },
+      },
+      NEXT_CORE,
+    );
+    expect(extraRcon.ok).toBe(false);
+    expect(!extraRcon.ok && extraRcon.problems.join("\n")).toMatch(/game\.rcon.*host/);
+  });
+
+  it("fails `game` in the released core's schema, which doesn't have it", () => {
+    expect(coreCheck({ schemaVersion: 1, game: { console: "linuxgsm" } }).ok).toBe(false);
   });
 });
