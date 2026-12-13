@@ -385,10 +385,6 @@ function environment(
   const env: DeclaredVariable[] = [];
   const variables: [string, string][] = [];
   const user = (name: string, value: string | undefined) => {
-    // Fail closed: credential-named variables are refused before reaching here and never written.
-    if (isCredentialName(name)) {
-      throw new Error(`refusing to emit credential-named variable \`${name}\` in plaintext`);
-    }
     env.push({ name, secret: false, ...(value === undefined && { optional: true }) });
     if (value !== undefined) variables.push([name, value]);
   };

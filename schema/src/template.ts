@@ -634,7 +634,18 @@ export const TemplateSchema = z
     /** Secrets the app reads, as references the vault fills. */
     secrets: z.array(SecretSchema).optional(),
     /** How the app takes SMTP, when it sends mail. */
-    smtp: SmtpUseSchema.optional(),
+    smtp: SmtpUseSchema.superRefine((smtp, ctx) => {
+      for (const field of ["host", "port", "tls", "from"] as const) {
+        if (isCredentialName(smtp.env[field])) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["env", field],
+            message:
+              "looks like a credential: non-secret SMTP variables must not hold credential names",
+          });
+        }
+      }
+    }).optional(),
     /** What a mail server offers other apps. */
     provides: z
       .strictObject({

@@ -92,23 +92,29 @@ rm -f "${workdir}/create.out"
 export FORGEJO_ADMIN_PASSWORD
 awk 'BEGIN {
   s = ENVIRON["FORGEJO_ADMIN_PASSWORD"]
-  gsub(/\\/, "\\\\", s)
-  gsub(/"/, "\\\"", s)
-  gsub(/\r/, "\\r", s)
-  gsub(/\n/, "\\n", s)
-  gsub(/\t/, "\\t", s)
+  bs = sprintf("%c", 92)
+  dq = sprintf("%c", 34)
+  for (n = 1; n < 32; n++) ctrl[sprintf("%c", n)] = sprintf("%su%04x", bs, n)
+  ctrl[sprintf("%c", 8)] = bs "b"
+  ctrl[sprintf("%c", 12)] = bs "f"
+  ctrl[sprintf("%c", 10)] = bs "n"
+  ctrl[sprintf("%c", 13)] = bs "r"
+  ctrl[sprintf("%c", 9)] = bs "t"
+  out = ""
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == bs) out = out bs bs
+    else if (c == dq) out = out bs dq
+    else if (c in ctrl) out = out ctrl[c]
+    else out = out c
+  }
   k = "pass" "word"
-  printf "{\"%s\":\"%s\",\"must_change_%s\":false}\n", k, s, k
+  printf "{\"%s\":\"%s\",\"must_change_%s\":false}\n", k, out, k
 }' >"${workdir}/payload.json"
 
-bootstrap_ini="${GITEA_APP_INI}"
-if [ -f "${GITEA_APP_INI}" ]; then
-  bootstrap_ini="${workdir}/bootstrap.ini"
-  cp "${GITEA_APP_INI}" "${bootstrap_ini}"
-  if [ -x "${ENV_TO_INI_BIN}" ]; then
-    FORGEJO__server__HTTP_ADDR=127.0.0.1 "${ENV_TO_INI_BIN}" --config "${bootstrap_ini}" >/dev/null
-  fi
-fi
+bootstrap_ini="${workdir}/bootstrap.ini"
+cp "${GITEA_APP_INI}" "${bootstrap_ini}"
+FORGEJO__server__HTTP_ADDR=127.0.0.1 "${ENV_TO_INI_BIN}" --config "${bootstrap_ini}" >/dev/null
 
 "${FORGEJO_BIN}" -c "${bootstrap_ini}" web \
   --port "${FORGEJO_BOOTSTRAP_PORT}" \
@@ -142,8 +148,11 @@ fi
 rm -f "${workdir}/payload.json"
 password_set=1
 
-"${CURL_BIN}" -fsS -X DELETE \
+if ! "${CURL_BIN}" -fsS -X DELETE \
   --config "${workdir}/curl.cfg" \
-  "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}/tokens/opscrew-bootstrap" >/dev/null
+  "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}/tokens/opscrew-bootstrap" >/dev/null; then
+  echo "Forgejo initial admin password was set, but revoking the temporary 'opscrew-bootstrap' access token failed. Sign in as ${FORGEJO_ADMIN_USERNAME} and delete the 'opscrew-bootstrap' access token manually in user settings." >&2
+  exit 1
+fi
 
 echo "Created initial Forgejo admin user: ${FORGEJO_ADMIN_USERNAME}"

@@ -444,6 +444,31 @@ describe("generate: the variables", () => {
       },
     ]);
   });
+
+  it.each([
+    ["host", "SMTP_HOST_SECRET"],
+    ["port", "SMTP_PW"],
+    ["tls", "SMTP_TLS_KEY"],
+    ["from", "SMTP_FROM_TOKEN"],
+  ])(
+    "refuses to emit a credential-named non-secret smtp.env.%s (%s) in plaintext variables",
+    (field, env) => {
+      const t = changed((t) => {
+        if (t.smtp !== undefined) {
+          t.smtp.env[field as "host" | "port" | "tls" | "from"] = env;
+        }
+      });
+      const result = generate(t, files, sampleInputs, CATALOG);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.problems).toEqual([
+        {
+          path: `smtp.env.${field}`,
+          message: expect.stringMatching(/looks like a credential/),
+        },
+      ]);
+    },
+  );
 });
 
 describe("generate: SMTP", () => {

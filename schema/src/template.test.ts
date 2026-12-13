@@ -383,11 +383,39 @@ describe("TemplateSchema", () => {
       ]);
     });
 
-    it("takes a setting containing `pw` only inside another word", () => {
+    it.each([
+      ["spawn-rate", "SPAWN_RATE"],
+      ["bypass-cache", "BYPASS_CACHE"],
+      ["compass-dir", "COMPASS_DIR"],
+      ["surpass-limit", "SURPASS_LIMIT"],
+      ["trespass-mode", "TRESPASS_MODE"],
+    ])("takes non-credential setting %s (%s)", (key, env) => {
       const t = fixtureTemplate();
-      t.settings[0].key = "spawn-rate";
-      t.settings[0].env = "SPAWN_RATE";
+      t.settings[0].key = key;
+      t.settings[0].env = env;
       expect(problems(t)).toEqual([]);
+    });
+
+    it.each(["SSH_PUBLIC_KEY", "TURNSTILE_SITE_KEY", "PRIMARY_KEY"])(
+      "fails closed on whole-word `key` setting env %s: must be declared under `secrets`",
+      (env) => {
+        const t = fixtureTemplate();
+        t.settings[0].env = env;
+        expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.env: .*secrets/)]);
+      },
+    );
+
+    it.each([
+      ["host", "SMTP_HOST_SECRET"],
+      ["port", "SMTP_PW"],
+      ["tls", "SMTP_TLS_KEY"],
+      ["from", "SMTP_FROM_TOKEN"],
+    ])("refuses a credential-named non-secret smtp.env.%s (%s)", (field, env) => {
+      const t = fixtureTemplate();
+      t.smtp.env[field] = env;
+      expect(problems(t)).toEqual([
+        expect.stringMatching(new RegExp(`^smtp\\.env\\.${field}: .*looks like a credential`)),
+      ]);
     });
 
     it.each([

@@ -63,6 +63,9 @@ function identifierWords(name: string): string[] {
 /** A password-family word: `pass`, `password`, `passwd`, `passphrase`, `passfile`, `pw`, … */
 const PASSWORD_WORD = /^(?:pass(?:word|wd|phrase|file|code|key)?|pw\d*)$/;
 
+/** Ordinary English words ending in `pass` that are not credentials. */
+const NON_CREDENTIAL_PASS = /^(?:by|com|sur|tres)pass$/;
+
 /** Concatenated password-family suffix with no separator, such as `dbpass` or `adminpasswd`. */
 const PASSWORD_SUFFIX = /pass(?:word|wd|phrase|file|code|key)?$/;
 
@@ -80,6 +83,7 @@ const OTHER_CREDENTIAL_SUFFIX =
 type CredentialKind = "password" | "credential";
 
 function credentialWordKind(word: string): CredentialKind | undefined {
+  if (NON_CREDENTIAL_PASS.test(word)) return undefined;
   if (PASSWORD_WORD.test(word) || PASSWORD_SUFFIX.test(word)) return "password";
   if (
     word === "key" ||
@@ -136,10 +140,14 @@ const ASSIGNMENT_PATTERNS: readonly { pattern: RegExp; dockerfileEnvOnly?: true 
     pattern:
       /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)["']?[ \t]*(?:=>|:=|=|:)[ \t]*(?:"([^"]*)"|'([^']*)')/gi,
   },
-  // A PHP constant: `define('DB_PASSWORD', '<value>')`.
+  // A comma-separated function call's first arguments: `define('DB_PASSWORD', '<value>')`,
+  // `os.environ.setdefault("DB_PASSWORD", "<value>")`, `cfg.set('password', '<value>')`.
   {
-    pattern:
-      /\bdefine[ \t]*\([ \t]*["']([A-Za-z0-9_.-]+)["'][ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)')/gi,
+    pattern: /\([ \t]*["']?([A-Za-z0-9_.-]+)["']?[ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)')/gi,
+  },
+  // A comma-separated function call's trailing arguments: `cfg.set(sec, 'password', '<value>')`.
+  {
+    pattern: /["']([A-Za-z0-9_.-]+)["'][ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)')[ \t]*\)/gi,
   },
   // A bare value: `PASSWORD=<value>`, `export …`, `password: <value>`, or `--password=<value>`.
   {

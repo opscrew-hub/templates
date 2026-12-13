@@ -1,6 +1,14 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -170,13 +178,36 @@ describe("the Home Assistant template", () => {
         }
       }
 
-      // Re-running never overwrites an existing secrets.yaml.
-      writeFileSync(join(configDir, "secrets.yaml"), "# existing\n", "utf8");
-      await execFileAsync(pythonBin, [initPath], {
-        env: { ...process.env, HA_CONFIG_DIR: configDir },
+      // Re-running on an existing secrets.yaml preserves its contents and tightens mode to 0600.
+      const secretsPath = join(configDir, "secrets.yaml");
+      writeFileSync(secretsPath, "# existing\n", "utf8");
+      if (process.platform !== "win32") {
+        chmodSync(secretsPath, 0o644);
+        expect(statSync(secretsPath).mode & 0o777).toBe(0o644);
+      }
+      const chmodSpyScript = [
+        "import importlib.util, json, os, sys",
+        "from pathlib import Path",
+        "spec = importlib.util.spec_from_file_location('init_cfg', sys.argv[1])",
+        "mod = importlib.util.module_from_spec(spec)",
+        "spec.loader.exec_module(mod)",
+        "chmod_calls = []",
+        "real_chmod = os.chmod",
+        "def traced_chmod(path, mode, *args, **kwargs):",
+        "    chmod_calls.append({'name': Path(path).name, 'mode': mode})",
+        "    return real_chmod(path, mode, *args, **kwargs)",
+        "os.chmod = traced_chmod",
+        "mod.ensure_initial_config(Path(sys.argv[2]))",
+        "print(json.dumps(chmod_calls))",
+      ].join("\n");
+      const second = await execFileAsync(pythonBin, ["-c", chmodSpyScript, initPath, configDir], {
         encoding: "utf8",
       });
-      expect(readFileSync(join(configDir, "secrets.yaml"), "utf8")).toBe("# existing\n");
+      expect(JSON.parse(second.stdout)).toEqual([{ name: "secrets.yaml", mode: 0o600 }]);
+      expect(readFileSync(secretsPath, "utf8")).toBe("# existing\n");
+      if (process.platform !== "win32") {
+        expect(statSync(secretsPath).mode & 0o777).toBe(0o600);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

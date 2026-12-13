@@ -102,6 +102,11 @@ describe("findSecretShapes", () => {
       ["a PHP array item", line("'pass", "word' => '", literal, "',")],
       ["a PHP variable", line("$pass", "word = '", literal, "';")],
       ["a PHP define", line("define('DB_PASS", "WORD', '", literal, "');")],
+      [
+        "a Python setdefault call",
+        line('os.environ.setdefault("DB_PASS', 'WORD", "', literal, '")'),
+      ],
+      ["a setter function call", line("cfg.set('pass", "word', '", literal, "')")],
       ["a command-line flag", line("app --admin-pass", "word=", literal, " --quiet")],
       ["a camel-case key", line("adminPass", "word: ", literal)],
       ["a passwd key", line("pass", "wd=", literal)],
@@ -149,6 +154,9 @@ describe("findSecretShapes", () => {
       ["a non-whole-word pw key", line("spawn=", literal)],
       ["a shell parameter trim", line('dbpass="$', '{creds#*:}"')],
       ["a bare schema key field", "- key: domain"],
+      ["a non-credential key prefix in file scan", 'SSH_PUBLIC_KEY="ssh-ed25519 AAAA"'],
+      ["a site key in file scan", 'TURNSTILE_SITE_KEY="0x4AAAAAA"'],
+      ["a primary key in file scan", 'PRIMARY_KEY="id"'],
     ])("finds nothing in %s", (_, text) => {
       expect(findSecretShapes(text)).toEqual([]);
     });
@@ -210,9 +218,21 @@ describe("findSecretShapes", () => {
       "accredited",
       "monkey",
       "hotkey",
+      "BYPASS_CACHE",
+      "compass_dir",
+      "surpass_limit",
+      "trespass_mode",
     ])("leaves ordinary name %s alone", (name) => {
       expect(isCredentialName(name)).toBe(false);
     });
+
+    it.each(["SSH_PUBLIC_KEY", "TURNSTILE_SITE_KEY", "PRIMARY_KEY"])(
+      "fails closed on whole-word `key` name %s for settings while file scan requires a credential prefix",
+      (name) => {
+        expect(isCredentialName(name)).toBe(true);
+        expect(findSecretShapes(`${name}="not-a-secret-prefix-value"`)).toEqual([]);
+      },
+    );
 
     it.each([
       ["password", "hunter2-FAKE"],

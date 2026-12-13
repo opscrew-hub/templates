@@ -49,19 +49,15 @@ def ensure_initial_config(config_dir: Path = CONFIG_DIR) -> None:
         if not target.exists():
             target.write_text("", encoding="utf-8")
 
-    # Create secrets.yaml atomically with mode 0600 so it is never world-readable, without
-    # overwriting an existing user file.
+    # Create secrets.yaml atomically with mode 0600 so it is never world-readable; if it already
+    # exists, preserve its contents and tighten its permissions to 0600.
     secrets_file = config_dir / "secrets.yaml"
     try:
         fd = os.open(secrets_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        pass
+        os.chmod(secrets_file, 0o600)
     else:
-        try:
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, 0o600)
-        finally:
-            os.close(fd)
+        os.close(fd)
 
 
 if __name__ == "__main__":

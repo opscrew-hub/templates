@@ -417,7 +417,7 @@ function isDockerfile(file: string): boolean {
 
 /**
  * Reports every secret in parsed YAML: a secret-shaped string, a secret-shaped key (naming the
- * field it is under, never the key), and a password written out under a password's key.
+ * field it is under, never the key), and a credential written out under a credential's key.
  */
 function reportSecretFields(
   value: unknown,
@@ -438,7 +438,9 @@ function reportSecretFields(
       for (const { shape } of findSecretShapes(key)) {
         advise(field.length > 0 ? `a key under ${fieldName(field)}` : "a top-level key", shape);
       }
-      if (isPasswordField(key, item)) advise(fieldName([...field, key]), "a password assignment");
+      if (isPasswordField(key, item)) {
+        advise(fieldName([...field, key]), "a credential assignment");
+      }
       reportSecretFields(item, [...field, key], path, report);
     }
   }

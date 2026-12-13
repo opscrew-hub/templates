@@ -128,10 +128,11 @@ describe("the Forgejo template", () => {
 
     const bootstrapToken = `tok_${randomBytes(16).toString("hex")}`;
     const discardedRandom = `rnd_${randomBytes(12).toString("hex")}`;
-    const secretValue = `pw-"\\${randomBytes(12).toString("hex")}`;
+    const secretValue = `pw-a\\b\t\n"${randomBytes(12).toString("hex")}`;
 
     const httpCalls: { method: string; url: string; auth?: string; body?: string }[] = [];
     let failPatch = false;
+    let failDelete = false;
 
     const server = createServer((req, res) => {
       const method = req.method ?? "GET";
@@ -158,6 +159,11 @@ describe("the Forgejo template", () => {
           return;
         }
         if (method === "DELETE" && url === "/api/v1/admin/users/admin/tokens/opscrew-bootstrap") {
+          if (failDelete) {
+            res.writeHead(500);
+            res.end("boom");
+            return;
+          }
           res.writeHead(204);
           res.end();
           return;
@@ -175,6 +181,7 @@ describe("the Forgejo template", () => {
       const envPath = join(dir, "opscrew-env.sh");
       const releasePath = join(dir, "opscrew-release.sh");
       const setupPath = join(dir, "docker-setup.sh");
+      const envToIniPath = join(dir, "environment-to-ini.sh");
       const forgejoPath = join(dir, "fake-forgejo.sh");
       const curlWrapperPath = join(dir, "fake-curl.sh");
       const statePath = join(dir, "admins.txt");
@@ -183,7 +190,21 @@ describe("the Forgejo template", () => {
 
       writeFileSync(envPath, envScript, "utf8");
       writeFileSync(releasePath, releaseScript, "utf8");
-      writeFileSync(setupPath, '#!/bin/sh\necho setup >> "$CALLS_LOG"\n', "utf8");
+      writeFileSync(
+        setupPath,
+        '#!/bin/sh\necho setup >> "$CALLS_LOG"\nprintf "[server]\\nHTTP_PORT = 3000\\n" > "$GITEA_APP_INI"\n',
+        "utf8",
+      );
+      writeFileSync(
+        envToIniPath,
+        [
+          "#!/bin/sh",
+          "set -eu",
+          'echo "env-to-ini:$FORGEJO__server__HTTP_ADDR" >> "$CALLS_LOG"',
+          'if [ "$FORGEJO__server__HTTP_ADDR" != "127.0.0.1" ]; then exit 3; fi',
+        ].join("\n"),
+        "utf8",
+      );
       // Stub Forgejo CLI: records every argv, returns a bootstrap token on create, supports
       // delete on rollback, and keeps `web` alive until SIGTERM.
       writeFileSync(
@@ -237,6 +258,7 @@ describe("the Forgejo template", () => {
       chmodSync(envPath, 0o755);
       chmodSync(releasePath, 0o755);
       chmodSync(setupPath, 0o755);
+      chmodSync(envToIniPath, 0o755);
       chmodSync(forgejoPath, 0o755);
       chmodSync(curlWrapperPath, 0o755);
 
@@ -244,6 +266,7 @@ describe("the Forgejo template", () => {
         ...process.env,
         OPSCREW_ENV_SCRIPT: envPath,
         DOCKER_SETUP_BIN: setupPath,
+        ENV_TO_INI_BIN: envToIniPath,
         FORGEJO_BIN: forgejoPath,
         CURL_BIN: curlWrapperPath,
         GITEA_APP_INI: join(dir, "app.ini"),
@@ -311,6 +334,7 @@ describe("the Forgejo template", () => {
         "migrate",
         "list",
         "create",
+        "env-to-ini:127.0.0.1",
         "web",
         "setup",
         "migrate",
@@ -325,11 +349,25 @@ describe("the Forgejo template", () => {
       ).rejects.toThrow();
       expect(existsSync(statePath)).toBe(false);
       expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("delete");
+
+      // Token revocation failure: prints manual cleanup instructions and keeps the admin account.
+      failPatch = false;
+      failDelete = true;
+      let deleteErr: { stderr?: string } | undefined;
+      try {
+        await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+      } catch (err) {
+        deleteErr = err as { stderr?: string };
+      }
+      expect(deleteErr).toBeDefined();
+      expect(deleteErr?.stderr).toContain("opscrew-bootstrap");
+      expect(deleteErr?.stderr).toMatch(/delete.*manually/i);
+      expect(existsSync(statePath)).toBe(true);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, 60_000);
 
   it("maps STARTTLS, implicit TLS and none to Forgejo's mailer PROTOCOL values", () => {
     const protocol = (tls: string, port: number) =>

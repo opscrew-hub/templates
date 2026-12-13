@@ -17,7 +17,7 @@ you'd rather not be named.
 
 ## Supported versions
 
-Fixes go into the `main` branch of the catalog, which the OpsCrew dashboard and CLI read from.
+Fixes go into the `main` branch of the catalog, which the OpsCrew dashboard and its modules read.
 Older catalog commits get no separate backports: update to the latest template revision.
 
 ## Fixes to generated files

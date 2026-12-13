@@ -477,7 +477,7 @@ describe("validateCatalog", () => {
       const found = problems(tree({ [`${T}/template.yaml`]: yaml }));
       expect(found).toContainEqual({
         path: `${T}/template.yaml`,
-        message: expect.stringMatching(/^extensions\.notes\.db\.password looks like a password/),
+        message: expect.stringMatching(/^extensions\.notes\.db\.password looks like a credential/),
       });
       expect(JSON.stringify(found)).not.toContain(literal);
     });
