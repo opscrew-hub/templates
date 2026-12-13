@@ -99,6 +99,8 @@ const CORE = "https://github.com/opscrew-hub/opscrew";
 const CORE_COMMIT = "997e262e3baef514370e9e2ad8462ccb8cce6c68";
 /** The commit the core's guide on which pushes deploy was read at (2026-12-10). */
 const CORE_DEPLOYS_COMMIT = "ebe17a77346e02369fd2e4e83410f421d8f58a83";
+/** The core's commit that records the console decision, its relay and declared precedence (ADR 0043). */
+const CORE_CONSOLE_COMMIT = "62ed8c3c4cdc731005995e1242a1ca2aa3efa9da";
 
 /** LinuxGSM's base image's scripts, at the commit they were read. */
 const LINUXGSM_BASE =
@@ -373,6 +375,11 @@ export function renderGame(input: {
       `${CORE}/blob/${CORE_DEPLOYS_COMMIT}/docs/guide/when-deploys-run.md`,
       "OpsCrew's guide: \"An app whose folder is the repository root reads nearly everything, so its deploy runs on any push except one that changes only OpsCrew's own files under `opscrew/`, other deploy workflows, or the folders of the repository's other apps.\"",
     ],
+    [
+      "core-console",
+      `${CORE}/blob/${CORE_CONSOLE_COMMIT}/docs/adr/0043-game-server-standing-approval.md`,
+      'OpsCrew\'s ADR 0043, its amendment of 2026-12-10: on LinuxGSM images "nothing reads the container\'s stdin", so a command written there "never reaches the game". "The game settings get `console: "attach" | "linuxgsm"` (`gameServer.agent.console`), `attach` by default. It is set explicitly (by the dashboard\'s catalog template or the user): the game\'s image is built from the repository\'s Dockerfile, and the plan doesn\'t record its base image." For `linuxgsm`, a console relay that "starts from the game\'s own pinned image" and "runs as the game\'s user" types the command into the game\'s tmux session; for `attach` "the reply carries `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."',
+    ],
     ...Object.entries(overlay.sources).map(
       ([label, source]) => [label, source.url, source.says] as [string, string, string],
     ),
@@ -532,6 +539,7 @@ export function renderGame(input: {
         }),
       },
     },
+    game: { console: "linuxgsm" },
   };
 
   const doc = new Document(template);
@@ -669,6 +677,11 @@ export function renderGame(input: {
       `${cite(broadcastCommand.source)}: the console command that tells every player a message; GameSrv's countdown puts its message at \`{message}\`.`,
     );
   }
+
+  note(
+    ["game"],
+    "[core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay from the game's own image types console commands there and their delivery is confirmed. Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses `attach`, which never reaches the game on this image: saves and broadcasts are lost, and the agent replies `unconfirmed`.",
+  );
 
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;
