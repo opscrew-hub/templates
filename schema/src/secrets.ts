@@ -134,7 +134,14 @@ function assignmentCredentialKind(key: string): CredentialKind | undefined {
 const BARE = `[^\\s"'#;,|>]+`;
 
 /** Candidate `key`/`value` assignment shapes on a line; group 1 is the key, groups 2+ the value. */
-const ASSIGNMENT_PATTERNS: readonly { pattern: RegExp; dockerfileEnvOnly?: true }[] = [
+const ASSIGNMENT_PATTERNS: readonly {
+  pattern: RegExp;
+  dockerfileEnvOnly?: true;
+  /** Matches password-family keys only (so `env -u *_TOKEN` in exec arrays does not false-positive). */
+  passwordOnly?: true;
+  /** Value sits inside a lookahead after `match[0]`; mask spans are computed after `match[0]`. */
+  valueInLookahead?: true;
+}[] = [
   // A quoted value: `password: "<value>"`, `'password' => '<value>'`, `$pw = '<value>'`.
   {
     pattern:
@@ -148,6 +155,13 @@ const ASSIGNMENT_PATTERNS: readonly { pattern: RegExp; dockerfileEnvOnly?: true 
   // A comma-separated function call's trailing arguments: `cfg.set(sec, 'password', '<value>')`.
   {
     pattern: /["']([A-Za-z0-9_.-]+)["'][ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)')[ \t]*\)/gi,
+  },
+  // Quoted comma-separated list items (exec arrays, CLI arg lists): `CMD ["server", "--password", "<value>"]`.
+  // Lookahead keeps `"--password"` unconsumed after `"server",` so consecutive tokens are all checked.
+  {
+    passwordOnly: true,
+    valueInLookahead: true,
+    pattern: /["']([A-Za-z0-9_.-]+)["'](?=[ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)'))/gi,
   },
   // A bare value: `PASSWORD=<value>`, `export …`, `password: <value>`, or `--password=<value>`.
   {
@@ -235,12 +249,12 @@ export function findSecretShapes(text: string): SecretFinding[] {
       if (isLiteral(capturedValue(match.slice(1)))) shapes.add(URL_CREDENTIALS.shape);
     }
     const isDockerEnv = DOCKERFILE_ENV_LINE.test(line);
-    for (const { pattern, dockerfileEnvOnly } of ASSIGNMENT_PATTERNS) {
+    for (const { pattern, dockerfileEnvOnly, passwordOnly } of ASSIGNMENT_PATTERNS) {
       if (dockerfileEnvOnly && !isDockerEnv) continue;
       for (const match of line.matchAll(pattern)) {
         const key = match[1] ?? "";
         const kind = assignmentCredentialKind(key);
-        if (kind === undefined) continue;
+        if (kind === undefined || (passwordOnly && kind !== "password")) continue;
         const value = capturedValue(match.slice(2));
         if (isLiteral(value) && !matchesKnownShape(value)) {
           shapes.add(kind === "password" ? PASSWORD_SHAPE : CREDENTIAL_SHAPE);
@@ -272,11 +286,36 @@ export function maskSecretShapes(text: string): string {
         return match.slice(0, at) + MASK + match.slice(at + value.length);
       });
       const isDockerEnv = DOCKERFILE_ENV_LINE.test(masked);
-      for (const { pattern, dockerfileEnvOnly } of ASSIGNMENT_PATTERNS) {
+      for (const {
+        pattern,
+        dockerfileEnvOnly,
+        passwordOnly,
+        valueInLookahead,
+      } of ASSIGNMENT_PATTERNS) {
         if (dockerfileEnvOnly && !isDockerEnv) continue;
+        if (valueInLookahead) {
+          const spans: [number, number][] = [];
+          for (const match of masked.matchAll(pattern)) {
+            const key = match[1] ?? "";
+            const kind = assignmentCredentialKind(key);
+            if (kind === undefined || (passwordOnly && kind !== "password")) continue;
+            const value = capturedValue(match.slice(2));
+            if (!isLiteral(value)) continue;
+            const after = (match.index ?? 0) + match[0].length;
+            const sep = /^[ \t]*,[ \t]*["']/.exec(masked.slice(after));
+            if (sep === null) continue;
+            const start = after + sep[0].length;
+            spans.push([start, start + value.length]);
+          }
+          for (const [start, end] of spans.reverse()) {
+            masked = masked.slice(0, start) + MASK + masked.slice(end);
+          }
+          continue;
+        }
         masked = masked.replace(pattern, (match: string, ...rest: unknown[]) => {
           const key = typeof rest[0] === "string" ? rest[0] : "";
-          if (assignmentCredentialKind(key) === undefined) return match;
+          const kind = assignmentCredentialKind(key);
+          if (kind === undefined || (passwordOnly && kind !== "password")) return match;
           const value = capturedValue(rest.slice(1, -2));
           if (!isLiteral(value)) return match;
           const at = match.lastIndexOf(value);

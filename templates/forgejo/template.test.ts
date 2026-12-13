@@ -305,6 +305,8 @@ describe("the Forgejo template", () => {
       expect(argvLog).not.toMatch(/--password\b/);
 
       // Password was applied via localhost PATCH JSON body and the temporary token was revoked.
+      // The script's character-by-character awk loop was written for and verified against BusyBox
+      // awk in codeberg.org/forgejo/forgejo:17 (avoiding gawk-only gsub(/\\/, "\\\\", s)).
       const patchCall = httpCalls.find(
         (call) => call.method === "PATCH" && call.url === "/api/v1/admin/users/admin",
       );
@@ -368,6 +370,38 @@ describe("the Forgejo template", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it.skipIf(process.env.OPSCREW_DOCKER_TESTS !== "1")(
+    "opscrew-release.sh awk JSON escaping round-trips tricky passwords inside Forgejo's BusyBox awk",
+    async () => {
+      const releaseScript = generation.files["opscrew-release.sh"] ?? "";
+      const awkMatch = /awk '([\s\S]+?)' >"\$\{workdir\}\/payload\.json"/.exec(releaseScript);
+      expect(awkMatch).not.toBeNull();
+      const awkProgram = awkMatch?.[1] ?? "";
+      const cases = [
+        `plain-${randomBytes(8).toString("hex")}`,
+        "a\\b",
+        "a\\\\b",
+        `quotes-"\\'-${randomBytes(6).toString("hex")}`,
+        `tabs\tand\nnewlines\rand\b\fcontrols${String.fromCharCode(1)}`,
+      ];
+      for (const secret of cases) {
+        const { stdout } = await execFileAsync(
+          "docker",
+          ["run", "--rm", "--entrypoint", "awk", "-e", "FORGEJO_ADMIN_PASSWORD", IMAGE, awkProgram],
+          {
+            env: { ...process.env, FORGEJO_ADMIN_PASSWORD: secret },
+            encoding: "utf8",
+          },
+        );
+        expect(JSON.parse(stdout)).toEqual({
+          password: secret,
+          must_change_password: false,
+        });
+      }
+    },
+    60_000,
+  );
 
   it("maps STARTTLS, implicit TLS and none to Forgejo's mailer PROTOCOL values", () => {
     const protocol = (tls: string, port: number) =>

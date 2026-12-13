@@ -107,6 +107,20 @@ describe("findSecretShapes", () => {
         line('os.environ.setdefault("DB_PASS', 'WORD", "', literal, '")'),
       ],
       ["a setter function call", line("cfg.set('pass", "word', '", literal, "')")],
+      ["a Dockerfile CMD exec array", line('CMD ["server", "--pass', 'word", "', literal, '"]')],
+      [
+        "a YAML command exec array",
+        line('command: ["mysqld", "--admin-pass', 'word", "', literal, '"]'),
+      ],
+      [
+        "a Dockerfile ENTRYPOINT exec array",
+        line('ENTRYPOINT ["app", "--db-pass', 'word", "', literal, '", "--debug"]'),
+      ],
+      ["an argv list assignment", line('args = ["--pass', 'word", "', literal, '"]')],
+      [
+        "a Python subprocess.run argv list",
+        line('subprocess.run(["app", "--pass', 'word", "', literal, '"])'),
+      ],
       ["a command-line flag", line("app --admin-pass", "word=", literal, " --quiet")],
       ["a camel-case key", line("adminPass", "word: ", literal)],
       ["a passwd key", line("pass", "wd=", literal)],
@@ -256,6 +270,36 @@ describe("findSecretShapes", () => {
       expect(maskSecretShapes(`SSH_PASSPHRASE=${value}`)).toBe("SSH_PASSPHRASE=<secret>");
       expect(maskSecretShapes(`API_KEY=${value}`)).toBe("API_KEY=<secret>");
       expect(maskSecretShapes(`DB_CREDENTIAL=${value}`)).toBe("DB_CREDENTIAL=<secret>");
+    });
+
+    it.each([
+      [
+        line('CMD ["server", "--pass', 'word", "', "hunter", '2x"]'),
+        line('CMD ["server", "--pass', 'word", "<secret>"]'),
+      ],
+      [
+        line('command: ["mysqld", "--admin-pass', 'word", "', "hunter", '2x"]'),
+        line('command: ["mysqld", "--admin-pass', 'word", "<secret>"]'),
+      ],
+      [
+        line('ENTRYPOINT ["app", "--db-pass', 'word", "', "hunter", '2x", "--debug"]'),
+        line('ENTRYPOINT ["app", "--db-pass', 'word", "<secret>", "--debug"]'),
+      ],
+      [
+        line('args = ["--pass', 'word", "', "hunter", '2x"]'),
+        line('args = ["--pass', 'word", "<secret>"]'),
+      ],
+      [
+        line('subprocess.run(["app", "--pass', 'word", "', "hunter", '2x"])'),
+        line('subprocess.run(["app", "--pass', 'word", "<secret>"])'),
+      ],
+      [
+        line('CMD ["server", "--pass', 'word", "server"]'),
+        line('CMD ["server", "--pass', 'word", "<secret>"]'),
+      ],
+    ])("masks list-item password without touching earlier tokens: %s", (input, expected) => {
+      expect(maskSecretShapes(input)).toBe(expected);
+      expect(findSecretShapes(maskSecretShapes(input))).toEqual([]);
     });
   });
 });
