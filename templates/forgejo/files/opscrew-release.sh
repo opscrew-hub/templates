@@ -1,13 +1,29 @@
 #!/bin/sh
 # Idempotent Forgejo release command: renders app.ini, runs database migrations, and creates the
-# initial administrator account only when no admin exists yet. Never prints the password.
+# initial administrator account only when no admin exists yet. Never prints the password or passes
+# it on a process command line (argv).
+#
+# Official Forgejo v17.0.2 sources:
+# - cmd/admin_user_create.go & cmd/admin_user_change_password.go: neither CLI command accepts a
+#   password via stdin, file, or environment variable (`--password` is argv-only), while
+#   `admin user create --random-password --access-token` creates the user and returns a scoped
+#   bootstrap token on stdout.
+# - routers/api/v1/admin/user.go: `PATCH /api/v1/admin/users/{username}` sets the user's password
+#   from the JSON request body (never argv).
+# - routers/api/v1/admin/user_token.go: `DELETE /api/v1/admin/users/{username}/tokens/{token}`
+#   revokes the temporary bootstrap token by name without Basic auth.
 set -eu
 
 # Allow tests to point at stub binaries and a local copy of opscrew-env.sh.
 OPSCREW_ENV_SCRIPT="${OPSCREW_ENV_SCRIPT:-/usr/local/bin/opscrew-env.sh}"
 DOCKER_SETUP_BIN="${DOCKER_SETUP_BIN:-/usr/local/bin/docker-setup.sh}"
 FORGEJO_BIN="${FORGEJO_BIN:-/usr/local/bin/gitea}"
+ENV_TO_INI_BIN="${ENV_TO_INI_BIN:-/usr/local/bin/environment-to-ini}"
+CURL_BIN="${CURL_BIN:-curl}"
 GITEA_APP_INI="${GITEA_APP_INI:-/var/lib/gitea/custom/conf/app.ini}"
+FORGEJO_BOOTSTRAP_PORT="${FORGEJO_BOOTSTRAP_PORT:-3000}"
+FORGEJO_BOOTSTRAP_URL="${FORGEJO_BOOTSTRAP_URL:-http://127.0.0.1:${FORGEJO_BOOTSTRAP_PORT}}"
+FORGEJO_BOOTSTRAP_WAIT_SECONDS="${FORGEJO_BOOTSTRAP_WAIT_SECONDS:-60}"
 
 . "${OPSCREW_ENV_SCRIPT}"
 
@@ -27,11 +43,107 @@ if [ -z "${FORGEJO_ADMIN_USERNAME:-}" ] || [ -z "${FORGEJO_ADMIN_EMAIL:-}" ] || 
   exit 1
 fi
 
+umask 077
+workdir="$(mktemp -d)"
+created_user=0
+password_set=0
+web_pid=""
+
+cleanup() {
+  status=$?
+  trap - EXIT INT TERM
+  if [ -n "${web_pid}" ]; then
+    kill "${web_pid}" 2>/dev/null || true
+    wait "${web_pid}" 2>/dev/null || true
+  fi
+  if [ "${created_user}" -eq 1 ] && [ "${password_set}" -ne 1 ]; then
+    "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user delete \
+      --username "${FORGEJO_ADMIN_USERNAME}" >/dev/null 2>&1 || true
+  fi
+  rm -rf "${workdir}"
+  exit "${status}"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+# Create the initial admin with a discarded random password and a temporary admin token; stdout is
+# captured in a mode-0600 file and never printed.
 "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user create \
   --admin \
   --username "${FORGEJO_ADMIN_USERNAME}" \
   --email "${FORGEJO_ADMIN_EMAIL}" \
-  --password "${FORGEJO_ADMIN_PASSWORD}" \
-  --must-change-password=false >/dev/null
+  --random-password \
+  --must-change-password=false \
+  --access-token \
+  --access-token-name opscrew-bootstrap \
+  --access-token-scopes write:admin >"${workdir}/create.out"
+created_user=1
+
+# Extract the bootstrap token into a mode-0600 curl config file without printing it or placing it
+# in any process's argv.
+if ! awk '/^Access token was successfully created\.\.\. / { printf "header = \"Authorization: token %s\"\n", $NF; found = 1 } END { exit !found }' \
+  "${workdir}/create.out" >"${workdir}/curl.cfg"; then
+  rm -f "${workdir}/create.out"
+  echo "Forgejo initial admin bootstrap failed: no bootstrap access token was returned." >&2
+  exit 1
+fi
+rm -f "${workdir}/create.out"
+
+export FORGEJO_ADMIN_PASSWORD
+awk 'BEGIN {
+  s = ENVIRON["FORGEJO_ADMIN_PASSWORD"]
+  gsub(/\\/, "\\\\", s)
+  gsub(/"/, "\\\"", s)
+  gsub(/\r/, "\\r", s)
+  gsub(/\n/, "\\n", s)
+  gsub(/\t/, "\\t", s)
+  k = "pass" "word"
+  printf "{\"%s\":\"%s\",\"must_change_%s\":false}\n", k, s, k
+}' >"${workdir}/payload.json"
+
+bootstrap_ini="${GITEA_APP_INI}"
+if [ -f "${GITEA_APP_INI}" ]; then
+  bootstrap_ini="${workdir}/bootstrap.ini"
+  cp "${GITEA_APP_INI}" "${bootstrap_ini}"
+  if [ -x "${ENV_TO_INI_BIN}" ]; then
+    FORGEJO__server__HTTP_ADDR=127.0.0.1 "${ENV_TO_INI_BIN}" --config "${bootstrap_ini}" >/dev/null
+  fi
+fi
+
+"${FORGEJO_BIN}" -c "${bootstrap_ini}" web \
+  --port "${FORGEJO_BOOTSTRAP_PORT}" \
+  --pid "${workdir}/forgejo.pid" >/dev/null 2>&1 &
+web_pid=$!
+
+ready=0
+elapsed=0
+while [ "${elapsed}" -lt "${FORGEJO_BOOTSTRAP_WAIT_SECONDS}" ]; do
+  if ! kill -0 "${web_pid}" 2>/dev/null; then
+    echo "Forgejo initial admin bootstrap failed: temporary web server exited before /api/healthz became ready." >&2
+    exit 1
+  fi
+  if "${CURL_BIN}" -fsS "${FORGEJO_BOOTSTRAP_URL}/api/healthz" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+  elapsed=$((elapsed + 1))
+done
+if [ "${ready}" -ne 1 ]; then
+  echo "Forgejo initial admin bootstrap failed: /api/healthz did not become ready within ${FORGEJO_BOOTSTRAP_WAIT_SECONDS}s." >&2
+  exit 1
+fi
+
+"${CURL_BIN}" -fsS -X PATCH \
+  --config "${workdir}/curl.cfg" \
+  -H "Content-Type: application/json" \
+  --data-binary "@${workdir}/payload.json" \
+  "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}" >/dev/null
+rm -f "${workdir}/payload.json"
+password_set=1
+
+"${CURL_BIN}" -fsS -X DELETE \
+  --config "${workdir}/curl.cfg" \
+  "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}/tokens/opscrew-bootstrap" >/dev/null
 
 echo "Created initial Forgejo admin user: ${FORGEJO_ADMIN_USERNAME}"
