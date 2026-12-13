@@ -378,6 +378,72 @@ describe("generate: the variables", () => {
       "SMTP_PASSWORD",
     ]);
   });
+
+  it.each([
+    ["password", "admin-password", "ADMIN_PASSWORD"],
+    ["passwd", "db-passwd", "DB_PASSWD"],
+    ["pass", "db-pass", "DB_PASS"],
+    ["passphrase", "ssh-passphrase", "SSH_PASSPHRASE"],
+    ["passfile", "db-passfile", "DB_PASSFILE"],
+    ["pw", "db-pw", "DB_PW"],
+    ["secret", "app-secret", "APP_SECRET"],
+    ["token", "auth-token", "AUTH_TOKEN"],
+    ["key", "signing-key", "SIGNING_KEY"],
+    ["api_key", "api-key", "API_KEY"],
+    ["credential", "db-credential", "DB_CREDENTIAL"],
+    ["cred", "db-cred", "DB_CRED"],
+  ])(
+    "refuses to emit a %s-named setting in plaintext variables even if template bypassed schema validation",
+    (_, key, env) => {
+      const t = changed((t) => {
+        t.settings?.push({
+          key,
+          label: "Bad setting",
+          env,
+          type: "string",
+          default: "not-for-variables",
+          required: false,
+        });
+      });
+      const result = generate(t, files, sampleInputs, CATALOG);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.problems).toEqual(
+        expect.arrayContaining([
+          {
+            path: expect.stringMatching(/^settings\[\d+\]\.key$/),
+            message: expect.stringMatching(/looks like a credential/),
+          },
+          {
+            path: expect.stringMatching(/^settings\[\d+\]\.env$/),
+            message: expect.stringMatching(/looks like a credential/),
+          },
+        ]),
+      );
+    },
+  );
+
+  it("refuses a setting whose env alone looks like a credential", () => {
+    const t = changed((t) => {
+      t.settings?.push({
+        key: "extra-option",
+        label: "Extra",
+        env: "EXTRA_PW",
+        type: "string",
+        default: "value",
+        required: false,
+      });
+    });
+    const result = generate(t, files, sampleInputs, CATALOG);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems).toEqual([
+      {
+        path: expect.stringMatching(/^settings\[\d+\]\.env$/),
+        message: expect.stringMatching(/looks like a credential/),
+      },
+    ]);
+  });
 });
 
 describe("generate: SMTP", () => {

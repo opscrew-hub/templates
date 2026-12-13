@@ -350,21 +350,44 @@ describe("TemplateSchema", () => {
     it.each([
       ["env", "DB_PASSWORD"],
       ["env", "SMTP_PASSWD"],
+      ["env", "DB_PASS"],
+      ["env", "SSH_PASSPHRASE"],
+      ["env", "DB_PASSFILE"],
+      ["env", "DB_PW"],
       ["env", "APP_SECRET"],
       ["env", "GITHUB_TOKEN"],
+      ["env", "SIGNING_KEY"],
       ["env", "STRIPE_API_KEY"],
       ["env", "APIKEY"],
       ["env", "SIGNING_PRIVATE_KEY"],
+      ["env", "DB_CREDENTIAL"],
+      ["env", "DB_CRED"],
       ["key", "admin-password"],
+      ["key", "admin-pass"],
+      ["key", "ssh-passphrase"],
+      ["key", "db-passfile"],
+      ["key", "db-pw"],
+      ["key", "pw-file"],
       ["key", "api-key"],
       ["key", "private-key"],
+      ["key", "signing-key"],
       ["key", "client-secret"],
+      ["key", "auth-token"],
+      ["key", "db-credential"],
+      ["key", "db-cred"],
     ])("refuses a setting whose %s %s looks like a credential", (field, value) => {
       const t = fixtureTemplate();
       t.settings[0][field] = value;
       expect(problems(t)).toEqual([
         expect.stringMatching(new RegExp(`^settings\\.0\\.${field}: .*secrets`)),
       ]);
+    });
+
+    it("takes a setting containing `pw` only inside another word", () => {
+      const t = fixtureTemplate();
+      t.settings[0].key = "spawn-rate";
+      t.settings[0].env = "SPAWN_RATE";
+      expect(problems(t)).toEqual([]);
     });
 
     it.each([

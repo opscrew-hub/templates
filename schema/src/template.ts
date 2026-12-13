@@ -5,6 +5,7 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
+import { isCredentialName } from "./secrets";
 import {
   EnvVarNameSchema,
   PlainTextSchema,
@@ -294,9 +295,6 @@ export type SettingValue = z.infer<typeof SettingValueSchema>;
 const EMAIL = z.email();
 const HOSTNAME = z.hostname();
 
-/** A setting's key or variable that names a credential, which belongs under `secrets`. */
-const CREDENTIAL = /pass(?:word|wd)|secret|token|api[_-]?key|private[_-]?key/i;
-
 /** The setting types each `fill` suits. */
 const FILL_TYPES: Record<"url" | "domain", readonly z.infer<typeof SettingTypeSchema>[]> = {
   url: ["string"],
@@ -357,7 +355,7 @@ const SettingSchema = z
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
     for (const field of ["key", "env"] as const) {
-      if (CREDENTIAL.test(setting[field])) {
+      if (isCredentialName(setting[field])) {
         issue(
           field,
           "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`",
