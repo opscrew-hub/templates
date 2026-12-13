@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -109,6 +109,78 @@ describe("the Home Assistant template", () => {
       HA_LANGUAGE: "en",
     });
   });
+
+  it("opscrew-init-config.py creates secrets.yaml atomically with mode 0600 and preserves other files' modes", async () => {
+    const pythonBin = process.platform === "win32" ? "python" : "python3";
+    const dir = mkdtempSync(join(tmpdir(), "ha-init-mode-"));
+    const configDir = join(dir, "config");
+    try {
+      const initPath = join(dir, "opscrew-init-config.py");
+      writeFileSync(initPath, generation.files["opscrew-init-config.py"] ?? "", "utf8");
+
+      // Spy on os.open and os.fchmod across platforms (including Windows, where POSIX mode bits
+      // are not preserved on disk) while also exercising the real filesystem behavior.
+      const spyScript = [
+        "import importlib.util, json, os, sys",
+        "from pathlib import Path",
+        "spec = importlib.util.spec_from_file_location('init_cfg', sys.argv[1])",
+        "mod = importlib.util.module_from_spec(spec)",
+        "spec.loader.exec_module(mod)",
+        "calls = []",
+        "real_open = os.open",
+        "def traced_open(path, flags, mode=0o777, *args, **kwargs):",
+        "    calls.append({'name': Path(path).name, 'flags': flags, 'mode': mode})",
+        "    return real_open(path, flags, mode, *args, **kwargs)",
+        "os.open = traced_open",
+        "if hasattr(os, 'umask'): os.umask(0o022)",
+        "mod.ensure_initial_config(Path(sys.argv[2]))",
+        "print(json.dumps({'calls': calls, 'excl': os.O_CREAT | os.O_EXCL}))",
+      ].join("\n");
+
+      const first = await execFileAsync(pythonBin, ["-c", spyScript, initPath, configDir], {
+        encoding: "utf8",
+      });
+      const traced = JSON.parse(first.stdout) as {
+        calls: { name: string; flags: number; mode: number }[];
+        excl: number;
+      };
+      expect(traced.calls).toHaveLength(1);
+      expect(traced.calls[0]?.name).toBe("secrets.yaml");
+      expect(traced.calls[0]?.mode).toBe(0o600);
+      expect((traced.calls[0]?.flags ?? 0) & traced.excl).toBe(traced.excl);
+
+      for (const name of [
+        "configuration.yaml",
+        "automations.yaml",
+        "scripts.yaml",
+        "scenes.yaml",
+        "secrets.yaml",
+      ]) {
+        expect(readFileSync(join(configDir, name), "utf8")).toEqual(expect.any(String));
+      }
+      if (process.platform !== "win32") {
+        expect(statSync(join(configDir, "secrets.yaml")).mode & 0o777).toBe(0o600);
+        for (const name of [
+          "configuration.yaml",
+          "automations.yaml",
+          "scripts.yaml",
+          "scenes.yaml",
+        ]) {
+          expect(statSync(join(configDir, name)).mode & 0o777).toBe(0o644);
+        }
+      }
+
+      // Re-running never overwrites an existing secrets.yaml.
+      writeFileSync(join(configDir, "secrets.yaml"), "# existing\n", "utf8");
+      await execFileAsync(pythonBin, [initPath], {
+        env: { ...process.env, HA_CONFIG_DIR: configDir },
+        encoding: "utf8",
+      });
+      expect(readFileSync(join(configDir, "secrets.yaml"), "utf8")).toBe("# existing\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it("opscrew-bootstrap.py seeds configuration.yaml, completes user onboarding once, and never prints the password", async () => {
     const pythonBin = process.platform === "win32" ? "python" : "python3";
