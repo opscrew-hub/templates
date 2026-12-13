@@ -350,20 +350,71 @@ describe("TemplateSchema", () => {
     it.each([
       ["env", "DB_PASSWORD"],
       ["env", "SMTP_PASSWD"],
+      ["env", "DB_PASS"],
+      ["env", "SSH_PASSPHRASE"],
+      ["env", "DB_PASSFILE"],
+      ["env", "DB_PW"],
       ["env", "APP_SECRET"],
       ["env", "GITHUB_TOKEN"],
+      ["env", "SIGNING_KEY"],
       ["env", "STRIPE_API_KEY"],
       ["env", "APIKEY"],
       ["env", "SIGNING_PRIVATE_KEY"],
+      ["env", "DB_CREDENTIAL"],
+      ["env", "DB_CRED"],
       ["key", "admin-password"],
+      ["key", "admin-pass"],
+      ["key", "ssh-passphrase"],
+      ["key", "db-passfile"],
+      ["key", "db-pw"],
+      ["key", "pw-file"],
       ["key", "api-key"],
       ["key", "private-key"],
+      ["key", "signing-key"],
       ["key", "client-secret"],
+      ["key", "auth-token"],
+      ["key", "db-credential"],
+      ["key", "db-cred"],
     ])("refuses a setting whose %s %s looks like a credential", (field, value) => {
       const t = fixtureTemplate();
       t.settings[0][field] = value;
       expect(problems(t)).toEqual([
         expect.stringMatching(new RegExp(`^settings\\.0\\.${field}: .*secrets`)),
+      ]);
+    });
+
+    it.each([
+      ["spawn-rate", "SPAWN_RATE"],
+      ["bypass-cache", "BYPASS_CACHE"],
+      ["compass-dir", "COMPASS_DIR"],
+      ["surpass-limit", "SURPASS_LIMIT"],
+      ["trespass-mode", "TRESPASS_MODE"],
+    ])("takes non-credential setting %s (%s)", (key, env) => {
+      const t = fixtureTemplate();
+      t.settings[0].key = key;
+      t.settings[0].env = env;
+      expect(problems(t)).toEqual([]);
+    });
+
+    it.each(["SSH_PUBLIC_KEY", "TURNSTILE_SITE_KEY", "PRIMARY_KEY"])(
+      "fails closed on whole-word `key` setting env %s: must be declared under `secrets`",
+      (env) => {
+        const t = fixtureTemplate();
+        t.settings[0].env = env;
+        expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.env: .*secrets/)]);
+      },
+    );
+
+    it.each([
+      ["host", "SMTP_HOST_SECRET"],
+      ["port", "SMTP_PW"],
+      ["tls", "SMTP_TLS_KEY"],
+      ["from", "SMTP_FROM_TOKEN"],
+    ])("refuses a credential-named non-secret smtp.env.%s (%s)", (field, env) => {
+      const t = fixtureTemplate();
+      t.smtp.env[field] = env;
+      expect(problems(t)).toEqual([
+        expect.stringMatching(new RegExp(`^smtp\\.env\\.${field}: .*looks like a credential`)),
       ]);
     });
 

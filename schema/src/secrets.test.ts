@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { bytes, fixtureTemplate, fixtureTree } from "./__fixtures__/catalog";
 import { FAKE_SECRET_KINDS, type FakeSecretKind, fakeSecret } from "./__fixtures__/fake-secrets";
-import { findSecretShapes, maskSecretShapes } from "./secrets";
+import { findSecretShapes, isCredentialName, isPasswordField, maskSecretShapes } from "./secrets";
 import { validateCatalog } from "./validate";
 
 const SHAPE: Record<FakeSecretKind, RegExp> = {
@@ -102,9 +102,38 @@ describe("findSecretShapes", () => {
       ["a PHP array item", line("'pass", "word' => '", literal, "',")],
       ["a PHP variable", line("$pass", "word = '", literal, "';")],
       ["a PHP define", line("define('DB_PASS", "WORD', '", literal, "');")],
+      [
+        "a Python setdefault call",
+        line('os.environ.setdefault("DB_PASS', 'WORD", "', literal, '")'),
+      ],
+      ["a setter function call", line("cfg.set('pass", "word', '", literal, "')")],
+      ["a Dockerfile CMD exec array", line('CMD ["server", "--pass', 'word", "', literal, '"]')],
+      [
+        "a YAML command exec array",
+        line('command: ["mysqld", "--admin-pass', 'word", "', literal, '"]'),
+      ],
+      [
+        "a Dockerfile ENTRYPOINT exec array",
+        line('ENTRYPOINT ["app", "--db-pass', 'word", "', literal, '", "--debug"]'),
+      ],
+      ["an argv list assignment", line('args = ["--pass', 'word", "', literal, '"]')],
+      [
+        "a Python subprocess.run argv list",
+        line('subprocess.run(["app", "--pass', 'word", "', literal, '"])'),
+      ],
       ["a command-line flag", line("app --admin-pass", "word=", literal, " --quiet")],
       ["a camel-case key", line("adminPass", "word: ", literal)],
       ["a passwd key", line("pass", "wd=", literal)],
+      ["a passphrase key", line("SSH_PASS", "PHRASE=", literal)],
+      ["a passfile key", line("db_pass", "file: ", literal)],
+      ["a whole-word pw key", line("DB_", "PW=", literal)],
+      ["a camel-case pw key", line("db", 'Pw: "', literal, '"')],
+      ["a secret key", line("APP_", "SECRET=", literal)],
+      ["a token key", line("auth_", 'token: "', literal, '"')],
+      ["an api_key key", line("API_", "KEY=", literal)],
+      ["a private_key key", line("private_", 'key: "', literal, '"')],
+      ["a credential key", line("DB_", "CREDENTIAL=", literal)],
+      ["a whole-word cred key", line("db_", "cred=", literal)],
       ["a value with dollar signs", line("pass", 'word: "pa$$w0rd"')],
       ["a value with a brace", line("pass", "word: hunt{er2")],
       ["a value with a reference inside", line("pass", "word: x$", "{SUFFIX}")],
@@ -113,7 +142,7 @@ describe("findSecretShapes", () => {
       ["a Dockerfile ENV after another pair", line("ENV A=1 DB_PASS", "WORD=", literal)],
     ])("finds a literal in %s", (_, text) => {
       expect(findSecretShapes(text)).toEqual([
-        { shape: expect.stringMatching(/password/), line: 1 },
+        { shape: expect.stringMatching(/password|credential/), line: 1 },
       ]);
     });
 
@@ -136,8 +165,141 @@ describe("findSecretShapes", () => {
       ["a template reference", line("pass", 'word: "{{ vault.db }}"')],
       ["a Dockerfile ENV reference in its space form", line("ENV DB_PASS", "WORD $DB_SECRET")],
       ["a Dockerfile ARG without a default", line("ARG DB_PASS", "WORD")],
+      ["a non-whole-word pw key", line("spawn=", literal)],
+      ["a shell parameter trim", line('dbpass="$', '{creds#*:}"')],
+      ["a bare schema key field", "- key: domain"],
+      ["a non-credential key prefix in file scan", 'SSH_PUBLIC_KEY="ssh-ed25519 AAAA"'],
+      ["a site key in file scan", 'TURNSTILE_SITE_KEY="0x4AAAAAA"'],
+      ["a primary key in file scan", 'PRIMARY_KEY="id"'],
     ])("finds nothing in %s", (_, text) => {
       expect(findSecretShapes(text)).toEqual([]);
+    });
+  });
+
+  describe("isCredentialName", () => {
+    it.each([
+      "password",
+      "DB_PASSWORD",
+      "passwd",
+      "SMTP_PASSWD",
+      "pass",
+      "DB_PASS",
+      "DBPASS",
+      "passphrase",
+      "SSH_PASSPHRASE",
+      "passfile",
+      "DB_PASSFILE",
+      "pass-file",
+      "pw",
+      "PW",
+      "DB_PW",
+      "db-pw",
+      "pw-file",
+      "userPw",
+      "adminPW",
+      "pwFile",
+      "secret",
+      "APP_SECRET",
+      "client-secret",
+      "token",
+      "GITHUB_TOKEN",
+      "auth-token",
+      "key",
+      "APP_KEY",
+      "API_KEY",
+      "APIKEY",
+      "private-key",
+      "signing-key",
+      "apiKey",
+      "credential",
+      "DB_CREDENTIAL",
+      "app-credentials",
+      "db-cred",
+      "DB_CRED",
+    ])("flags %s as a credential name", (name) => {
+      expect(isCredentialName(name)).toBe(true);
+    });
+
+    it.each([
+      "site-title",
+      "ADMIN_EMAIL",
+      "spawn",
+      "SPAWN_RATE",
+      "upward",
+      "appworld",
+      "stopwatch",
+      "credit",
+      "accredited",
+      "monkey",
+      "hotkey",
+      "BYPASS_CACHE",
+      "compass_dir",
+      "surpass_limit",
+      "trespass_mode",
+    ])("leaves ordinary name %s alone", (name) => {
+      expect(isCredentialName(name)).toBe(false);
+    });
+
+    it.each(["SSH_PUBLIC_KEY", "TURNSTILE_SITE_KEY", "PRIMARY_KEY"])(
+      "fails closed on whole-word `key` name %s for settings while file scan requires a credential prefix",
+      (name) => {
+        expect(isCredentialName(name)).toBe(true);
+        expect(findSecretShapes(`${name}="not-a-secret-prefix-value"`)).toEqual([]);
+      },
+    );
+
+    it.each([
+      ["password", "hunter2-FAKE"],
+      ["passwd", "hunter2-FAKE"],
+      ["passphrase", "hunter2-FAKE"],
+      ["passfile", "/etc/secret"],
+      ["db_pw", "hunter2-FAKE"],
+      ["app_secret", "hunter2-FAKE"],
+      ["auth_token", "hunter2-FAKE"],
+      ["api_key", "hunter2-FAKE"],
+      ["db_credential", "hunter2-FAKE"],
+      ["db_cred", "hunter2-FAKE"],
+    ])("isPasswordField catches literal YAML value under %s", (key, value) => {
+      expect(isPasswordField(key, value)).toBe(true);
+      expect(isPasswordField(key, "$ENV_VAR")).toBe(false);
+    });
+
+    it("masks every credential alias's literal value, keeping its key", () => {
+      const value = ["hunter", "2-FAKE"].join("");
+      expect(maskSecretShapes(`DB_PW=${value}`)).toBe("DB_PW=<secret>");
+      expect(maskSecretShapes(`SSH_PASSPHRASE=${value}`)).toBe("SSH_PASSPHRASE=<secret>");
+      expect(maskSecretShapes(`API_KEY=${value}`)).toBe("API_KEY=<secret>");
+      expect(maskSecretShapes(`DB_CREDENTIAL=${value}`)).toBe("DB_CREDENTIAL=<secret>");
+    });
+
+    it.each([
+      [
+        line('CMD ["server", "--pass', 'word", "', "hunter", '2x"]'),
+        line('CMD ["server", "--pass', 'word", "<secret>"]'),
+      ],
+      [
+        line('command: ["mysqld", "--admin-pass', 'word", "', "hunter", '2x"]'),
+        line('command: ["mysqld", "--admin-pass', 'word", "<secret>"]'),
+      ],
+      [
+        line('ENTRYPOINT ["app", "--db-pass', 'word", "', "hunter", '2x", "--debug"]'),
+        line('ENTRYPOINT ["app", "--db-pass', 'word", "<secret>", "--debug"]'),
+      ],
+      [
+        line('args = ["--pass', 'word", "', "hunter", '2x"]'),
+        line('args = ["--pass', 'word", "<secret>"]'),
+      ],
+      [
+        line('subprocess.run(["app", "--pass', 'word", "', "hunter", '2x"])'),
+        line('subprocess.run(["app", "--pass', 'word", "<secret>"])'),
+      ],
+      [
+        line('CMD ["server", "--pass', 'word", "server"]'),
+        line('CMD ["server", "--pass', 'word", "<secret>"]'),
+      ],
+    ])("masks list-item password without touching earlier tokens: %s", (input, expected) => {
+      expect(maskSecretShapes(input)).toBe(expected);
+      expect(findSecretShapes(maskSecretShapes(input))).toEqual([]);
     });
   });
 });

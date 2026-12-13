@@ -7,6 +7,7 @@
  */
 import { stringify } from "yaml";
 import { type GenerationInputs, inputsSchemaFor } from "./inputs";
+import { isCredentialName } from "./secrets";
 import { IMAGE_PLACEHOLDERS, relativeToWorkdir, type Template } from "./template";
 import { DECLARED_FILE, fieldName, instructions } from "./validate";
 
@@ -252,6 +253,7 @@ export function generate(
       message: issue.message,
     })),
     ...unknownImages(template, files),
+    ...credentialVariables(template),
     ...(catalog.coreVersion === undefined || CORE_VERSION.test(catalog.coreVersion)
       ? []
       : [
@@ -344,6 +346,35 @@ function starterFiles(
     entries.push(["Dockerfile", pin(defaultDockerfile(template))]);
   }
   return Object.fromEntries(entries);
+}
+
+/**
+ * Any non-secret setting or SMTP variable whose name looks like a credential: generation refuses
+ * to put such a name into plaintext `variables`, even if `template` was not validated first.
+ */
+function credentialVariables(template: Template): { path: string; message: string }[] {
+  const problems: { path: string; message: string }[] = [];
+  const advice =
+    "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`";
+  for (const [i, setting] of (template.settings ?? []).entries()) {
+    for (const field of ["key", "env"] as const) {
+      if (isCredentialName(setting[field])) {
+        problems.push({ path: `settings[${i}].${field}`, message: advice });
+      }
+    }
+  }
+  if (template.smtp !== undefined) {
+    for (const field of ["host", "port", "tls", "from"] as const) {
+      if (isCredentialName(template.smtp.env[field])) {
+        problems.push({
+          path: `smtp.env.${field}`,
+          message:
+            "looks like a credential: non-secret SMTP variables must not hold credential names",
+        });
+      }
+    }
+  }
+  return problems;
 }
 
 /** The declared app's variables and the values of the non-secret ones. */
