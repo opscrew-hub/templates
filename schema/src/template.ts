@@ -173,6 +173,13 @@ export function templateRuntime(template: { runtime?: TemplateRuntime }): Templa
   return template.runtime ?? "docker";
 }
 
+/** Default bare-metal LinuxGSM console mode from `template.game?.console` (`"linuxgsm"` unless `"rcon"`). */
+export function defaultLinuxGsmConsole(template: {
+  game?: { console: "linuxgsm" | "attach" | "rcon" };
+}): "linuxgsm" | "rcon" {
+  return template.game?.console === "rcon" ? "rcon" : "linuxgsm";
+}
+
 /**
  * Whether the core keeps `app.capAdd` on each target (0.2.15): it runs the app's container on a
  * server and in a Portainer stack, and leaves the field out on serverless, hosting and
@@ -800,7 +807,7 @@ export const TemplateSchema = z
           code: "custom",
           path: ["game", "rcon", "port"],
           message:
-            "bare-metal LinuxGSM configures loopback RCON per instance via `inputs.linuxgsm.rconPort`; remove `game.rcon`",
+            "bare-metal LinuxGSM configures loopback RCON per instance via `inputs.linuxgsm.rconPort`; remove `game.rcon.port`",
         });
       }
       if (template.web !== undefined) {

@@ -13,7 +13,13 @@ import {
   type LinuxGsmAptPackage,
 } from "./inputs";
 import { findSecretShapes, isCredentialName } from "./secrets";
-import { IMAGE_PLACEHOLDERS, relativeToWorkdir, type Template, templateRuntime } from "./template";
+import {
+  defaultLinuxGsmConsole,
+  IMAGE_PLACEHOLDERS,
+  relativeToWorkdir,
+  type Template,
+  templateRuntime,
+} from "./template";
 import { DECLARED_FILE, fieldName, instructions } from "./validate";
 
 /** Default bare-metal LinuxGSM storage root managed by OpsCrew Core Feature 082. */
@@ -132,6 +138,10 @@ export type Blocker =
       capabilities: string[];
     }
   | {
+      /**
+       * Bare-metal LinuxGSM game server requires OpsCrew Core `>= 0.2.16`.
+       * Omits `targets` because bare-metal LinuxGSM only targets `server`.
+       */
       code: "G9";
       message: string;
       targets?: Template["targets"];
@@ -736,11 +746,7 @@ function generateLinuxGsm(
 
   const { env, variables } = environment(template, given);
   const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
-  const templateConsole =
-    template.game?.console === "rcon" || template.game?.console === "linuxgsm"
-      ? template.game.console
-      : "linuxgsm";
-  const consoleMode = lgsm.console ?? templateConsole;
+  const consoleMode = lgsm.console ?? defaultLinuxGsmConsole(template);
   const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
 
   if (consoleMode === "rcon") {
@@ -895,6 +901,14 @@ function generateLinuxGsm(
     )
     .sort((a, b) => (a.env < b.env ? -1 : 1));
 
+  const recordedInputs: GenerationInputs = {
+    ...withoutLogin(given),
+    linuxgsm: {
+      ...lgsm,
+      ...(lgsm.aptPackages !== undefined && { aptPackages: [...lgsm.aptPackages].sort() }),
+    },
+  };
+
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },
     files: outFiles,
@@ -914,7 +928,7 @@ function generateLinuxGsm(
       },
     },
     pins: template.images,
-    inputsRecorded: withoutLogin(given),
+    inputsRecorded: recordedInputs,
   };
 
   const canonical = sortKeys(output) as Omit<Generation, "sha256">;

@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fixtureTree } from "../schema/src/__fixtures__/catalog";
-import { type DeclaredApp, generate, validateCatalog } from "../schema/src/index";
+import {
+  type DeclaredApp,
+  generate,
+  LINUXGSM_APT_ALLOWLIST,
+  validateCatalog,
+} from "../schema/src/index";
 import { CORE_TAG, coreCheck, LINUXGSM_CORE, NEXT_CORE } from "./core-check";
 
 async function fixtureDeclared(): Promise<DeclaredApp> {
@@ -208,6 +214,26 @@ describe("coreCheck: bare-metal LinuxGSM, from core 0.2.16", () => {
         LINUXGSM_CORE,
       ),
     ).toEqual({ ok: true });
+  });
+
+  it("matches LINUXGSM_APT_ALLOWLIST to 0.2.16/declared.schema.json's aptPackages enum", () => {
+    const schema = JSON.parse(
+      readFileSync(
+        new URL("./__fixtures__/core/0.2.16/declared.schema.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      properties: {
+        game: {
+          properties: {
+            linuxgsm: { properties: { aptPackages: { items: { enum: string[] } } } };
+          };
+        };
+      };
+    };
+    expect(LINUXGSM_APT_ALLOWLIST).toEqual(
+      schema.properties.game.properties.linuxgsm.properties.aptPackages.items.enum,
+    );
   });
 
   it("fails game.runtime: linuxgsm in 0.2.15's schema", () => {

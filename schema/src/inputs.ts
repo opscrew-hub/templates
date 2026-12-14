@@ -7,6 +7,7 @@ import { z } from "zod";
 import { findSecretShapes } from "./secrets";
 import { plainTextProblem, SmtpSettingsSchema } from "./smtp";
 import {
+  defaultLinuxGsmConsole,
   SettingValueSchema,
   settingValueProblem,
   type Template,
@@ -57,7 +58,11 @@ export const LINUXGSM_APT_ALLOWLIST = [
 export const LinuxGsmAptPackageSchema = z.enum(LINUXGSM_APT_ALLOWLIST);
 export type LinuxGsmAptPackage = z.infer<typeof LinuxGsmAptPackageSchema>;
 
-/** LinuxGSM game shortname, such as `armar`, `mc`, `rust`, `cs2`. */
+/**
+ * LinuxGSM game shortname, such as `armar`, `mc`, `rust`, `cs2`.
+ * Format-checked here; Control Plane and GameSrv validate it against the pinned LinuxGSM `v26.6.0`
+ * catalog, and Core `0.2.16` validates the resolved `serverScript` on apply.
+ */
 export const LinuxGsmShortnameSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, {
   message:
     "LinuxGSM shortname must start with a lower-case letter and contain 1–32 lower-case letters, digits, hyphens, or underscores.",
@@ -209,16 +214,10 @@ export const LinuxGsmInputSchema = z
         message: `At most ${MAX_LINUXGSM_APT_PACKAGES} extra OS packages are allowed.`,
       })
       .optional(),
+    /** Recorded and hashed here for audit parity with Control Plane's catalog-backed EULA gate. */
     eulaAccepted: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
-    if (input.console === "linuxgsm" && input.rconPort !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["rconPort"],
-        message: 'is only for console mode "rcon"; remove `rconPort` or set `console: "rcon"`.',
-      });
-    }
     const seen = new Set<string>();
     for (const [i, entry] of input.ports.entries()) {
       const key = `${entry.protocol}:${entry.port}`;
@@ -366,11 +365,7 @@ export function inputsSchemaFor(template: Template) {
           "is required when `settings.agent-server-id` is absent so each server instance gets its own `/srv/gamesrv/<appSlug>` directory; provide `appSlug`",
       });
     }
-    const templateConsole =
-      template.game?.console === "rcon" || template.game?.console === "linuxgsm"
-        ? template.game.console
-        : "linuxgsm";
-    const consoleMode = lgsm.console ?? templateConsole;
+    const consoleMode = lgsm.console ?? defaultLinuxGsmConsole(template);
     if (consoleMode === "rcon" && lgsm.rconPort === undefined) {
       ctx.addIssue({
         code: "custom",

@@ -412,6 +412,27 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       expect(strayRconPort.problems.some((p) => p.path === "linuxgsm.rconPort")).toBe(true);
     }
 
+    const explicitStrayRconPort = generate(
+      tDefaultLinuxgsm,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "mc",
+          appSlug: "mc-1",
+          console: "linuxgsm",
+          rconPort: 25575,
+          ports: [{ port: 25565, protocol: "tcp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(explicitStrayRconPort.ok).toBe(false);
+    if (!explicitStrayRconPort.ok) {
+      expect(explicitStrayRconPort.problems).toHaveLength(1);
+      expect(explicitStrayRconPort.problems[0]?.path).toBe("linuxgsm.rconPort");
+    }
+
     const tDefaultRcon = TemplateSchema.parse(linuxgsmTemplateRaw());
     tDefaultRcon.game = { console: "rcon" };
     const rconByDefault = generate(
@@ -478,6 +499,24 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       "linuxgsm" in valid.generation.declared.game
     ) {
       expect(valid.generation.declared.game.linuxgsm.aptPackages).toEqual(["libcurl4t64", "unzip"]);
+      const permuted = generate(
+        t,
+        {},
+        {
+          settings: {},
+          linuxgsm: {
+            shortname: "armar",
+            appSlug: "armar-1",
+            aptPackages: ["libcurl4t64", "unzip"],
+            ports: [{ port: 2001, protocol: "udp", purpose: "Game" }],
+          },
+        },
+        { commit: COMMIT, coreVersion: "0.2.16" },
+      );
+      expect(permuted.ok).toBe(true);
+      if (permuted.ok) {
+        expect(permuted.generation.sha256).toBe(valid.generation.sha256);
+      }
     }
 
     const disallowed = generate(
