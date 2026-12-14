@@ -14,9 +14,10 @@ import {
   DECLARED_FILE,
   type Generation,
   generate,
+  templateRuntime,
   validateCatalog,
 } from "../schema/src/index";
-import { CORE_TAG, type CoreSchema, coreCheck, NEXT_CORE } from "./core-check";
+import { CORE_TAG, type CoreSchema, coreCheck, LINUXGSM_CORE, NEXT_CORE } from "./core-check";
 
 /** The core check's shape, so a test can stand in for it. */
 type CoreCheck = (
@@ -60,7 +61,11 @@ export function validateTree(
     const base = `templates/${template.id}`;
     let first: Generation | undefined;
     let fits = true;
-    for (const { coreVersion, core } of CHECKS) {
+    const checks: { coreVersion: string | undefined; core: CoreSchema }[] =
+      templateRuntime(template) === "linuxgsm"
+        ? [...CHECKS, { coreVersion: LINUXGSM_CORE, core: LINUXGSM_CORE }]
+        : CHECKS;
+    for (const { coreVersion, core } of checks) {
       const result = generate(template, starter, sampleInputs, { commit, coreVersion });
       if (!result.ok) {
         for (const { path, message } of result.problems) {

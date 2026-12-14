@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fixtureTree } from "../schema/src/__fixtures__/catalog";
 import { type DeclaredApp, generate, validateCatalog } from "../schema/src/index";
-import { CORE_TAG, coreCheck, NEXT_CORE } from "./core-check";
+import { CORE_TAG, coreCheck, LINUXGSM_CORE, NEXT_CORE } from "./core-check";
 
 async function fixtureDeclared(): Promise<DeclaredApp> {
   const result = validateCatalog(await fixtureTree());
@@ -183,5 +183,46 @@ describe("coreCheck: a game's console, from core 0.2.15", () => {
 
   it("fails `game` in the released core's schema, which doesn't have it", () => {
     expect(coreCheck({ schemaVersion: 1, game: { console: "linuxgsm" } }).ok).toBe(false);
+  });
+});
+
+describe("coreCheck: bare-metal LinuxGSM, from core 0.2.16", () => {
+  it("passes game.runtime: linuxgsm with linuxgsm.serverScript in 0.2.16's schema", () => {
+    expect(
+      coreCheck(
+        {
+          schemaVersion: 1,
+          app: {
+            healthCheck: { kind: "process" },
+            publicPorts: [{ port: 2001, protocol: "udp", purpose: "Game traffic" }],
+            memoryMb: 4096,
+            env: [{ name: "GAMESRV_URL", secret: false }],
+          },
+          storage: { files: { dir: "/srv/gamesrv/armar" } },
+          game: {
+            runtime: "linuxgsm",
+            linuxgsm: { serverScript: "armarserver", memoryMb: 4096 },
+            console: "linuxgsm",
+          },
+        },
+        LINUXGSM_CORE,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("fails game.runtime: linuxgsm in 0.2.15's schema", () => {
+    expect(
+      coreCheck(
+        {
+          schemaVersion: 1,
+          game: {
+            runtime: "linuxgsm",
+            linuxgsm: { serverScript: "armarserver" },
+            console: "linuxgsm",
+          },
+        },
+        NEXT_CORE,
+      ).ok,
+    ).toBe(false);
   });
 });

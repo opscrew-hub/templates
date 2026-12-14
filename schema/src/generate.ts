@@ -7,16 +7,30 @@
  */
 import { stringify } from "yaml";
 import { type GenerationInputs, inputsSchemaFor } from "./inputs";
-import { isCredentialName } from "./secrets";
-import { IMAGE_PLACEHOLDERS, relativeToWorkdir, type Template } from "./template";
+import { findSecretShapes, isCredentialName } from "./secrets";
+import { IMAGE_PLACEHOLDERS, relativeToWorkdir, type Template, templateRuntime } from "./template";
 import { DECLARED_FILE, fieldName, instructions } from "./validate";
+
+/** Default bare-metal LinuxGSM storage root managed by OpsCrew Core Feature 082. */
+export const BARE_METAL_STORAGE_DIR = "/srv/gamesrv" as const;
+
+/** Default environment variable name for OpsCrew-generated loopback RCON password. */
+export const DEFAULT_RCON_PASSWORD_VAR = "RCON_PASSWORD" as const;
+
+/** Loopback-only host address enforced for bare-metal RCON. */
+export const LOOPBACK_RCON_HOST = "127.0.0.1" as const;
+
+/** Strict uppercase environment variable name for OpsCrew-generated loopback RCON password. */
+const RCON_PASSWORD_VAR_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const RESERVED_ENV_PREFIXES = ["OPSCREW_", "COMPOSE_"] as const;
+const SERVER_SCRIPT_RE = /^[a-z][a-z0-9]{1,31}$/;
 
 /**
  * The `Dockerfile` a template without its own gets: its app image in its `workdir`, which the core
  * reads from the last stage's `WORKDIR` and keeps `storage` relative to.
  */
 function defaultDockerfile(template: Template): string {
-  return `FROM {{image:app}}\nWORKDIR ${template.workdir}\n`;
+  return `FROM {{image:app}}\nWORKDIR ${template.workdir ?? "/"}\n`;
 }
 
 /** An image placeholder as a Dockerfile's `--from=` or a mount's `from=` value, quoted or not. */
@@ -41,6 +55,8 @@ export const CORE_DEPLOYS = {
   capAdd: "0.2.15",
   /** `game`: how the game agent reaches the game's console. Below it, the core's default. */
   game: "0.2.15",
+  /** `game.runtime: "linuxgsm"`: bare-metal LinuxGSM game server runtime (G9). */
+  linuxgsm: "0.2.16",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -109,6 +125,29 @@ export type Blocker =
       message: string;
       /** The template's `app.capAdd`, in its order, which generation left out. */
       capabilities: string[];
+    }
+  | {
+      code: "G9";
+      message: string;
+      targets?: Template["targets"];
+    };
+
+/** Bare-metal LinuxGSM configuration emitted under `game.linuxgsm` (Core 0.2.16). */
+export interface DeclaredLinuxGsm {
+  serverScript: string;
+  aptPackages?: string[];
+  memoryMb?: number;
+  cpuQuotaPercent?: number;
+}
+
+/** Game server configuration emitted under `game` in `opscrew/declared.yaml`. */
+export type DeclaredGame =
+  | NonNullable<Template["game"]>
+  | {
+      runtime: "linuxgsm";
+      linuxgsm: DeclaredLinuxGsm;
+      console: "linuxgsm" | "rcon";
+      rcon?: { port: number; passwordVar: string };
     };
 
 /**
@@ -148,8 +187,9 @@ export interface DeclaredApp {
     /**
      * The starter Dockerfile. The core reads the app's folder from its last stage's `WORKDIR`,
      * which validation holds to the template's `workdir` when the template keeps `storage`.
+     * Omitted for bare-metal LinuxGSM templates (`runtime: "linuxgsm"`).
      */
-    build: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
+    build?: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
   };
   processes: { workers: { name: string; command: string; memoryMb?: number }[] };
   /** Each backing service by kind; the core's service catalog picks its version. */
@@ -161,8 +201,8 @@ export interface DeclaredApp {
   storage?: { files: { dir: string } } | { volumes: DeclaredVolume[] };
   /** From core 0.2.15: the images that run as containers of their own. */
   companions?: DeclaredCompanion[];
-  /** From core 0.2.15: the template's `game`, which replaces `gameServer.agent`'s console and RCON in the plan. */
-  game?: NonNullable<Template["game"]>;
+  /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
+  game?: DeclaredGame;
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -250,6 +290,9 @@ export function generate(
   inputs: unknown,
   catalog: { commit: string; coreVersion?: string },
 ): GenerationResult {
+  if (templateRuntime(template) === "linuxgsm") {
+    return generateLinuxGsm(template, files, inputs, catalog);
+  }
   const parsed = inputsSchemaFor(template).safeParse(inputs);
   const problems = [
     ...(parsed.error?.issues ?? []).map((issue) => ({
@@ -504,6 +547,7 @@ function parts(
     companions: coreDeploys("companions", coreVersion),
     capAdd: coreDeploys("capAdd", coreVersion),
     game: coreDeploys("game", coreVersion),
+    linuxgsm: coreDeploys("linuxgsm", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -522,7 +566,7 @@ function parts(
     on.volumes && (kept.length > 1 || kept.some((folder) => (folder.image ?? "app") !== "app"));
   const names = volumeNames(kept.map((folder) => folder.path));
   // The template's schema holds every folder inside its `workdir`.
-  const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir, folder.path) ?? "";
+  const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir ?? "/", folder.path) ?? "";
   const [first] = kept;
   const written: DeclaredApp["storage"] = asVolumes
     ? {
@@ -625,7 +669,232 @@ export function blockers(
   files: Readonly<Record<string, string>>,
   options: { coreVersion?: string } = {},
 ): Blocker[] {
+  if (templateRuntime(template) === "linuxgsm") {
+    if (!coreDeploys("linuxgsm", options.coreVersion)) {
+      return [
+        {
+          code: "G9",
+          message: `Bare-metal LinuxGSM game servers need OpsCrew ${CORE_DEPLOYS.linuxgsm}; a later release will deploy it.`,
+        },
+      ];
+    }
+    return [];
+  }
   return blockersOf(template, parts(template, files, options.coreVersion));
+}
+
+/** Generates a bare-metal LinuxGSM template (`runtime: "linuxgsm"`), emitting no Dockerfile. */
+function generateLinuxGsm(
+  template: Template,
+  files: Readonly<Record<string, string>>,
+  inputs: unknown,
+  catalog: { commit: string; coreVersion?: string },
+): GenerationResult {
+  const parsed = inputsSchemaFor(template).safeParse(inputs);
+  const problems: { path: string; message: string }[] = [
+    ...(parsed.error?.issues ?? []).map((issue) => ({
+      path: fieldName(issue.path),
+      message: issue.message,
+    })),
+    ...credentialVariables(template),
+    ...(catalog.coreVersion === undefined || CORE_VERSION.test(catalog.coreVersion)
+      ? []
+      : [
+          {
+            path: "coreVersion",
+            message: "must be an OpsCrew release's version such as `0.2.16`",
+          },
+        ]),
+  ];
+  if (!parsed.success || problems.length > 0) return { ok: false, problems };
+  const given = parsed.data;
+  const lgsm = given.linuxgsm;
+  if (lgsm === undefined) {
+    return {
+      ok: false,
+      problems: [{ path: "linuxgsm", message: "is required for bare-metal LinuxGSM templates." }],
+    };
+  }
+
+  const serverScript = `${lgsm.shortname.replace(/[^a-z0-9]/g, "")}server`;
+  if (!SERVER_SCRIPT_RE.test(serverScript)) {
+    return {
+      ok: false,
+      problems: [
+        {
+          path: "linuxgsm.shortname",
+          message: `Derived LinuxGSM serverScript "${serverScript}" is invalid.`,
+        },
+      ],
+    };
+  }
+
+  const { env, variables } = environment(template, given);
+  const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
+  const consoleMode = lgsm.console ?? "linuxgsm";
+  const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
+
+  if (consoleMode === "rcon") {
+    if (
+      !RCON_PASSWORD_VAR_RE.test(rconPasswordVar) ||
+      RESERVED_ENV_PREFIXES.some((prefix) => rconPasswordVar.startsWith(prefix))
+    ) {
+      return {
+        ok: false,
+        problems: [
+          {
+            path: "game.rcon.passwordVar",
+            message: `RCON password variable "${rconPasswordVar}" must match /^[A-Z][A-Z0-9_]{0,63}$/ and not start with OPSCREW_ or COMPOSE_.`,
+          },
+        ],
+      };
+    }
+    if (!isCredentialName(rconPasswordVar)) {
+      return {
+        ok: false,
+        problems: [
+          {
+            path: "game.rcon.passwordVar",
+            message: `RCON password variable "${rconPasswordVar}" must name a credential (such as RCON_PASSWORD).`,
+          },
+        ],
+      };
+    }
+    const secretEnvs = new Set((template.secrets ?? []).map((s) => s.env));
+    if (secretEnvs.has(rconPasswordVar) || env.some((v) => v.name === rconPasswordVar)) {
+      return {
+        ok: false,
+        problems: [
+          {
+            path: "game.rcon.passwordVar",
+            message: `RCON password variable "${rconPasswordVar}" collides with a declared template variable or secret; OpsCrew generates RCON's password in it.`,
+          },
+        ],
+      };
+    }
+  }
+
+  const rconBinding =
+    consoleMode === "rcon" && lgsm.rconPort !== undefined
+      ? { host: LOOPBACK_RCON_HOST, port: lgsm.rconPort, passwordVar: rconPasswordVar }
+      : undefined;
+
+  const normalizedPorts: DeclaredPublicPort[] = lgsm.ports.map(({ port, protocol, purpose }) => ({
+    port,
+    protocol,
+    purpose: purpose.trim(),
+  }));
+
+  const appSlug = lgsm.appSlug ?? lgsm.shortname.replaceAll("_", "-");
+  const onPublicPorts = coreDeploys("publicPorts", catalog.coreVersion);
+  const onLinuxGsm = coreDeploys("linuxgsm", catalog.coreVersion);
+
+  const declaredApp: DeclaredApp = {
+    schemaVersion: 1,
+    app: {
+      healthCheck: { kind: "process" },
+      ...(onPublicPorts && { publicPorts: normalizedPorts }),
+      memoryMb: effectiveMemoryMb,
+      env,
+    },
+    processes: { workers: [] },
+    services: [],
+    storage: {
+      files: {
+        dir: `${BARE_METAL_STORAGE_DIR}/${appSlug}`,
+      },
+    },
+    ...(onLinuxGsm && {
+      game: {
+        runtime: "linuxgsm",
+        linuxgsm: {
+          serverScript,
+          memoryMb: effectiveMemoryMb,
+          ...(lgsm.cpuQuotaPercent !== undefined && { cpuQuotaPercent: lgsm.cpuQuotaPercent }),
+        },
+        console: consoleMode,
+        ...(rconBinding !== undefined && {
+          rcon: { port: rconBinding.port, passwordVar: rconBinding.passwordVar },
+        }),
+      },
+    }),
+  };
+
+  const outFiles: Record<string, string> = Object.create(null);
+  for (const path of Object.keys(files).sort()) {
+    if (path.toLowerCase() === "dockerfile") continue;
+    outFiles[path] = (files[path] ?? "").replace(/\r\n?/g, "\n");
+  }
+  if (!Object.hasOwn(outFiles, "README.md")) {
+    outFiles["README.md"] = [
+      `# ${template.name} (${lgsm.shortname})`,
+      "",
+      `Bare-metal LinuxGSM dedicated server (\`./${serverScript}\`), managed by OpsCrew and GameSrv.`,
+      "",
+      `- **Runtime:** Bare metal (\`linuxgsm\`)`,
+      `- **Data directory:** \`${BARE_METAL_STORAGE_DIR}/${appSlug}\``,
+      `- **Memory limit:** ${effectiveMemoryMb} MB`,
+      "",
+    ].join("\n");
+  }
+  outFiles[DECLARED_FILE] = stringify(declaredApp, { lineWidth: 0 }).replace(/\r\n?/g, "\n");
+
+  for (const [path, text] of Object.entries(outFiles)) {
+    if (findSecretShapes(text).length > 0) {
+      return {
+        ok: false,
+        problems: [
+          {
+            path,
+            message: "Generated output contained a secret-shaped literal and was refused.",
+          },
+        ],
+      };
+    }
+  }
+
+  const generatedSecrets = [
+    ...new Set([
+      ...(template.secrets ?? [])
+        .filter((secret) => secret.source === "generated")
+        .map((secret) => secret.env),
+      ...(rconBinding !== undefined ? [rconBinding.passwordVar] : []),
+    ]),
+  ].sort();
+
+  const agentSecrets = (template.secrets ?? [])
+    .flatMap(({ source, env: varName, module }) =>
+      source === "agent" && module !== undefined ? [{ env: varName, module }] : [],
+    )
+    .sort((a, b) => (a.env < b.env ? -1 : 1));
+
+  const output: Omit<Generation, "sha256"> = {
+    source: { commit: catalog.commit, template: template.id, version: template.version },
+    files: outFiles,
+    declared: declaredApp,
+    variables,
+    generatedSecrets,
+    ...(agentSecrets.length > 0 && { agentSecrets }),
+    blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
+    requirements: {
+      ports: normalizedPorts,
+      resources: {
+        memoryMb: {
+          minimum: template.resources.memoryMb.minimum,
+          recommended: effectiveMemoryMb,
+        },
+        diskGb: template.resources.diskGb,
+      },
+    },
+    pins: template.images,
+    inputsRecorded: withoutLogin(given),
+  };
+
+  const canonical = sortKeys(output) as Omit<Generation, "sha256">;
+  return {
+    ok: true,
+    generation: { ...canonical, sha256: sha256Hex(JSON.stringify(canonical)) },
+  };
 }
 
 /** The blockers of what {@link parts} left. */

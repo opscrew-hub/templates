@@ -1,13 +1,17 @@
 // The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
 // same source. It does no I/O: it takes file contents and returns results.
 export {
+  BARE_METAL_STORAGE_DIR,
   type Blocker,
   blockers,
   CORE_DEPLOYS,
   type CorePart,
   coreDeploys,
+  DEFAULT_RCON_PASSWORD_VAR,
   type DeclaredApp,
   type DeclaredCompanion,
+  type DeclaredGame,
+  type DeclaredLinuxGsm,
   type DeclaredPublicPort,
   type DeclaredVariable,
   type DeclaredVolume,
@@ -15,8 +19,26 @@ export {
   type GenerationResult,
   generate,
   type ImagePin,
+  LOOPBACK_RCON_HOST,
+  PUBLIC_PORTS_REFUSED_ON,
+  sha256Hex,
 } from "./generate";
-export { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
+export {
+  type GenerationInputs,
+  GenerationInputsSchema,
+  inputsSchemaFor,
+  type LinuxGsmAppSlug,
+  LinuxGsmAppSlugSchema,
+  LinuxGsmConsoleModeSchema,
+  type LinuxGsmInput,
+  LinuxGsmInputSchema,
+  type LinuxGsmPortInput,
+  LinuxGsmPortInputSchema,
+  LinuxGsmPortNumberSchema,
+  type LinuxGsmShortname,
+  LinuxGsmShortnameSchema,
+  MAX_LINUXGSM_PUBLIC_PORTS,
+} from "./inputs";
 export { findSecretShapes, type SecretFinding } from "./secrets";
 export { type SmtpSettings, SmtpSettingsSchema, type SmtpUse, SmtpUseSchema } from "./smtp";
 export {
@@ -27,7 +49,13 @@ export {
   SHARED_ACTIONS,
   TEMPLATE_SCHEMA_VERSION,
   type Template,
+  type TemplatePicker,
+  TemplatePickerSchema,
+  type TemplateRuntime,
+  TemplateRuntimeSchema,
   TemplateSchema,
+  type TemplateTarget,
+  templateRuntime,
 } from "./template";
 export {
   type CatalogEntry,

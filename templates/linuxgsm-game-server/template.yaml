@@ -1,0 +1,94 @@
+# Sources, read on 2026-12-14:
+# [linuxgsm] https://github.com/GameServerManagers/LinuxGSM/tree/v26.6.0
+#   LinuxGSM v26.6.0 (commit 9ca2e951c6e15d4db7184a60e1fd8a831b2cdb0f): the command-line tool for
+#   deploying and managing 148+ dedicated Linux game servers directly on bare-metal Linux.
+# [serverlist] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/data/serverlist.csv
+#   The authoritative list of supported games, their shortnames and server scripts.
+# [licence] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/LICENSE
+#   LinuxGSM is licensed under the MIT License. Individual game servers downloaded via SteamCMD or
+#   upstream installers remain subject to their respective publishers' terms.
+# [core-082] https://github.com/opscrew-hub/opscrew/issues/346
+#   OpsCrew Core 0.2.16 (Feature 082): bare-metal LinuxGSM game server runtime (`game.runtime:
+#   "linuxgsm"`), systemd service isolation under `/srv/gamesrv/<appSlug>`, allowlisted OS packages,
+#   direct tmux or loopback-only RCON console, and GameSrv Day-2 controls under ADR 0043.
+
+id: linuxgsm-game-server
+name: LinuxGSM Game Server
+summary: Deploy any of 148+ dedicated game servers directly on bare-metal Linux via LinuxGSM, with
+  no Docker overhead, auto-configured firewall ports, and GameSrv Day-2 controls.
+category: game
+stage: available
+runtime: linuxgsm
+picker: linuxgsm
+upstream:
+  # [linuxgsm], [licence].
+  homepage: https://linuxgsm.com
+  source: https://github.com/GameServerManagers/LinuxGSM
+  licence: MIT
+# [linuxgsm]: LinuxGSM release tag synced by the dashboard's game picker.
+version: v26.6.0
+# Bare-metal LinuxGSM runs directly on the Linux server via systemd, with no Docker container images.
+images: {}
+# Baseline sizing; the dashboard's LinuxGSM picker overrides memory and disk with the chosen game's
+# minimum and recommended requirements.
+resources:
+  memoryMb:
+    minimum: 2048
+    recommended: 4096
+  diskGb: 25
+settings:
+  # GameSrv fills both settings automatically when creating a game server in the OpsCrew dashboard
+  # (matching the `game-*` Docker templates' agent wiring).
+  - key: agent-gamesrv-url
+    label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
+    env: GAMESRV_URL
+    type: string
+    required: true
+  - key: agent-server-id
+    label: The game server's id in GameSrv, which the game agent reports as
+    env: GAMESRV_SERVER_ID
+    type: string
+    required: true
+secrets:
+  # The member's browser creates an agent token for GameSrv, registers it, and seals it into the
+  # vault, which fills GAMESRV_AGENT_TOKEN for the read-only telemetry agent.
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
+      reports with
+    env: GAMESRV_AGENT_TOKEN
+    source: agent
+    module: gamesrv
+# Bare-metal LinuxGSM requires a dedicated Linux server; Portainer is not supported.
+targets:
+  - server
+# No `rollback`: a game update modifies server files and saves in place. GameSrv's Day-2 actions
+# run under OpsCrew's ADR 0043 standing bounds.
+actions:
+  - deploy
+  - upgrade
+  - logs
+  - restore
+  - destroy
+  - gamesrv.start
+  - gamesrv.stop
+  - gamesrv.restart
+  - gamesrv.update
+  - gamesrv.backup
+  - gamesrv.command
+  - gamesrv.config
+extensions:
+  gamesrv:
+    engine: linuxgsm
+    runtime: linuxgsm
+    allowedActions:
+      - start
+      - stop
+      - restart
+      - update
+      - backup
+      - command
+      - config
+# [core-082]: bare-metal LinuxGSM defaults to direct tmux console (`linuxgsm`); games that support
+# RCON may alternatively select loopback-only `rcon` in the picker.
+game:
+  console: linuxgsm
