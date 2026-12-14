@@ -517,7 +517,7 @@ describe("generateGames", () => {
       id: "game-tg",
       name: "Test Game",
       category: "game",
-      stage: "example",
+      stage: "available",
       version: TAG,
       upstream: { licence: "LicenseRef-Test-Game-EULA AND MIT" },
       images: {

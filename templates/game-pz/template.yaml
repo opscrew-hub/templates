@@ -115,8 +115,8 @@
 #   The wiki's admin commands run in the server's console window, or in game with a slash in
 #   front by an admin: `save` saves the current world; `servermsg` sends a message to all
 #   connected players, used as /servermsg "My Message"; `quit` saves and shuts the server down.
-#   It gives no figure for how long a save takes. Read through a web search's extract on
-#   2026-12-10: the wiki refuses automated reads.
+#   It documents no command to pause autosave while the world is copied. Read through a web
+#   search's extract on 2026-12-10: the wiki refuses automated reads.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -149,6 +149,9 @@
 # config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
 # because it holds that password.
 
+# Note: No `saveCommand`: although the console has `save`, Project Zomboid documents no command to
+# pause autosave while the world is copied (admin-commands), so a backup stops the server first.
+
 # Note: The server loads only the mods its Mods line names (settings). Mods from the Steam Workshop
 # are listed by ID on the WorkshopItems line and downloaded by the server itself (settings);
 # Zomboid/mods (mods) is for mods installed by hand.
@@ -159,7 +162,7 @@ name: Project Zomboid
 summary: A dedicated server for Project Zomboid, the open-world zombie survival game, where friends
   hold out together.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://projectzomboid.com
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -325,6 +328,8 @@ extensions:
     # Where the mod loader reads mods, relative to `/data`: `Zomboid/mods` [mods], [lgsm-image].
     modFolders:
       - Zomboid/mods
+    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
+    # a backup stops the game first.
     allowedActions:
       - start
       - stop
@@ -333,10 +338,6 @@ extensions:
       - backup
       - command
       - config
-    # [admin-commands]: the console command that saves the world while the game runs; a backup
-    # sends it, waits for the save, then copies the world. No `saveSettleSeconds`: no source says
-    # how long the save takes, so GameSrv waits its default.
-    saveCommand: save
     # [admin-commands]: the console command that tells every player a message; GameSrv's countdown
     # puts its message at `{message}`.
     broadcastCommand: servermsg "{message}"

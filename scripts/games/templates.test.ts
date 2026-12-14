@@ -279,18 +279,36 @@ describe("the generated games' published ports", () => {
  * so it is never silent; a game without a save command backs up stopped, and one without a
  * broadcast command gets no countdown.
  */
-const CONSOLE_COMMANDS: Record<string, { saveCommand?: string; broadcastCommand?: string }> = {
+const CONSOLE_COMMANDS: Record<
+  string,
+  {
+    saveCommand?: string;
+    savePauseCommand?: string;
+    saveResumeCommand?: string;
+    broadcastCommand?: string;
+  }
+> = {
   "game-ark": {},
   "game-cs2": { broadcastCommand: 'say "{message}"' },
   "game-fivem": {},
-  "game-mc": { saveCommand: "save-all flush", broadcastCommand: "say {message}" },
+  "game-mc": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
   "game-mcb": { broadcastCommand: "say {message}" },
-  "game-pmc": { saveCommand: "save-all flush", broadcastCommand: "say {message}" },
+  "game-pmc": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
   "game-pw": {},
-  "game-pz": { saveCommand: "save", broadcastCommand: 'servermsg "{message}"' },
+  "game-pz": { broadcastCommand: 'servermsg "{message}"' },
   "game-rust": {},
   "game-sdtd": {},
-  "game-terraria": { saveCommand: "save", broadcastCommand: "say {message}" },
+  "game-terraria": { broadcastCommand: "say {message}" },
   "game-vh": {},
 };
 
@@ -305,6 +323,10 @@ describe("the generated games' save and broadcast commands", () => {
         .gamesrv;
       expect({
         ...(block.saveCommand !== undefined && { saveCommand: block.saveCommand }),
+        ...(block.savePauseCommand !== undefined && { savePauseCommand: block.savePauseCommand }),
+        ...(block.saveResumeCommand !== undefined && {
+          saveResumeCommand: block.saveResumeCommand,
+        }),
         ...(block.broadcastCommand !== undefined && { broadcastCommand: block.broadcastCommand }),
       }).toEqual(commands);
       expect(block).not.toHaveProperty("saveSettleSeconds");

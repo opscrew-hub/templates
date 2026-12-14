@@ -134,10 +134,9 @@ const SHARED_GAME_ACTIONS = ["deploy", "upgrade", "logs", "restore", "destroy"] 
 
 /**
  * The stage of a generated template. The schema's stages are `available` (offered) and `example`
- * (never offered); a generated game isn't offered until GameSrv can deploy it, so it is `example`
- * until the schema has a stage for a real template not offered yet.
+ * (never offered); GameSrv and core 0.2.15 are live, so generated game templates are `available`.
  */
-const STAGE = "example";
+const STAGE = "available";
 
 /** The columns of LinuxGSM's `serverlist.csv`. */
 const SERVERLIST_HEADER = "shortname,gameservername,gamename,os";
@@ -534,6 +533,12 @@ export function renderGame(input: {
         ...(overlay.saveSettleSeconds !== undefined && {
           saveSettleSeconds: overlay.saveSettleSeconds.value,
         }),
+        ...(overlay.savePauseCommand !== undefined && {
+          savePauseCommand: overlay.savePauseCommand.command,
+        }),
+        ...(overlay.saveResumeCommand !== undefined && {
+          saveResumeCommand: overlay.saveResumeCommand.command,
+        }),
         ...(overlay.broadcastCommand !== undefined && {
           broadcastCommand: overlay.broadcastCommand.command,
         }),
@@ -645,7 +650,8 @@ export function renderGame(input: {
       ? `Where the mod loader reads mods, relative to \`/data\`: ${overlay.modFolders.map((f) => `\`${f.path}\` ${cite(f.source)}`).join("; ")}.`
       : "None: the overlay names no folder the server reads mods from; its notes say why.",
   );
-  const { saveCommand, saveSettleSeconds, broadcastCommand } = overlay;
+  const { saveCommand, saveSettleSeconds, savePauseCommand, saveResumeCommand, broadcastCommand } =
+    overlay;
   const missing = [
     ...(saveCommand === undefined
       ? [
@@ -669,6 +675,18 @@ export function renderGame(input: {
     note(
       ["extensions", "gamesrv", "saveSettleSeconds"],
       `${cite(saveSettleSeconds.source)}: how long the save takes, in seconds, before the copy.`,
+    );
+  }
+  if (savePauseCommand !== undefined) {
+    note(
+      ["extensions", "gamesrv", "savePauseCommand"],
+      `${cite(savePauseCommand.source)}: the console command that pauses autosave before a running backup copies the world.`,
+    );
+  }
+  if (saveResumeCommand !== undefined) {
+    note(
+      ["extensions", "gamesrv", "saveResumeCommand"],
+      `${cite(saveResumeCommand.source)}: the console command that resumes autosave after the copy (sent even if the copy fails).`,
     );
   }
   if (broadcastCommand !== undefined) {

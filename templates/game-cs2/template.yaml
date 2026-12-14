@@ -181,7 +181,7 @@ id: game-cs2
 name: Counter-Strike 2
 summary: A dedicated server for Counter-Strike 2, Valve's team-based tactical shooter.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://www.counter-strike.net
   source: https://github.com/GameServerManagers/docker-gameserver

@@ -152,7 +152,7 @@ id: game-sdtd
 name: 7 Days to Die
 summary: A dedicated server for 7 Days to Die, the open-world zombie survival and crafting game.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://7daystodie.com
   source: https://github.com/GameServerManagers/docker-gameserver

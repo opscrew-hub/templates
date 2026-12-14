@@ -173,7 +173,7 @@ name: Minecraft Bedrock
 summary: A dedicated server for Minecraft Bedrock Edition, Mojang's Bedrock Dedicated Server, for
   players on consoles, phones and Windows.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://www.minecraft.net
   source: https://github.com/GameServerManagers/docker-gameserver

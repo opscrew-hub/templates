@@ -123,13 +123,24 @@
 #   judgement, for the server's files, plugins, a growing world and LinuxGSM's backups.
 # [paper-commands] https://docs.papermc.io/paper/reference/permissions/
 #   PaperMC's permissions reference lists Paper's vanilla commands save-all (permission
-#   minecraft.command.save-all) and say (minecraft.command.say), each linked to its page on the
-#   Minecraft Wiki (cmd-save-all, cmd-say) for what it does. Read on 2026-12-10.
+#   minecraft.command.save-all), save-off (minecraft.command.save-off), save-on
+#   (minecraft.command.save-on) and say (minecraft.command.say), each linked to its page on the
+#   Minecraft Wiki (cmd-save-all, cmd-save-off, cmd-save-on, cmd-say) for what it does. Read on
+#   2026-12-10.
 # [cmd-save-all] https://minecraft.wiki/w/Commands/save-all
 #   Java Edition's syntax is `save-all` or `save-all flush`. Without flush, player data is saved
 #   at once and chunks "get saved over time"; with it, "All the players and chunks are saved to
 #   the data storage device immediately, freezing the server for a short time." It gives no
 #   figure for how long the save takes. Read on 2026-12-10.
+# [cmd-save-off] https://minecraft.wiki/w/Commands/save-off
+#   Redirects to https://minecraft.wiki/w/Commands/save: Java Edition's `save-off` "Disables the
+#   server writing to the level files (except player, advancement, stat files)", so the files can
+#   be copied for a backup; "All level changes are temporarily queued", and "This option is reset
+#   each time the server restarts". Read on 2026-12-10.
+# [cmd-save-on] https://minecraft.wiki/w/Commands/save-on
+#   Redirects to https://minecraft.wiki/w/Commands/save: Java Edition's `save-on` "Enables the
+#   server writing to the level files", turning autosave back on after `save-off`. Read on
+#   2026-12-10.
 # [cmd-say] https://minecraft.wiki/w/Commands/say
 #   Java Edition's syntax is `say <message>`; it "Broadcasts message in the chat to all players
 #   on the server." Read on 2026-12-10.
@@ -164,9 +175,10 @@
 # Note: LinuxGSM starts Java with -Xmx1024M (javaram, lgsm-config), below the template's 2 GB
 # minimum; raise javaram through GameSrv's settings for LinuxGSM to use the memory.
 
-# Note: The save command is `save-all flush`, not `save-all`: without flush, chunks are saved over
-# time (cmd-save-all), so a copy taken after it could miss some. No source gives how long the save
-# takes, so GameSrv waits its default before the copy.
+# Note: A running backup pauses autosave with `save-off` (cmd-save-off), flushes with `save-all
+# flush` (not `save-all`: without flush, chunks are saved over time, cmd-save-all), copies the
+# world, and resumes autosave with `save-on` (cmd-save-on) even if the copy fails. No source gives
+# how long the save takes, so GameSrv waits its default before the copy.
 
 # Note: The saves folder, serverfiles/world, holds every dimension: since Paper 26.1 the Overworld,
 # the Nether and the End are in world/dimensions/minecraft/overworld, the_nether and the_end, not
@@ -183,7 +195,7 @@ name: PaperMC
 summary: A dedicated server for Minecraft Java Edition on Paper, the high-performance server most
   public servers run, with plugins.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://papermc.io
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -362,6 +374,12 @@ extensions:
     # runs; a backup sends it, waits for the save, then copies the world. No `saveSettleSeconds`:
     # no source says how long the save takes, so GameSrv waits its default.
     saveCommand: save-all flush
+    # [paper-commands], [cmd-save-off]: the console command that pauses autosave before a running
+    # backup copies the world.
+    savePauseCommand: save-off
+    # [paper-commands], [cmd-save-on]: the console command that resumes autosave after the copy
+    # (sent even if the copy fails).
+    saveResumeCommand: save-on
     # [paper-commands], [cmd-say]: the console command that tells every player a message; GameSrv's
     # countdown puts its message at `{message}`.
     broadcastCommand: say {message}

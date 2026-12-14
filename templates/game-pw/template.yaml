@@ -147,7 +147,7 @@ name: Palworld
 summary: A dedicated server for Palworld, the creature-collecting survival game, where friends
   explore and build together.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://www.pocketpair.jp/palworld
   source: https://github.com/GameServerManagers/docker-gameserver

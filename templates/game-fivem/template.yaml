@@ -227,7 +227,7 @@ name: FiveM
 summary: A dedicated server for FiveM, Cfx.re's multiplayer modification framework for Grand Theft
   Auto V; each player needs their own copy of GTA V.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://fivem.net
   source: https://github.com/GameServerManagers/docker-gameserver
