@@ -23,15 +23,15 @@ export const NEXT_CORE = "0.2.15";
 
 /**
  * The core release whose `declared.schema.json` takes bare-metal LinuxGSM game servers
- * (`game.runtime: "linuxgsm"`, `game.linuxgsm`; core feature 082).
+ * (`game.runtime: "linuxgsm"`, `game.linuxgsm`, widened 54-package `aptPackages`; core feature 082).
  */
-export const LINUXGSM_CORE = "0.2.16";
+export const LINUXGSM_CORE = "0.2.17";
 
 /** Each copied schema, by the core release it comes from. */
 const SCHEMAS = {
   [CORE_TAG]: new URL("./__fixtures__/core/declared.schema.json", import.meta.url),
   [NEXT_CORE]: new URL("./__fixtures__/core/0.2.15/declared.schema.json", import.meta.url),
-  [LINUXGSM_CORE]: new URL("./__fixtures__/core/0.2.16/declared.schema.json", import.meta.url),
+  [LINUXGSM_CORE]: new URL("./__fixtures__/core/0.2.17/declared.schema.json", import.meta.url),
 } as const;
 
 /** A core release the core check has a schema for. */

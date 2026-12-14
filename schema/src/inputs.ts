@@ -20,41 +20,65 @@ export const MAX_LINUXGSM_PUBLIC_PORTS = 32 as const;
 /** Maximum extra allowlisted `apt` packages permitted in `game.linuxgsm.aptPackages` (Core 0.2.16). */
 export const MAX_LINUXGSM_APT_PACKAGES = 24 as const;
 
-/** Exact 30-package Debian/Ubuntu `apt` allowlist accepted by Core 0.2.16 (`declared.schema.json`). */
+/** Exact 54-package Debian/Ubuntu `apt` allowlist accepted by Core 0.2.17 (`declared.schema.json`). */
 export const LINUXGSM_APT_ALLOWLIST = [
   "cpio",
+  "dos2unix",
   "dotnet-runtime-8.0",
+  "dotnet-runtime-10.0",
   "lib32tinfo6",
   "lib32z1",
   "libatomic1",
+  "libc++1",
+  "libc6-dev",
+  "libc6:i386",
   "libcurl4",
+  "libcurl4-gnutls-dev:i386",
   "libcurl4:i386",
   "libcurl4t64",
   "libcurl4t64:i386",
   "libgcc-s1:i386",
   "libgdiplus",
+  "libgpg-error0:i386",
+  "libicu74",
+  "libidn2-0:i386",
   "libncurses6:i386",
+  "libncursesw6",
+  "libpulse-dev",
   "libpulse0",
   "libsdl2-2.0-0",
   "libsdl2-2.0-0:i386",
+  "libsqlite3-0",
   "libssl3",
   "libssl3:i386",
   "libssl3t64",
   "libssl3t64:i386",
+  "libstdc++5:i386",
   "libstdc++6",
   "libstdc++6:i386",
   "libtinfo6",
+  "libx11-6:i386",
+  "libxext6:i386",
+  "libxi6",
+  "libxml2-utils",
+  "libzstd1",
+  "mono-complete",
   "openjdk-17-jre-headless",
   "openjdk-21-jre-headless",
+  "openjdk-25-jre",
   "p7zip-full",
+  "rng-tools5",
+  "speex",
+  "speex:i386",
   "unzip",
   "wine64",
   "xvfb",
   "xz-utils",
+  "zlib1g",
   "zlib1g:i386",
 ] as const;
 
-/** One allowlisted Debian/Ubuntu `apt` package for bare-metal LinuxGSM (Core 0.2.16). */
+/** One allowlisted Debian/Ubuntu `apt` package for bare-metal LinuxGSM (Core 0.2.17). */
 export const LinuxGsmAptPackageSchema = z.enum(LINUXGSM_APT_ALLOWLIST);
 export type LinuxGsmAptPackage = z.infer<typeof LinuxGsmAptPackageSchema>;
 
