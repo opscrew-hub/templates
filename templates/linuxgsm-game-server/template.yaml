@@ -29,8 +29,8 @@ upstream:
 version: v26.6.0
 # Bare-metal LinuxGSM runs directly on the Linux server via systemd, with no Docker container images.
 images: {}
-# Baseline sizing; the dashboard's LinuxGSM picker overrides memory and disk with the chosen game's
-# minimum and recommended requirements.
+# Baseline sizing; the dashboard's LinuxGSM picker pre-fills recommended memory for the chosen game,
+# while `diskGb` is a baseline estimate for server sizing.
 resources:
   memoryMb:
     minimum: 2048

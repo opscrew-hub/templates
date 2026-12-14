@@ -7,7 +7,7 @@ import {
   generate,
   validateCatalog,
 } from "../../schema/src/index";
-import { CORE_TAG, coreCheck, LINUXGSM_CORE, NEXT_CORE } from "../../scripts/core-check";
+import { coreCheck, LINUXGSM_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -74,9 +74,6 @@ describe("the universal linuxgsm-game-server template", () => {
     if (!pre.ok) return;
     expect(pre.generation.blockers.map((b) => b.code)).toEqual(["G9"]);
     expect(pre.generation.files.Dockerfile).toBeUndefined();
-    expect(coreCheck(parse(pre.generation.files[DECLARED_FILE] ?? ""), NEXT_CORE)).toEqual({
-      ok: true,
-    });
 
     const at0216 = generate(entry.template, entry.files, entry.sampleInputs, {
       commit: COMMIT,
@@ -96,7 +93,7 @@ describe("the universal linuxgsm-game-server template", () => {
       console: "linuxgsm",
     });
     expect(at0216.generation.declared.storage).toEqual({
-      files: { dir: "/srv/gamesrv/armar" },
+      files: { dir: "/srv/gamesrv/armar-00000000" },
     });
     expect(at0216.generation.agentSecrets).toEqual([
       { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
@@ -106,13 +103,10 @@ describe("the universal linuxgsm-game-server template", () => {
     });
   });
 
-  it("also passes coreCheck for v0.2.14 when generated without a coreVersion", () => {
+  it("reports G9 when generated without a coreVersion", () => {
     const res = generate(entry.template, entry.files, entry.sampleInputs, { commit: COMMIT });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.generation.blockers.map((b) => b.code)).toEqual(["G9"]);
-    expect(coreCheck(parse(res.generation.files[DECLARED_FILE] ?? ""), CORE_TAG)).toEqual({
-      ok: true,
-    });
   });
 });

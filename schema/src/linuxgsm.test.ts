@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   blockers,
@@ -5,6 +6,7 @@ import {
   coreDeploys,
   DECLARED_FILE,
   generate,
+  LINUXGSM_APT_ALLOWLIST,
   TemplateSchema,
   validateCatalog,
 } from "./index";
@@ -74,7 +76,7 @@ describe("TemplateSchema: bare-metal linuxgsm runtime", () => {
     );
   });
 
-  it("refuses companions and app.capAdd for runtime: linuxgsm", () => {
+  it("refuses companions, app.capAdd, web, storage, services, workers, and game.rcon.port for runtime: linuxgsm", () => {
     const withCompanions = TemplateSchema.safeParse(
       linuxgsmTemplateRaw({ companions: [{ image: "sidecar", memoryMb: 64 }] }),
     );
@@ -84,6 +86,42 @@ describe("TemplateSchema: bare-metal linuxgsm runtime", () => {
     const withApp = TemplateSchema.safeParse(linuxgsmTemplateRaw({ app: { capAdd: ["CHOWN"] } }));
     expect(withApp.success).toBe(false);
     expect(withApp.error?.issues.some((i) => i.path.join(".") === "app")).toBe(true);
+
+    const withWeb = TemplateSchema.safeParse(
+      linuxgsmTemplateRaw({ web: { port: 8080, healthPath: "/health" } }),
+    );
+    expect(withWeb.success).toBe(false);
+    expect(withWeb.error?.issues.some((i) => i.path.join(".") === "web")).toBe(true);
+
+    const withStorage = TemplateSchema.safeParse(
+      linuxgsmTemplateRaw({ storage: [{ path: "/srv/gamesrv/data", purpose: "Saves" }] }),
+    );
+    expect(withStorage.success).toBe(false);
+    expect(withStorage.error?.issues.some((i) => i.path.join(".") === "storage")).toBe(true);
+
+    const withServices = TemplateSchema.safeParse(
+      linuxgsmTemplateRaw({
+        services: [{ kind: "postgres", memoryMb: 256, licence: "PostgreSQL" }],
+      }),
+    );
+    expect(withServices.success).toBe(false);
+    expect(withServices.error?.issues.some((i) => i.path.join(".") === "services")).toBe(true);
+
+    const withWorkers = TemplateSchema.safeParse(
+      linuxgsmTemplateRaw({ workers: [{ name: "agent", command: "node agent.mjs" }] }),
+    );
+    expect(withWorkers.success).toBe(false);
+    expect(withWorkers.error?.issues.some((i) => i.path.join(".") === "workers")).toBe(true);
+
+    const withGameRcon = TemplateSchema.safeParse(
+      linuxgsmTemplateRaw({
+        game: { console: "rcon", rcon: { port: 25575, passwordVar: "RCON_PASSWORD" } },
+      }),
+    );
+    expect(withGameRcon.success).toBe(false);
+    expect(withGameRcon.error?.issues.some((i) => i.path.join(".") === "game.rcon.port")).toBe(
+      true,
+    );
   });
 
   it("refuses picker on Docker templates", () => {
@@ -180,6 +218,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
             "settings: {}",
             "linuxgsm:",
             "  shortname: armar",
+            "  appSlug: armar-main",
             "  ports:",
             "    - port: 2001",
             "      protocol: udp",
@@ -260,6 +299,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       settings: {},
       linuxgsm: {
         shortname: "mc",
+        appSlug: "mc-survival",
         console: "rcon",
         rconPort: 25575,
         ports: [{ port: 25565, protocol: "tcp", purpose: "Game traffic" }],
@@ -272,11 +312,204 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     if (!first.ok) return;
     expect(first.generation.files[DECLARED_FILE]).toContain("runtime: linuxgsm");
     expect(first.generation.generatedSecrets).toEqual(["RCON_PASSWORD"]);
+    expect(first.generation.declared.storage).toEqual({
+      files: { dir: "/srv/gamesrv/mc-survival" },
+    });
     expect(first.generation.declared.game).toEqual({
       runtime: "linuxgsm",
       linuxgsm: { serverScript: "mcserver", memoryMb: 4096 },
       console: "rcon",
       rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
     });
+  });
+
+  it("derives unique per-instance appSlug from agent-server-id and requires appSlug when absent", () => {
+    const t = TemplateSchema.parse(
+      linuxgsmTemplateRaw({
+        settings: [
+          {
+            key: "agent-server-id",
+            label: "Server ID",
+            env: "GAMESRV_SERVER_ID",
+            type: "string",
+            required: false,
+          },
+        ],
+      }),
+    );
+
+    const missingBoth = generate(
+      t,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "armar",
+          ports: [{ port: 2001, protocol: "udp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(missingBoth.ok).toBe(false);
+    if (!missingBoth.ok) {
+      expect(missingBoth.problems.some((p) => p.path === "linuxgsm.appSlug")).toBe(true);
+    }
+
+    const first = generate(
+      t,
+      {},
+      {
+        settings: { "agent-server-id": "11111111-2222-4333-8444-555555555555" },
+        linuxgsm: {
+          shortname: "armar",
+          ports: [{ port: 2001, protocol: "udp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    const second = generate(
+      t,
+      {},
+      {
+        settings: { "agent-server-id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" },
+        linuxgsm: {
+          shortname: "armar",
+          ports: [{ port: 2002, protocol: "udp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.generation.declared.storage).toEqual({
+      files: { dir: "/srv/gamesrv/armar-11111111" },
+    });
+    expect(second.generation.declared.storage).toEqual({
+      files: { dir: "/srv/gamesrv/armar-aaaaaaaa" },
+    });
+  });
+
+  it("honors template.game.console as default and rejects rconPort when console is linuxgsm", () => {
+    const tDefaultLinuxgsm = TemplateSchema.parse(
+      linuxgsmTemplateRaw({ game: { console: "linuxgsm" } }),
+    );
+    const strayRconPort = generate(
+      tDefaultLinuxgsm,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "mc",
+          appSlug: "mc-1",
+          rconPort: 25575,
+          ports: [{ port: 25565, protocol: "tcp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(strayRconPort.ok).toBe(false);
+    if (!strayRconPort.ok) {
+      expect(strayRconPort.problems.some((p) => p.path === "linuxgsm.rconPort")).toBe(true);
+    }
+
+    const tDefaultRcon = TemplateSchema.parse(linuxgsmTemplateRaw());
+    tDefaultRcon.game = { console: "rcon" };
+    const rconByDefault = generate(
+      tDefaultRcon,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "mc",
+          appSlug: "mc-2",
+          rconPort: 25575,
+          ports: [{ port: 25565, protocol: "tcp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(rconByDefault.ok).toBe(true);
+    if (!rconByDefault.ok) return;
+    expect(rconByDefault.generation.declared.game).toMatchObject({
+      console: "rcon",
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+    });
+  });
+
+  it("matches Core 0.2.16's exact 30-package aptPackages allowlist and validates aptPackages", () => {
+    const coreSchema = JSON.parse(
+      readFileSync(
+        new URL("../../scripts/__fixtures__/core/0.2.16/declared.schema.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      properties: {
+        game: {
+          properties: {
+            linuxgsm: { properties: { aptPackages: { items: { enum: string[] } } } };
+          };
+        };
+      };
+    };
+    const coreEnum =
+      coreSchema.properties.game.properties.linuxgsm.properties.aptPackages.items.enum;
+    expect(LINUXGSM_APT_ALLOWLIST).toEqual(coreEnum);
+    expect(LINUXGSM_APT_ALLOWLIST).toHaveLength(30);
+
+    const t = TemplateSchema.parse(linuxgsmTemplateRaw());
+    const valid = generate(
+      t,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "armar",
+          appSlug: "armar-1",
+          aptPackages: ["unzip", "libcurl4t64"],
+          ports: [{ port: 2001, protocol: "udp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(valid.ok).toBe(true);
+    if (
+      valid.ok &&
+      valid.generation.declared.game &&
+      "linuxgsm" in valid.generation.declared.game
+    ) {
+      expect(valid.generation.declared.game.linuxgsm.aptPackages).toEqual(["libcurl4t64", "unzip"]);
+    }
+
+    const disallowed = generate(
+      t,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "armar",
+          appSlug: "armar-1",
+          aptPackages: ["curl"],
+          ports: [{ port: 2001, protocol: "udp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(disallowed.ok).toBe(false);
+
+    const tooMany = generate(
+      t,
+      {},
+      {
+        settings: {},
+        linuxgsm: {
+          shortname: "armar",
+          appSlug: "armar-1",
+          aptPackages: LINUXGSM_APT_ALLOWLIST.slice(0, 25),
+          ports: [{ port: 2001, protocol: "udp", purpose: "Game" }],
+        },
+      },
+      { commit: COMMIT, coreVersion: "0.2.16" },
+    );
+    expect(tooMany.ok).toBe(false);
   });
 });

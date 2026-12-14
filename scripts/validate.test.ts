@@ -105,7 +105,7 @@ describe("validateTree", () => {
     expect(result.generated).toEqual([]);
   });
 
-  it("checks a bare-metal linuxgsm template against v0.2.14, 0.2.15, and 0.2.16", () => {
+  it("skips older core checks when G9 is present and checks bare-metal linuxgsm against 0.2.16", () => {
     const seen: CoreSchema[] = [];
     const tree = new Map<string, Uint8Array>([
       ["catalog.yaml", bytes("schemaVersion: 1\n")],
@@ -147,6 +147,7 @@ describe("validateTree", () => {
             "settings: {}",
             "linuxgsm:",
             "  shortname: armar",
+            "  appSlug: armar-1",
             "  ports:",
             "    - port: 2001",
             "      protocol: udp",
@@ -161,7 +162,7 @@ describe("validateTree", () => {
       return { ok: true };
     });
     expect(result.problems).toEqual([]);
-    expect(seen).toEqual(["v0.2.14", NEXT_CORE, LINUXGSM_CORE]);
+    expect(seen).toEqual([LINUXGSM_CORE]);
     expect(result.generated).toEqual([
       {
         id: "linuxgsm-game-server",

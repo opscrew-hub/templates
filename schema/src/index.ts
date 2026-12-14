@@ -24,11 +24,15 @@ export {
   sha256Hex,
 } from "./generate";
 export {
+  deriveLinuxGsmAppSlug,
   type GenerationInputs,
   GenerationInputsSchema,
   inputsSchemaFor,
+  LINUXGSM_APT_ALLOWLIST,
   type LinuxGsmAppSlug,
   LinuxGsmAppSlugSchema,
+  type LinuxGsmAptPackage,
+  LinuxGsmAptPackageSchema,
   LinuxGsmConsoleModeSchema,
   type LinuxGsmInput,
   LinuxGsmInputSchema,
@@ -37,6 +41,7 @@ export {
   LinuxGsmPortNumberSchema,
   type LinuxGsmShortname,
   LinuxGsmShortnameSchema,
+  MAX_LINUXGSM_APT_PACKAGES,
   MAX_LINUXGSM_PUBLIC_PORTS,
 } from "./inputs";
 export { findSecretShapes, type SecretFinding } from "./secrets";

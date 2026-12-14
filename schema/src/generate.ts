@@ -6,7 +6,12 @@
  * the same SHA-256.
  */
 import { stringify } from "yaml";
-import { type GenerationInputs, inputsSchemaFor } from "./inputs";
+import {
+  deriveLinuxGsmAppSlug,
+  type GenerationInputs,
+  inputsSchemaFor,
+  type LinuxGsmAptPackage,
+} from "./inputs";
 import { findSecretShapes, isCredentialName } from "./secrets";
 import { IMAGE_PLACEHOLDERS, relativeToWorkdir, type Template, templateRuntime } from "./template";
 import { DECLARED_FILE, fieldName, instructions } from "./validate";
@@ -135,7 +140,7 @@ export type Blocker =
 /** Bare-metal LinuxGSM configuration emitted under `game.linuxgsm` (Core 0.2.16). */
 export interface DeclaredLinuxGsm {
   serverScript: string;
-  aptPackages?: string[];
+  aptPackages?: LinuxGsmAptPackage[];
   memoryMb?: number;
   cpuQuotaPercent?: number;
 }
@@ -731,7 +736,11 @@ function generateLinuxGsm(
 
   const { env, variables } = environment(template, given);
   const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
-  const consoleMode = lgsm.console ?? "linuxgsm";
+  const templateConsole =
+    template.game?.console === "rcon" || template.game?.console === "linuxgsm"
+      ? template.game.console
+      : "linuxgsm";
+  const consoleMode = lgsm.console ?? templateConsole;
   const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
 
   if (consoleMode === "rcon") {
@@ -785,7 +794,24 @@ function generateLinuxGsm(
     purpose: purpose.trim(),
   }));
 
-  const appSlug = lgsm.appSlug ?? lgsm.shortname.replaceAll("_", "-");
+  const appSlug =
+    lgsm.appSlug ?? deriveLinuxGsmAppSlug(lgsm.shortname, given.settings["agent-server-id"]);
+  if (appSlug === undefined) {
+    return {
+      ok: false,
+      problems: [
+        {
+          path: "linuxgsm.appSlug",
+          message:
+            "is required when `settings.agent-server-id` is absent so each server instance gets its own `/srv/gamesrv/<appSlug>` directory; provide `appSlug`",
+        },
+      ],
+    };
+  }
+  const aptPackages =
+    lgsm.aptPackages !== undefined && lgsm.aptPackages.length > 0
+      ? [...lgsm.aptPackages].sort()
+      : undefined;
   const onPublicPorts = coreDeploys("publicPorts", catalog.coreVersion);
   const onLinuxGsm = coreDeploys("linuxgsm", catalog.coreVersion);
 
@@ -809,6 +835,7 @@ function generateLinuxGsm(
         runtime: "linuxgsm",
         linuxgsm: {
           serverScript,
+          ...(aptPackages !== undefined && { aptPackages }),
           memoryMb: effectiveMemoryMb,
           ...(lgsm.cpuQuotaPercent !== undefined && { cpuQuotaPercent: lgsm.cpuQuotaPercent }),
         },

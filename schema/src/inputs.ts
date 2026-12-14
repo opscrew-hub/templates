@@ -16,6 +16,47 @@ import {
 /** Maximum public TCP/UDP ports allowed on a bare-metal LinuxGSM server (aligned with Core 0.2.16). */
 export const MAX_LINUXGSM_PUBLIC_PORTS = 32 as const;
 
+/** Maximum extra allowlisted `apt` packages permitted in `game.linuxgsm.aptPackages` (Core 0.2.16). */
+export const MAX_LINUXGSM_APT_PACKAGES = 24 as const;
+
+/** Exact 30-package Debian/Ubuntu `apt` allowlist accepted by Core 0.2.16 (`declared.schema.json`). */
+export const LINUXGSM_APT_ALLOWLIST = [
+  "cpio",
+  "dotnet-runtime-8.0",
+  "lib32tinfo6",
+  "lib32z1",
+  "libatomic1",
+  "libcurl4",
+  "libcurl4:i386",
+  "libcurl4t64",
+  "libcurl4t64:i386",
+  "libgcc-s1:i386",
+  "libgdiplus",
+  "libncurses6:i386",
+  "libpulse0",
+  "libsdl2-2.0-0",
+  "libsdl2-2.0-0:i386",
+  "libssl3",
+  "libssl3:i386",
+  "libssl3t64",
+  "libssl3t64:i386",
+  "libstdc++6",
+  "libstdc++6:i386",
+  "libtinfo6",
+  "openjdk-17-jre-headless",
+  "openjdk-21-jre-headless",
+  "p7zip-full",
+  "unzip",
+  "wine64",
+  "xvfb",
+  "xz-utils",
+  "zlib1g:i386",
+] as const;
+
+/** One allowlisted Debian/Ubuntu `apt` package for bare-metal LinuxGSM (Core 0.2.16). */
+export const LinuxGsmAptPackageSchema = z.enum(LINUXGSM_APT_ALLOWLIST);
+export type LinuxGsmAptPackage = z.infer<typeof LinuxGsmAptPackageSchema>;
+
 /** LinuxGSM game shortname, such as `armar`, `mc`, `rust`, `cs2`. */
 export const LinuxGsmShortnameSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, {
   message:
@@ -29,6 +70,27 @@ export const LinuxGsmAppSlugSchema = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/, 
     "App slug must start with a lower-case letter and contain 1–41 lower-case letters, digits, or hyphens.",
 });
 export type LinuxGsmAppSlug = z.infer<typeof LinuxGsmAppSlugSchema>;
+
+/**
+ * Derives a per-instance `appSlug` from `shortname` and `agent-server-id` (`<shortname>-<id8>`)
+ * so two servers of the same game on one host never collide on `/srv/gamesrv/<appSlug>`.
+ * Returns `undefined` when `serverId` is absent or lacks 8 alphanumeric characters.
+ */
+export function deriveLinuxGsmAppSlug(shortname: string, serverId: unknown): string | undefined {
+  if (typeof serverId !== "string") return undefined;
+  const suffix = serverId
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(0, 8)
+    .toLowerCase();
+  if (suffix.length < 8) return undefined;
+  const base = shortname
+    .replaceAll("_", "-")
+    .replace(/[^a-z0-9-]/g, "")
+    .slice(0, 41 - 1 - suffix.length)
+    .replace(/-+$/, "");
+  const candidate = `${base}-${suffix}`;
+  return LinuxGsmAppSlugSchema.safeParse(candidate).success ? candidate : undefined;
+}
 
 /** Port purposes that must never be exposed in public ports (loopback-only or client-local). */
 const FORBIDDEN_PUBLIC_PORT_PURPOSE = /\b(?:rcon|telnet|shutdown|client|localhost|loopback)\b/i;
@@ -141,9 +203,22 @@ export const LinuxGsmInputSchema = z
       .optional(),
     console: LinuxGsmConsoleModeSchema.optional(),
     rconPort: LinuxGsmPortNumberSchema.optional(),
+    aptPackages: z
+      .array(LinuxGsmAptPackageSchema)
+      .max(MAX_LINUXGSM_APT_PACKAGES, {
+        message: `At most ${MAX_LINUXGSM_APT_PACKAGES} extra OS packages are allowed.`,
+      })
+      .optional(),
     eulaAccepted: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
+    if (input.console === "linuxgsm" && input.rconPort !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["rconPort"],
+        message: 'is only for console mode "rcon"; remove `rconPort` or set `console: "rcon"`.',
+      });
+    }
     const seen = new Set<string>();
     for (const [i, entry] of input.ports.entries()) {
       const key = `${entry.protocol}:${entry.port}`;
@@ -162,6 +237,18 @@ export const LinuxGsmInputSchema = z
           path: ["ports", i, "port"],
           message: `Port ${entry.port} is reserved for loopback-only RCON (127.0.0.1) and cannot be exposed in public ports.`,
         });
+      }
+    }
+    const seenPkgs = new Set<string>();
+    for (const [i, pkg] of (input.aptPackages ?? []).entries()) {
+      if (seenPkgs.has(pkg)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["aptPackages", i],
+          message: `Duplicate OS package "${pkg}"; list each package once.`,
+        });
+      } else {
+        seenPkgs.add(pkg);
       }
     }
   });
@@ -268,12 +355,34 @@ export function inputsSchemaFor(template: Template) {
       return;
     }
     const lgsm = inputs.linuxgsm;
-    if ((lgsm.console ?? "linuxgsm") === "rcon" && lgsm.rconPort === undefined) {
+    if (
+      lgsm.appSlug === undefined &&
+      deriveLinuxGsmAppSlug(lgsm.shortname, inputs.settings["agent-server-id"]) === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["linuxgsm", "appSlug"],
+        message:
+          "is required when `settings.agent-server-id` is absent so each server instance gets its own `/srv/gamesrv/<appSlug>` directory; provide `appSlug`",
+      });
+    }
+    const templateConsole =
+      template.game?.console === "rcon" || template.game?.console === "linuxgsm"
+        ? template.game.console
+        : "linuxgsm";
+    const consoleMode = lgsm.console ?? templateConsole;
+    if (consoleMode === "rcon" && lgsm.rconPort === undefined) {
       ctx.addIssue({
         code: "custom",
         path: ["linuxgsm", "rconPort"],
         message:
           'Console mode "rcon" requires a loopback RCON port (1024–65535); provide `rconPort`.',
+      });
+    } else if (consoleMode === "linuxgsm" && lgsm.rconPort !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["linuxgsm", "rconPort"],
+        message: 'is only for console mode "rcon"; remove `rconPort` or set `console: "rcon"`.',
       });
     }
     const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;

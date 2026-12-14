@@ -78,6 +78,9 @@ export function validateTree(
         break;
       }
       first ??= result.generation;
+      // A core release below 0.2.16 cannot deploy a bare-metal LinuxGSM template (blocker G9),
+      // so skip running that older core's JSON Schema against it; 0.2.16 clears G9 and checks it.
+      if (result.generation.blockers.some((blocker) => blocker.code === "G9")) continue;
       const checked = check(parse(result.generation.files[DECLARED_FILE] ?? ""), core);
       if (checked.ok) continue;
       fits = false;

@@ -795,6 +795,43 @@ export const TemplateSchema = z
             'Console mode "attach" is for Docker containers only; bare-metal LinuxGSM supports "linuxgsm" (direct tmux) or "rcon" (loopback-only)',
         });
       }
+      if (template.game?.rcon?.port !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "rcon", "port"],
+          message:
+            "bare-metal LinuxGSM configures loopback RCON per instance via `inputs.linuxgsm.rconPort`; remove `game.rcon`",
+        });
+      }
+      if (template.web !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["web"],
+          message: "bare-metal LinuxGSM runs no HTTP web process behind the edge; remove `web`",
+        });
+      }
+      if (template.storage !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["storage"],
+          message:
+            "bare-metal LinuxGSM manages persistent storage under `/srv/gamesrv/<appSlug>`; remove `storage`",
+        });
+      }
+      if (template.services !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["services"],
+          message: "bare-metal LinuxGSM runs no backing services; remove `services`",
+        });
+      }
+      if (template.workers !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["workers"],
+          message: "bare-metal LinuxGSM runs no container worker processes; remove `workers`",
+        });
+      }
       if (template.companions !== undefined) {
         ctx.addIssue({
           code: "custom",
