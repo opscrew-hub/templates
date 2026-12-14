@@ -655,7 +655,7 @@ export function renderGame(input: {
   const missing = [
     ...(saveCommand === undefined
       ? [
-          "No `saveCommand`: the overlay's sources document no console command that saves the world, so a backup stops the game first.",
+          "No `saveCommand`: the overlay's sources document no safe running save (or no way to pause autosave during the copy), so a backup stops the game first.",
         ]
       : []),
     ...(broadcastCommand === undefined
