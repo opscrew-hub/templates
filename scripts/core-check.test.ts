@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fixtureTree } from "../schema/src/__fixtures__/catalog";
@@ -192,8 +193,17 @@ describe("coreCheck: a game's console, from core 0.2.15", () => {
   });
 });
 
-describe("coreCheck: bare-metal LinuxGSM, from core 0.2.16", () => {
-  it("passes game.runtime: linuxgsm with linuxgsm.serverScript in 0.2.16's schema", () => {
+describe("coreCheck: bare-metal LinuxGSM, from core 0.2.17", () => {
+  it("pins LINUXGSM_CORE to 0.2.17 and verifies the 0.2.17 fixture SHA-256", () => {
+    expect(LINUXGSM_CORE).toBe("0.2.17");
+    const raw = readFileSync(
+      new URL("./__fixtures__/core/0.2.17/declared.schema.json", import.meta.url),
+    );
+    const sha256 = createHash("sha256").update(raw).digest("hex");
+    expect(sha256).toBe("f1e4d2058d286588f5e6d05c3fbffb25cc40d8783dfda839bf90cd5e51b23ea7");
+  });
+
+  it("passes game.runtime: linuxgsm with linuxgsm.serverScript and 0.2.17 aptPackages", () => {
     expect(
       coreCheck(
         {
@@ -207,7 +217,11 @@ describe("coreCheck: bare-metal LinuxGSM, from core 0.2.16", () => {
           storage: { files: { dir: "/srv/gamesrv/armar" } },
           game: {
             runtime: "linuxgsm",
-            linuxgsm: { serverScript: "armarserver", memoryMb: 4096 },
+            linuxgsm: {
+              serverScript: "armarserver",
+              memoryMb: 4096,
+              aptPackages: ["dos2unix", "dotnet-runtime-10.0", "mono-complete", "openjdk-25-jre"],
+            },
             console: "linuxgsm",
           },
         },
@@ -216,10 +230,10 @@ describe("coreCheck: bare-metal LinuxGSM, from core 0.2.16", () => {
     ).toEqual({ ok: true });
   });
 
-  it("matches LINUXGSM_APT_ALLOWLIST to 0.2.16/declared.schema.json's aptPackages enum", () => {
+  it("matches LINUXGSM_APT_ALLOWLIST to 0.2.17/declared.schema.json's 54-package aptPackages enum", () => {
     const schema = JSON.parse(
       readFileSync(
-        new URL("./__fixtures__/core/0.2.16/declared.schema.json", import.meta.url),
+        new URL("./__fixtures__/core/0.2.17/declared.schema.json", import.meta.url),
         "utf8",
       ),
     ) as {
@@ -231,9 +245,9 @@ describe("coreCheck: bare-metal LinuxGSM, from core 0.2.16", () => {
         };
       };
     };
-    expect(LINUXGSM_APT_ALLOWLIST).toEqual(
-      schema.properties.game.properties.linuxgsm.properties.aptPackages.items.enum,
-    );
+    const coreEnum = schema.properties.game.properties.linuxgsm.properties.aptPackages.items.enum;
+    expect(coreEnum).toHaveLength(54);
+    expect(LINUXGSM_APT_ALLOWLIST).toEqual(coreEnum);
   });
 
   it("fails game.runtime: linuxgsm in 0.2.15's schema", () => {

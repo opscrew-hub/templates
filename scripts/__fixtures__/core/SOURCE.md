@@ -27,6 +27,15 @@ and systemd memory/CPU caps; core feature 082). Its schema is copied byte for by
 |---|---|---|
 | `0.2.16/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `5bb8b6569d14c47fac5048b065a1de52cd12c5d0` |
 
+OpsCrew `0.2.17` (published on npm as `opscrew@0.2.17`) widens the bare-metal LinuxGSM
+`game.linuxgsm.aptPackages` allowlist from 30 to 54 Debian/Ubuntu packages. Its schema is copied
+byte for byte from `opscrew-hub/opscrew` at release tag `v0.2.17` (SHA-256
+`f1e4d2058d286588f5e6d05c3fbffb25cc40d8783dfda839bf90cd5e51b23ea7`):
+
+| File here | Path in `opscrew-hub/opscrew` at `v0.2.17` | Git blob |
+|---|---|---|
+| `0.2.17/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `2ab3475ad563ed5275ab0146f8663b69140e4058` |
+
 Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against

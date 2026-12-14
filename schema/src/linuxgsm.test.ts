@@ -457,10 +457,10 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     });
   });
 
-  it("matches Core 0.2.16's exact 30-package aptPackages allowlist and validates aptPackages", () => {
+  it("matches Core 0.2.17's exact 54-package aptPackages allowlist and validates aptPackages", () => {
     const coreSchema = JSON.parse(
       readFileSync(
-        new URL("../../scripts/__fixtures__/core/0.2.16/declared.schema.json", import.meta.url),
+        new URL("../../scripts/__fixtures__/core/0.2.17/declared.schema.json", import.meta.url),
         "utf8",
       ),
     ) as {
@@ -475,7 +475,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     const coreEnum =
       coreSchema.properties.game.properties.linuxgsm.properties.aptPackages.items.enum;
     expect(LINUXGSM_APT_ALLOWLIST).toEqual(coreEnum);
-    expect(LINUXGSM_APT_ALLOWLIST).toHaveLength(30);
+    expect(LINUXGSM_APT_ALLOWLIST).toHaveLength(54);
 
     const t = TemplateSchema.parse(linuxgsmTemplateRaw());
     const valid = generate(
