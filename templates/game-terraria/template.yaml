@@ -104,8 +104,9 @@
 # [wiki-commands] https://terraria.wiki.gg/wiki/Server
 #   The wiki's server commands, typed at the server's console: `save`, "Save the game world.";
 #   `say <message>`, "Send a message to all players. They will see the message in yellow prefixed
-#   with <server> in the chat."; `exit`, "Shutdown the server and save." It gives no figure for
-#   how long a save takes. Read on 2026-12-10.
+#   with <server> in the chat."; `exit`, "Shutdown the server and save." It documents no command
+#   or setting to pause autosave ("The server will auto-save the world now and then"). Read on
+#   2026-12-10.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -132,6 +133,9 @@
 # UDP 7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game
 # uses it.
 
+# Note: No `saveCommand`: although the console has `save`, Terraria documents no command or setting
+# to pause autosave while the world is copied (wiki-commands), so a backup stops the server first.
+
 # Note: No mod folders: LinuxGSM's terraria installs Re-Logic's own server (appid 105600,
 # lgsm-config), which has no mod loader, and LinuxGSM's mods list at v26.6.0
 # (lgsm/modules/mods_list.sh) offers no loader for it. Terraria's mods run on tModLoader, a
@@ -143,7 +147,7 @@ name: Terraria
 summary: A dedicated server for Terraria, the 2D sandbox adventure game, where friends dig and build
   together.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://terraria.org
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -295,6 +299,8 @@ extensions:
     editableConfigs: []
     # None: the overlay names no folder the server reads mods from; its notes say why.
     modFolders: []
+    # No `saveCommand`: the overlay's sources document no safe running save (or no way to pause
+    # autosave during the copy), so a backup stops the game first.
     allowedActions:
       - start
       - stop
@@ -303,10 +309,6 @@ extensions:
       - backup
       - command
       - config
-    # [wiki-commands]: the console command that saves the world while the game runs; a backup sends
-    # it, waits for the save, then copies the world. No `saveSettleSeconds`: no source says how
-    # long the save takes, so GameSrv waits its default.
-    saveCommand: save
     # [wiki-commands]: the console command that tells every player a message; GameSrv's countdown
     # puts its message at `{message}`.
     broadcastCommand: say {message}

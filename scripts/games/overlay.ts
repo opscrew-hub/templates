@@ -239,6 +239,20 @@ export const OverlaySchema = z
       .strictObject({ value: z.int().min(5).max(60), source: CitesSchema })
       .optional(),
     /**
+     * The console command that pauses the game's autosave during a running backup, such as
+     * `save-off`. Both or neither with `saveResumeCommand`, and only beside `saveCommand`.
+     */
+    savePauseCommand: z
+      .strictObject({ command: ConsoleCommandSchema, source: CitesSchema })
+      .optional(),
+    /**
+     * The console command that resumes the game's autosave after a running backup, such as
+     * `save-on`. Both or neither with `savePauseCommand`, and only beside `saveCommand`.
+     */
+    saveResumeCommand: z
+      .strictObject({ command: ConsoleCommandSchema, source: CitesSchema })
+      .optional(),
+    /**
      * The console command that tells every player a message, with `{message}` once where the
      * message goes, such as `say {message}`. Only where the game's or LinuxGSM's own pages document
      * it; without one, GameSrv gives players no countdown.
@@ -288,7 +302,13 @@ export const OverlaySchema = z
       cites([flag], overlay[flag].source);
     }
     if (overlay.queryPort !== undefined) cites(["queryPort"], overlay.queryPort.source);
-    for (const field of ["saveCommand", "saveSettleSeconds", "broadcastCommand"] as const) {
+    for (const field of [
+      "saveCommand",
+      "saveSettleSeconds",
+      "savePauseCommand",
+      "saveResumeCommand",
+      "broadcastCommand",
+    ] as const) {
       const fact = overlay[field];
       if (fact !== undefined) cites([field], fact.source);
     }
@@ -296,6 +316,21 @@ export const OverlaySchema = z
       issue(
         ["saveSettleSeconds"],
         "is only for a game with a `saveCommand`: it is how long that save takes",
+      );
+    }
+    if ((overlay.savePauseCommand === undefined) !== (overlay.saveResumeCommand === undefined)) {
+      issue(
+        [overlay.savePauseCommand === undefined ? "savePauseCommand" : "saveResumeCommand"],
+        "must be given with its pair: `savePauseCommand` and `saveResumeCommand` go together, or neither",
+      );
+    }
+    if (
+      (overlay.savePauseCommand !== undefined || overlay.saveResumeCommand !== undefined) &&
+      overlay.saveCommand === undefined
+    ) {
+      issue(
+        [overlay.savePauseCommand !== undefined ? "savePauseCommand" : "saveResumeCommand"],
+        "is only for a game with a `saveCommand`: pausing autosave only applies to a running backup",
       );
     }
     for (const label of labels) {

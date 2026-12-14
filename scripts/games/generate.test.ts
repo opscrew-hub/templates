@@ -517,7 +517,7 @@ describe("generateGames", () => {
       id: "game-tg",
       name: "Test Game",
       category: "game",
-      stage: "example",
+      stage: "available",
       version: TAG,
       upstream: { licence: "LicenseRef-Test-Game-EULA AND MIT" },
       images: {
@@ -1308,7 +1308,7 @@ describe("the game's save and broadcast commands", () => {
       expect(block).not.toHaveProperty(field);
     }
     expect((files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*# /g, " ")).toMatch(
-      /No `saveCommand`: the overlay's sources document no console command that saves the world, so a backup stops the game first\. No `broadcastCommand`: they document none that tells every player a message, so GameSrv gives no countdown\.\n\s*allowedActions:/,
+      /No `saveCommand`: the overlay's sources document no safe running save \(or no way to pause autosave during the copy\), so a backup stops the game first\. No `broadcastCommand`: they document none that tells every player a message, so GameSrv gives no countdown\.\n\s*allowedActions:/,
     );
   });
 });

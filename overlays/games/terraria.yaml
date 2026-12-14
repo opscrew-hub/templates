@@ -65,8 +65,9 @@ sources:
     says: >-
       The wiki's server commands, typed at the server's console: `save`, "Save the game world.";
       `say <message>`, "Send a message to all players. They will see the message in yellow
-      prefixed with <server> in the chat."; `exit`, "Shutdown the server and save." It gives no
-      figure for how long a save takes. Read on 2026-12-10.
+      prefixed with <server> in the chat."; `exit`, "Shutdown the server and save." It documents
+      no command or setting to pause autosave ("The server will auto-save the world now and then").
+      Read on 2026-12-10.
 ports:
   - port: 7777
     protocol: tcp
@@ -93,9 +94,6 @@ srvSupported:
 a2sQueryProtection:
   value: false
   source: [no-query]
-saveCommand:
-  command: save
-  source: [wiki-commands]
 broadcastCommand:
   command: "say {message}"
   source: [wiki-commands]
@@ -113,6 +111,9 @@ notes:
     Only TCP 7777 is published, the port LinuxGSM and the wiki name; the wiki's advice to open UDP
     7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game uses
     it.
+  - >-
+    No `saveCommand`: although the console has `save`, Terraria documents no command or setting to
+    pause autosave while the world is copied (wiki-commands), so a backup stops the server first.
   - >-
     No mod folders: LinuxGSM's terraria installs Re-Logic's own server (appid 105600, lgsm-config),
     which has no mod loader, and LinuxGSM's mods list at v26.6.0 (lgsm/modules/mods_list.sh) offers

@@ -153,7 +153,7 @@ name: "ARK: Survival Evolved"
 summary: A dedicated server for ARK Survival Evolved, the dinosaur survival game, where tribes tame,
   build and survive.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://survivetheark.com
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -327,9 +327,9 @@ extensions:
     # [forum], [config], [lgsm-config], [lgsm-image].
     modFolders:
       - serverfiles/ShooterGame/Content/Mods
-    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
-    # a backup stops the game first. No `broadcastCommand`: they document none that tells every
-    # player a message, so GameSrv gives no countdown.
+    # No `saveCommand`: the overlay's sources document no safe running save (or no way to pause
+    # autosave during the copy), so a backup stops the game first. No `broadcastCommand`: they
+    # document none that tells every player a message, so GameSrv gives no countdown.
     allowedActions:
       - start
       - stop

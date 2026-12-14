@@ -78,8 +78,8 @@ sources:
       The wiki's admin commands run in the server's console window, or in game with a slash in
       front by an admin: `save` saves the current world; `servermsg` sends a message to all
       connected players, used as /servermsg "My Message"; `quit` saves and shuts the server down.
-      It gives no figure for how long a save takes. Read through a web search's extract on
-      2026-12-10: the wiki refuses automated reads.
+      It documents no command to pause autosave while the world is copied. Read through a web
+      search's extract on 2026-12-10: the wiki refuses automated reads.
 ports:
   - port: 16261
     protocol: udp
@@ -115,9 +115,6 @@ a2sQueryProtection:
 queryPort:
   port: 16261
   source: [devblog, lgsm-ports, lgsm-config]
-saveCommand:
-  command: save
-  source: [admin-commands]
 broadcastCommand:
   command: servermsg "{message}"
   source: [admin-commands]
@@ -141,6 +138,9 @@ notes:
     The admin password is a start parameter in LinuxGSM's instance config,
     config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
     because it holds that password.
+  - >-
+    No `saveCommand`: although the console has `save`, Project Zomboid documents no command to
+    pause autosave while the world is copied (admin-commands), so a backup stops the server first.
   - >-
     The server loads only the mods its Mods line names (settings). Mods from the Steam Workshop are
     listed by ID on the WorkshopItems line and downloaded by the server itself (settings);

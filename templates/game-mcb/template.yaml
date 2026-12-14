@@ -173,7 +173,7 @@ name: Minecraft Bedrock
 summary: A dedicated server for Minecraft Bedrock Edition, Mojang's Bedrock Dedicated Server, for
   players on consoles, phones and Windows.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://www.minecraft.net
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -341,8 +341,8 @@ extensions:
       - serverfiles/permissions.json
     # None: the overlay names no folder the server reads mods from; its notes say why.
     modFolders: []
-    # No `saveCommand`: the overlay's sources document no console command that saves the world, so
-    # a backup stops the game first.
+    # No `saveCommand`: the overlay's sources document no safe running save (or no way to pause
+    # autosave during the copy), so a backup stops the game first.
     allowedActions:
       - start
       - stop
