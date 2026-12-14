@@ -160,6 +160,26 @@ const CapAddSchema = z
 const TemplateTargetSchema = z.enum(["server", "portainer"]);
 export type TemplateTarget = z.infer<typeof TemplateTargetSchema>;
 
+/** How a template runs: Docker containers (`"docker"`, default) or bare-metal LinuxGSM (`"linuxgsm"`). */
+export const TemplateRuntimeSchema = z.enum(["docker", "linuxgsm"]);
+export type TemplateRuntime = z.infer<typeof TemplateRuntimeSchema>;
+
+/** Interactive picker embedded inside the dashboard deploy flow (`"linuxgsm"`). */
+export const TemplatePickerSchema = z.enum(["linuxgsm"]);
+export type TemplatePicker = z.infer<typeof TemplatePickerSchema>;
+
+/** Returns the effective runtime of `template` (`"docker"` when omitted). */
+export function templateRuntime(template: { runtime?: TemplateRuntime }): TemplateRuntime {
+  return template.runtime ?? "docker";
+}
+
+/** Default bare-metal LinuxGSM console mode from `template.game?.console` (`"linuxgsm"` unless `"rcon"`). */
+export function defaultLinuxGsmConsole(template: {
+  game?: { console: "linuxgsm" | "attach" | "rcon" };
+}): "linuxgsm" | "rcon" {
+  return template.game?.console === "rcon" ? "rcon" : "linuxgsm";
+}
+
 /**
  * Whether the core keeps `app.capAdd` on each target (0.2.15): it runs the app's container on a
  * server and in a Portainer stack, and leaves the field out on serverless, hosting and
@@ -461,6 +481,10 @@ export const TemplateSchema = z
     ]),
     /** `available`: offered in the dashboard; `example`: validation only, never offered. */
     stage: z.enum(["available", "example"]),
+    /** How the template runs: Docker containers (`"docker"`, default) or bare-metal LinuxGSM (`"linuxgsm"`). */
+    runtime: TemplateRuntimeSchema.optional(),
+    /** Interactive game picker embedded inside the dashboard deploy flow (`"linuxgsm"` only). */
+    picker: TemplatePickerSchema.optional(),
     /** The upstream project. */
     upstream: z.strictObject({
       /** The product's home page. */
@@ -481,12 +505,10 @@ export const TemplateSchema = z
     upgradeNote: PlainTextSchema.min(1)
       .max(600, { message: "must be at most 600 characters" })
       .optional(),
-    /** Its images by name; `app` is required: the image the starter `Dockerfile` runs. */
-    images: z.record(NameSchema, ImageSchema).refine((images) => Object.hasOwn(images, "app"), {
-      message: "needs an `app` image: the one the starter `Dockerfile` runs",
-    }),
-    /** The `app` image's working folder, absolute. */
-    workdir: ContainerPathSchema,
+    /** Its images by name; `app` is required for Docker templates, and may be empty (`{}`) for bare-metal LinuxGSM. */
+    images: z.record(NameSchema, ImageSchema),
+    /** The `app` image's working folder, absolute; required for Docker templates, optional for bare-metal LinuxGSM. */
+    workdir: ContainerPathSchema.optional(),
     /** The web process behind the edge; absent for an app without one. */
     web: z
       .strictObject({
@@ -738,10 +760,105 @@ export const TemplateSchema = z
       .optional(),
   })
   .superRefine((template, ctx) => {
+    const runtime = templateRuntime(template);
+    if (runtime === "docker") {
+      if (!Object.hasOwn(template.images, "app")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["images"],
+          message: "needs an `app` image: the one the starter `Dockerfile` runs",
+        });
+      }
+      if (template.workdir === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["workdir"],
+          message: "is required: give the app image's working folder, absolute",
+        });
+      }
+      if (template.picker !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["picker"],
+          message: "is only for `runtime: linuxgsm`; remove it or set `runtime: linuxgsm`",
+        });
+      }
+    } else {
+      for (const [i, target] of template.targets.entries()) {
+        if (target === "portainer") {
+          ctx.addIssue({
+            code: "custom",
+            path: ["targets", i],
+            message:
+              "bare-metal LinuxGSM runs only on a dedicated Linux server and cannot run on Portainer; remove `portainer` from `targets`",
+          });
+        }
+      }
+      if (template.game?.console === "attach") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "console"],
+          message:
+            'Console mode "attach" is for Docker containers only; bare-metal LinuxGSM supports "linuxgsm" (direct tmux) or "rcon" (loopback-only)',
+        });
+      }
+      if (template.game?.rcon?.port !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "rcon", "port"],
+          message:
+            "bare-metal LinuxGSM configures loopback RCON per instance via `inputs.linuxgsm.rconPort`; remove `game.rcon.port`",
+        });
+      }
+      if (template.web !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["web"],
+          message: "bare-metal LinuxGSM runs no HTTP web process behind the edge; remove `web`",
+        });
+      }
+      if (template.storage !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["storage"],
+          message:
+            "bare-metal LinuxGSM manages persistent storage under `/srv/gamesrv/<appSlug>`; remove `storage`",
+        });
+      }
+      if (template.services !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["services"],
+          message: "bare-metal LinuxGSM runs no backing services; remove `services`",
+        });
+      }
+      if (template.workers !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["workers"],
+          message: "bare-metal LinuxGSM runs no container worker processes; remove `workers`",
+        });
+      }
+      if (template.companions !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["companions"],
+          message: "bare-metal LinuxGSM runs no companion containers; remove `companions`",
+        });
+      }
+      if (template.app !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["app"],
+          message: "bare-metal LinuxGSM runs no Docker container; remove `app`",
+        });
+      }
+    }
     // A bad `workdir` is reported on its own; no folder can be inside it then.
-    const workdirOk = ContainerPathSchema.safeParse(template.workdir).success;
+    const workdirOk =
+      template.workdir !== undefined && ContainerPathSchema.safeParse(template.workdir).success;
     for (const [i, { path }] of (workdirOk ? (template.storage ?? []) : []).entries()) {
-      if (relativeToWorkdir(template.workdir, path) !== undefined) continue;
+      if (relativeToWorkdir(template.workdir as string, path) !== undefined) continue;
       ctx.addIssue({
         code: "custom",
         path: ["storage", i, "path"],

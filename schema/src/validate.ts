@@ -13,6 +13,7 @@ import {
   TEMPLATE_SCHEMA_VERSION,
   type Template,
   TemplateSchema,
+  templateRuntime,
 } from "./template";
 
 /** One problem with the catalog: the path it is in and a plain sentence. */
@@ -194,6 +195,7 @@ function checkTemplate(
     );
   }
 
+  const isLinuxGsm = template !== undefined && templateRuntime(template) === "linuxgsm";
   // Without a prototype, a starter file named `__proto__` is an ordinary entry.
   const starter: Record<string, string> = Object.create(null);
   for (const [name, text] of texts) {
@@ -205,10 +207,17 @@ function checkTemplate(
         "is written by generation: it is the core's declared app, made from template.yaml; remove it",
       );
     }
-    checkStarterFile(file, text, template, `${base}/${name}`, report);
+    if (isLinuxGsm && isDockerfile(file)) {
+      report(
+        `${base}/${name}`,
+        "bare-metal LinuxGSM templates run without Docker and must not ship a Dockerfile; remove it",
+      );
+    } else {
+      checkStarterFile(file, text, template, `${base}/${name}`, report);
+    }
     starter[file] = text;
   }
-  if (template !== undefined && texts.has("files/Dockerfile")) {
+  if (template !== undefined && !isLinuxGsm && texts.has("files/Dockerfile")) {
     checkWorkdir(template, texts.get("files/Dockerfile") ?? "", `${base}/files/Dockerfile`, report);
   }
 
@@ -332,7 +341,7 @@ function checkDockerfile(lines: readonly string[], path: string, report: Report)
  * relative to it, so the declared app's folder means what the template's does.
  */
 function checkWorkdir(template: Template, text: string, path: string, report: Report): void {
-  if ((template.storage ?? []).length === 0) return;
+  if ((template.storage ?? []).length === 0 || template.workdir === undefined) return;
   const found = lastStageWorkdir(text.split(/\r?\n/));
   if (found === template.workdir) return;
   const fix = `add \`WORKDIR ${template.workdir}\`, the template's \`workdir\`, to the last stage`;

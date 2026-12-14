@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { bytes, FIXTURE_CATALOG, fixtureTree } from "../schema/src/__fixtures__/catalog";
-import { type CoreSchema, NEXT_CORE } from "./core-check";
+import { type CoreSchema, LINUXGSM_CORE, NEXT_CORE } from "./core-check";
 import { main, validateTree } from "./validate";
 
 const TEMPLATE = "templates/sample-app/template.yaml";
@@ -103,6 +103,73 @@ describe("validateTree", () => {
       },
     ]);
     expect(result.generated).toEqual([]);
+  });
+
+  it("skips older core checks when G9 is present and checks bare-metal linuxgsm against 0.2.16", () => {
+    const seen: CoreSchema[] = [];
+    const tree = new Map<string, Uint8Array>([
+      ["catalog.yaml", bytes("schemaVersion: 1\n")],
+      [
+        "templates/linuxgsm-game-server/template.yaml",
+        bytes(
+          [
+            "id: linuxgsm-game-server",
+            "name: LinuxGSM Game Server",
+            "summary: Bare-metal LinuxGSM game server.",
+            "category: game",
+            "stage: available",
+            "runtime: linuxgsm",
+            "picker: linuxgsm",
+            "upstream:",
+            "  homepage: https://linuxgsm.com",
+            "  source: https://github.com/GameServerManagers/LinuxGSM",
+            "  licence: MIT",
+            'version: "v26.6.0"',
+            "images: {}",
+            "resources:",
+            "  memoryMb:",
+            "    minimum: 2048",
+            "    recommended: 4096",
+            "  diskGb: 25",
+            "targets:",
+            "  - server",
+            "actions:",
+            "  - deploy",
+            "  - logs",
+            "",
+          ].join("\n"),
+        ),
+      ],
+      [
+        "templates/linuxgsm-game-server/sample-inputs.yaml",
+        bytes(
+          [
+            "settings: {}",
+            "linuxgsm:",
+            "  shortname: armar",
+            "  appSlug: armar-1",
+            "  ports:",
+            "    - port: 2001",
+            "      protocol: udp",
+            "      purpose: Game traffic",
+            "",
+          ].join("\n"),
+        ),
+      ],
+    ]);
+    const result = validateTree(tree, COMMIT, (_declared, core) => {
+      seen.push(core);
+      return { ok: true };
+    });
+    expect(result.problems).toEqual([]);
+    expect(seen).toEqual([LINUXGSM_CORE]);
+    expect(result.generated).toEqual([
+      {
+        id: "linuxgsm-game-server",
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        blockers: ["G9"],
+      },
+    ]);
   });
 });
 

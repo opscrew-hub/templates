@@ -17,6 +17,16 @@ The core's next release, 0.2.15, adds public ports, named volumes and companions
 |---|---|---|
 | `0.2.15/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `867e408371732f22aad88e9069a559e08d4d55c9` |
 
+OpsCrew `0.2.16` (published on npm as `opscrew@0.2.16`) adds bare-metal LinuxGSM game server
+declarations (`game.runtime: "linuxgsm"`, `game.linuxgsm.serverScript`, allowlisted `aptPackages`,
+and systemd memory/CPU caps; core feature 082). Its schema is copied byte for byte from
+`opscrew-hub/opscrew` at release tag `v0.2.16` (SHA-256
+`b5945223b908686c9226e90734f503b35ef66b9aedf47d6b6a86a2c56216eb9c`):
+
+| File here | Path in `opscrew-hub/opscrew` at `v0.2.16` | Git blob |
+|---|---|---|
+| `0.2.16/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `5bb8b6569d14c47fac5048b065a1de52cd12c5d0` |
+
 Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
