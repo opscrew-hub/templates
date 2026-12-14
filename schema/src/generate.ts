@@ -144,7 +144,6 @@ export type Blocker =
        */
       code: "G9";
       message: string;
-      targets?: Template["targets"];
     };
 
 /** Bare-metal LinuxGSM configuration emitted under `game.linuxgsm` (Core 0.2.16). */
@@ -685,6 +684,8 @@ export function blockers(
   options: { coreVersion?: string } = {},
 ): Blocker[] {
   if (templateRuntime(template) === "linuxgsm") {
+    // Bare-metal LinuxGSM only requires Core >= 0.2.16 (which already includes publicPorts and
+    // gameServer) and rejects Docker-only services/companions, so G9 is its only possible blocker.
     if (!coreDeploys("linuxgsm", options.coreVersion)) {
       return [
         {
@@ -901,13 +902,17 @@ function generateLinuxGsm(
     )
     .sort((a, b) => (a.env < b.env ? -1 : 1));
 
-  const recordedInputs: GenerationInputs = {
-    ...withoutLogin(given),
-    linuxgsm: {
-      ...lgsm,
-      ...(lgsm.aptPackages !== undefined && { aptPackages: [...lgsm.aptPackages].sort() }),
-    },
-  };
+  const baseInputs = withoutLogin(given);
+  const recordedInputs: GenerationInputs =
+    baseInputs.linuxgsm?.aptPackages !== undefined
+      ? {
+          ...baseInputs,
+          linuxgsm: {
+            ...baseInputs.linuxgsm,
+            aptPackages: [...baseInputs.linuxgsm.aptPackages].sort(),
+          },
+        }
+      : baseInputs;
 
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },

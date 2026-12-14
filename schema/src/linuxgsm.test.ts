@@ -499,6 +499,10 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       "linuxgsm" in valid.generation.declared.game
     ) {
       expect(valid.generation.declared.game.linuxgsm.aptPackages).toEqual(["libcurl4t64", "unzip"]);
+      expect(valid.generation.inputsRecorded.linuxgsm?.aptPackages).toEqual([
+        "libcurl4t64",
+        "unzip",
+      ]);
       const permuted = generate(
         t,
         {},
@@ -515,6 +519,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       );
       expect(permuted.ok).toBe(true);
       if (permuted.ok) {
+        expect(permuted.generation.inputsRecorded).toEqual(valid.generation.inputsRecorded);
         expect(permuted.generation.sha256).toBe(valid.generation.sha256);
       }
     }
