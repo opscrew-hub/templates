@@ -65,11 +65,13 @@ const overlays = new Map<string, Overlay>(
     }),
 );
 
+const DOCKER_NATIVE_GAMES = [
+  "game-minecraft-fabric",
+  "game-minecraft-forge",
+  "game-minecraft-neoforge",
+] as const;
+
 const gameFolders = readdirSync(`${ROOT}/templates`).filter((name) => name.startsWith("game-"));
-const linuxgsmGameFolders = gameFolders.filter((name) => {
-  const parsed = parse(readFileSync(`${ROOT}/templates/${name}/template.yaml`, "utf8"));
-  return parsed?.extensions?.gamesrv?.engine === "linuxgsm";
-});
 
 let entries: Map<string, CatalogEntry>;
 
@@ -89,9 +91,9 @@ describe("the game agent's file", () => {
 });
 
 describe("the generated game templates", () => {
-  it("are the overlays' games, and no others", () => {
-    expect(linuxgsmGameFolders.sort()).toEqual(
-      [...overlays.keys()].map((id) => `game-${id}`).sort(),
+  it("are the overlays' games plus the pinned docker-native games, and no others", () => {
+    expect(gameFolders.sort()).toEqual(
+      [...[...overlays.keys()].map((id) => `game-${id}`), ...DOCKER_NATIVE_GAMES].sort(),
     );
     expect(overlays.size).toBeGreaterThanOrEqual(3);
   });

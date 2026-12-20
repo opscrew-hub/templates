@@ -1,6 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,8 +21,8 @@ import { AGENT_COMMAND, GAME_ACTIONS, NODE_IMAGE } from "./generate";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * The SHA-256 of GameSrv's built game agent at G221a's pin (with Minecraft Server List Ping via
- * `GAMESRV_PING_PORT`).
+ * The SHA-256 of GameSrv's built game agent from `gamesrv` commit
+ * `5536a625efa7c6c02c3362b47bb34737a2ac569d` (includes G221a `GAMESRV_PING_PORT`).
  */
 const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
 
@@ -24,19 +32,56 @@ const ITZG_JAVA21_IMAGE = {
   digest: "sha256:b3f2444c7103216e6786d4bc4803881263e56a6820e2177db903fd2d7425a456",
 };
 
+const NATIVE_GAME_ACTIONS = [...GAME_ACTIONS, "status"] as const;
+
 const LOADERS = [
-  { id: "game-minecraft-fabric", gameId: "minecraft-fabric", modLoader: "fabric", type: "FABRIC" },
-  { id: "game-minecraft-forge", gameId: "minecraft-forge", modLoader: "forge", type: "FORGE" },
+  {
+    id: "game-minecraft-fabric",
+    gameId: "minecraft-fabric",
+    modLoader: "fabric",
+    type: "FABRIC",
+    loaderEnv: {
+      FABRIC_LOADER_VERSION: "0.20.1",
+      FABRIC_LAUNCHER_VERSION: "1.1.2",
+    },
+  },
+  {
+    id: "game-minecraft-forge",
+    gameId: "minecraft-forge",
+    modLoader: "forge",
+    type: "FORGE",
+    loaderEnv: {
+      FORGE_VERSION: "52.1.22",
+    },
+  },
   {
     id: "game-minecraft-neoforge",
     gameId: "minecraft-neoforge",
     modLoader: "neoforge",
     type: "NEOFORGE",
+    loaderEnv: {
+      NEOFORGE_VERSION: "21.1.268",
+    },
   },
 ] as const;
 
+/** Finds POSIX `sh` on PATH or in Git for Windows' standard locations. */
+function findSh(): string | undefined {
+  const candidates = [
+    "sh",
+    ...(process.platform === "win32"
+      ? ["C:\\Program Files\\Git\\usr\\bin\\sh.exe", "C:\\Program Files\\Git\\bin\\sh.exe"]
+      : []),
+  ];
+  for (const bin of candidates) {
+    if (bin !== "sh" && !existsSync(bin)) continue;
+    if (spawnSync(bin, ["-c", "exit 0"], { encoding: "utf8" }).status === 0) return bin;
+  }
+  return undefined;
+}
+
+const SH = findSh();
 let entries: Map<string, CatalogEntry>;
-const sh = spawnSync("sh", ["-c", "exit 0"], { encoding: "utf8" }).status === 0;
 const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-mc-native-"));
 
 beforeAll(async () => {
@@ -52,6 +97,13 @@ afterAll(() => {
 });
 
 describe("native Minecraft loader templates (G221e)", () => {
+  it("shares a byte-identical opscrew-game-entrypoint.sh across all three loaders", () => {
+    const scripts = LOADERS.map((l) => entries.get(l.id)?.files["opscrew-game-entrypoint.sh"]);
+    expect(scripts[0]).toBeTruthy();
+    expect(scripts[1]).toBe(scripts[0]);
+    expect(scripts[2]).toBe(scripts[0]);
+  });
+
   for (const loader of LOADERS) {
     describe(loader.id, () => {
       const entry = () => {
@@ -61,7 +113,7 @@ describe("native Minecraft loader templates (G221e)", () => {
       };
       const rawYaml = () => readFileSync(`${ROOT}/templates/${loader.id}/template.yaml`, "utf8");
 
-      it("pins the verified itzg/minecraft-server Java 21 OCI index digest and stays stage: example", () => {
+      it("pins the verified itzg/minecraft-server Java 21 OCI index digest, memory headroom, and drainSeconds", () => {
         const { template } = entry();
         expect(template.stage).toBe("example");
         expect(template.category).toBe("game");
@@ -69,9 +121,23 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(template.images.node).toEqual(NODE_IMAGE);
         expect(template.targets).toEqual(["server"]);
         expect(template.resources).toEqual({
-          memoryMb: { minimum: 3072, recommended: 5120 },
+          memoryMb: { minimum: 5120, recommended: 6144 },
           diskGb: 10,
         });
+        expect(template.deploy).toEqual({ drainSeconds: 60 });
+        const stopDuration = Number(
+          template.settings?.find((s) => s.env === "STOP_DURATION")?.default ?? 0,
+        );
+        expect((template.deploy?.drainSeconds ?? 0) + 5).toBeGreaterThan(stopDuration);
+
+        const memorySetting = template.settings?.find((s) => s.env === "MEMORY");
+        expect(memorySetting).toMatchObject({
+          type: "enum",
+          values: ["2G", "3G", "4G"],
+          default: "4G",
+        });
+        // Default 4G heap (4096 MiB) + ~1 GiB (1024 MiB) JVM headroom fits inside minimum (5120 MB).
+        expect(4096 + 1024).toBeLessThanOrEqual(template.resources.memoryMb.minimum);
       });
 
       it("publishes 25565/tcp only, keeps RCON internal, and declares game.console: rcon", () => {
@@ -115,7 +181,7 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
       });
 
-      it("requires explicit EULA acceptance, pins LEVEL=world, and configures GAMESRV_PING_PORT=25565", () => {
+      it("requires explicit EULA, pins VERSION=1.21.1 and loader versions as enums, and sets GAMESRV_PING_PORT=25565", () => {
         const { template, files, sampleInputs } = entry();
         const withoutEula = generate(
           template,
@@ -130,17 +196,36 @@ describe("native Minecraft loader templates (G221e)", () => {
         );
         expect(withoutEula.ok).toBe(false);
 
+        const versionSetting = template.settings?.find((s) => s.env === "VERSION");
+        expect(versionSetting).toMatchObject({
+          type: "enum",
+          values: ["1.21.1"],
+          default: "1.21.1",
+        });
+
+        for (const [env, expected] of Object.entries(loader.loaderEnv)) {
+          const setting = template.settings?.find((s) => s.env === env);
+          expect(setting).toMatchObject({
+            type: "enum",
+            values: [expected],
+            default: expected,
+          });
+        }
+
         const generated = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
         if (!generated.ok) throw new Error(JSON.stringify(generated.problems));
         expect(generated.generation.variables).toMatchObject({
           EULA: "TRUE",
           TYPE: loader.type,
           VERSION: "1.21.1",
+          ...loader.loaderEnv,
           MEMORY: "4G",
           LEVEL: "world",
           ENABLE_RCON: "true",
           RCON_PORT: "25575",
           STOP_DURATION: "60",
+          SKIP_CHOWN_DATA: "true",
+          SKIP_NSSWITCH_CONF: "true",
           GAMESRV_DATA_DIR: "/data",
           GAMESRV_PING_PORT: "25565",
         });
@@ -150,8 +235,9 @@ describe("native Minecraft loader templates (G221e)", () => {
         ]);
       });
 
-      it("declares extensions.gamesrv for docker-native with modLoader and modFolders", () => {
+      it("declares extensions.gamesrv with docker-native, modLoader, gameVersion, modFolders, and status action", () => {
         const { template } = entry();
+        expect(template.actions).toContain("gamesrv.status");
         expect(template.extensions?.gamesrv).toEqual({
           gameId: loader.gameId,
           engine: "docker-native",
@@ -162,7 +248,8 @@ describe("native Minecraft loader templates (G221e)", () => {
           editableConfigs: ["ops.json", "whitelist.json"],
           modFolders: ["mods"],
           modLoader: loader.modLoader,
-          allowedActions: [...GAME_ACTIONS],
+          gameVersion: "1.21.1",
+          allowedActions: [...NATIVE_GAME_ACTIONS],
           saveCommand: "save-all flush",
           savePauseCommand: "save-off",
           saveResumeCommand: "save-on",
@@ -180,10 +267,11 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
       });
 
-      it("documents why the entrypoint keeps root before /image/scripts/start and hands worker commands to exec", () => {
+      it("documents why the entrypoint keeps root before /image/scripts/start and gates GAMESRV_AGENT_TOKEN on the agent binary", () => {
         const { files } = entry();
         const ep = files["opscrew-game-entrypoint.sh"] ?? "";
         expect(ep).toContain('exec "$@"');
+        expect(ep).toContain("/opt/opscrew-game-agent/node");
         expect(ep).toContain("gosu");
         expect(ep).toContain("SETUID");
         expect(ep).toContain("unset GAMESRV_AGENT_TOKEN");
@@ -197,83 +285,129 @@ describe("native Minecraft loader templates (G221e)", () => {
         });
       }
 
-      it.skipIf(!sh)(
-        "entrypoint passes worker commands straight through keeping GAMESRV_AGENT_TOKEN, and starts game via mods.sh start",
-        () => {
-          const { files } = entry();
-          const root = join(tmp, loader.modLoader);
-          const optDir = join(root, "opt", "gamesrv");
-          const imgDir = join(root, "image", "scripts");
-          const binDir = join(root, "usr", "local", "bin");
-          mkdirSync(optDir, { recursive: true });
-          mkdirSync(imgDir, { recursive: true });
-          mkdirSync(binDir, { recursive: true });
-
-          const posixRoot = root.replaceAll("\\", "/");
-          const epPath = join(binDir, "opscrew-game-entrypoint.sh");
-          const modsPath = join(optDir, "mods.sh");
-          const startPath = join(imgDir, "start");
-          writeFileSync(epPath, files["opscrew-game-entrypoint.sh"] ?? "", "utf8");
-          writeFileSync(modsPath, files["gamesrv-mods.sh"] ?? "", "utf8");
-          writeFileSync(
-            startPath,
-            [
-              "#!/bin/sh",
-              // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-              'printf "TOKEN=%s\\n" "${GAMESRV_AGENT_TOKEN-UNSET}"',
-              // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-              'printf "MODRINTH=%s\\n" "${MODRINTH_PROJECTS-UNSET}"',
-              // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-              'printf "PRE_START=%s\\n" "${PRE_START_SCRIPT-UNSET}"',
-              'printf "ARGS=%s\\n" "$*"',
-              "",
-            ].join("\n"),
-            "utf8",
+      it("entrypoint preserves GAMESRV_AGENT_TOKEN only for the agent binary, unsets it for arbitrary commands and game start, and runs mods.sh start", () => {
+        if (SH === undefined) {
+          throw new Error(
+            "POSIX `sh` is required to run entrypoint and mods.sh shell tests (missing on PATH and Git for Windows).",
           );
-          chmodSync(epPath, 0o755);
-          chmodSync(modsPath, 0o755);
-          chmodSync(startPath, 0o755);
+        }
+        const { files } = entry();
+        const root = join(tmp, loader.modLoader);
+        const posixRoot = root.replaceAll("\\", "/");
+        const optDir = join(root, "opt", "gamesrv");
+        const agentDir = join(root, "opt", "opscrew-game-agent");
+        const imgDir = join(root, "image", "scripts");
+        const binDir = join(root, "usr", "local", "bin");
+        mkdirSync(optDir, { recursive: true });
+        mkdirSync(agentDir, { recursive: true });
+        mkdirSync(imgDir, { recursive: true });
+        mkdirSync(binDir, { recursive: true });
 
-          // 1. Worker command keeps GAMESRV_AGENT_TOKEN and skips mods.sh.
-          const workerRun = spawnSync(
-            "sh",
-            [epPath, "sh", "-c", 'printf "WORKER_TOKEN=%s" "$GAMESRV_AGENT_TOKEN"'],
-            {
-              env: {
-                ...process.env,
-                OPSCREW_GAME_ROOT: posixRoot,
-                GAMESRV_AGENT_TOKEN: "worker-test-value",
-              },
-              encoding: "utf8",
-            },
-          );
-          expect(workerRun.status).toBe(0);
-          expect(workerRun.stdout).toBe("WORKER_TOKEN=worker-test-value");
+        const epPath = join(binDir, "opscrew-game-entrypoint.sh");
+        const modsPath = join(optDir, "mods.sh");
+        const fakeAgentNode = join(agentDir, "node");
+        const startPath = join(imgDir, "start");
+        writeFileSync(epPath, files["opscrew-game-entrypoint.sh"] ?? "", "utf8");
+        writeFileSync(modsPath, files["gamesrv-mods.sh"] ?? "", "utf8");
+        writeFileSync(
+          fakeAgentNode,
+          [
+            "#!/bin/sh",
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "AGENT_TOKEN=%s" "${GAMESRV_AGENT_TOKEN-UNSET}"',
+            "",
+          ].join("\n"),
+          "utf8",
+        );
+        writeFileSync(
+          startPath,
+          [
+            "#!/bin/sh",
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "TOKEN=%s\\n" "${GAMESRV_AGENT_TOKEN-UNSET}"',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "MODRINTH=%s\\n" "${MODRINTH_PROJECTS-UNSET}"',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "PACKWIZ=%s\\n" "${PACKWIZ_URL-UNSET}"',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "CF_KEY=%s\\n" "${CF_API_KEY-UNSET}"',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "NF_URL=%s\\n" "${NEOFORGE_INSTALLER_URL-UNSET}"',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "PRE_START=%s\\n" "${PRE_START_SCRIPT-UNSET}"',
+            'printf "ARGS=%s\\n" "$*"',
+            "",
+          ].join("\n"),
+          "utf8",
+        );
+        chmodSync(epPath, 0o755);
+        chmodSync(modsPath, 0o755);
+        chmodSync(fakeAgentNode, 0o755);
+        chmodSync(startPath, 0o755);
 
-          // 2. Game start unsets GAMESRV_AGENT_TOKEN and itzg mod vars, sets PRE_START_SCRIPT, execs /image/scripts/start.
-          const gameRun = spawnSync("sh", [epPath], {
+        // 1. Agent worker binary keeps GAMESRV_AGENT_TOKEN and skips mods.sh.
+        const agentRun = spawnSync(SH, [epPath, `${posixRoot}/opt/opscrew-game-agent/node`], {
+          env: {
+            ...process.env,
+            OPSCREW_GAME_ROOT: posixRoot,
+            GAMESRV_AGENT_TOKEN: "worker-test-value",
+          },
+          encoding: "utf8",
+        });
+        expect(agentRun.status).toBe(0);
+        expect(agentRun.stdout).toBe("AGENT_TOKEN=worker-test-value");
+
+        // 2. Arbitrary command override (not the agent binary) unsets GAMESRV_AGENT_TOKEN.
+        const overrideRun = spawnSync(
+          SH,
+          [
+            epPath,
+            SH,
+            "-c",
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+            'printf "OVERRIDE_TOKEN=%s" "${GAMESRV_AGENT_TOKEN-UNSET}"',
+          ],
+          {
             env: {
               ...process.env,
               OPSCREW_GAME_ROOT: posixRoot,
-              GAMESRV_AGENT_TOKEN: "should-not-leak",
-              MODRINTH_PROJECTS: "fabric-api",
+              GAMESRV_AGENT_TOKEN: "should-not-leak-to-override",
             },
             encoding: "utf8",
-          });
-          expect(gameRun.status).toBe(0);
-          expect(gameRun.stdout).toContain("TOKEN=UNSET\n");
-          expect(gameRun.stdout).toContain("MODRINTH=UNSET\n");
-          expect(gameRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
+          },
+        );
+        expect(overrideRun.status).toBe(0);
+        expect(overrideRun.stdout).toBe("OVERRIDE_TOKEN=UNSET");
 
-          // 3. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
-          const preStartRun = spawnSync("sh", [modsPath], {
-            env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot },
-            encoding: "utf8",
-          });
-          expect(preStartRun.status).toBe(0);
-          expect(preStartRun.stdout).toBe("");
-        },
-      );
+        // 3. Game start unsets GAMESRV_AGENT_TOKEN and itzg download vars, exports PRE_START_SCRIPT, execs /image/scripts/start.
+        const gameRun = spawnSync(SH, [epPath], {
+          env: {
+            ...process.env,
+            OPSCREW_GAME_ROOT: posixRoot,
+            GAMESRV_AGENT_TOKEN: "should-not-leak",
+            MODRINTH_PROJECTS: "fabric-api",
+            PACKWIZ_URL: "https://example.invalid/pack.toml",
+            CF_API_KEY: "example-key-placeholder",
+            NEOFORGE_INSTALLER_URL: "https://example.invalid/nf.jar",
+          },
+          encoding: "utf8",
+        });
+        expect(gameRun.status).toBe(0);
+        expect(gameRun.stdout).toContain("TOKEN=UNSET\n");
+        expect(gameRun.stdout).toContain("MODRINTH=UNSET\n");
+        expect(gameRun.stdout).toContain("PACKWIZ=UNSET\n");
+        expect(gameRun.stdout).toContain("CF_KEY=UNSET\n");
+        expect(gameRun.stdout).toContain("NF_URL=UNSET\n");
+        expect(gameRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
+
+        // 4. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
+        const preStartRun = spawnSync(SH, [modsPath], {
+          env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot },
+          encoding: "utf8",
+        });
+        expect(preStartRun.status).toBe(0);
+        expect(preStartRun.stdout).toBe("");
+      });
     });
   }
 });

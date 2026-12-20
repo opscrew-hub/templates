@@ -26,4 +26,6 @@ COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh
 # `exec "$@"` with no `chown` or `gosu` ([core-mounts]). With no arguments, it starts the game.
 ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]
 CMD []
+# OpsCrew keeps `storage` (`/data`) relative to the last stage's `WORKDIR` (`data` under `/`).
+# `itzg/minecraft-server`'s `/image/scripts/start` explicitly `cd /data` before launching the JVM.
 WORKDIR /

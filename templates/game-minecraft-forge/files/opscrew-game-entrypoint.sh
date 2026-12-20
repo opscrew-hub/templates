@@ -4,8 +4,9 @@
 # Worker commands (any arguments):
 # - OpsCrew's workers (such as the game agent) run from this same image with their own command
 #   arguments and receive no `capAdd` (`docs/guide/game-server-agent.md`).
-# - Hand them straight to `exec "$@"` with no `chown`, no `gosu`, and without unsetting
-#   `GAMESRV_AGENT_TOKEN`, which the agent worker needs to report to GameSrv.
+# - Hand them straight to `exec "$@"` with no `chown` and no `gosu`.
+# - Only the game agent binary (`/opt/opscrew-game-agent/node`) keeps `GAMESRV_AGENT_TOKEN`; any
+#   other command override has `GAMESRV_AGENT_TOKEN` unset before `exec "$@"`.
 #
 # Game start (no arguments):
 # - Unsets `GAMESRV_AGENT_TOKEN` so `mods.sh`, the loader installer, the server, and any mod never
@@ -22,13 +23,18 @@
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
 
+root=${OPSCREW_GAME_ROOT:-}
+agent_bin=$root/opt/opscrew-game-agent/node
+
 if [ "$#" -gt 0 ]; then
+  if [ "$1" != "$agent_bin" ]; then
+    unset GAMESRV_AGENT_TOKEN
+  fi
   exec "$@"
 fi
 
 unset GAMESRV_AGENT_TOKEN
 
-root=${OPSCREW_GAME_ROOT:-}
 mods=$root/opt/gamesrv/mods.sh
 
 exec "$mods" start
