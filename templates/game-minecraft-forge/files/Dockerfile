@@ -27,5 +27,6 @@ COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh
 ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]
 CMD []
 # OpsCrew keeps `storage` (`/data`) relative to the last stage's `WORKDIR` (`data` under `/`).
-# `itzg/minecraft-server`'s `/image/scripts/start` explicitly `cd /data` before launching the JVM.
+# `itzg/minecraft-server`'s `scripts/start-configuration` line 161 (at commit
+# `2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b`) explicitly runs `cd /data || exit 1`.
 WORKDIR /

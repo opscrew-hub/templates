@@ -32,6 +32,13 @@ const ITZG_JAVA21_IMAGE = {
   digest: "sha256:b3f2444c7103216e6786d4bc4803881263e56a6820e2177db903fd2d7425a456",
 };
 
+/**
+ * OpsCrew core's default `deploy.drainSeconds` (`packages/plan-schema/src/plan.ts:2592` at commit
+ * `164e0de09261ba64929085c9c8694b1d5f33b83f`); `packages/iac-templates/src/runtime/index.ts:362`
+ * adds 5 s for Docker's `stop_grace_period` (35 s).
+ */
+const CORE_DEFAULT_DRAIN_SECONDS = 30;
+
 const NATIVE_GAME_ACTIONS = [...GAME_ACTIONS, "status"] as const;
 
 const LOADERS = [
@@ -80,6 +87,13 @@ function findSh(): string | undefined {
   return undefined;
 }
 
+/** Parses a JVM heap enum entry like `"4G"` into MiB. */
+function parseHeapMib(value: string): number {
+  const match = /^(\d+)G$/.exec(value);
+  if (!match) throw new Error(`Unexpected MEMORY enum value: ${value}`);
+  return Number(match[1]) * 1024;
+}
+
 const SH = findSh();
 let entries: Map<string, CatalogEntry>;
 const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-mc-native-"));
@@ -113,7 +127,7 @@ describe("native Minecraft loader templates (G221e)", () => {
       };
       const rawYaml = () => readFileSync(`${ROOT}/templates/${loader.id}/template.yaml`, "utf8");
 
-      it("pins the verified itzg/minecraft-server Java 21 OCI index digest, memory headroom, and drainSeconds", () => {
+      it("pins the verified itzg/minecraft-server Java 21 OCI index digest, memory headroom, and STOP_DURATION < core default stop_grace_period", () => {
         const { template } = entry();
         expect(template.stage).toBe("example");
         expect(template.category).toBe("game");
@@ -124,11 +138,12 @@ describe("native Minecraft loader templates (G221e)", () => {
           memoryMb: { minimum: 5120, recommended: 6144 },
           diskGb: 10,
         });
-        expect(template.deploy).toEqual({ drainSeconds: 60 });
+
         const stopDuration = Number(
           template.settings?.find((s) => s.env === "STOP_DURATION")?.default ?? 0,
         );
-        expect((template.deploy?.drainSeconds ?? 0) + 5).toBeGreaterThan(stopDuration);
+        expect(stopDuration).toBeGreaterThan(0);
+        expect(stopDuration).toBeLessThan(CORE_DEFAULT_DRAIN_SECONDS + 5);
 
         const memorySetting = template.settings?.find((s) => s.env === "MEMORY");
         expect(memorySetting).toMatchObject({
@@ -136,8 +151,9 @@ describe("native Minecraft loader templates (G221e)", () => {
           values: ["2G", "3G", "4G"],
           default: "4G",
         });
-        // Default 4G heap (4096 MiB) + ~1 GiB (1024 MiB) JVM headroom fits inside minimum (5120 MB).
-        expect(4096 + 1024).toBeLessThanOrEqual(template.resources.memoryMb.minimum);
+        const maxHeapMib = Math.max(...(memorySetting?.values ?? []).map(parseHeapMib));
+        // Maximum allowed JVM heap + ~1 GiB (1024 MiB) JVM/OS headroom must fit inside minimum.
+        expect(maxHeapMib + 1024).toBeLessThanOrEqual(template.resources.memoryMb.minimum);
       });
 
       it("publishes 25565/tcp only, keeps RCON internal, and declares game.console: rcon", () => {
@@ -223,9 +239,8 @@ describe("native Minecraft loader templates (G221e)", () => {
           LEVEL: "world",
           ENABLE_RCON: "true",
           RCON_PORT: "25575",
-          STOP_DURATION: "60",
+          STOP_DURATION: "30",
           SKIP_CHOWN_DATA: "true",
-          SKIP_NSSWITCH_CONF: "true",
           GAMESRV_DATA_DIR: "/data",
           GAMESRV_PING_PORT: "25565",
         });
@@ -267,11 +282,12 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
       });
 
-      it("documents why the entrypoint keeps root before /image/scripts/start and gates GAMESRV_AGENT_TOKEN on the agent binary", () => {
+      it("documents why the entrypoint keeps root before /image/scripts/start and gates GAMESRV_AGENT_TOKEN on the exact 2-arg agent command", () => {
         const { files } = entry();
         const ep = files["opscrew-game-entrypoint.sh"] ?? "";
         expect(ep).toContain('exec "$@"');
         expect(ep).toContain("/opt/opscrew-game-agent/node");
+        expect(ep).toContain("/opt/opscrew-game-agent/opscrew-game-agent.mjs");
         expect(ep).toContain("gosu");
         expect(ep).toContain("SETUID");
         expect(ep).toContain("unset GAMESRV_AGENT_TOKEN");
@@ -285,7 +301,7 @@ describe("native Minecraft loader templates (G221e)", () => {
         });
       }
 
-      it("entrypoint preserves GAMESRV_AGENT_TOKEN only for the agent binary, unsets it for arbitrary commands and game start, and runs mods.sh start", () => {
+      it("entrypoint preserves GAMESRV_AGENT_TOKEN only for the exact 2-arg agent invocation, unsets it for node -e, arbitrary commands, and game start, and runs mods.sh start", () => {
         if (SH === undefined) {
           throw new Error(
             "POSIX `sh` is required to run entrypoint and mods.sh shell tests (missing on PATH and Git for Windows).",
@@ -314,7 +330,7 @@ describe("native Minecraft loader templates (G221e)", () => {
           [
             "#!/bin/sh",
             // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-            'printf "AGENT_TOKEN=%s" "${GAMESRV_AGENT_TOKEN-UNSET}"',
+            'printf "AGENT_TOKEN=%s ARGS=%s" "${GAMESRV_AGENT_TOKEN-UNSET}" "$*"',
             "",
           ].join("\n"),
           "utf8",
@@ -345,8 +361,11 @@ describe("native Minecraft loader templates (G221e)", () => {
         chmodSync(fakeAgentNode, 0o755);
         chmodSync(startPath, 0o755);
 
-        // 1. Agent worker binary keeps GAMESRV_AGENT_TOKEN and skips mods.sh.
-        const agentRun = spawnSync(SH, [epPath, `${posixRoot}/opt/opscrew-game-agent/node`], {
+        const agentBin = `${posixRoot}/opt/opscrew-game-agent/node`;
+        const agentScript = `${posixRoot}/opt/opscrew-game-agent/opscrew-game-agent.mjs`;
+
+        // 1. Exact 2-arg agent invocation keeps GAMESRV_AGENT_TOKEN and skips mods.sh.
+        const agentRun = spawnSync(SH, [epPath, agentBin, agentScript], {
           env: {
             ...process.env,
             OPSCREW_GAME_ROOT: posixRoot,
@@ -355,9 +374,21 @@ describe("native Minecraft loader templates (G221e)", () => {
           encoding: "utf8",
         });
         expect(agentRun.status).toBe(0);
-        expect(agentRun.stdout).toBe("AGENT_TOKEN=worker-test-value");
+        expect(agentRun.stdout).toBe(`AGENT_TOKEN=worker-test-value ARGS=${agentScript}`);
 
-        // 2. Arbitrary command override (not the agent binary) unsets GAMESRV_AGENT_TOKEN.
+        // 2. Same agent node binary with `-e ...` (not the exact agent script) MUST unset token.
+        const nodeEvalRun = spawnSync(SH, [epPath, agentBin, "-e", "console.log(1)"], {
+          env: {
+            ...process.env,
+            OPSCREW_GAME_ROOT: posixRoot,
+            GAMESRV_AGENT_TOKEN: "should-not-leak-to-node-eval",
+          },
+          encoding: "utf8",
+        });
+        expect(nodeEvalRun.status).toBe(0);
+        expect(nodeEvalRun.stdout).toBe("AGENT_TOKEN=UNSET ARGS=-e console.log(1)");
+
+        // 3. Arbitrary command override (not the agent binary) unsets GAMESRV_AGENT_TOKEN.
         const overrideRun = spawnSync(
           SH,
           [
@@ -379,7 +410,7 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(overrideRun.status).toBe(0);
         expect(overrideRun.stdout).toBe("OVERRIDE_TOKEN=UNSET");
 
-        // 3. Game start unsets GAMESRV_AGENT_TOKEN and itzg download vars, exports PRE_START_SCRIPT, execs /image/scripts/start.
+        // 4. Game start unsets GAMESRV_AGENT_TOKEN and itzg download vars, exports PRE_START_SCRIPT, execs /image/scripts/start.
         const gameRun = spawnSync(SH, [epPath], {
           env: {
             ...process.env,
@@ -400,14 +431,14 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(gameRun.stdout).toContain("NF_URL=UNSET\n");
         expect(gameRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
 
-        // 4. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
+        // 5. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
         const preStartRun = spawnSync(SH, [modsPath], {
           env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot },
           encoding: "utf8",
         });
         expect(preStartRun.status).toBe(0);
         expect(preStartRun.stdout).toBe("");
-      });
+      }, 30_000);
     });
   }
 });

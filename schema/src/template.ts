@@ -729,18 +729,6 @@ export const TemplateSchema = z
       })
       .optional(),
     /**
-     * Deploy settings the template recommends for the core's `opscrew/plan.yaml` (matching core's
-     * `DeployPlanSchema.deploy.drainSeconds`: 5 to 300 seconds; the core gives containers
-     * `drainSeconds + 5` seconds as `stop_grace_period`). Not written to `opscrew/declared.yaml`
-     * while core's `declared.schema.json` marks `deploy` as set by design.
-     */
-    deploy: z
-      .strictObject({
-        /** Seconds to drain/stop the app container (5–300; `stop_grace_period = drainSeconds + 5`). */
-        drainSeconds: z.int().min(5).max(300),
-      })
-      .optional(),
-    /**
      * A game server's settings, the core's declared `game` (0.2.15): `console` says how a console
      * command reaches the game. `linuxgsm`: a relay from the game's own image types it into the
      * game's tmux session in a GameServerManagers LinuxGSM image. `attach`, the core's default,

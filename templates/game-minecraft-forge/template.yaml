@@ -4,6 +4,7 @@
 # [registry] https://registry-1.docker.io/v2/itzg/minecraft-server/manifests/2026.12.0-java21
 #   The Docker-Content-Digest of the OCI image index (`application/vnd.oci.image.index.v1+json`),
 #   verified over the fetched manifest bytes on 2026-12-20. Its manifests: linux/amd64, linux/arm64.
+#   Git tag `2026.12.0` resolves to commit `2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b`.
 # [itzg-java] https://docker-minecraft-server.readthedocs.io/en/latest/versions/java/
 #   Ubuntu HotSpot builds (`2026.12.0-java21` pins a release build; floating `java21` moves; plain
 #   Ubuntu tag required because Forge's installer does not work on GraalVM/Oracle Linux).
@@ -14,11 +15,15 @@
 #   `1.21.1-recommended` in `https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json`).
 #   On initial boot before a GameSrv mod sync, itzg installs this exact pinned Forge version; once
 #   GameSrv syncs `mods.yaml` (`G221d`/`G221i`), `mods.sh start` downloads and SHA-256-verifies
-#   Forge's installer from `maven.minecraftforge.net` and passes it via `FORGE_INSTALLER`. Quotes
-#   the Forge installer's request: "Please do not automate the download and installation of Forge",
-#   and asks automating users to support the Forge project on Patreon
-#   (https://www.patreon.com/LexManos) and https://files.minecraftforge.net.
-# [itzg-pre-start] https://github.com/itzg/docker-minecraft-server/blob/2026.12.0/scripts/start-finalExec
+#   Forge's installer from `maven.minecraftforge.net` as `minecraft` (`1000:1000`) and passes it
+#   via `FORGE_INSTALLER`. Quotes the Forge installer's request: "Please do not automate the
+#   download and installation of Forge", and asks automating users to support the Forge project on
+#   Patreon (https://www.patreon.com/LexManos) and https://files.minecraftforge.net.
+# [itzg-start] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start
+#   Lines 42–45: runs `chown -R ${runAsUser}:${runAsGroup} /data` only when `SKIP_CHOWN_DATA` is
+#   false and `/data` uid != `$UID`. Line 51: `exec gosu ${runAsUser}:${runAsGroup} start-configuration`.
+#   `scripts/start-configuration` line 161 runs `cd /data || exit 1`.
+# [itzg-pre-start] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-finalExec
 #   `runPreStartScript` executes `PRE_START_SCRIPT` (`/opt/gamesrv/mods.sh`) post-`gosu` as
 #   `minecraft` (`1000:1000`), after loader installation and right before launching the JVM; a
 #   non-zero exit stops the server start.
@@ -29,12 +34,21 @@
 # [itzg-memory] https://docker-minecraft-server.readthedocs.io/en/latest/configuration/jvm-options/
 #   `MEMORY` defaults to `1G`, while modded servers need at least `4G` heap (`research.md` §18.7),
 #   and the container cgroup limit must leave ~1 GiB headroom above the JVM heap (`minimum: 5120`
-#   MB for `MEMORY=4G`, `recommended: 6144` MB).
+#   MB for max allowed `MEMORY=4G`, `recommended: 6144` MB).
 # [itzg-runner] https://github.com/itzg/mc-server-runner/blob/2fc432bd2870e82adf0f2b041f6f2fa9a0d3985a/main.go
-#   `STOPSIGNAL SIGTERM`: in `terminate()`, `mc-server-runner` sends `stop` via RCON (falling back
-#   to stdin if RCON fails) and waits `STOP_DURATION` seconds (60 s) before killing the JVM.
-#   `deploy.drainSeconds: 60` gives Docker `stop_grace_period: 65s` (> `STOP_DURATION`).
-# [itzg-licence] https://github.com/itzg/docker-minecraft-server/blob/2026.12.0/LICENSE
+#   `Dockerfile` line 54 at `2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b` bundles `mc-server-runner`
+#   `1.18.0` (`2fc432bd2870e82adf0f2b041f6f2fa9a0d3985a`). On `SIGTERM`, `terminate()` sends `stop`
+#   via RCON (falling back to stdin if RCON fails) and waits `STOP_DURATION` seconds before killing
+#   the JVM.
+# [core-drain] https://github.com/opscrew-hub/opscrew/blob/164e0de09261ba64929085c9c8694b1d5f33b83f/packages/plan-schema/src/plan.ts#L2592
+#   Core defaults `deploy.drainSeconds` to `30`, and `packages/iac-templates/src/runtime/index.ts:362`
+#   sets Compose `stop_grace_period: 35s` (`drainSeconds + 5`). `STOP_DURATION` is pinned to `30`
+#   (< 35 s) so Docker never SIGKILLs the JVM mid-save; raising `STOP_DURATION` to `60` waits on
+#   core allowing template-declared `deploy.drainSeconds`.
+# [core-backup] https://github.com/opscrew-hub/opscrew/blob/164e0de09261ba64929085c9c8694b1d5f33b83f/packages/iac-templates/src/runtime/game-agent-script.ts#L897-L905
+#   `runWorldBackup(bounds)` resolves and copies only `bounds.worldDir` inside `/data` (configured
+#   as `world` to match `LEVEL=world`, refusing symlinks), never `/data` itself.
+# [itzg-licence] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/LICENSE
 #   Apache-2.0.
 # [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
 #   The Docker-Content-Digest of the OCI image index, read on 2026-12-09; its manifests:
@@ -49,14 +63,15 @@
 #   SHA-256 `efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef`. It pings `app:25565`
 #   with Minecraft Server List Ping to report status, players and version, and reads `/data`'s mod
 #   install records read-only. When the ping does not answer, GameSrv's health job reads container
-#   state via the core's `status` action (ADR 0043).
+#   state via the ADR 0043 `status` action (`gamesrv.status` in `actions`, `status` in
+#   `extensions.gamesrv.allowedActions`).
 # [core-mounts] https://github.com/opscrew-hub/opscrew/blob/77da4ced6fa5db62194a140f69d4c45a62a250bc/docs/guide/game-server-agent.md
 #   Workers mount `/data` read-only and get no `capAdd`, so the entrypoint passes worker commands
 #   straight to `exec "$@"` with no `chown` or `gosu`.
 # [core-rcon] https://github.com/opscrew-hub/opscrew/blob/fb07a2e9cc8541d7ab3218a452f15910448485bd/docs/adr/0043-game-server-standing-approval.md
-#   ADR 0043 amendment (core 0.2.15): `game.console: rcon` sends console commands over private RCON
-#   with `delivery: "rcon"` so backups confirm `save-off` / `save-all flush` / `save-on` without
-#   stopping the server.
+#   ADR 0043 (lines 44 and 532 name `status` among `allowedActions`; 2026-12-11 amendment adds
+#   `game.console: rcon` in core 0.2.15 so backups confirm `save-off` / `save-all flush` / `save-on`
+#   with `delivery: "rcon"` without stopping the server).
 # [props] https://minecraft.wiki/w/Server.properties
 #   `server-port=25565` (TCP), `rcon.port=25575` (TCP, internal), `level-name=world`.
 # [tutorial] https://minecraft.wiki/w/Tutorial:Setting_up_a_Java_Edition_server
@@ -80,24 +95,28 @@
 # bakes it into `/opt/gamesrv/mods.sh` owned by root. The starter script is a safe no-op for
 # `PRE_START_SCRIPT` and unsets itzg's own mod/pack download variables during `start`; on initial
 # boot before a GameSrv mod sync, itzg installs the exact pinned Forge version declared in
-# `settings`. When a member pins a loader installer, modpack or mod in GameSrv (`G221d`/`G221i`),
-# GameSrv rewrites `gamesrv-mods.sh` so `mods.sh start` downloads and SHA-256-verifies the pinned
-# installer and hands it to `/image/scripts/start` via `FORGE_INSTALLER`, and `PRE_START_SCRIPT`
-# syncs `/data/mods`.
+# `settings`. When rewritten by GameSrv (`G221d`/`G221i`), under `cap_drop: [ALL]` +
+# `app.capAdd: [SETUID, SETGID]` (no `CAP_CHOWN` or `CAP_DAC_OVERRIDE`), `mods.sh start` MUST drop
+# privileges via `gosu minecraft:minecraft` (or `setpriv --reuid=1000 --regid=1000 --clear-groups`)
+# for all download, SHA-256 verification, and `/data` writes; `root` ONLY exports environment
+# variables (`PRE_START_SCRIPT`, `TYPE`, `FORGE_INSTALLER`) and `exec`s `/image/scripts/start`.
 
 # Note: World folder & backup scope: `LEVEL=world` keeps world saves in `/data/world`, never `/data`
 # itself, because `itzg/minecraft-server` writes `.rcon-cli.env` and `.rcon-cli.yaml` (containing
-# `RCON_PASSWORD`) directly in `/data` (`minecraft`'s home directory) [itzg-rcon]. `gamesrv.backup`
-# targets `world/` only and excludes `/data/.rcon-cli.env`, `/data/.rcon-cli.yaml`, and
-# `/data/server.properties` so `RCON_PASSWORD` never enters backups.
+# `RCON_PASSWORD`) directly in `/data` (`minecraft`'s home directory) [itzg-rcon]. Core's
+# `world-backup` (`runWorldBackup`, [core-backup]) copies only `bounds.worldDir` (`world`, never
+# `/data`), so `/data/.rcon-cli.env`, `/data/.rcon-cli.yaml`, and `/data/server.properties` sit
+# outside the backup directory and are not archived by `world-backup`.
 
-# Note: Capabilities: `app.capAdd: [SETUID, SETGID]` lets `itzg/minecraft-server`'s
-# `/image/scripts/start` drop from `root` to `minecraft` (`1000:1000`) via `gosu` (`research.md`
-# §18.7). `CHOWN`, `FOWNER`, and `DAC_OVERRIDE` are only needed if `/image/scripts/start` runs
-# `chown -R 1000:1000 /data` or rewrites `/etc/nsswitch.conf`; this template sets
-# `SKIP_CHOWN_DATA=true` and `SKIP_NSSWITCH_CONF=true` so neither path runs without those
-# capabilities. `G221h` live check will verify fresh volume and restore ownership (`1000:1000`)
-# before this template leaves `stage: example`.
+# Note: Capabilities & G221h live check: `app.capAdd: [SETUID, SETGID]` lets
+# `itzg/minecraft-server`'s `/image/scripts/start` drop from `root` to `minecraft` (`1000:1000`)
+# via `gosu` ([itzg-start] line 51). `CHOWN`, `FOWNER`, and `DAC_OVERRIDE` are omitted, and
+# `SKIP_CHOWN_DATA=true` prevents `scripts/start` lines 42–45 from attempting `chown -R` on `/data`.
+# Because core's volume setup ([core-mounts]) does not yet guarantee `1000:1000` ownership on fresh
+# volumes or restores, `G221h` live check must verify: (1) fresh volume and restore `1000:1000`
+# ownership under `SKIP_CHOWN_DATA=true`, (2) `WORKDIR /` with `scripts/start-configuration`
+# `cd /data` (`/data/eula.txt`, `server.properties`, `world/`), and (3) `PRE_START_SCRIPT` running
+# post-`gosu` pre-JVM, before this template leaves `stage: example`.
 
 id: game-minecraft-forge
 name: Minecraft (Forge)
@@ -126,14 +145,14 @@ images:
     tag: 26.14.0-trixie-slim
     digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # Required by OpsCrew's `storage` relative-to-workdir rule (`/data` is `data` under `/`);
-# itzg's `/image/scripts/start` explicitly `cd /data`.
+# itzg's `scripts/start-configuration` line 161 runs `cd /data || exit 1` [itzg-start].
 workdir: /
 # No `web`: process health check. Publishes 25565/tcp only; RCON 25575/tcp stays internal.
 ports:
   - port: 25565
     protocol: tcp
     purpose: Game traffic from players.
-# [itzg-rcon], [props], [tutorial]: world saves live in `/data/world`, never `/data` itself.
+# [itzg-rcon], [core-backup], [props], [tutorial]: world saves live in `/data/world`, never `/data`.
 storage:
   - path: /data
     purpose: "Server data folder: the installed Forge loader, mods in `mods`, config, logs, and
@@ -143,7 +162,7 @@ workers:
     command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
     memoryMb: 128
 resources:
-  # [itzg-memory], research.md §18.7: `MEMORY=4G` default heap + ~1 GiB JVM/OS headroom requires
+  # [itzg-memory], research.md §18.7: `MEMORY=4G` (max allowed) + ~1 GiB JVM/OS headroom requires
   # at least 5120 MB container memory (`recommended: 6144` MB for modded worlds and GC headroom).
   memoryMb:
     minimum: 5120
@@ -185,9 +204,10 @@ settings:
       - "52.1.22"
     default: "52.1.22"
     required: true
-  # [itzg-memory]: bounded JVM heap enum so default `4G` + ~1 GiB headroom always fits `minimum`.
+  # [itzg-memory]: `2G`/`3G` allowed for small modded servers; `4G` default for standard modded
+  # servers. Max allowed (`4G`) + ~1 GiB headroom always fits inside `resources.memoryMb.minimum`.
   - key: memory
-    label: JVM heap memory (bounded to leave ~1 GiB headroom inside the container limit)
+    label: JVM heap memory (2G–3G for small modded servers, 4G default; leaves ~1 GiB headroom)
     env: MEMORY
     type: enum
     values:
@@ -222,28 +242,21 @@ settings:
       - "25575"
     default: "25575"
     required: true
-  # [itzg-runner]: graceful stop timeout in seconds; paired with `deploy.drainSeconds: 60` (65 s).
+  # [itzg-runner], [core-drain]: 30 s (< core's default 35 s `stop_grace_period` = 30 + 5).
+  # Raising to 60 s waits on core allowing template-declared `deploy.drainSeconds`.
   - key: stop-duration
-    label: Graceful stop wait in seconds before mc-server-runner kills the JVM
+    label: Graceful stop wait in seconds (< core default 35 s stop_grace_period)
     env: STOP_DURATION
     type: enum
     values:
-      - "60"
-    default: "60"
+      - "30"
+    default: "30"
     required: true
-  # research.md §18.7: skip chown and /etc/nsswitch.conf writes when CHOWN/FOWNER/DAC_OVERRIDE are
-  # omitted from `app.capAdd`.
+  # [itzg-start] lines 42–45: skip `chown -R` on `/data` since `CHOWN`/`FOWNER`/`DAC_OVERRIDE`
+  # are omitted from `app.capAdd`.
   - key: skip-chown-data
     label: Skip chown -R on /data at startup (keeps capAdd minimal to SETUID and SETGID)
     env: SKIP_CHOWN_DATA
-    type: enum
-    values:
-      - "true"
-    default: "true"
-    required: true
-  - key: skip-nsswitch-conf
-    label: Skip rewriting /etc/nsswitch.conf at startup
-    env: SKIP_NSSWITCH_CONF
     type: enum
     values:
       - "true"
@@ -335,9 +348,6 @@ app:
   capAdd:
     - SETUID
     - SETGID
-# [itzg-runner]: `stop_grace_period = drainSeconds + 5 = 65s`, exceeding `STOP_DURATION=60`.
-deploy:
-  drainSeconds: 60
 # G236, [core-rcon], [itzg-rcon]: private RCON on 25575; OpsCrew generates `RCON_PASSWORD`.
 game:
   console: rcon

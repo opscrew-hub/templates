@@ -5,11 +5,13 @@
 # GameSrv, not here.
 #
 # Contract with `opscrew-game-entrypoint.sh` and `itzg/minecraft-server` (G221d):
-# - `mods.sh start [...]`: runs before `/image/scripts/start` as the container's user (`root`);
-#   when rewritten by GameSrv, this root `start` phase may only place and verify pinned installer
-#   files (with ownership `1000:1000` for `minecraft`), unset itzg's own mod/pack download
-#   variables (as of `2026.12.0`) so GameSrv owns `/data/mods`, export `PRE_START_SCRIPT` to this
-#   script, and exec `/image/scripts/start`.
+# - `mods.sh start [...]`: runs before `/image/scripts/start` as `root` under `cap_drop: [ALL]`
+#   with `app.capAdd: [SETUID, SETGID]` (no `CAP_CHOWN`, no `CAP_DAC_OVERRIDE`). When rewritten by
+#   GameSrv, the `start` phase MUST drop privileges via `gosu minecraft:minecraft` (or
+#   `setpriv --reuid=1000 --regid=1000 --clear-groups`, both permitted by `SETUID`/`SETGID`) for
+#   ALL download, verify, and `/data` write work; `root` ONLY unsets itzg's own download variables
+#   (as of `2026.12.0`), exports `PRE_START_SCRIPT` and the installer path env var, and `exec`s
+#   `/image/scripts/start`.
 # - `mods.sh` (no arguments): runs as `PRE_START_SCRIPT` after itzg drops to `minecraft`
 #   (`1000:1000`), right before the JVM starts.
 set -eu
