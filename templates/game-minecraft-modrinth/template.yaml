@@ -1,26 +1,43 @@
 # Minecraft Java Edition (Modrinth Modpack), on `itzg/minecraft-server` (docker-native).
 #
-# Sources, read on 2026-12-11 (research.md section 18) and 2026-12-20 (OCI registry):
+# Sources, read on 2026-12-11 (research.md section 18) and 2026-12-20 (OCI registry & upstream commits):
 # [registry] https://registry-1.docker.io/v2/itzg/minecraft-server/manifests/2026.12.0-java21
 #   The Docker-Content-Digest of the OCI image index (`application/vnd.oci.image.index.v1+json`),
 #   verified over the fetched manifest bytes on 2026-12-20. Its manifests: linux/amd64, linux/arm64.
 #   Git tag `2026.12.0` resolves to commit `2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b`.
+# [itzg-dockerfile] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/Dockerfile#L60
+#   Line 60 pins `ARG MC_HELPER_VERSION=1.81.1` (`itzg/mc-image-helper` tag `1.81.1`, commit
+#   `bbaa9c585cd467cd90f07120408c8db2249efc8c`).
+# [mc-image-helper] https://github.com/itzg/mc-image-helper/blob/bbaa9c585cd467cd90f07120408c8db2249efc8c/src/main/java/me/itzg/helpers/modrinth/ModrinthPackInstaller.java#L154-L181
+#   `processModFiles()` (lines 154–181; download at lines 176–179) calls
+#   `apiClient.downloadFileFromUrl(outFilePath, modpackFile.getDownloads().get(0))` without
+#   verifying `modpackFile.getHashes()` or restricting download hosts (`research.md` §18.2).
+#   Therefore `TYPE=MODRINTH` is NEVER used.
 # [itzg-java] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/docs/versions/java.md
 #   Ubuntu HotSpot builds (`2026.12.0-java21` pins a release build; floating `java21` moves; plain
 #   Ubuntu tag required because Forge's installer does not work on GraalVM/Oracle Linux).
 #   Mojang's version manifest (`piston-meta.mojang.com/mc/game/version_manifest_v2.json`, read
 #   2026-12-11) maps Minecraft 1.20.5 through 1.21.11 to Java 21 (`majorVersion: 21`).
-# [itzg-modrinth] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/docs/types-and-platforms/mod-platforms/modrinth-modpacks.md
+# [itzg-modrinth] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/docs/types-and-platforms/mod-platforms/modrinth-modpacks.md#L3-L33
 #   Documents `TYPE=MODRINTH` / `MODPACK_PLATFORM=MODRINTH` / `MODRINTH_MODPACK` / `MODRINTH_VERSION`
-#   and notes that modpacks require at least `MEMORY=4G` (default is `1G`). NOT used to install the
-#   pack: in `itzg/mc-image-helper` `1.81.1` (`bbaa9c585cd467cd90f07120408c8db2249efc8c`,
-#   `ModrinthPackInstaller.java`), `TYPE=MODRINTH` parses `modrinth.index.json` `hashes` without
-#   verifying per-file hashes or restricting download hosts (`research.md` §18.2). Instead, `TYPE`
-#   stays on the pack's mod loader (`FABRIC`, `FORGE`, or `NEOFORGE`), all itzg mod/pack download
-#   variables are unset by `gamesrv-mods.sh start`, and GameSrv's `mods.yaml` + `mods.sh` downloads,
-#   SHA-512-verifies, and unpacks the pinned `.mrpack` on Modrinth's CDN only (`G221d`/`G221i`).
+#   / `MODRINTH_MODPACK_VERSION_TYPE` (lines 3–33). NOT used to install the pack (see
+#   `[mc-image-helper]`). Instead, `TYPE` stays on the pack's mod loader (`FABRIC`, `FORGE`, or
+#   `NEOFORGE`), all itzg mod/pack/loader download variables are unset by `gamesrv-mods.sh start`,
+#   and GameSrv's `mods.yaml` + `mods.sh` downloads, SHA-512-verifies, and unpacks the pinned
+#   `.mrpack` on `cdn.modrinth.com` only (`G221d`/`G221i`).
+# [itzg-deploy-fabric] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployFabric#L27-L30
+#   Accepts a verified local Fabric server launcher via `FABRIC_LAUNCHER` (`--from-local-file`).
+# [itzg-deploy-forge] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployForge#L19-L20
+#   Accepts a verified local Forge installer via `FORGE_INSTALLER` (`--forge-installer`).
+# [itzg-deploy-neoforge] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployNeoForge#L13-L14
+#   Accepts a verified local NeoForge installer via `NEOFORGE_INSTALLER` (`--neoforge-installer`).
 # [mrpack-format] https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack
 #   Modrinth `.mrpack` archive format (`modrinth.index.json`, `overrides/`, `server-overrides/`).
+#   The `.mrpack` spec allows `cdn.modrinth.com`, `github.com`, `raw.githubusercontent.com`, and
+#   `gitlab.com`; GameSrv (`packages/schemas/src/mods.ts` `MOD_DOWNLOAD_HOSTS.modrinth` and
+#   `packages/server/src/mods/render.ts` `PACK_INDEX`) intentionally restricts `.mrpack` file
+#   downloads to `cdn.modrinth.com` only (refusing `github.com`, `raw.githubusercontent.com`, and
+#   `gitlab.com`) to enforce G104's own-host download policy.
 # [itzg-start] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start
 #   Lines 42–45: runs `chown -R ${runAsUser}:${runAsGroup} /data` only when `SKIP_CHOWN_DATA` is
 #   false and `/data` uid != `$UID`. Line 51: `exec gosu ${runAsUser}:${runAsGroup} start-configuration`.
@@ -34,10 +51,9 @@
 #   25575 externally). The image reads its password from `RCON_PASSWORD` (generated by OpsCrew core)
 #   and writes `.rcon-cli.env` and `.rcon-cli.yaml` into `/data` (`minecraft`'s home).
 # [itzg-memory] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/docs/configuration/jvm-options.md
-#   `MEMORY` defaults to `1G`, while modpacks require at least `4G` heap (`[itzg-modrinth]`,
-#   `research.md` §18.7–§18.8), and the container cgroup limit must leave ~1 GiB headroom above the
-#   JVM heap (`minimum: 6144` MB for max allowed `MEMORY=5G`, `recommended: 8192` MB for heavier
-#   modpacks and GC headroom).
+#   `MEMORY` defaults to `1G`. Modpack sizing (`MEMORY` 4G–5G, `minimum: 6144` MB, `recommended:
+#   8192` MB) is template judgement backed by `control-plane/gamesrv/docs/research.md` §18.7–§18.8
+#   (modpacks need at least 4G heap plus ~1 GiB container headroom above max heap).
 # [itzg-runner] https://github.com/itzg/mc-server-runner/blob/2fc432bd2870e82adf0f2b041f6f2fa9a0d3985a/main.go
 #   `Dockerfile` line 54 at `2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b` bundles `mc-server-runner`
 #   `1.18.0` (`2fc432bd2870e82adf0f2b041f6f2fa9a0d3985a`). On `SIGTERM`, `terminate()` sends `stop`
@@ -89,21 +105,42 @@
 # [cmd-say] https://minecraft.wiki/w/Commands/say
 #   `say <message>` broadcasts countdown notices to players.
 
-# Note: Modrinth modpack installation (`TYPE=MODRINTH` refused): This template NEVER uses itzg's
-# `TYPE=MODRINTH` or `MODPACK_PLATFORM=MODRINTH` (`[itzg-modrinth]`), because itzg's helper skips
-# per-file SHA-512 verification and host allowlisting when unpacking `.mrpack` archives. Instead,
-# `gamesrv-mods.sh` sits at the repository root beside the Dockerfile, which bakes it into
-# `/opt/gamesrv/mods.sh` owned by root. The starter script is a safe no-op for `PRE_START_SCRIPT`
-# and unsets all of itzg's mod and modpack download variables during `start` (including
-# `MODRINTH_MODPACK`, `MODRINTH_VERSION`, `MODPACK_PLATFORM`, and `MOD_PLATFORM`). GameSrv reads
-# the required `GAMESRV_MODRINTH_PACK` and `GAMESRV_MODRINTH_VERSION` settings to pin the pack's
-# `.mrpack` URL + SHA-512 and its loader installer URL + SHA-256 in `mods.yaml` (`G221d`/`G221i`).
-# When rewritten by GameSrv, under `cap_drop: [ALL]` + `app.capAdd: [SETUID, SETGID]` (no
-# `CAP_CHOWN` or `CAP_DAC_OVERRIDE`), `mods.sh start` MUST drop privileges via
-# `gosu minecraft:minecraft` (or `setpriv --reuid=1000 --regid=1000 --clear-groups`) for all
-# download, SHA-256/SHA-512 verification, and `/data` writes; `root` ONLY unsets itzg's download
-# variables, exports `PRE_START_SCRIPT` and the installer path env var, and `exec`s
-# `/image/scripts/start`.
+# Note: Modrinth modpack installation (`TYPE=MODRINTH` refused, fail-closed starter): This template
+# NEVER uses itzg's `TYPE=MODRINTH` or `MODPACK_PLATFORM=MODRINTH` (`[mc-image-helper]`), because
+# itzg's helper skips per-file SHA-512 verification and host allowlisting when unpacking `.mrpack`
+# archives. Instead, `gamesrv-mods.sh` sits at the repository root beside the Dockerfile, which
+# bakes it into `/opt/gamesrv/mods.sh` owned by root. Until GameSrv rewrites `gamesrv-mods.sh` from
+# `opscrew/game/minecraft-modrinth/mods.yaml`, the starter script FAILS CLOSED (`exit 1` with a
+# plain-English message to stderr before `exec /image/scripts/start`) whenever
+# `GAMESRV_MODRINTH_PACK` is set, so the container never boots a bare unpinned loader without the
+# pack. The starter also unsets all of itzg's mod, modpack, and loader download/version variables
+# (including `MODRINTH_MODPACK`, `MODRINTH_VERSION`, `MODPACK_PLATFORM`, `MOD_PLATFORM`,
+# `FABRIC_LOADER_VERSION`, `FABRIC_LAUNCHER_VERSION`, `FABRIC_LAUNCHER`, `FORGE_VERSION`,
+# `FORGE_INSTALLER`, `NEOFORGE_VERSION`, and `NEOFORGE_INSTALLER`).
+#
+# When rewritten by GameSrv (`G221d`/`G221i`), under `cap_drop: [ALL]` + `app.capAdd: [SETUID,
+# SETGID]` (no `CAP_CHOWN` or `CAP_DAC_OVERRIDE`), `mods.sh start` MUST:
+# - drop privileges via `gosu minecraft:minecraft` (or
+#   `setpriv --reuid=1000 --regid=1000 --clear-groups`) for all download, SHA-256/SHA-512
+#   verification, and `/data` writes;
+# - read `modrinth.index.json` `dependencies` (`minecraft`, `fabric-loader`/`forge`/`neoforge`),
+#   exit `1` on any mismatch with `VERSION`/`TYPE`, refuse `quilt-loader`, and pin the loader from
+#   `dependencies` via verified local installer paths (`FABRIC_LAUNCHER` `[itzg-deploy-fabric]`,
+#   `FORGE_INSTALLER` `[itzg-deploy-forge]`, or `NEOFORGE_INSTALLER` `[itzg-deploy-neoforge]`);
+# - re-verify every SHA-512 (pack files, restricted to `cdn.modrinth.com` `[mrpack-format]`) and
+#   SHA-256 (loader installer) on every start, never trusting cached files in `/data`;
+# - reject or skip `.mrpack` `overrides/` and `server-overrides/` entries targeting
+#   `server.properties`, `ops.json`, `whitelist.json`, `eula.txt`, `.rcon-cli.*`, or `world/`,
+#   reject absolute/`..`/symlink entries, and skip `env.server: "unsupported"` files;
+# - as `root`, ONLY unset itzg's download/version variables, export `PRE_START_SCRIPT` and the
+#   verified local installer path env var (never `TYPE=MODRINTH`), and `exec` `/image/scripts/start`.
+
+# Note: Input validation for `modrinth-pack` and `modrinth-version`: Catalog `SettingSchema`
+# (`schema/src/template.ts`) has no `pattern` field on `type: string` settings, so both inputs are
+# validated by GameSrv before pinning into `mods.yaml`: `modrinth-version` by `modrinthIdSchema`
+# (`^[A-Za-z0-9]{8}$`), `modrinth-pack` by `modChoiceSchema` (`project: /^[A-Za-z0-9_-]{1,64}$/`),
+# and the resolved `.mrpack` download URL by `packPinSchema` / `isAllowedPackUrl` (`cdn.modrinth.com`
+# only) in `control-plane/gamesrv/packages/schemas/src/mods.ts`.
 
 # Note: Process health check: Omitting `web` generates `app.healthCheck: { kind: "process" }`
 # (large modpacks often take minutes to start, past the 60 s command health-check `start_period`,
@@ -171,9 +208,10 @@ workers:
     command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
     memoryMb: 128
 resources:
-  # [itzg-modrinth], [itzg-memory], research.md §18.7–§18.8: modpacks require at least 4G JVM heap
-  # (`MEMORY` up to `5G`) + ~1 GiB (1024 MiB) JVM/OS headroom => `minimum: 6144` MB; `recommended:
-  # 8192` MB for larger modpacks and GC headroom.
+  # Template judgement backed by `research.md` §18.7–§18.8 & `[itzg-memory]`: modpacks need at
+  # least 4G JVM heap + ~1 GiB (1024 MiB) JVM/OS headroom (`minimum: 6144` MB, `recommended: 8192`
+  # MB). Capping `MEMORY` at `5G` (5120 MiB) is deliberate so hosts provisioned at `minimum` RAM
+  # never OOM-kill the JVM.
   memoryMb:
     minimum: 6144
     recommended: 8192
@@ -188,8 +226,9 @@ settings:
     values:
       - "TRUE"
     required: true
-  # [itzg-modrinth], [mrpack-format]: required Modrinth modpack project ID or slug and exact
-  # version ID; GameSrv pins and hash-verifies the `.mrpack` in `mods.yaml`, never itzg.
+  # [mc-image-helper], [mrpack-format]: required Modrinth modpack project ID or slug and exact
+  # version ID; validated by GameSrv (`modrinthIdSchema` / `modChoiceSchema` / `packPinSchema`) and
+  # installed by `mods.sh`, never by itzg.
   - key: modrinth-pack
     label: Modrinth modpack project ID or slug (verified and unpacked by GameSrv, never by itzg)
     env: GAMESRV_MODRINTH_PACK
@@ -200,21 +239,23 @@ settings:
     env: GAMESRV_MODRINTH_VERSION
     type: string
     required: true
-  # [itzg-modrinth]: container loader type matching the modpack (never MODRINTH).
+  # [itzg-deploy-fabric], [itzg-deploy-forge], [itzg-deploy-neoforge]: explicit operator choice of
+  # the modpack's loader (no default, never MODRINTH); verified against `modrinth.index.json`
+  # `dependencies` by GameSrv's `mods.sh start`.
   - key: server-type
-    label: Modpack loader type (FABRIC, FORGE, or NEOFORGE — never MODRINTH)
+    label: Modpack loader type (FABRIC, FORGE, or NEOFORGE — must match the pack, never MODRINTH)
     env: TYPE
     type: enum
     values:
       - FABRIC
       - FORGE
       - NEOFORGE
-    default: FABRIC
     required: true
-  # [itzg-java]: Java-21 Minecraft releases (1.20.5–1.21.11 per Mojang's version manifest);
-  # pinned explicitly so restarts never resolve LATEST.
+  # [itzg-java]: explicit operator choice from Mojang's Java-21 Minecraft releases (1.20.5–1.21.11,
+  # no default, never LATEST); verified against `modrinth.index.json` `dependencies.minecraft` by
+  # GameSrv's `mods.sh start`.
   - key: minecraft-version
-    label: Minecraft Java Edition version for the modpack (pinned Java 21 releases 1.20.5–1.21.11)
+    label: Minecraft Java Edition version for the modpack (Java 21 releases 1.20.5–1.21.11)
     env: VERSION
     type: enum
     values:
@@ -232,11 +273,10 @@ settings:
       - "1.21.9"
       - "1.21.10"
       - "1.21.11"
-    default: "1.21.1"
     required: true
-  # [itzg-modrinth], [itzg-memory]: modpacks need at least 4G heap (`5G` max allowed). Max allowed
-  # (`5G` = 5120 MiB) + ~1 GiB (1024 MiB) headroom always fits inside `resources.memoryMb.minimum`
-  # (`6144` MB).
+  # [itzg-memory], research.md §18.7–§18.8: template judgement — modpacks need at least 4G heap;
+  # capped deliberately at `5G` (5120 MiB) so `5120 + 1024 <= 6144` (`resources.memoryMb.minimum`)
+  # and hosts provisioned at minimum RAM never OOM-kill the JVM.
   - key: memory
     label: JVM heap memory for the modpack (4G default, 5G max; leaves ~1 GiB headroom)
     env: MEMORY
@@ -355,11 +395,16 @@ extensions:
     editableConfigs:
       - ops.json
       - whitelist.json
+    # Pack mods and extra `mods.yaml` entries share `mods/`; GameSrv's `PACK_OVERRIDES` / `G221i`
+    # refuses path collisions between the pinned `.mrpack` and individual `mods.yaml` entries and
+    # tracks pack-owned paths separately in `.opscrew-mods-installed`.
     modFolders:
       - mods
-    # `modLoader` and `gameVersion` are omitted because a Modrinth modpack can target Fabric,
-    # Forge, or NeoForge and any Java-21 Minecraft release; GameSrv resolves them from the chosen
-    # `TYPE` / `VERSION` and the pinned `.mrpack` + installer in `mods.yaml`.
+    # `modLoader` and `gameVersion` are optional in GameSrv's `gamesrvBlockSchema`
+    # (`control-plane/gamesrv/packages/schemas/src/gamesrv.ts`) and omitted here because a Modrinth
+    # modpack can target Fabric, Forge, or NeoForge and any Java-21 Minecraft release; GameSrv
+    # resolves them from the chosen `TYPE` / `VERSION` and the pinned `.mrpack` + installer in
+    # `mods.yaml`.
     allowedActions:
       - start
       - stop

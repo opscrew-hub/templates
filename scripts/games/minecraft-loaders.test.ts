@@ -515,15 +515,15 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(maxHeapMib + 1024).toBeLessThanOrEqual(template.resources.memoryMb.minimum);
   });
 
-  it("never allows TYPE=MODRINTH and never declares itzg's modpack download env vars", () => {
+  it("never allows TYPE=MODRINTH, has no default on TYPE, and never declares itzg's modpack download env vars", () => {
     const { template } = entry();
     const typeSetting = template.settings?.find((s) => s.env === "TYPE");
     expect(typeSetting).toMatchObject({
       type: "enum",
       values: ["FABRIC", "FORGE", "NEOFORGE"],
-      default: "FABRIC",
       required: true,
     });
+    expect(typeSetting?.default).toBeUndefined();
     expect(typeSetting?.values).not.toContain("MODRINTH");
 
     const declaredEnvs = [
@@ -543,11 +543,17 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     }
   });
 
-  it("requires explicit EULA, Modrinth pack, and exact pack version with no defaults, and pins Java-21 Minecraft versions", () => {
+  it("requires explicit EULA, Modrinth pack, exact pack version, server-type, and minecraft-version with no defaults", () => {
     const { template, files, sampleInputs } = entry();
     const baseSettings = { ...sampleInputs.settings };
 
-    for (const requiredKey of ["eula", "modrinth-pack", "modrinth-version"] as const) {
+    for (const requiredKey of [
+      "eula",
+      "modrinth-pack",
+      "modrinth-version",
+      "server-type",
+      "minecraft-version",
+    ] as const) {
       const missing = { ...baseSettings };
       delete missing[requiredKey];
       const result = generate(template, files, { settings: missing }, { commit: "0".repeat(40) });
@@ -558,9 +564,9 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(versionSetting).toMatchObject({
       type: "enum",
       values: [...JAVA21_MC_VERSIONS],
-      default: "1.21.1",
       required: true,
     });
+    expect(versionSetting?.default).toBeUndefined();
     expect(versionSetting?.values).not.toContain("LATEST");
 
     const generated = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
@@ -618,11 +624,23 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
 
-  it("pins all itzg doc/script links to commit 2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b (no mutable readthedocs.io/en/latest)", () => {
+  it("pins all itzg and mc-image-helper doc/script links with exact commits and anchors (no mutable readthedocs.io/en/latest)", () => {
     const text = rawYaml();
     expect(text).not.toContain("readthedocs.io/en/latest");
     expect(text).toContain(
-      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/",
+      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/Dockerfile#L60",
+    );
+    expect(text).toContain(
+      "https://github.com/itzg/mc-image-helper/blob/bbaa9c585cd467cd90f07120408c8db2249efc8c/src/main/java/me/itzg/helpers/modrinth/ModrinthPackInstaller.java#L154-L181",
+    );
+    expect(text).toContain(
+      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployFabric#L27-L30",
+    );
+    expect(text).toContain(
+      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployForge#L19-L20",
+    );
+    expect(text).toContain(
+      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployNeoForge#L13-L14",
     );
   });
 
@@ -651,7 +669,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
   });
 
-  it("entrypoint and starter mods.sh unset itzg Modrinth/modpack vars, preserve GAMESRV_MODRINTH_* vars, gate GAMESRV_AGENT_TOKEN, and run mods.sh start", () => {
+  it("entrypoint and starter mods.sh fail closed when GAMESRV_MODRINTH_PACK is set, unset all itzg Modrinth/modpack/loader vars, and gate GAMESRV_AGENT_TOKEN", () => {
     if (SH === undefined) {
       throw new Error(
         "POSIX `sh` is required to run entrypoint and mods.sh shell tests (missing on PATH and Git for Windows).",
@@ -673,6 +691,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     const modsPath = join(optDir, "mods.sh");
     const fakeAgentNode = join(agentDir, "node");
     const startPath = join(imgDir, "start");
+    const startedMarker = join(root, "image-start-ran");
     writeFileSync(epPath, files["opscrew-game-entrypoint.sh"] ?? "", "utf8");
     writeFileSync(modsPath, files["gamesrv-mods.sh"] ?? "", "utf8");
     writeFileSync(
@@ -689,6 +708,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
       startPath,
       [
         "#!/bin/sh",
+        `touch "${posixRoot}/image-start-ran"`,
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "TOKEN=%s\\n" "${GAMESRV_AGENT_TOKEN-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
@@ -696,15 +716,27 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "MODRINTH_VERSION=%s\\n" "${MODRINTH_VERSION-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "MODRINTH_MODPACK_VERSION_TYPE=%s\\n" "${MODRINTH_MODPACK_VERSION_TYPE-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "MODPACK_PLATFORM=%s\\n" "${MODPACK_PLATFORM-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "MOD_PLATFORM=%s\\n" "${MOD_PLATFORM-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "MODRINTH_PROJECTS=%s\\n" "${MODRINTH_PROJECTS-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-        'printf "GAMESRV_PACK=%s\\n" "${GAMESRV_MODRINTH_PACK-UNSET}"',
+        'printf "FABRIC_LOADER_VERSION=%s\\n" "${FABRIC_LOADER_VERSION-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-        'printf "GAMESRV_VER=%s\\n" "${GAMESRV_MODRINTH_VERSION-UNSET}"',
+        'printf "FABRIC_LAUNCHER_VERSION=%s\\n" "${FABRIC_LAUNCHER_VERSION-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "FABRIC_LAUNCHER=%s\\n" "${FABRIC_LAUNCHER-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "FORGE_VERSION=%s\\n" "${FORGE_VERSION-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "FORGE_INSTALLER=%s\\n" "${FORGE_INSTALLER-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "NEOFORGE_VERSION=%s\\n" "${NEOFORGE_VERSION-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "NEOFORGE_INSTALLER=%s\\n" "${NEOFORGE_INSTALLER-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "PRE_START=%s\\n" "${PRE_START_SCRIPT-UNSET}"',
         "",
@@ -743,34 +775,63 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(nodeEvalRun.status).toBe(0);
     expect(nodeEvalRun.stdout).toBe("AGENT_TOKEN=UNSET ARGS=-e console.log(1)");
 
-    // 3. Game start unsets GAMESRV_AGENT_TOKEN and all itzg Modrinth/modpack vars while keeping GAMESRV_MODRINTH_*.
-    const gameRun = spawnSync(SH, [epPath], {
+    // 3. Game start with GAMESRV_MODRINTH_PACK set FAILS CLOSED before exec /image/scripts/start.
+    const failClosedRun = spawnSync(SH, [epPath], {
       env: {
         ...process.env,
         OPSCREW_GAME_ROOT: posixRoot,
         GAMESRV_AGENT_TOKEN: "should-not-leak",
-        MODRINTH_MODPACK: "fabulously-optimized",
-        MODRINTH_VERSION: "Oa9ZDzZq",
-        MODPACK_PLATFORM: "MODRINTH",
-        MOD_PLATFORM: "MODRINTH",
-        MODRINTH_PROJECTS: "fabric-api",
-        GAMESRV_MODRINTH_PACK: "fabulously-optimized",
-        GAMESRV_MODRINTH_VERSION: "Oa9ZDzZq",
+        GAMESRV_MODRINTH_PACK: "example-server-pack",
+        GAMESRV_MODRINTH_VERSION: "AbCd1234",
       },
       encoding: "utf8",
     });
-    expect(gameRun.status).toBe(0);
-    expect(gameRun.stdout).toContain("TOKEN=UNSET\n");
-    expect(gameRun.stdout).toContain("MODRINTH_MODPACK=UNSET\n");
-    expect(gameRun.stdout).toContain("MODRINTH_VERSION=UNSET\n");
-    expect(gameRun.stdout).toContain("MODPACK_PLATFORM=UNSET\n");
-    expect(gameRun.stdout).toContain("MOD_PLATFORM=UNSET\n");
-    expect(gameRun.stdout).toContain("MODRINTH_PROJECTS=UNSET\n");
-    expect(gameRun.stdout).toContain("GAMESRV_PACK=fabulously-optimized\n");
-    expect(gameRun.stdout).toContain("GAMESRV_VER=Oa9ZDzZq\n");
-    expect(gameRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
+    expect(failClosedRun.status).toBe(1);
+    expect(failClosedRun.stderr).toContain("refuses to start");
+    expect(failClosedRun.stdout).toBe("");
+    expect(existsSync(startedMarker)).toBe(false);
 
-    // 4. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
+    // 4. With GAMESRV_MODRINTH_PACK unset, mods.sh start unsets all itzg mod/pack/loader vars and execs /image/scripts/start.
+    const unsetRun = spawnSync(SH, [epPath], {
+      env: {
+        ...process.env,
+        OPSCREW_GAME_ROOT: posixRoot,
+        GAMESRV_AGENT_TOKEN: "should-not-leak",
+        MODRINTH_MODPACK: "example-server-pack",
+        MODRINTH_VERSION: "AbCd1234",
+        MODRINTH_MODPACK_VERSION_TYPE: "release",
+        MODPACK_PLATFORM: "MODRINTH",
+        MOD_PLATFORM: "MODRINTH",
+        MODRINTH_PROJECTS: "fabric-api",
+        FABRIC_LOADER_VERSION: "0.20.1",
+        FABRIC_LAUNCHER_VERSION: "1.1.2",
+        FABRIC_LAUNCHER: "/data/fabric.jar",
+        FORGE_VERSION: "52.1.22",
+        FORGE_INSTALLER: "/data/forge.jar",
+        NEOFORGE_VERSION: "21.1.268",
+        NEOFORGE_INSTALLER: "/data/neoforge.jar",
+      },
+      encoding: "utf8",
+    });
+    expect(unsetRun.status).toBe(0);
+    expect(existsSync(startedMarker)).toBe(true);
+    expect(unsetRun.stdout).toContain("TOKEN=UNSET\n");
+    expect(unsetRun.stdout).toContain("MODRINTH_MODPACK=UNSET\n");
+    expect(unsetRun.stdout).toContain("MODRINTH_VERSION=UNSET\n");
+    expect(unsetRun.stdout).toContain("MODRINTH_MODPACK_VERSION_TYPE=UNSET\n");
+    expect(unsetRun.stdout).toContain("MODPACK_PLATFORM=UNSET\n");
+    expect(unsetRun.stdout).toContain("MOD_PLATFORM=UNSET\n");
+    expect(unsetRun.stdout).toContain("MODRINTH_PROJECTS=UNSET\n");
+    expect(unsetRun.stdout).toContain("FABRIC_LOADER_VERSION=UNSET\n");
+    expect(unsetRun.stdout).toContain("FABRIC_LAUNCHER_VERSION=UNSET\n");
+    expect(unsetRun.stdout).toContain("FABRIC_LAUNCHER=UNSET\n");
+    expect(unsetRun.stdout).toContain("FORGE_VERSION=UNSET\n");
+    expect(unsetRun.stdout).toContain("FORGE_INSTALLER=UNSET\n");
+    expect(unsetRun.stdout).toContain("NEOFORGE_VERSION=UNSET\n");
+    expect(unsetRun.stdout).toContain("NEOFORGE_INSTALLER=UNSET\n");
+    expect(unsetRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
+
+    // 5. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
     const preStartRun = spawnSync(SH, [modsPath], {
       env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot },
       encoding: "utf8",
