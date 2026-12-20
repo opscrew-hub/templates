@@ -57,8 +57,27 @@ describe("validateTree", () => {
   });
 
   it("takes a catalog without templates", () => {
-    const result = validateTree(new Map([["catalog.yaml", bytes("schemaVersion: 1\n")]]), COMMIT);
+    const result = validateTree(
+      new Map([
+        ["catalog.yaml", bytes("schemaVersion: 1\n")],
+        ["catalog/game-controls.yaml", bytes("schemaVersion: 1\ndescriptors: []\n")],
+      ]),
+      COMMIT,
+    );
     expect(result).toEqual({ problems: [], generated: [] });
+  });
+
+  it("fails closed when catalog/game-controls.yaml is missing", async () => {
+    const tree = await fixtureTree();
+    tree.delete("catalog/game-controls.yaml");
+    const result = validateTree(tree, COMMIT);
+    expect(result.generated).toEqual([]);
+    expect(result.problems).toEqual([
+      {
+        path: "catalog/game-controls.yaml",
+        message: expect.stringMatching(/^is missing/),
+      },
+    ]);
   });
 
   it("reports the catalog's problems with their paths, and generates nothing then", async () => {
@@ -109,6 +128,7 @@ describe("validateTree", () => {
     const seen: CoreSchema[] = [];
     const tree = new Map<string, Uint8Array>([
       ["catalog.yaml", bytes("schemaVersion: 1\n")],
+      ["catalog/game-controls.yaml", bytes("schemaVersion: 1\ndescriptors: []\n")],
       [
         "templates/linuxgsm-game-server/template.yaml",
         bytes(

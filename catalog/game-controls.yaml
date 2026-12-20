@@ -1,0 +1,4 @@
+# Shared optional game-control descriptors referenced by templates and LinuxGSM overlays (#45).
+# No real game extensions are declared yet.
+schemaVersion: 1
+descriptors: []

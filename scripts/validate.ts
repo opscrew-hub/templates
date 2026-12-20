@@ -12,6 +12,7 @@ import { parse } from "yaml";
 import {
   type CatalogProblem,
   DECLARED_FILE,
+  GAME_CONTROLS_CATALOG_FILE,
   type Generation,
   generate,
   templateRuntime,
@@ -52,7 +53,7 @@ export function validateTree(
   commit: string,
   check: CoreCheck = coreCheck,
 ): { problems: CatalogProblem[]; generated: Generated[] } {
-  const catalog = validateCatalog(files);
+  const catalog = validateCatalog(files, { requireGameControlsCatalog: true });
   if (!catalog.ok) return { problems: catalog.problems, generated: [] };
 
   const problems: CatalogProblem[] = [];
@@ -126,7 +127,7 @@ export async function main(
     return 1;
   }
 
-  let paths = ["catalog.yaml", "templates"];
+  let paths = ["catalog.yaml", GAME_CONTROLS_CATALOG_FILE, "templates"];
   const [arg] = args;
   if (arg !== undefined) {
     const folder = relative(root, resolve(root, arg)).replaceAll("\\", "/");
@@ -134,13 +135,18 @@ export async function main(
       print(`${arg}: is not a template's folder; ${usage}.`);
       return 1;
     }
-    paths = ["catalog.yaml", folder];
+    paths = ["catalog.yaml", GAME_CONTROLS_CATALOG_FILE, folder];
   }
 
   const files = await readTree(root, paths);
   const problems: CatalogProblem[] = [];
-  if (arg !== undefined && ![...files.keys()].some((path) => path !== "catalog.yaml")) {
-    problems.push({ path: paths[1] ?? arg, message: "has no files: check the template's folder" });
+  if (
+    arg !== undefined &&
+    ![...files.keys()].some(
+      (path) => path !== "catalog.yaml" && path !== GAME_CONTROLS_CATALOG_FILE,
+    )
+  ) {
+    problems.push({ path: paths[2] ?? arg, message: "has no files: check the template's folder" });
   }
   const result = validateTree(files, options.commit ?? headCommit(root));
   problems.push(...result.problems);

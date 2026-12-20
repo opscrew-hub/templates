@@ -5,6 +5,11 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
+import {
+  checkControlPrerequisites,
+  type ResolveGameControlsContext,
+  TemplateGameControlsSchema,
+} from "./game-controls";
 import { isCredentialName } from "./secrets";
 import {
   EnvVarNameSchema,
@@ -171,6 +176,24 @@ export type TemplatePicker = z.infer<typeof TemplatePickerSchema>;
 /** Returns the effective runtime of `template` (`"docker"` when omitted). */
 export function templateRuntime(template: { runtime?: TemplateRuntime }): TemplateRuntime {
   return template.runtime ?? "docker";
+}
+
+/**
+ * Derives the typed {@link ResolveGameControlsContext} from a template's validated `runtime` and
+ * `game` fields alone (never from untyped `extensions`). Used consistently by `TemplateSchema`,
+ * `validateCatalog`, and `scripts/games/generate.ts`.
+ */
+export function gameControlContextFor(template: {
+  readonly runtime?: TemplateRuntime;
+  readonly game?: {
+    readonly console: "attach" | "linuxgsm" | "rcon";
+    readonly rcon?: { readonly port: number; readonly passwordVar: string };
+  };
+}): ResolveGameControlsContext {
+  const runtime = templateRuntime(template);
+  const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
+  const hasRcon = consoleMode === "rcon" && template.game?.rcon !== undefined;
+  return { runtime, console: consoleMode, hasRcon };
 }
 
 /** Default bare-metal LinuxGSM console mode from `template.game?.console` (`"linuxgsm"` unless `"rcon"`). */
@@ -758,6 +781,11 @@ export const TemplateSchema = z
           .optional(),
       })
       .optional(),
+    /**
+     * Optional versioned game-control descriptors and/or references to shared descriptors with
+     * safe per-game overrides (issue #45, aligned with Core 091 / ADR 0043). Only for `category: game`.
+     */
+    gameControls: TemplateGameControlsSchema.optional(),
   })
   .superRefine((template, ctx) => {
     const runtime = templateRuntime(template);
@@ -915,6 +943,30 @@ export const TemplateSchema = z
             path: ["game", "rcon", "port"],
             message:
               "is also a public TCP port of the app in `ports`, which would expose RCON to the internet; remove it from `ports`, or give RCON another port",
+          });
+        }
+      }
+    }
+    if (template.gameControls !== undefined && template.category !== "game") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["gameControls"],
+        message: "is only for `category: game` templates; remove `gameControls`",
+      });
+    } else if (
+      template.gameControls?.descriptors !== undefined &&
+      template.gameControls.controls !== undefined
+    ) {
+      const context = gameControlContextFor(template);
+      const byId = new Map(template.gameControls.descriptors.map((d) => [d.id, d]));
+      for (const [index, ref] of template.gameControls.controls.entries()) {
+        const base = byId.get(ref.id);
+        if (base === undefined) continue;
+        for (const problem of checkControlPrerequisites(base, context, `controls[${index}]`)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["gameControls", "controls", index],
+            message: problem.message,
           });
         }
       }
