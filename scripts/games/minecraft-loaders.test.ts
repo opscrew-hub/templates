@@ -72,6 +72,26 @@ const LOADERS = [
   },
 ] as const;
 
+const MODRINTH_PACK_ID = "game-minecraft-modrinth";
+const ALL_NATIVE_MC_IDS = [...LOADERS.map((l) => l.id), MODRINTH_PACK_ID] as const;
+
+const JAVA21_MC_VERSIONS = [
+  "1.20.5",
+  "1.20.6",
+  "1.21",
+  "1.21.1",
+  "1.21.2",
+  "1.21.3",
+  "1.21.4",
+  "1.21.5",
+  "1.21.6",
+  "1.21.7",
+  "1.21.8",
+  "1.21.9",
+  "1.21.10",
+  "1.21.11",
+] as const;
+
 /** Finds POSIX `sh` on PATH or in Git for Windows' standard locations. */
 function findSh(): string | undefined {
   const candidates = [
@@ -100,22 +120,37 @@ const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-
 
 beforeAll(async () => {
   const result = validateCatalog(
-    await readTree(ROOT, ["catalog.yaml", ...LOADERS.map((l) => `templates/${l.id}`)]),
+    await readTree(ROOT, ["catalog.yaml", ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`)]),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
-});
+}, 30_000);
 
 afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
 describe("native Minecraft loader templates (G221e)", () => {
-  it("shares a byte-identical opscrew-game-entrypoint.sh across all three loaders", () => {
-    const scripts = LOADERS.map((l) => entries.get(l.id)?.files["opscrew-game-entrypoint.sh"]);
+  it("shares a byte-identical opscrew-game-entrypoint.sh across all four native Minecraft templates", () => {
+    const scripts = ALL_NATIVE_MC_IDS.map(
+      (id) => entries.get(id)?.files["opscrew-game-entrypoint.sh"],
+    );
     expect(scripts[0]).toBeTruthy();
-    expect(scripts[1]).toBe(scripts[0]);
-    expect(scripts[2]).toBe(scripts[0]);
+    for (const script of scripts.slice(1)) {
+      expect(script).toBe(scripts[0]);
+    }
+  });
+
+  it("never declares OPSCREW_GAME_ROOT in settings or secrets of any native Minecraft template", () => {
+    for (const id of ALL_NATIVE_MC_IDS) {
+      const found = entries.get(id);
+      if (found === undefined) throw new Error(`${id} missing from validated catalog`);
+      const declaredEnvs = [
+        ...(found.template.settings ?? []).map((s) => s.env),
+        ...(found.template.secrets ?? []).map((s) => s.env),
+      ];
+      expect(declaredEnvs, id).not.toContain("OPSCREW_GAME_ROOT");
+    }
   });
 
   for (const loader of LOADERS) {
@@ -441,4 +476,306 @@ describe("native Minecraft loader templates (G221e)", () => {
       }, 30_000);
     });
   }
+});
+
+describe("native Minecraft Modrinth modpack template (G221f)", () => {
+  const entry = () => {
+    const found = entries.get(MODRINTH_PACK_ID);
+    if (found === undefined) throw new Error(`${MODRINTH_PACK_ID} missing from validated catalog`);
+    return found;
+  };
+  const rawYaml = () => readFileSync(`${ROOT}/templates/${MODRINTH_PACK_ID}/template.yaml`, "utf8");
+
+  it("pins the verified itzg/minecraft-server Java 21 OCI index digest, sizes memory and disk for modpacks, and pins STOP_DURATION < core default stop_grace_period", () => {
+    const { template } = entry();
+    expect(template.stage).toBe("example");
+    expect(template.category).toBe("game");
+    expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
+    expect(template.images.node).toEqual(NODE_IMAGE);
+    expect(template.targets).toEqual(["server"]);
+    expect(template.resources).toEqual({
+      memoryMb: { minimum: 6144, recommended: 8192 },
+      diskGb: 20,
+    });
+
+    const stopDuration = Number(
+      template.settings?.find((s) => s.env === "STOP_DURATION")?.default ?? 0,
+    );
+    expect(stopDuration).toBeGreaterThan(0);
+    expect(stopDuration).toBeLessThan(CORE_DEFAULT_DRAIN_SECONDS + 5);
+
+    const memorySetting = template.settings?.find((s) => s.env === "MEMORY");
+    expect(memorySetting).toMatchObject({
+      type: "enum",
+      values: ["4G", "5G"],
+      default: "4G",
+    });
+    const maxHeapMib = Math.max(...(memorySetting?.values ?? []).map(parseHeapMib));
+    // Maximum allowed JVM heap + ~1 GiB (1024 MiB) JVM/OS headroom must fit inside minimum.
+    expect(maxHeapMib + 1024).toBeLessThanOrEqual(template.resources.memoryMb.minimum);
+  });
+
+  it("never allows TYPE=MODRINTH and never declares itzg's modpack download env vars", () => {
+    const { template } = entry();
+    const typeSetting = template.settings?.find((s) => s.env === "TYPE");
+    expect(typeSetting).toMatchObject({
+      type: "enum",
+      values: ["FABRIC", "FORGE", "NEOFORGE"],
+      default: "FABRIC",
+      required: true,
+    });
+    expect(typeSetting?.values).not.toContain("MODRINTH");
+
+    const declaredEnvs = [
+      ...(template.settings ?? []).map((s) => s.env),
+      ...(template.secrets ?? []).map((s) => s.env),
+    ];
+    for (const forbidden of [
+      "MODRINTH_MODPACK",
+      "MODRINTH_VERSION",
+      "MODPACK_PLATFORM",
+      "MOD_PLATFORM",
+      "MODRINTH_PROJECTS",
+      "RCON_PASSWORD",
+      "OPSCREW_GAME_ROOT",
+    ]) {
+      expect(declaredEnvs).not.toContain(forbidden);
+    }
+  });
+
+  it("requires explicit EULA, Modrinth pack, and exact pack version with no defaults, and pins Java-21 Minecraft versions", () => {
+    const { template, files, sampleInputs } = entry();
+    const baseSettings = { ...sampleInputs.settings };
+
+    for (const requiredKey of ["eula", "modrinth-pack", "modrinth-version"] as const) {
+      const missing = { ...baseSettings };
+      delete missing[requiredKey];
+      const result = generate(template, files, { settings: missing }, { commit: "0".repeat(40) });
+      expect(result.ok, `should reject missing ${requiredKey}`).toBe(false);
+    }
+
+    const versionSetting = template.settings?.find((s) => s.env === "VERSION");
+    expect(versionSetting).toMatchObject({
+      type: "enum",
+      values: [...JAVA21_MC_VERSIONS],
+      default: "1.21.1",
+      required: true,
+    });
+    expect(versionSetting?.values).not.toContain("LATEST");
+
+    const generated = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
+    if (!generated.ok) throw new Error(JSON.stringify(generated.problems));
+    expect(generated.generation.variables).toMatchObject({
+      EULA: "TRUE",
+      TYPE: "FABRIC",
+      VERSION: "1.21.1",
+      GAMESRV_MODRINTH_PACK: sampleInputs.settings["modrinth-pack"],
+      GAMESRV_MODRINTH_VERSION: sampleInputs.settings["modrinth-version"],
+      MEMORY: "4G",
+      LEVEL: "world",
+      ENABLE_RCON: "true",
+      RCON_PORT: "25575",
+      STOP_DURATION: "30",
+      SKIP_CHOWN_DATA: "true",
+      GAMESRV_DATA_DIR: "/data",
+      GAMESRV_PING_PORT: "25565",
+    });
+    expect(generated.generation.variables).not.toHaveProperty("GAMESRV_INSTANCE");
+    expect(generated.generation.agentSecrets).toEqual([
+      { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
+    ]);
+  });
+
+  it("publishes 25565/tcp only, keeps RCON internal, uses process healthCheck, and clears G3 + G8 on core 0.2.15", () => {
+    const { template, files, sampleInputs } = entry();
+    expect(template.ports).toEqual([
+      { port: 25565, protocol: "tcp", purpose: "Game traffic from players." },
+    ]);
+    expect(template.app).toEqual({ capAdd: ["SETUID", "SETGID"] });
+    expect(template.game).toEqual({
+      console: "rcon",
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+    });
+
+    const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
+    if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
+    expect(legacy.generation.blockers.map((b) => b.code)).toEqual(["G3", "G8"]);
+    expect(legacy.generation.declared.app.healthCheck).toEqual({ kind: "process" });
+    expect(coreCheck(legacy.generation.declared)).toEqual({ ok: true });
+
+    const next = generate(template, files, sampleInputs, {
+      commit: "0".repeat(40),
+      coreVersion: NEXT_CORE,
+    });
+    if (!next.ok) throw new Error(JSON.stringify(next.problems));
+    expect(next.generation.blockers).toEqual([]);
+    expect(next.generation.declared.app.healthCheck).toEqual({ kind: "process" });
+    expect(next.generation.declared.app.capAdd).toEqual(["SETUID", "SETGID"]);
+    expect(next.generation.declared.game).toEqual({
+      console: "rcon",
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+    });
+    expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("pins all itzg doc/script links to commit 2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b (no mutable readthedocs.io/en/latest)", () => {
+    const text = rawYaml();
+    expect(text).not.toContain("readthedocs.io/en/latest");
+    expect(text).toContain(
+      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/",
+    );
+  });
+
+  it("declares extensions.gamesrv with docker-native, modFolders, status action, and carries the G221a game agent", () => {
+    const { template, files } = entry();
+    expect(template.actions).toContain("gamesrv.status");
+    expect(template.extensions?.gamesrv).toEqual({
+      gameId: "minecraft-modrinth",
+      engine: "docker-native",
+      linuxgsmCode: null,
+      rconSupported: true,
+      srvSupported: true,
+      a2sQueryProtection: false,
+      editableConfigs: ["ops.json", "whitelist.json"],
+      modFolders: ["mods"],
+      allowedActions: [...NATIVE_GAME_ACTIONS],
+      saveCommand: "save-all flush",
+      savePauseCommand: "save-off",
+      saveResumeCommand: "save-on",
+      broadcastCommand: "say {message}",
+    });
+    expect(template.workers).toEqual([{ name: "agent", command: AGENT_COMMAND, memoryMb: 128 }]);
+
+    const agent = files["opscrew-game-agent.mjs"] ?? "";
+    expect(agent.includes("\r")).toBe(false);
+    expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
+  });
+
+  it("entrypoint and starter mods.sh unset itzg Modrinth/modpack vars, preserve GAMESRV_MODRINTH_* vars, gate GAMESRV_AGENT_TOKEN, and run mods.sh start", () => {
+    if (SH === undefined) {
+      throw new Error(
+        "POSIX `sh` is required to run entrypoint and mods.sh shell tests (missing on PATH and Git for Windows).",
+      );
+    }
+    const { files } = entry();
+    const root = join(tmp, "modrinth");
+    const posixRoot = root.replaceAll("\\", "/");
+    const optDir = join(root, "opt", "gamesrv");
+    const agentDir = join(root, "opt", "opscrew-game-agent");
+    const imgDir = join(root, "image", "scripts");
+    const binDir = join(root, "usr", "local", "bin");
+    mkdirSync(optDir, { recursive: true });
+    mkdirSync(agentDir, { recursive: true });
+    mkdirSync(imgDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+
+    const epPath = join(binDir, "opscrew-game-entrypoint.sh");
+    const modsPath = join(optDir, "mods.sh");
+    const fakeAgentNode = join(agentDir, "node");
+    const startPath = join(imgDir, "start");
+    writeFileSync(epPath, files["opscrew-game-entrypoint.sh"] ?? "", "utf8");
+    writeFileSync(modsPath, files["gamesrv-mods.sh"] ?? "", "utf8");
+    writeFileSync(
+      fakeAgentNode,
+      [
+        "#!/bin/sh",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "AGENT_TOKEN=%s ARGS=%s" "${GAMESRV_AGENT_TOKEN-UNSET}" "$*"',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(
+      startPath,
+      [
+        "#!/bin/sh",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "TOKEN=%s\\n" "${GAMESRV_AGENT_TOKEN-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "MODRINTH_MODPACK=%s\\n" "${MODRINTH_MODPACK-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "MODRINTH_VERSION=%s\\n" "${MODRINTH_VERSION-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "MODPACK_PLATFORM=%s\\n" "${MODPACK_PLATFORM-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "MOD_PLATFORM=%s\\n" "${MOD_PLATFORM-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "MODRINTH_PROJECTS=%s\\n" "${MODRINTH_PROJECTS-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "GAMESRV_PACK=%s\\n" "${GAMESRV_MODRINTH_PACK-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "GAMESRV_VER=%s\\n" "${GAMESRV_MODRINTH_VERSION-UNSET}"',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "PRE_START=%s\\n" "${PRE_START_SCRIPT-UNSET}"',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    chmodSync(epPath, 0o755);
+    chmodSync(modsPath, 0o755);
+    chmodSync(fakeAgentNode, 0o755);
+    chmodSync(startPath, 0o755);
+
+    const agentBin = `${posixRoot}/opt/opscrew-game-agent/node`;
+    const agentScript = `${posixRoot}/opt/opscrew-game-agent/opscrew-game-agent.mjs`;
+
+    // 1. Exact 2-arg agent invocation keeps GAMESRV_AGENT_TOKEN.
+    const agentRun = spawnSync(SH, [epPath, agentBin, agentScript], {
+      env: {
+        ...process.env,
+        OPSCREW_GAME_ROOT: posixRoot,
+        GAMESRV_AGENT_TOKEN: "worker-test-value",
+      },
+      encoding: "utf8",
+    });
+    expect(agentRun.status).toBe(0);
+    expect(agentRun.stdout).toBe(`AGENT_TOKEN=worker-test-value ARGS=${agentScript}`);
+
+    // 2. node -e MUST unset GAMESRV_AGENT_TOKEN.
+    const nodeEvalRun = spawnSync(SH, [epPath, agentBin, "-e", "console.log(1)"], {
+      env: {
+        ...process.env,
+        OPSCREW_GAME_ROOT: posixRoot,
+        GAMESRV_AGENT_TOKEN: "should-not-leak-to-node-eval",
+      },
+      encoding: "utf8",
+    });
+    expect(nodeEvalRun.status).toBe(0);
+    expect(nodeEvalRun.stdout).toBe("AGENT_TOKEN=UNSET ARGS=-e console.log(1)");
+
+    // 3. Game start unsets GAMESRV_AGENT_TOKEN and all itzg Modrinth/modpack vars while keeping GAMESRV_MODRINTH_*.
+    const gameRun = spawnSync(SH, [epPath], {
+      env: {
+        ...process.env,
+        OPSCREW_GAME_ROOT: posixRoot,
+        GAMESRV_AGENT_TOKEN: "should-not-leak",
+        MODRINTH_MODPACK: "fabulously-optimized",
+        MODRINTH_VERSION: "Oa9ZDzZq",
+        MODPACK_PLATFORM: "MODRINTH",
+        MOD_PLATFORM: "MODRINTH",
+        MODRINTH_PROJECTS: "fabric-api",
+        GAMESRV_MODRINTH_PACK: "fabulously-optimized",
+        GAMESRV_MODRINTH_VERSION: "Oa9ZDzZq",
+      },
+      encoding: "utf8",
+    });
+    expect(gameRun.status).toBe(0);
+    expect(gameRun.stdout).toContain("TOKEN=UNSET\n");
+    expect(gameRun.stdout).toContain("MODRINTH_MODPACK=UNSET\n");
+    expect(gameRun.stdout).toContain("MODRINTH_VERSION=UNSET\n");
+    expect(gameRun.stdout).toContain("MODPACK_PLATFORM=UNSET\n");
+    expect(gameRun.stdout).toContain("MOD_PLATFORM=UNSET\n");
+    expect(gameRun.stdout).toContain("MODRINTH_PROJECTS=UNSET\n");
+    expect(gameRun.stdout).toContain("GAMESRV_PACK=fabulously-optimized\n");
+    expect(gameRun.stdout).toContain("GAMESRV_VER=Oa9ZDzZq\n");
+    expect(gameRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
+
+    // 4. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
+    const preStartRun = spawnSync(SH, [modsPath], {
+      env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot },
+      encoding: "utf8",
+    });
+    expect(preStartRun.status).toBe(0);
+    expect(preStartRun.stdout).toBe("");
+  }, 30_000);
 });

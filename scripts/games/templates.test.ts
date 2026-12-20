@@ -68,6 +68,7 @@ const overlays = new Map<string, Overlay>(
 const DOCKER_NATIVE_GAMES = [
   "game-minecraft-fabric",
   "game-minecraft-forge",
+  "game-minecraft-modrinth",
   "game-minecraft-neoforge",
 ] as const;
 
@@ -81,7 +82,7 @@ beforeAll(async () => {
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
-});
+}, 30_000);
 
 describe("the game agent's file", () => {
   it("is the pinned build, with LF line ends", () => {
@@ -257,6 +258,7 @@ const PUBLISHED_PORTS: Record<string, string[]> = {
   "game-mcb": ["19132/tcp", "19132/udp"],
   "game-minecraft-fabric": ["25565/tcp"],
   "game-minecraft-forge": ["25565/tcp"],
+  "game-minecraft-modrinth": ["25565/tcp"],
   "game-minecraft-neoforge": ["25565/tcp"],
   "game-pmc": ["25565/tcp"],
   "game-pw": ["8211/udp"],
@@ -316,6 +318,12 @@ const CONSOLE_COMMANDS: Record<
     broadcastCommand: "say {message}",
   },
   "game-minecraft-forge": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
+  "game-minecraft-modrinth": {
     saveCommand: "save-all flush",
     savePauseCommand: "save-off",
     saveResumeCommand: "save-on",
