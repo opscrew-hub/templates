@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import {
   GAME_CONTROL_CAPABILITIES,
+  GAME_CONTROLS_CATALOG_FILE,
   GAME_CONTROLS_SCHEMA_VERSION,
   GameControlCatalogSchema,
   type GameControlDescriptor,
   GameControlDescriptorSchema,
   type GameControlRef,
   generate,
+  type ResolveGameControlsContext,
   resolveGameControls,
   TemplateGameControlsSchema,
   TemplateSchema,
@@ -15,6 +17,16 @@ import {
 } from "./index";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
+const DOCKER_RCON_CTX: ResolveGameControlsContext = {
+  runtime: "docker",
+  console: "rcon",
+  hasRcon: true,
+};
+const LGSM_CTX: ResolveGameControlsContext = {
+  runtime: "linuxgsm",
+  console: "linuxgsm",
+  hasRcon: false,
+};
 
 /** Reusable shared descriptors for synthetic tests only (no real game templates). */
 const SHARED_DESCRIPTORS: GameControlDescriptor[] = [
@@ -56,7 +68,7 @@ const SHARED_DESCRIPTORS: GameControlDescriptor[] = [
   },
   {
     id: "players.ban-temp",
-    version: 1,
+    version: 2,
     label: "Temporary ban",
     description: "Temporarily ban a player for a bounded duration in seconds.",
     inputs: [
@@ -104,7 +116,7 @@ const SHARED_DESCRIPTORS: GameControlDescriptor[] = [
     id: "world.backup-now",
     version: 1,
     label: "Back up world now",
-    description: "Create a world backup archive before maintenance.",
+    description: "Back up data: world archive before maintenance.",
     inputs: [
       {
         key: "notifyPlayers",
@@ -200,8 +212,37 @@ function syntheticLinuxGsmTemplate(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function syntheticCatalogTree(
+  templateObj: Record<string, unknown>,
+  sharedDescriptors: readonly GameControlDescriptor[] = SHARED_DESCRIPTORS,
+): Map<string, Uint8Array> {
+  const encoder = new TextEncoder();
+  const id = String(templateObj.id);
+  return new Map<string, Uint8Array>([
+    ["catalog.yaml", encoder.encode("schemaVersion: 1\n")],
+    [
+      GAME_CONTROLS_CATALOG_FILE,
+      encoder.encode(
+        stringify({
+          schemaVersion: GAME_CONTROLS_SCHEMA_VERSION,
+          descriptors: sharedDescriptors,
+        }),
+      ),
+    ],
+    [`templates/${id}/template.yaml`, encoder.encode(stringify(templateObj))],
+    [`templates/${id}/sample-inputs.yaml`, encoder.encode("settings: {}\n")],
+    [`templates/${id}/files/Dockerfile`, encoder.encode("FROM {{image:app}}\nWORKDIR /data\n")],
+  ]);
+}
+
 describe("game-controls schema and resolver (#45)", () => {
-  it("validates a reusable versioned descriptor catalog", () => {
+  it("validates a reusable versioned descriptor catalog (including empty descriptors list)", () => {
+    const empty = GameControlCatalogSchema.safeParse({
+      schemaVersion: GAME_CONTROLS_SCHEMA_VERSION,
+      descriptors: [],
+    });
+    expect(empty.success).toBe(true);
+
     const parsed = GameControlCatalogSchema.safeParse({
       schemaVersion: GAME_CONTROLS_SCHEMA_VERSION,
       descriptors: SHARED_DESCRIPTORS,
@@ -213,21 +254,29 @@ describe("game-controls schema and resolver (#45)", () => {
     }
   });
 
+  it("aligns capability allowlist with Core 091 / ADR 0043 without duplicate RCON names", () => {
+    expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.source");
+    expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.bercon");
+    expect(GAME_CONTROL_CAPABILITIES as readonly string[]).not.toContain("rcon.battleye");
+  });
+
   it("reuses the same shared descriptors across two synthetic templates with safe per-game overrides", () => {
     const dockerRefs: GameControlRef[] = [
       {
         id: "players.kick",
+        version: 1,
         label: "Kick from Synthetic RCON",
         inputs: [
           {
             key: "reasonCode",
             values: ["afk", "rules"],
-            default: "afk",
+            default: " afk ",
           },
         ],
       },
       {
         id: "players.ban-temp",
+        version: 2,
         confirmation: {
           prompt: "Temporarily ban this player from Synthetic RCON?",
         },
@@ -251,9 +300,11 @@ describe("game-controls schema and resolver (#45)", () => {
     const lgsmRefs: GameControlRef[] = [
       {
         id: "players.kick",
+        version: 1,
       },
       {
         id: "world.backup-now",
+        version: 1,
         confirmation: {
           required: true,
           kind: "player-impact",
@@ -282,17 +333,14 @@ describe("game-controls schema and resolver (#45)", () => {
       syntheticLinuxGsmTemplate({
         gameControls: {
           schemaVersion: 1,
-          descriptors: SHARED_DESCRIPTORS,
+          descriptors: [SHARED_DESCRIPTORS[0], SHARED_DESCRIPTORS[2]],
           controls: lgsmRefs,
         },
       }),
     );
     expect(lgsmTemplate.success).toBe(true);
 
-    const dockerResolved = resolveGameControls(SHARED_DESCRIPTORS, dockerRefs, {
-      runtime: "docker",
-      console: "rcon",
-    });
+    const dockerResolved = resolveGameControls(SHARED_DESCRIPTORS, dockerRefs, DOCKER_RCON_CTX);
     expect(dockerResolved.ok).toBe(true);
     if (dockerResolved.ok) {
       expect(dockerResolved.controls.map((c) => c.id)).toEqual([
@@ -301,6 +349,7 @@ describe("game-controls schema and resolver (#45)", () => {
       ]);
       expect(dockerResolved.controls[0]?.label).toBe("Kick from Synthetic RCON");
       const reasonInput = dockerResolved.controls[0]?.inputs?.find((i) => i.key === "reasonCode");
+      // Enum override default is trimmed consistently with SafeEnumValueSchema.
       expect(reasonInput).toMatchObject({ type: "enum", values: ["afk", "rules"], default: "afk" });
       const durationInput = dockerResolved.controls[1]?.inputs?.find(
         (i) => i.key === "durationSeconds",
@@ -308,10 +357,7 @@ describe("game-controls schema and resolver (#45)", () => {
       expect(durationInput).toMatchObject({ type: "integer", min: 300, max: 3600, default: 900 });
     }
 
-    const lgsmResolved = resolveGameControls(SHARED_DESCRIPTORS, lgsmRefs, {
-      runtime: "linuxgsm",
-      console: "linuxgsm",
-    });
+    const lgsmResolved = resolveGameControls(SHARED_DESCRIPTORS, lgsmRefs, LGSM_CTX);
     expect(lgsmResolved.ok).toBe(true);
     if (lgsmResolved.ok) {
       expect(lgsmResolved.controls.map((c) => c.id)).toEqual(["players.kick", "world.backup-now"]);
@@ -324,41 +370,117 @@ describe("game-controls schema and resolver (#45)", () => {
     }
   });
 
-  it("validates and generates a synthetic catalog containing a template with gameControls", () => {
-    const templateObj = syntheticDockerGameTemplate({
-      gameControls: {
-        schemaVersion: 1,
-        descriptors: [SHARED_DESCRIPTORS[0]],
-        controls: [{ id: "players.kick" }],
-      },
-    });
-    const encoder = new TextEncoder();
-    const files = new Map<string, Uint8Array>([
-      ["catalog.yaml", encoder.encode("schemaVersion: 1\n")],
-      ["templates/synthetic-rcon-game/template.yaml", encoder.encode(stringify(templateObj))],
-      ["templates/synthetic-rcon-game/sample-inputs.yaml", encoder.encode("settings: {}\n")],
-      [
-        "templates/synthetic-rcon-game/files/Dockerfile",
-        encoder.encode("FROM {{image:app}}\nWORKDIR /data\n"),
-      ],
-    ]);
+  describe("validateCatalog fail-closed resolution and shadowing checks", () => {
+    it("validates and generates a synthetic catalog resolving against catalog/game-controls.yaml", () => {
+      const templateObj = syntheticDockerGameTemplate({
+        gameControls: {
+          schemaVersion: 1,
+          controls: [{ id: "players.kick", version: 1 }],
+        },
+      });
+      const catalog = validateCatalog(syntheticCatalogTree(templateObj));
+      expect(catalog.ok).toBe(true);
+      if (!catalog.ok) return;
 
-    const catalog = validateCatalog(files);
-    expect(catalog.ok).toBe(true);
-    if (!catalog.ok) return;
-
-    const entry = catalog.templates[0];
-    expect(entry).toBeDefined();
-    if (entry === undefined) return;
-    expect(entry.template.gameControls?.controls?.[0]?.id).toBe("players.kick");
-    const gen = generate(entry.template, entry.files, entry.sampleInputs, {
-      commit: "abc1234",
-      coreVersion: "0.2.15",
+      const entry = catalog.templates[0];
+      expect(entry).toBeDefined();
+      if (entry === undefined) return;
+      expect(entry.template.gameControls?.controls?.[0]?.id).toBe("players.kick");
+      const gen = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "abc1234",
+        coreVersion: "0.2.15",
+      });
+      expect(gen.ok).toBe(true);
     });
-    expect(gen.ok).toBe(true);
+
+    it("fails validateCatalog when a template references an unknown descriptor ID", () => {
+      const templateObj = syntheticDockerGameTemplate({
+        gameControls: {
+          schemaVersion: 1,
+          controls: [{ id: "players.nonexistent", version: 1 }],
+        },
+      });
+      const catalog = validateCatalog(syntheticCatalogTree(templateObj));
+      expect(catalog.ok).toBe(false);
+      if (!catalog.ok) {
+        expect(
+          catalog.problems.some(
+            (p) =>
+              p.path === "templates/synthetic-rcon-game/template.yaml" &&
+              p.message.includes("unknown control descriptor"),
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it("fails validateCatalog when a template loosens a shared descriptor override", () => {
+      const templateObj = syntheticDockerGameTemplate({
+        gameControls: {
+          schemaVersion: 1,
+          controls: [
+            {
+              id: "players.ban-temp",
+              version: 2,
+              confirmation: { required: false },
+              inputs: [{ key: "durationSeconds", max: 99999 }],
+            },
+          ],
+        },
+      });
+      const catalog = validateCatalog(syntheticCatalogTree(templateObj));
+      expect(catalog.ok).toBe(false);
+      if (!catalog.ok) {
+        expect(
+          catalog.problems.some((p) =>
+            p.message.includes("cannot disable `confirmation.required`"),
+          ),
+        ).toBe(true);
+        expect(catalog.problems.some((p) => p.message.includes("cannot raise max (99999)"))).toBe(
+          true,
+        );
+      }
+    });
+
+    it("fails validateCatalog when a local descriptor shadows a shared catalog descriptor", () => {
+      const templateObj = syntheticDockerGameTemplate({
+        gameControls: {
+          schemaVersion: 1,
+          descriptors: [SHARED_DESCRIPTORS[0]],
+          controls: [{ id: "players.kick", version: 1 }],
+        },
+      });
+      const catalog = validateCatalog(syntheticCatalogTree(templateObj));
+      expect(catalog.ok).toBe(false);
+      if (!catalog.ok) {
+        expect(
+          catalog.problems.some(
+            (p) =>
+              p.path === "templates/synthetic-rcon-game/template.yaml" &&
+              p.message.includes("shadows a shared catalog descriptor"),
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it("fails validateCatalog when a template without RCON references an RCON-requiring control", () => {
+      const attachTemplate = syntheticDockerGameTemplate({
+        game: { console: "attach" },
+        gameControls: {
+          schemaVersion: 1,
+          controls: [{ id: "players.ban-temp", version: 2 }],
+        },
+      });
+      const catalog = validateCatalog(syntheticCatalogTree(attachTemplate));
+      expect(catalog.ok).toBe(false);
+      if (!catalog.ok) {
+        expect(catalog.problems.some((p) => p.message.includes("requires RCON capability"))).toBe(
+          true,
+        );
+      }
+    });
   });
 
-  describe("versioning and uniqueness rejections", () => {
+  describe("versioning, pinning, and uniqueness rejections", () => {
     it.each([0, 2, "1", null, undefined])("rejects unsupported schemaVersion %s", (badVersion) => {
       const catalogRes = GameControlCatalogSchema.safeParse({
         schemaVersion: badVersion,
@@ -368,9 +490,31 @@ describe("game-controls schema and resolver (#45)", () => {
 
       const templateRes = TemplateGameControlsSchema.safeParse({
         schemaVersion: badVersion,
-        controls: [{ id: "players.kick" }],
+        controls: [{ id: "players.kick", version: 1 }],
       });
       expect(templateRes.success).toBe(false);
+    });
+
+    it("requires version pin on control references and rejects version mismatch", () => {
+      const missingVersion = TemplateGameControlsSchema.safeParse({
+        schemaVersion: 1,
+        controls: [{ id: "players.kick" }],
+      });
+      expect(missingVersion.success).toBe(false);
+      if (!missingVersion.success) {
+        expect(missingVersion.error.issues[0]?.path).toEqual(["controls", 0, "version"]);
+      }
+
+      const mismatch = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [{ id: "players.ban-temp", version: 1 }],
+        DOCKER_RCON_CTX,
+      );
+      expect(mismatch.ok).toBe(false);
+      if (!mismatch.ok) {
+        expect(mismatch.problems[0]?.path).toBe("controls[0].version");
+        expect(mismatch.problems[0]?.message).toContain("pins version 1");
+      }
     });
 
     it("rejects duplicate descriptor IDs in a catalog and in resolveGameControls", () => {
@@ -385,7 +529,8 @@ describe("game-controls schema and resolver (#45)", () => {
       if (firstDescriptor === undefined) return;
       const dupResolve = resolveGameControls(
         [firstDescriptor, firstDescriptor],
-        [{ id: "players.kick" }],
+        [{ id: "players.kick", version: 1 }],
+        DOCKER_RCON_CTX,
       );
       expect(dupResolve.ok).toBe(false);
       if (!dupResolve.ok) {
@@ -398,14 +543,21 @@ describe("game-controls schema and resolver (#45)", () => {
     it("rejects duplicate control references", () => {
       const dupTemplate = TemplateGameControlsSchema.safeParse({
         schemaVersion: 1,
-        controls: [{ id: "players.kick" }, { id: "players.kick" }],
+        controls: [
+          { id: "players.kick", version: 1 },
+          { id: "players.kick", version: 1 },
+        ],
       });
       expect(dupTemplate.success).toBe(false);
 
-      const dupResolve = resolveGameControls(SHARED_DESCRIPTORS, [
-        { id: "players.kick" },
-        { id: "players.kick" },
-      ]);
+      const dupResolve = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          { id: "players.kick", version: 1 },
+          { id: "players.kick", version: 1 },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(dupResolve.ok).toBe(false);
       if (!dupResolve.ok) {
         expect(
@@ -415,7 +567,11 @@ describe("game-controls schema and resolver (#45)", () => {
     });
 
     it("rejects unknown descriptor IDs during resolution", () => {
-      const res = resolveGameControls(SHARED_DESCRIPTORS, [{ id: "players.unknown" }]);
+      const res = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [{ id: "players.unknown", version: 1 }],
+        DOCKER_RCON_CTX,
+      );
       expect(res.ok).toBe(false);
       if (!res.ok) {
         expect(res.problems.some((p) => p.message.includes("unknown control descriptor"))).toBe(
@@ -424,19 +580,34 @@ describe("game-controls schema and resolver (#45)", () => {
       }
     });
 
-    it("rejects duplicate input keys on a descriptor", () => {
-      const res = GameControlDescriptorSchema.safeParse({
-        ...SHARED_DESCRIPTORS[0],
-        inputs: [
-          { key: "slot", label: "Slot A", type: "integer", required: true, min: 1, max: 10 },
-          { key: "slot", label: "Slot B", type: "integer", required: true, min: 1, max: 10 },
-        ],
-      });
-      expect(res.success).toBe(false);
+    it("rejects duplicate input keys and empty inputs or capabilities arrays", () => {
+      expect(
+        GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[0],
+          inputs: [
+            { key: "slot", label: "Slot A", type: "integer", required: true, min: 1, max: 10 },
+            { key: "slot", label: "Slot B", type: "integer", required: true, min: 1, max: 10 },
+          ],
+        }).success,
+      ).toBe(false);
+
+      expect(
+        GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          inputs: [],
+        }).success,
+      ).toBe(false);
+
+      expect(
+        GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [] },
+        }).success,
+      ).toBe(false);
     });
   });
 
-  describe("security and fail-closed rejections", () => {
+  describe("security, ReDoS, confirmation invariant, and fail-closed rejections", () => {
     it.each([
       "command",
       "script",
@@ -456,7 +627,7 @@ describe("game-controls schema and resolver (#45)", () => {
 
       const onRef = TemplateGameControlsSchema.safeParse({
         schemaVersion: 1,
-        controls: [{ id: "world.backup-now", [field]: "rm -rf /" }],
+        controls: [{ id: "world.backup-now", version: 1, [field]: "rm -rf /" }],
       });
       expect(onRef.success).toBe(false);
     });
@@ -465,9 +636,14 @@ describe("game-controls schema and resolver (#45)", () => {
       "See https://evil.example.com/docs",
       "Run http://127.0.0.1:8080/hook",
       "Load ftp://files.example.com/a",
+      "Mount smb://nas.local/share",
+      "Query ldap://dir.example.com/dc=a",
       "Read file:///etc/passwd",
+      "Contact mailto:admin@example.com",
       "javascript:alert(1)",
-    ])("rejects URLs in labels, descriptions, prompts, and defaults (%s)", (withUrl) => {
+      "vbscript:msgbox(1)",
+      "data:text/html,hello",
+    ])("rejects URLs in descriptions, prompts, and defaults (%s)", (withUrl) => {
       expect(
         GameControlDescriptorSchema.safeParse({
           ...SHARED_DESCRIPTORS[2],
@@ -497,6 +673,14 @@ describe("game-controls schema and resolver (#45)", () => {
           ],
         }).success,
       ).toBe(false);
+    });
+
+    it("accepts plain prose with colons like `Back up data: world` without false positive", () => {
+      const res = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        description: "Back up data: world files safely.",
+      });
+      expect(res.success).toBe(true);
     });
 
     it.each([
@@ -549,7 +733,6 @@ describe("game-controls schema and resolver (#45)", () => {
     });
 
     it("rejects arbitrary capability strings outside the allowlist", () => {
-      expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.source");
       const res = GameControlDescriptorSchema.safeParse({
         ...SHARED_DESCRIPTORS[2],
         requires: {
@@ -557,6 +740,61 @@ describe("game-controls schema and resolver (#45)", () => {
         },
       });
       expect(res.success).toBe(false);
+    });
+
+    it.each([
+      "^(a+)+$",
+      "^(a|aa)*$",
+      "^([a-z]+)+$",
+      "^a++$",
+      "^(a)\\1$",
+      "^(?=a)a$",
+      "^(?<=a)a$",
+      `^${"a".repeat(260)}$`,
+    ])("deterministically rejects ReDoS / unsafe regex pattern `%s`", (unsafePattern) => {
+      const res = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        inputs: [
+          {
+            key: "note",
+            label: "Note",
+            type: "string",
+            required: false,
+            maxLength: 32,
+            pattern: unsafePattern,
+          },
+        ],
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.path).toEqual(["inputs", 0, "pattern"]);
+      }
+    });
+
+    it("enforces confirmation invariants: non-standard kind or warnActivePlayers requires confirmation.required: true", () => {
+      const destructiveNoConfirm = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        confirmation: { required: false, kind: "destructive" },
+      });
+      expect(destructiveNoConfirm.success).toBe(false);
+      if (!destructiveNoConfirm.success) {
+        expect(destructiveNoConfirm.error.issues[0]?.path).toEqual(["confirmation", "required"]);
+      }
+
+      const playerImpactNoConfirm = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        confirmation: { required: false, kind: "player-impact" },
+      });
+      expect(playerImpactNoConfirm.success).toBe(false);
+
+      const warnNoConfirm = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        confirmation: { required: false, kind: "standard", warnActivePlayers: true },
+      });
+      expect(warnNoConfirm.success).toBe(false);
+      if (!warnNoConfirm.success) {
+        expect(warnNoConfirm.error.issues[0]?.path).toEqual(["confirmation", "required"]);
+      }
     });
 
     it("rejects invalid regex patterns and out-of-range bounds or defaults", () => {
@@ -658,150 +896,260 @@ describe("game-controls schema and resolver (#45)", () => {
     });
   });
 
-  describe("unsafe override rejections", () => {
+  describe("unsafe override and prerequisite rejections", () => {
     it("rejects widening integer max or lowering min beyond base descriptor", () => {
-      const widenMax = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          inputs: [{ key: "durationSeconds", max: 100000 }],
-        },
-      ]);
+      const widenMax = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            inputs: [{ key: "durationSeconds", max: 100000 }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(widenMax.ok).toBe(false);
 
-      const lowerMin = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          inputs: [{ key: "durationSeconds", min: 10 }],
-        },
-      ]);
+      const lowerMin = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            inputs: [{ key: "durationSeconds", min: 10 }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(lowerMin.ok).toBe(false);
     });
 
     it("rejects widening string maxLength, lowering minLength, or replacing an existing pattern", () => {
-      const widenStr = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          inputs: [{ key: "note", maxLength: 100 }],
-        },
-      ]);
+      const widenStr = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            inputs: [{ key: "note", maxLength: 100 }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(widenStr.ok).toBe(false);
 
-      const lowerStrMin = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          inputs: [{ key: "note", minLength: 0 }],
-        },
-      ]);
+      const lowerStrMin = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            inputs: [{ key: "note", minLength: 0 }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(lowerStrMin.ok).toBe(false);
 
-      const replacePattern = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          inputs: [{ key: "note", pattern: "^.*$" }],
-        },
-      ]);
+      const replacePattern = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            inputs: [{ key: "note", pattern: "^.*$" }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(replacePattern.ok).toBe(false);
     });
 
     it("rejects widening enum values or relaxing required", () => {
-      const widenEnum = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.kick",
-          inputs: [{ key: "reasonCode", values: ["afk", "new-unapproved-reason"] }],
-        },
-      ]);
+      const widenEnum = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.kick",
+            version: 1,
+            inputs: [{ key: "reasonCode", values: ["afk", "new-unapproved-reason"] }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(widenEnum.ok).toBe(false);
 
-      const relaxRequired = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.kick",
-          inputs: [{ key: "playerId", required: false }],
-        },
-      ]);
+      const relaxRequired = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.kick",
+            version: 1,
+            inputs: [{ key: "playerId", required: false }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(relaxRequired.ok).toBe(false);
     });
 
     it("rejects changing input type or referencing an unknown input key", () => {
-      const changeType = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.kick",
-          inputs: [{ key: "playerId", type: "string" }],
-        },
-      ]);
+      const changeType = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.kick",
+            version: 1,
+            inputs: [{ key: "playerId", type: "string" }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(changeType.ok).toBe(false);
 
-      const unknownKey = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.kick",
-          inputs: [{ key: "nonexistent", max: 5 }],
-        },
-      ]);
+      const unknownKey = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.kick",
+            version: 1,
+            inputs: [{ key: "nonexistent", max: 5 }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(unknownKey.ok).toBe(false);
     });
 
     it("rejects weakening confirmation.required, confirmation.kind, or warnActivePlayers", () => {
-      const dropRequired = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.kick",
-          confirmation: { required: false },
-        },
-      ]);
+      const dropRequired = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.kick",
+            version: 1,
+            confirmation: { required: false },
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(dropRequired.ok).toBe(false);
 
-      const downgradeKind = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          confirmation: { kind: "standard" },
-        },
-      ]);
+      const downgradeKind = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            confirmation: { kind: "standard" },
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(downgradeKind.ok).toBe(false);
 
-      const dropWarn = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.kick",
-          confirmation: { warnActivePlayers: false },
-        },
-      ]);
+      const dropWarn = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.kick",
+            version: 1,
+            confirmation: { warnActivePlayers: false },
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(dropWarn.ok).toBe(false);
     });
 
-    it("rejects tightening bounds when inherited base default falls out of range", () => {
-      // Base durationSeconds has default: 600; tightening max to 300 without updating default fails.
-      const res = resolveGameControls(SHARED_DESCRIPTORS, [
-        {
-          id: "players.ban-temp",
-          inputs: [{ key: "durationSeconds", max: 300 }],
-        },
-      ]);
-      expect(res.ok).toBe(false);
-    });
-
-    it("rejects incompatible runtime or console context during resolution", () => {
-      // players.ban-temp requires console: ["rcon"]
-      const res = resolveGameControls(SHARED_DESCRIPTORS, [{ id: "players.ban-temp" }], {
-        runtime: "linuxgsm",
-        console: "linuxgsm",
-      });
+    it("rejects override that upgrades confirmation kind or warnActivePlayers without setting required: true (defense-in-depth re-parse)", () => {
+      // Base world.backup-now has required: false, kind: "standard".
+      // Upgrading to kind: "destructive" while leaving required: false must fail defense-in-depth re-parse.
+      const res = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "world.backup-now",
+            version: 1,
+            confirmation: { kind: "destructive" },
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
       expect(res.ok).toBe(false);
       if (!res.ok) {
-        expect(res.problems.some((p) => p.message.includes("requires console"))).toBe(true);
+        expect(res.problems.some((p) => p.path === "controls[0].confirmation.required")).toBe(true);
       }
     });
 
-    it("rejects gameControls on non-game templates", () => {
-      const nonGame = TemplateSchema.safeParse({
-        ...syntheticDockerGameTemplate({
+    it("rejects tightening bounds when inherited base default falls out of range", () => {
+      const res = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [
+          {
+            id: "players.ban-temp",
+            version: 2,
+            inputs: [{ key: "durationSeconds", max: 300 }],
+          },
+        ],
+        DOCKER_RCON_CTX,
+      );
+      expect(res.ok).toBe(false);
+    });
+
+    it("rejects incompatible runtime, console, or missing RCON context", () => {
+      const consoleMismatch = resolveGameControls(
+        SHARED_DESCRIPTORS,
+        [{ id: "players.ban-temp", version: 2 }],
+        LGSM_CTX,
+      );
+      expect(consoleMismatch.ok).toBe(false);
+      if (!consoleMismatch.ok) {
+        expect(consoleMismatch.problems.some((p) => p.message.includes("requires console"))).toBe(
+          true,
+        );
+      }
+
+      const attachNoRcon = TemplateSchema.safeParse(
+        syntheticDockerGameTemplate({
+          game: { console: "attach" },
+          gameControls: {
+            schemaVersion: 1,
+            descriptors: [SHARED_DESCRIPTORS[1]],
+            controls: [{ id: "players.ban-temp", version: 2 }],
+          },
+        }),
+      );
+      expect(attachNoRcon.success).toBe(false);
+      if (!attachNoRcon.success) {
+        expect(
+          attachNoRcon.error.issues.some((issue) =>
+            issue.message.includes("requires RCON capability"),
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it("rejects gameControls on non-game templates specifically at path [gameControls]", () => {
+      const nonGame = TemplateSchema.safeParse(
+        syntheticDockerGameTemplate({
           id: "synthetic-cms-app",
           category: "cms",
           game: undefined,
+          ports: undefined,
           web: { port: 8080, healthPath: "/health" },
           gameControls: {
             schemaVersion: 1,
-            controls: [{ id: "world.backup-now" }],
+            controls: [{ id: "world.backup-now", version: 1 }],
           },
         }),
-      });
+      );
       expect(nonGame.success).toBe(false);
+      if (!nonGame.success) {
+        expect(nonGame.error.issues).toHaveLength(1);
+        expect(nonGame.error.issues[0]?.path).toEqual(["gameControls"]);
+      }
     });
   });
 });

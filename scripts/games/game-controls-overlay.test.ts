@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import {
+  GAME_CONTROLS_CATALOG_FILE,
+  GAME_CONTROLS_SCHEMA_VERSION,
   type GameControlDescriptor,
   generate,
   resolveGameControls,
@@ -75,6 +77,23 @@ const SHARED_DESCRIPTORS: GameControlDescriptor[] = [
       warnActivePlayers: true,
     },
   },
+  {
+    id: "players.rcon-ban",
+    version: 1,
+    label: "RCON ban player",
+    description: "Ban a player through the game server RCON channel.",
+    requires: {
+      runtimes: ["docker", "linuxgsm"],
+      console: ["linuxgsm", "rcon"],
+      capabilities: ["rcon", "moderation.ban"],
+    },
+    confirmation: {
+      required: true,
+      kind: "destructive",
+      prompt: "Ban this player via RCON?",
+      warnActivePlayers: true,
+    },
+  },
 ];
 
 function syntheticOverlay(
@@ -117,9 +136,10 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
         gameControls: {
           schemaVersion: 1,
           controls: [
-            { id: "world.backup-now" },
+            { id: "world.backup-now", version: 1 },
             {
               id: "players.kick",
+              version: 1,
               label: "Kick player from SGA",
               inputs: [{ key: "cooldownSeconds", max: 300, default: 30 }],
             },
@@ -137,6 +157,7 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
           controls: [
             {
               id: "world.backup-now",
+              version: 1,
               confirmation: {
                 required: true,
                 kind: "player-impact",
@@ -151,7 +172,6 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
     expect(second.success).toBe(true);
     if (!first.success || !second.success) return;
 
-    // Resolve both overlays against the same shared descriptor catalog.
     const firstControls = first.data.gameControls?.controls;
     const secondControls = second.data.gameControls?.controls;
     expect(firstControls).toBeDefined();
@@ -161,6 +181,7 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
     const resolvedA = resolveGameControls(SHARED_DESCRIPTORS, firstControls, {
       runtime: "linuxgsm",
       console: "linuxgsm",
+      hasRcon: false,
     });
     expect(resolvedA.ok).toBe(true);
     if (resolvedA.ok) {
@@ -173,6 +194,7 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
     const resolvedB = resolveGameControls(SHARED_DESCRIPTORS, secondControls, {
       runtime: "linuxgsm",
       console: "linuxgsm",
+      hasRcon: false,
     });
     expect(resolvedB.ok).toBe(true);
     if (resolvedB.ok) {
@@ -181,7 +203,7 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
       expect(resolvedB.controls[0]?.confirmation.kind).toBe("player-impact");
     }
 
-    // Render synthetic overlay into a full template and verify catalog validation + generation.
+    // Render synthetic overlay with shared catalog and verify catalog validation + generation.
     const rendered = renderGame({
       tag: TAG,
       row: {
@@ -195,14 +217,17 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
       image: { digest: DIGEST, platforms: ["linux/amd64"] },
       entrypoint: ENTRYPOINT,
       agent: AGENT,
+      sharedGameControls: SHARED_DESCRIPTORS,
     });
+    expect(rendered["template.yaml"]).toContain(GAME_CONTROLS_CATALOG_FILE);
     const parsedYaml = parse(rendered["template.yaml"] ?? "") as Record<string, unknown>;
     expect(parsedYaml.gameControls).toEqual({
       schemaVersion: 1,
       controls: [
-        { id: "world.backup-now" },
+        { id: "world.backup-now", version: 1 },
         {
           id: "players.kick",
+          version: 1,
           label: "Kick player from SGA",
           inputs: [{ key: "cooldownSeconds", max: 300, default: 30 }],
         },
@@ -212,6 +237,15 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
     const encoder = new TextEncoder();
     const tree = new Map<string, Uint8Array>([
       ["catalog.yaml", encoder.encode("schemaVersion: 1\n")],
+      [
+        GAME_CONTROLS_CATALOG_FILE,
+        encoder.encode(
+          stringify({
+            schemaVersion: GAME_CONTROLS_SCHEMA_VERSION,
+            descriptors: SHARED_DESCRIPTORS,
+          }),
+        ),
+      ],
       ...Object.entries(rendered).map(
         ([name, content]) => [`templates/game-sga/${name}`, encoder.encode(content)] as const,
       ),
@@ -230,65 +264,65 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
   });
 
   it("rejects unsupported schemaVersion, duplicate controls, uncited sources, and executable fields in overlays", () => {
-    // Unsupported schemaVersion
     expect(
       OverlaySchema.safeParse(
         syntheticOverlay("sga", {
           gameControls: {
             schemaVersion: 2,
-            controls: [{ id: "world.backup-now" }],
+            controls: [{ id: "world.backup-now", version: 1 }],
             source: ["guide"],
           },
         }),
       ).success,
     ).toBe(false);
 
-    // Duplicate control reference
     expect(
       OverlaySchema.safeParse(
         syntheticOverlay("sga", {
           gameControls: {
             schemaVersion: 1,
-            controls: [{ id: "world.backup-now" }, { id: "world.backup-now" }],
+            controls: [
+              { id: "world.backup-now", version: 1 },
+              { id: "world.backup-now", version: 1 },
+            ],
             source: ["guide"],
           },
         }),
       ).success,
     ).toBe(false);
 
-    // Uncited source label
     expect(
       OverlaySchema.safeParse(
         syntheticOverlay("sga", {
           gameControls: {
             schemaVersion: 1,
-            controls: [{ id: "world.backup-now" }],
+            controls: [{ id: "world.backup-now", version: 1 }],
             source: ["missing-source"],
           },
         }),
       ).success,
     ).toBe(false);
 
-    // Executable field rejected by strictObject
     expect(
       OverlaySchema.safeParse(
         syntheticOverlay("sga", {
           gameControls: {
             schemaVersion: 1,
-            controls: [{ id: "world.backup-now", command: "save-all" }],
+            controls: [{ id: "world.backup-now", version: 1, command: "save-all" }],
             source: ["guide"],
           },
         }),
       ).success,
     ).toBe(false);
 
-    // URL in override label rejected
     expect(
       OverlaySchema.safeParse(
         syntheticOverlay("sga", {
           gameControls: {
             schemaVersion: 1,
-            controls: [{ id: "world.backup-now", label: "See https://evil.example.com" }],
+            controls: [
+              { id: "world.backup-now", version: 1, label: "See https://evil.example.com" },
+            ],
             source: ["guide"],
           },
         }),
@@ -296,37 +330,96 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
     ).toBe(false);
   });
 
-  it("rejects unknown descriptor IDs and unsafe overrides when resolving an overlay", () => {
-    const unknownOverlay = OverlaySchema.parse(
-      syntheticOverlay("sga", {
-        gameControls: {
-          schemaVersion: 1,
-          controls: [{ id: "world.nonexistent" }],
-          source: ["guide"],
+  it("fails renderGame fail-closed on unknown descriptor IDs, loosened overrides, version mismatch, or rconSupported: false", () => {
+    const renderWith = (overlayData: Record<string, unknown>) =>
+      renderGame({
+        tag: TAG,
+        row: {
+          shortname: "sga",
+          gameservername: "sgaserver",
+          gamename: "Synthetic Game A",
+          os: "ubuntu-26.04",
         },
-      }),
-    );
-    const unknownControls = unknownOverlay.gameControls?.controls ?? [];
-    const unknownRes = resolveGameControls(SHARED_DESCRIPTORS, unknownControls);
-    expect(unknownRes.ok).toBe(false);
+        overlay: OverlaySchema.parse(overlayData),
+        overlayPath: "overlays/games/sga.yaml",
+        image: { digest: DIGEST, platforms: ["linux/amd64"] },
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+        sharedGameControls: SHARED_DESCRIPTORS,
+      });
 
-    const unsafeOverlay = OverlaySchema.parse(
-      syntheticOverlay("sga", {
-        gameControls: {
-          schemaVersion: 1,
-          controls: [
-            {
-              id: "players.kick",
-              confirmation: { required: false },
-              inputs: [{ key: "cooldownSeconds", max: 99999 }],
-            },
-          ],
-          source: ["guide"],
-        },
-      }),
-    );
-    const unsafeControls = unsafeOverlay.gameControls?.controls ?? [];
-    const unsafeRes = resolveGameControls(SHARED_DESCRIPTORS, unsafeControls);
-    expect(unsafeRes.ok).toBe(false);
+    // Unknown descriptor ID
+    expect(() =>
+      renderWith(
+        syntheticOverlay("sga", {
+          gameControls: {
+            schemaVersion: 1,
+            controls: [{ id: "world.nonexistent", version: 1 }],
+            source: ["guide"],
+          },
+        }),
+      ),
+    ).toThrow(/unknown control descriptor/);
+
+    // Loosened override (disabling confirmation.required & widening max)
+    expect(() =>
+      renderWith(
+        syntheticOverlay("sga", {
+          gameControls: {
+            schemaVersion: 1,
+            controls: [
+              {
+                id: "players.kick",
+                version: 1,
+                confirmation: { required: false },
+                inputs: [{ key: "cooldownSeconds", max: 99999 }],
+              },
+            ],
+            source: ["guide"],
+          },
+        }),
+      ),
+    ).toThrow(/cannot disable `confirmation\.required`/);
+
+    // Version mismatch
+    expect(() =>
+      renderWith(
+        syntheticOverlay("sga", {
+          gameControls: {
+            schemaVersion: 1,
+            controls: [{ id: "players.kick", version: 2 }],
+            source: ["guide"],
+          },
+        }),
+      ),
+    ).toThrow(/pins version 2/);
+
+    // rconSupported: false cannot reference an RCON-requiring control
+    expect(() =>
+      renderWith(
+        syntheticOverlay("sga", {
+          rconSupported: { value: false, source: ["guide"] },
+          gameControls: {
+            schemaVersion: 1,
+            controls: [{ id: "players.rcon-ban", version: 1 }],
+            source: ["guide"],
+          },
+        }),
+      ),
+    ).toThrow(/requires RCON capability/);
+
+    // rconSupported: true CAN reference an RCON-requiring control
+    expect(() =>
+      renderWith(
+        syntheticOverlay("sga", {
+          rconSupported: { value: true, source: ["guide"] },
+          gameControls: {
+            schemaVersion: 1,
+            controls: [{ id: "players.rcon-ban", version: 1 }],
+            source: ["guide"],
+          },
+        }),
+      ),
+    ).not.toThrow();
   });
 });

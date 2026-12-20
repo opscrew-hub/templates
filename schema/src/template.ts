@@ -5,7 +5,11 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
-import { TemplateGameControlsSchema } from "./game-controls";
+import {
+  checkControlPrerequisites,
+  type ResolveGameControlsContext,
+  TemplateGameControlsSchema,
+} from "./game-controls";
 import { isCredentialName } from "./secrets";
 import {
   EnvVarNameSchema,
@@ -931,6 +935,30 @@ export const TemplateSchema = z
         path: ["gameControls"],
         message: "is only for `category: game` templates; remove `gameControls`",
       });
+    } else if (
+      template.gameControls?.descriptors !== undefined &&
+      template.gameControls.controls !== undefined
+    ) {
+      const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
+      const hasRcon =
+        consoleMode === "rcon" && (runtime === "linuxgsm" || template.game?.rcon !== undefined);
+      const context: ResolveGameControlsContext = {
+        runtime,
+        console: consoleMode,
+        hasRcon,
+      };
+      const byId = new Map(template.gameControls.descriptors.map((d) => [d.id, d]));
+      for (const [index, ref] of template.gameControls.controls.entries()) {
+        const base = byId.get(ref.id);
+        if (base === undefined) continue;
+        for (const problem of checkControlPrerequisites(base, context, `controls[${index}]`)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["gameControls", "controls", index],
+            message: problem.message,
+          });
+        }
+      }
     }
     unique(
       ctx,

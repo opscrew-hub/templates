@@ -1,6 +1,7 @@
 // The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
 // same source. It does no I/O: it takes file contents and returns results.
 export {
+  checkControlPrerequisites,
   controlPatternProblem,
   GAME_CONTROL_CAPABILITIES,
   GAME_CONTROL_CONFIRMATION_KINDS,
@@ -9,6 +10,7 @@ export {
   GAME_CONTROL_INPUT_KEY_RE,
   GAME_CONTROL_LIMITS,
   GAME_CONTROL_RUNTIMES,
+  GAME_CONTROLS_CATALOG_FILE,
   GAME_CONTROLS_SCHEMA_VERSION,
   type GameControlCapability,
   GameControlCapabilitySchema,
@@ -39,6 +41,7 @@ export {
   type GameControlRuntime,
   GameControlRuntimeSchema,
   type ResolveGameControlsContext,
+  type ResolveGameControlsOptions,
   type ResolveGameControlsResult,
   resolveGameControls,
   safeControlTextProblem,

@@ -4,6 +4,13 @@
  */
 import { parseDocument } from "yaml";
 import type { z } from "zod";
+import {
+  GAME_CONTROLS_CATALOG_FILE,
+  GameControlCatalogSchema,
+  type GameControlDescriptor,
+  type ResolveGameControlsContext,
+  resolveGameControls,
+} from "./game-controls";
 import { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
 import { findSecretShapes, isPasswordField, maskSecretShapes } from "./secrets";
 import {
@@ -75,6 +82,10 @@ export function validateCatalog(files: ReadonlyMap<string, Uint8Array>): Catalog
     problems.push({ path: maskSecretShapes(path), message: maskSecretShapes(message) });
 
   checkCatalogFile(files.get("catalog.yaml"), report);
+  const sharedGameControls = checkGameControlsCatalogFile(
+    files.get(GAME_CONTROLS_CATALOG_FILE),
+    report,
+  );
 
   const folders = new Map<string, Map<string, Uint8Array>>();
   for (const path of [...files.keys()].sort()) {
@@ -98,7 +109,7 @@ export function validateCatalog(files: ReadonlyMap<string, Uint8Array>): Catalog
   const templates: CatalogEntry[] = [];
   const ids = new Map<string, string>();
   for (const [folder, folderFiles] of folders) {
-    const { template, entry } = checkTemplate(folder, folderFiles, report);
+    const { template, entry } = checkTemplate(folder, folderFiles, sharedGameControls, report);
     if (template !== undefined) {
       const path = `templates/${folder}/template.yaml`;
       const first = ids.get(template.id);
@@ -143,6 +154,28 @@ function checkCatalogFile(content: Uint8Array | undefined, report: Report): void
   reportIssues(CatalogFileSchema.safeParse(parsed.value), path, report);
 }
 
+function checkGameControlsCatalogFile(
+  content: Uint8Array | undefined,
+  report: Report,
+): readonly GameControlDescriptor[] {
+  if (content === undefined) return [];
+  const path = GAME_CONTROLS_CATALOG_FILE;
+  if (content.length > MAX_FILE_BYTES) {
+    report(path, `is ${kb(content.length)} KB; ${path} may be at most 256 KB`);
+    return [];
+  }
+  const text = decodeText(content);
+  if (text === undefined) {
+    report(path, "is not UTF-8 text");
+    return [];
+  }
+  for (const { shape, line } of findSecretShapes(text)) {
+    report(path, `line ${line} looks like ${shape}: ${SECRET_ADVICE}`);
+  }
+  const parsed = readYamlFile(text, path, report, GameControlCatalogSchema);
+  return parsed?.descriptors ?? [];
+}
+
 /**
  * Checks one template's folder: its template when `template.yaml` is valid, and its entry when its
  * folder and sample inputs are too.
@@ -150,6 +183,7 @@ function checkCatalogFile(content: Uint8Array | undefined, report: Report): void
 function checkTemplate(
   folder: string,
   files: ReadonlyMap<string, Uint8Array>,
+  sharedGameControls: readonly GameControlDescriptor[],
   report: Report,
 ): { template?: Template; entry?: CatalogEntry } {
   const base = `templates/${folder}`;
@@ -193,6 +227,30 @@ function checkTemplate(
       `${base}/template.yaml`,
       `has the id \`${template.id}\`, but its folder is \`${folder}\`: name the folder after the id`,
     );
+  }
+  if (template?.gameControls !== undefined) {
+    const runtime = templateRuntime(template);
+    const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
+    const gamesrv = template.extensions?.gamesrv as { rconSupported?: unknown } | undefined;
+    const hasRcon =
+      (consoleMode === "rcon" && (runtime === "linuxgsm" || template.game?.rcon !== undefined)) ||
+      gamesrv?.rconSupported === true;
+    const context: ResolveGameControlsContext = {
+      runtime,
+      console: consoleMode,
+      hasRcon,
+    };
+    const resolved = resolveGameControls(
+      sharedGameControls,
+      template.gameControls.controls ?? [],
+      context,
+      { localDescriptors: template.gameControls.descriptors },
+    );
+    if (!resolved.ok) {
+      for (const problem of resolved.problems) {
+        report(`${base}/template.yaml`, `gameControls.${problem.path}: ${problem.message}`);
+      }
+    }
   }
 
   const isLinuxGsm = template !== undefined && templateRuntime(template) === "linuxgsm";

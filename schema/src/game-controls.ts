@@ -1,7 +1,8 @@
 /**
  * Reusable, versioned optional game-control descriptors for shared templates and LinuxGSM
  * overlays (issue #45), aligned with OpsCrew Core 091 and ADR 0043 (2026-12-17 amendment on
- * individually granted typed controls).
+ * individually granted typed controls; parity verified against OpsCrew core commit
+ * `2adb62f0e12892d1edfd5025d29d6940bcc2c1d3`, `packages/plan-schema/src/game-server.ts`).
  *
  * A descriptor is declarative UI and capability metadata only: it never carries shell commands,
  * scripts, arbitrary URLs, or secrets. Every object is strict (`z.strictObject`) so unknown
@@ -14,9 +15,13 @@ import { plainTextProblem } from "./smtp";
 /** The only supported schema version for optional game control descriptors and references. */
 export const GAME_CONTROLS_SCHEMA_VERSION = 1;
 
+/** Path of the committed shared game-control descriptor catalog at the repository root. */
+export const GAME_CONTROLS_CATALOG_FILE = "catalog/game-controls.yaml";
+
 /**
  * Limits aligned with OpsCrew Core 091 (`GAME_CONTROL_LIMITS` in
- * `packages/plan-schema/src/game-server.ts`) and bounded UI metadata.
+ * `packages/plan-schema/src/game-server.ts`, commit `2adb62f0e12892d1edfd5025d29d6940bcc2c1d3`)
+ * and bounded UI metadata.
  */
 export const GAME_CONTROL_LIMITS = {
   /** Maximum descriptors or control references per template or overlay. */
@@ -31,8 +36,10 @@ export const GAME_CONTROL_LIMITS = {
   descriptionLength: 300,
   /** Maximum characters for a confirmation prompt. */
   promptLength: 200,
-  /** Maximum characters for a `string` input's `maxLength` (matches core 091). */
+  /** Maximum characters for a `string` input's `maxLength` and default (matches core 091). */
   stringLength: 128,
+  /** Maximum characters for a `string` input's `pattern` regex (guards against ReDoS). */
+  patternLength: 256,
   /** Maximum allowed values for an `enum` input (matches core 091). */
   enumValues: 32,
   /** Maximum characters per `enum` value (matches core 091). */
@@ -62,8 +69,10 @@ export const GameControlConsoleSchema = z.enum(GAME_CONTROL_CONSOLES);
 export type GameControlConsole = z.infer<typeof GameControlConsoleSchema>;
 
 /**
- * Closed allowlist of capability prerequisites aligned with Core 091 / ADR 0043.
- * Arbitrary capability strings are refused.
+ * Closed allowlist of capability prerequisites aligned with Core 091 / ADR 0043
+ * (`packages/plan-schema/src/game-server.ts`, commit `2adb62f0e12892d1edfd5025d29d6940bcc2c1d3`,
+ * plus ADR 0043's 2026-12-17 amendment naming `rcon.protocol: source | bercon` and player
+ * moderation controls). Arbitrary capability strings are refused.
  */
 export const GAME_CONTROL_CAPABILITIES = [
   "start",
@@ -77,7 +86,6 @@ export const GAME_CONTROL_CAPABILITIES = [
   "rcon",
   "rcon.source",
   "rcon.bercon",
-  "rcon.battleye",
   "roster",
   "moderation",
   "moderation.kick",
@@ -104,8 +112,14 @@ const CONFIRMATION_SEVERITY: Readonly<Record<GameControlConfirmationKind, number
   destructive: 2,
 };
 
-/** URL schemes forbidden inside control descriptor text and defaults. */
-const URL_SCHEME_RE = /\b(?:https?|ftp|file|ssh|ws|wss):\/\/|\b(?:javascript|data):/i;
+/**
+ * URL schemes forbidden inside control descriptor text and defaults:
+ * - any `<scheme>://` URI (`http://`, `https://`, `smb://`, `ldap://`, `file://`, ...);
+ * - `javascript:`, `vbscript:`, `mailto:`;
+ * - `data:` URIs with `,` or `;` parameters (avoids false positives on prose like `"Back up data: world"`).
+ */
+const URL_SCHEME_RE =
+  /\b[a-z][a-z0-9+.-]*:\/\/|\b(?:javascript|vbscript|mailto):|\bdata:[^\s]*[;,]/i;
 
 /** Shell/script injection syntax forbidden inside control descriptor text and defaults. */
 const SHELL_OR_SCRIPT_RE = /`|\$\(|\$\{|&&|\|\||;|>>|<<|\||#!|<\s*script\b/i;
@@ -113,7 +127,7 @@ const SHELL_OR_SCRIPT_RE = /`|\$\(|\$\{|&&|\|\||;|>>|<<|\||#!|<\s*script\b/i;
 /**
  * Checks that `text` is safe plain-English UI text or a safe scalar default:
  * - no control characters or lone surrogates (`plainTextProblem`);
- * - no URLs (`http://`, `https://`, `ftp://`, `file://`, `javascript:`, `data:`);
+ * - no URLs (`<scheme>://`, `javascript:`, `vbscript:`, `mailto:`, `data:<mime>;...`);
  * - no secret-shaped literals (`findSecretShapes`);
  * - no shell/script metacharacters (backticks, `$(`, `${`, `&&`, `||`, `;`, `|`, `>>`, `<<`, `#!`, `<script`).
  */
@@ -152,15 +166,136 @@ const SafePromptSchema = safeTextSchema(GAME_CONTROL_LIMITS.promptLength, "promp
 const SafeEnumValueSchema = safeTextSchema(GAME_CONTROL_LIMITS.enumValueLength, "enum value");
 
 /**
+ * Structural ReDoS guard for `string` input patterns: rejects backreferences (`\1`..`\9`,
+ * `\k<...>`), lookarounds (`(?=`, `(?!`, `(?<=`, `(?<!`), adjacent quantifiers (`a++`, `a**`,
+ * `a+*`), and quantified groups containing quantifiers or alternations (`(a+)+`, `(a|aa)*`,
+ * `([a-z]+)+`). Respects escapes and `[...]` character classes.
+ */
+function redosPatternProblem(pattern: string): string | undefined {
+  let inClass = false;
+  let prevWasQuantifier = false;
+  let justClosedGroup: { hasQuantifier: boolean; hasAlternation: boolean } | undefined;
+  const groupStack: { hasQuantifier: boolean; hasAlternation: boolean }[] = [];
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i] ?? "";
+
+    if (ch === "\\") {
+      const next = pattern[i + 1] ?? "";
+      if (!inClass) {
+        if ((next >= "1" && next <= "9") || next === "k") {
+          return "must not use backreferences (`\\1`..`\\9` or `\\k<...>`)";
+        }
+      }
+      prevWasQuantifier = false;
+      justClosedGroup = undefined;
+      i++;
+      continue;
+    }
+
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      continue;
+    }
+
+    if (ch === "[") {
+      inClass = true;
+      prevWasQuantifier = false;
+      justClosedGroup = undefined;
+      continue;
+    }
+
+    if (ch === "(") {
+      if (pattern[i + 1] === "?") {
+        const after = pattern.slice(i + 2, i + 4);
+        if (after.startsWith("=") || after.startsWith("!") || after === "<=" || after === "<!") {
+          return "must not use lookaround assertions (`(?=`, `(?!`, `(?<=`, `(?<!`)";
+        }
+      }
+      groupStack.push({ hasQuantifier: false, hasAlternation: false });
+      prevWasQuantifier = false;
+      justClosedGroup = undefined;
+      continue;
+    }
+
+    if (ch === ")") {
+      const closed = groupStack.pop();
+      justClosedGroup = closed;
+      prevWasQuantifier = false;
+      if (closed !== undefined && groupStack.length > 0) {
+        const parent = groupStack[groupStack.length - 1];
+        if (parent !== undefined) {
+          if (closed.hasQuantifier) parent.hasQuantifier = true;
+          if (closed.hasAlternation) parent.hasAlternation = true;
+        }
+      }
+      continue;
+    }
+
+    if (ch === "|") {
+      const top = groupStack[groupStack.length - 1];
+      if (top !== undefined) top.hasAlternation = true;
+      prevWasQuantifier = false;
+      justClosedGroup = undefined;
+      continue;
+    }
+
+    const isQuantifier =
+      ch === "*" || ch === "+" || (ch === "{" && /^\{\d+(?:,\d*)?\}/.test(pattern.slice(i)));
+
+    if (isQuantifier) {
+      if (prevWasQuantifier) {
+        return "must not use adjacent quantifiers (such as `++` or `+*`), which can cause catastrophic backtracking";
+      }
+      if (
+        justClosedGroup !== undefined &&
+        (justClosedGroup.hasQuantifier || justClosedGroup.hasAlternation)
+      ) {
+        return "must not quantify a group that contains a quantifier or alternation (such as `(a+)+` or `(a|aa)*`), which can cause catastrophic backtracking";
+      }
+      const top = groupStack[groupStack.length - 1];
+      if (top !== undefined) top.hasQuantifier = true;
+      if (ch === "{") {
+        const closeBrace = pattern.indexOf("}", i);
+        if (closeBrace > i) i = closeBrace;
+      }
+      prevWasQuantifier = true;
+      justClosedGroup = undefined;
+      continue;
+    }
+
+    if (ch === "?") {
+      // `?` after a quantifier makes it lazy; `?` on a group or atom is bounded (0 or 1).
+      prevWasQuantifier = false;
+      justClosedGroup = undefined;
+      continue;
+    }
+
+    prevWasQuantifier = false;
+    justClosedGroup = undefined;
+  }
+
+  return undefined;
+}
+
+/**
  * Validates a `string` input's anchored regular expression, matching Core 091's
- * `controlPatternIssue`: must start with `^`, end with an unescaped `$`, and compile as a JS
- * RegExp with the `u` flag both directly and wrapped in `^(?:...)$`.
+ * `controlPatternIssue` plus ReDoS structural guards:
+ * - at most 256 characters;
+ * - must start with `^`, end with an unescaped `$`;
+ * - must compile as a JS RegExp with the `u` flag both directly and wrapped in `^(?:...)$`;
+ * - must not contain nested/adjacent quantifiers, backreferences, or lookarounds.
  */
 export function controlPatternProblem(pattern: string): string | undefined {
+  if (pattern.length > GAME_CONTROL_LIMITS.patternLength) {
+    return `must be at most ${GAME_CONTROL_LIMITS.patternLength} characters`;
+  }
   const escapes = /(\\*)\$$/.exec(pattern)?.[1];
   if (!pattern.startsWith("^") || escapes === undefined || escapes.length % 2 === 1) {
     return "must start with ^ and end with $, so it bounds the whole value, such as ^[A-Za-z0-9-]+$";
   }
+  const redos = redosPatternProblem(pattern);
+  if (redos !== undefined) return redos;
   try {
     new RegExp(pattern, "u");
     new RegExp(`^(?:${pattern})$`, "u");
@@ -197,7 +332,7 @@ export const GameControlInputKeySchema = z
 function uniqueStrings<T extends z.ZodType<string>>(schema: T, noun: string) {
   return z
     .array(schema)
-    .min(1, { message: `must list at least one ${noun}, or omit the field` })
+    .min(1, { message: `must list at least one ${noun}` })
     .superRefine((items, ctx) => {
       const seen = new Set<string>();
       for (const [index, item] of items.entries()) {
@@ -219,22 +354,39 @@ export const GameControlRequiresSchema = z.strictObject({
   runtimes: uniqueStrings(GameControlRuntimeSchema, "runtime").optional(),
   /** Console delivery modes compatible with this control. */
   console: uniqueStrings(GameControlConsoleSchema, "console mode").optional(),
-  /** Allowlisted agent/game capabilities required by this control. */
-  capabilities: uniqueStrings(GameControlCapabilitySchema, "capability").optional(),
+  /** Non-empty allowlisted agent/game capabilities required by this control. */
+  capabilities: uniqueStrings(GameControlCapabilitySchema, "capability"),
 });
 export type GameControlRequires = z.infer<typeof GameControlRequiresSchema>;
 
 /** Confirmation metadata for an optional game control. */
-export const GameControlConfirmationSchema = z.strictObject({
-  /** Whether the dashboard must require explicit operator confirmation before running. */
-  required: z.boolean(),
-  /** Impact category for confirmation UI styling and guardrails. */
-  kind: GameControlConfirmationKindSchema,
-  /** Optional plain-English confirmation prompt shown to the operator. */
-  prompt: SafePromptSchema.optional(),
-  /** Whether the confirmation UI should warn when players are currently connected. */
-  warnActivePlayers: z.boolean().optional(),
-});
+export const GameControlConfirmationSchema = z
+  .strictObject({
+    /** Whether the dashboard must require explicit operator confirmation before running. */
+    required: z.boolean(),
+    /** Impact category for confirmation UI styling and guardrails. */
+    kind: GameControlConfirmationKindSchema,
+    /** Optional plain-English confirmation prompt shown to the operator. */
+    prompt: SafePromptSchema.optional(),
+    /** Whether the confirmation UI should warn when players are currently connected. */
+    warnActivePlayers: z.boolean().optional(),
+  })
+  .superRefine((confirmation, ctx) => {
+    if (confirmation.kind !== "standard" && !confirmation.required) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["required"],
+        message: `must be true when confirmation kind is \`${confirmation.kind}\``,
+      });
+    }
+    if (confirmation.warnActivePlayers === true && !confirmation.required) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["required"],
+        message: "must be true when `warnActivePlayers` is true",
+      });
+    }
+  });
 export type GameControlConfirmation = z.infer<typeof GameControlConfirmationSchema>;
 
 /** Safe override for confirmation metadata (tightening only, checked at resolution time). */
@@ -253,10 +405,15 @@ const inputBase = {
   required: z.boolean(),
 };
 
-const StringDefaultSchema = z.string().superRefine((value, ctx) => {
-  const problem = safeControlTextProblem(value);
-  if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
-});
+const StringDefaultSchema = z
+  .string()
+  .max(GAME_CONTROL_LIMITS.stringLength, {
+    message: `must be at most ${GAME_CONTROL_LIMITS.stringLength} characters`,
+  })
+  .superRefine((value, ctx) => {
+    const problem = safeControlTextProblem(value);
+    if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
+  });
 
 /** One typed input constraint on a game control descriptor. */
 export const GameControlInputSchema = z.discriminatedUnion("type", [
@@ -279,14 +436,15 @@ export const GameControlInputSchema = z.discriminatedUnion("type", [
         });
       }
       if (input.default !== undefined) {
-        if (input.default.length < minLength || input.default.length > input.maxLength) {
+        const lengthOk =
+          input.default.length >= minLength && input.default.length <= input.maxLength;
+        if (!lengthOk) {
           ctx.addIssue({
             code: "custom",
             path: ["default"],
             message: `length (${input.default.length}) must be between ${minLength} and ${input.maxLength}`,
           });
-        }
-        if (
+        } else if (
           input.pattern !== undefined &&
           controlPatternProblem(input.pattern) === undefined &&
           !new RegExp(`^(?:${input.pattern})$`, "u").test(input.default)
@@ -392,9 +550,10 @@ export const GameControlDescriptorSchema = z.strictObject({
   label: SafeLabelSchema,
   /** Plain-English description of what the control does. */
   description: SafeDescriptionSchema,
-  /** Optional typed input constraints (unique keys, no secret-shaped names). */
+  /** Optional non-empty typed input constraints (omit `inputs` when a control takes no parameters). */
   inputs: z
     .array(GameControlInputSchema)
+    .min(1, { message: "must list at least one input, or omit `inputs`" })
     .max(GAME_CONTROL_LIMITS.inputsPerControl)
     .superRefine((inputs, ctx) => {
       const seen = new Set<string>();
@@ -436,16 +595,15 @@ function checkUniqueControlIds(
   }
 }
 
-/** A reusable, versioned catalog of game-control descriptors. */
+/** A reusable, versioned catalog of game-control descriptors (`catalog/game-controls.yaml`). */
 export const GameControlCatalogSchema = z.strictObject({
   /** Schema version envelope; unsupported versions are refused. */
   schemaVersion: z.literal(GAME_CONTROLS_SCHEMA_VERSION, {
     error: `must be ${GAME_CONTROLS_SCHEMA_VERSION}: unsupported game controls schemaVersion`,
   }),
-  /** Reusable control descriptors, unique by `id`. */
+  /** Reusable control descriptors, unique by `id` (may be empty until controls are added). */
   descriptors: z
     .array(GameControlDescriptorSchema)
-    .min(1, { message: "must list at least one control descriptor" })
     .max(GAME_CONTROL_LIMITS.controls, {
       message: `may list at most ${GAME_CONTROL_LIMITS.controls} control descriptors`,
     })
@@ -453,10 +611,12 @@ export const GameControlCatalogSchema = z.strictObject({
 });
 export type GameControlCatalog = z.infer<typeof GameControlCatalogSchema>;
 
-/** Reference to a shared control descriptor with optional safe overrides. */
+/** Reference to a shared control descriptor with version pin and optional safe overrides. */
 export const GameControlRefSchema = z.strictObject({
   /** ID of the shared control descriptor being enabled. */
   id: GameControlIdSchema,
+  /** Pinned descriptor version (1..999); must match the resolved descriptor's `version`. */
+  version: z.int().min(1).max(GAME_CONTROL_LIMITS.version),
   /** Optional game-specific label override. */
   label: SafeLabelSchema.optional(),
   /** Optional game-specific description override. */
@@ -548,10 +708,21 @@ export interface GameControlProblem {
   message: string;
 }
 
-/** Optional target context for checking descriptor `requires` during resolution. */
+/** Required target context for checking descriptor `requires` during resolution. */
 export interface ResolveGameControlsContext {
-  runtime?: GameControlRuntime;
+  runtime: GameControlRuntime;
   console?: GameControlConsole;
+  /** Whether the target template/overlay actually supports RCON (`game.rcon` or `rconSupported`). */
+  hasRcon?: boolean;
+}
+
+/** Optional extra parameters for {@link resolveGameControls}. */
+export interface ResolveGameControlsOptions {
+  /**
+   * Template-local descriptors combined with the shared catalog. Any local descriptor whose `id`
+   * collides with a shared catalog descriptor is rejected (no shadowing).
+   */
+  localDescriptors?: readonly GameControlDescriptor[];
 }
 
 /** Result of resolving control references against a shared descriptor catalog. */
@@ -619,13 +790,18 @@ function applyInputOverride(
       if (typeof effectiveDefault !== "string") {
         fail("default", "must be a string for a `string` input");
       } else {
-        if (effectiveDefault.length < (minLength ?? 0) || effectiveDefault.length > maxLength) {
+        const lengthOk =
+          effectiveDefault.length >= (minLength ?? 0) && effectiveDefault.length <= maxLength;
+        if (!lengthOk) {
           fail(
             "default",
             `length (${effectiveDefault.length}) must stay within ${minLength ?? 0}..${maxLength}`,
           );
-        }
-        if (pattern !== undefined && !new RegExp(`^(?:${pattern})$`, "u").test(effectiveDefault)) {
+        } else if (
+          pattern !== undefined &&
+          controlPatternProblem(pattern) === undefined &&
+          !new RegExp(`^(?:${pattern})$`, "u").test(effectiveDefault)
+        ) {
           fail("default", "must match effective `pattern`");
         }
       }
@@ -741,7 +917,8 @@ function applyInputOverride(
       }
     }
   }
-  const effectiveDefault = override.default !== undefined ? override.default : base.default;
+  const rawDefault = override.default !== undefined ? override.default : base.default;
+  const effectiveDefault = typeof rawDefault === "string" ? rawDefault.trim() : rawDefault;
   if (effectiveDefault !== undefined) {
     if (typeof effectiveDefault !== "string" || !values.includes(effectiveDefault)) {
       fail("default", `must be one of: ${values.join(", ")}`);
@@ -759,13 +936,20 @@ function applyInputOverride(
   };
 }
 
-/** Applies a single control reference's safe overrides onto its base descriptor. */
+/** Applies a single control reference's version pin and safe overrides onto its base descriptor. */
 function applyControlOverride(
   base: GameControlDescriptor,
   ref: GameControlRef,
   prefix: string,
 ): { ok: true; control: GameControlDescriptor } | { ok: false; problems: GameControlProblem[] } {
   const problems: GameControlProblem[] = [];
+
+  if (ref.version !== base.version) {
+    problems.push({
+      path: `${prefix}.version`,
+      message: `pins version ${ref.version}, but descriptor \`${base.id}\` is at version ${base.version}; review the descriptor and update the pinned version`,
+    });
+  }
 
   // Confirmation: may only keep or strengthen, never weaken.
   const confOverride = ref.confirmation;
@@ -856,27 +1040,66 @@ function applyControlOverride(
       requires: {
         ...(base.requires.runtimes !== undefined ? { runtimes: [...base.requires.runtimes] } : {}),
         ...(base.requires.console !== undefined ? { console: [...base.requires.console] } : {}),
-        ...(base.requires.capabilities !== undefined
-          ? { capabilities: [...base.requires.capabilities] }
-          : {}),
+        capabilities: [...base.requires.capabilities],
       },
       confirmation,
     },
   };
 }
 
+/** Checks a descriptor's prerequisites against the target template/overlay context. */
+export function checkControlPrerequisites(
+  descriptor: GameControlDescriptor,
+  context: ResolveGameControlsContext,
+  prefix: string,
+): GameControlProblem[] {
+  const problems: GameControlProblem[] = [];
+  if (
+    descriptor.requires.runtimes !== undefined &&
+    !descriptor.requires.runtimes.includes(context.runtime)
+  ) {
+    problems.push({
+      path: `${prefix}.id`,
+      message: `control \`${descriptor.id}\` requires runtime ${descriptor.requires.runtimes.join(" or ")}, not \`${context.runtime}\``,
+    });
+  }
+  if (
+    context.console !== undefined &&
+    descriptor.requires.console !== undefined &&
+    !descriptor.requires.console.includes(context.console)
+  ) {
+    problems.push({
+      path: `${prefix}.id`,
+      message: `control \`${descriptor.id}\` requires console ${descriptor.requires.console.join(" or ")}, not \`${context.console}\``,
+    });
+  }
+  const hasRcon = context.hasRcon ?? context.console === "rcon";
+  const rconCap = descriptor.requires.capabilities.find(
+    (cap) => cap === "rcon" || cap.startsWith("rcon."),
+  );
+  if (rconCap !== undefined && !hasRcon) {
+    problems.push({
+      path: `${prefix}.id`,
+      message: `control \`${descriptor.id}\` requires RCON capability \`${rconCap}\`, but the target does not support RCON`,
+    });
+  }
+  return problems;
+}
+
 /**
- * Resolves a list of control references against a shared descriptor catalog, returning the
- * merged, validated, deterministic list of optional game controls or every problem found.
+ * Resolves a list of control references against a shared descriptor catalog (plus optional
+ * non-shadowing template-local descriptors) for a specific target `context`, returning the merged,
+ * re-validated, deterministic list of optional game controls or every problem found.
  */
 export function resolveGameControls(
   descriptors: readonly GameControlDescriptor[],
   controls: readonly GameControlRef[],
-  context?: ResolveGameControlsContext,
+  context: ResolveGameControlsContext,
+  options?: ResolveGameControlsOptions,
 ): ResolveGameControlsResult {
   const problems: GameControlProblem[] = [];
 
-  const byId = new Map<string, GameControlDescriptor>();
+  const sharedById = new Map<string, GameControlDescriptor>();
   for (const [index, descriptor] of descriptors.entries()) {
     const parsed = GameControlDescriptorSchema.safeParse(descriptor);
     if (!parsed.success) {
@@ -886,13 +1109,45 @@ export function resolveGameControls(
       }
       continue;
     }
-    if (byId.has(parsed.data.id)) {
+    if (sharedById.has(parsed.data.id)) {
       problems.push({
         path: `descriptors[${index}].id`,
         message: `duplicate descriptor id \`${parsed.data.id}\`; list each descriptor once`,
       });
       continue;
     }
+    sharedById.set(parsed.data.id, parsed.data);
+  }
+
+  const byId = new Map(sharedById);
+  const seenLocal = new Set<string>();
+  for (const [index, local] of (options?.localDescriptors ?? []).entries()) {
+    const parsed = GameControlDescriptorSchema.safeParse(local);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const suffix = issue.path.length > 0 ? `.${issue.path.join(".")}` : "";
+        problems.push({
+          path: `localDescriptors[${index}]${suffix}`,
+          message: issue.message,
+        });
+      }
+      continue;
+    }
+    if (sharedById.has(parsed.data.id)) {
+      problems.push({
+        path: `localDescriptors[${index}].id`,
+        message: `local descriptor \`${parsed.data.id}\` shadows a shared catalog descriptor; reference the shared descriptor instead or choose a distinct id`,
+      });
+      continue;
+    }
+    if (seenLocal.has(parsed.data.id)) {
+      problems.push({
+        path: `localDescriptors[${index}].id`,
+        message: `duplicate local descriptor id \`${parsed.data.id}\`; list each descriptor once`,
+      });
+      continue;
+    }
+    seenLocal.add(parsed.data.id);
     byId.set(parsed.data.id, parsed.data);
   }
 
@@ -933,26 +1188,9 @@ export function resolveGameControls(
       continue;
     }
 
-    if (
-      context?.runtime !== undefined &&
-      base.requires.runtimes !== undefined &&
-      !base.requires.runtimes.includes(context.runtime)
-    ) {
-      problems.push({
-        path: `controls[${index}].id`,
-        message: `control \`${base.id}\` requires runtime ${base.requires.runtimes.join(" or ")}, not \`${context.runtime}\``,
-      });
-      continue;
-    }
-    if (
-      context?.console !== undefined &&
-      base.requires.console !== undefined &&
-      !base.requires.console.includes(context.console)
-    ) {
-      problems.push({
-        path: `controls[${index}].id`,
-        message: `control \`${base.id}\` requires console ${base.requires.console.join(" or ")}, not \`${context.console}\``,
-      });
+    const prereqProblems = checkControlPrerequisites(base, context, `controls[${index}]`);
+    if (prereqProblems.length > 0) {
+      problems.push(...prereqProblems);
       continue;
     }
 
@@ -961,7 +1199,17 @@ export function resolveGameControls(
       problems.push(...applied.problems);
       continue;
     }
-    resolved.push(applied.control);
+
+    // Defense in depth: re-validate the merged descriptor through GameControlDescriptorSchema.
+    const verified = GameControlDescriptorSchema.safeParse(applied.control);
+    if (!verified.success) {
+      for (const issue of verified.error.issues) {
+        const suffix = issue.path.length > 0 ? `.${issue.path.join(".")}` : "";
+        problems.push({ path: `controls[${index}]${suffix}`, message: issue.message });
+      }
+      continue;
+    }
+    resolved.push(verified.data);
   }
 
   return problems.length > 0 ? { ok: false, problems } : { ok: true, controls: resolved };
