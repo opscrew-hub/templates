@@ -18,9 +18,14 @@
 #      `FORGE_INSTALLER`, or `NEOFORGE_INSTALLER`).
 #   3. Re-verify every SHA-512 (pack files) and SHA-256 (loader installer) on every start (never
 #      trusting cached files in `/data`).
-#   4. Reject or skip `.mrpack` `overrides/` and `server-overrides/` entries targeting
-#      `server.properties`, `ops.json`, `whitelist.json`, `eula.txt`, `.rcon-cli.*`, or `world/`,
-#      reject absolute/`..`/symlink entries, and skip `env.server: "unsupported"` files.
+#   4. Enforce an explicit `.mrpack` `overrides/` and `server-overrides/` root allowlist:
+#      `config/`, `defaultconfigs/`, `mods/` (subject to `PACK_OVERRIDES` collision rules),
+#      `resourcepacks/`, `kubejs/`, and `scripts/`. Reject everything outside those roots by
+#      default — including root-level files (`user_jvm_args.txt`, `unix_args.txt`, `run.sh`,
+#      `*.jar`, `.opscrew-*`, `server.properties`, `ops.json`, `whitelist.json`,
+#      `banned-players.json`, `banned-ips.json`, `eula.txt`, `.rcon-cli.*`) and runtime/loader
+#      directories (`libraries/`, `versions/`, `.fabric/`, `world/`) — reject absolute/`..`/
+#      symlink entries, and skip `env.server: "unsupported"` files.
 #   5. As `root`, ONLY unset itzg's own mod/pack/loader download and version variables (as of
 #      `2026.12.0`), export `PRE_START_SCRIPT` and the verified local installer path env var
 #      (leaving `TYPE` on the pack's loader, never `MODRINTH`), and `exec` `/image/scripts/start`.
@@ -46,7 +51,7 @@ if [ "${1-}" = start ]; then
     FORGE_VERSION FORGEVERSION FORGE_INSTALLER NEOFORGE_VERSION NEOFORGE_INSTALLER \
     LOAD_ENV_FROM_GENERIC_PACK LOAD_ENV_FROM_FILE LOAD_ENV_FROM_ARCHIVE \
     LOAD_ENV_FROM_ARCHIVE_ENTRY
-  if [ -n "${GAMESRV_MODRINTH_PACK-}" ]; then
+  if [ -n "${GAMESRV_MODRINTH_PACK+x}${GAMESRV_MODRINTH_VERSION+x}" ]; then
     printf '%s\n' \
       "GameSrv mods: starter mods.sh refuses to start without a pinned Modrinth pack install script. Sync opscrew/game/minecraft-modrinth/mods.yaml in GameSrv before starting the server." >&2
     exit 1

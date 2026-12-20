@@ -560,6 +560,18 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
       expect(result.ok, `should reject missing ${requiredKey}`).toBe(false);
     }
 
+    // Catalog SettingSchema has no minLength/pattern on `type: string`, so `generate()` emits the
+    // empty env var (which starter `mods.sh` still fails closed on via `+x`, and GameSrv rejects).
+    for (const [emptyKey, envName] of [
+      ["modrinth-pack", "GAMESRV_MODRINTH_PACK"],
+      ["modrinth-version", "GAMESRV_MODRINTH_VERSION"],
+    ] as const) {
+      const empty = { ...baseSettings, [emptyKey]: "" };
+      const result = generate(template, files, { settings: empty }, { commit: "0".repeat(40) });
+      expect(result.ok, `catalog string setting accepts empty ${emptyKey}`).toBe(true);
+      if (result.ok) expect(result.generation.variables[envName]).toBe("");
+    }
+
     const versionSetting = template.settings?.find((s) => s.env === "VERSION");
     expect(versionSetting).toMatchObject({
       type: "enum",
@@ -641,6 +653,18 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     );
     expect(text).toContain(
       "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployNeoForge#L13-L14",
+    );
+    expect(text).toContain(
+      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/mods.ts#L39-L46",
+    );
+    expect(text).toContain(
+      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/mods.test.ts#L161-L163",
+    );
+    expect(text).toContain(
+      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/server/src/mods/render.ts#L510-L585",
+    );
+    expect(text).toContain(
+      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/gamesrv.ts#L51-L78",
     );
   });
 
@@ -775,21 +799,30 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(nodeEvalRun.status).toBe(0);
     expect(nodeEvalRun.stdout).toBe("AGENT_TOKEN=UNSET ARGS=-e console.log(1)");
 
-    // 3. Game start with GAMESRV_MODRINTH_PACK set FAILS CLOSED before exec /image/scripts/start.
-    const failClosedRun = spawnSync(SH, [epPath], {
-      env: {
-        ...process.env,
-        OPSCREW_GAME_ROOT: posixRoot,
-        GAMESRV_AGENT_TOKEN: "should-not-leak",
-        GAMESRV_MODRINTH_PACK: "example-server-pack",
-        GAMESRV_MODRINTH_VERSION: "AbCd1234",
-      },
-      encoding: "utf8",
-    });
-    expect(failClosedRun.status).toBe(1);
-    expect(failClosedRun.stderr).toContain("refuses to start");
-    expect(failClosedRun.stdout).toBe("");
-    expect(existsSync(startedMarker)).toBe(false);
+    // 3. Game start FAILS CLOSED before exec /image/scripts/start whenever either
+    //    GAMESRV_MODRINTH_PACK or GAMESRV_MODRINTH_VERSION is set (even if empty!).
+    for (const [label, extraEnv] of [
+      [
+        "both pack and version set",
+        { GAMESRV_MODRINTH_PACK: "example-server-pack", GAMESRV_MODRINTH_VERSION: "AbCd1234" },
+      ],
+      ["empty GAMESRV_MODRINTH_PACK", { GAMESRV_MODRINTH_PACK: "" }],
+      ["only GAMESRV_MODRINTH_VERSION set", { GAMESRV_MODRINTH_VERSION: "AbCd1234" }],
+    ] as const) {
+      const failClosedRun = spawnSync(SH, [epPath], {
+        env: {
+          ...process.env,
+          OPSCREW_GAME_ROOT: posixRoot,
+          GAMESRV_AGENT_TOKEN: "should-not-leak",
+          ...extraEnv,
+        },
+        encoding: "utf8",
+      });
+      expect(failClosedRun.status, label).toBe(1);
+      expect(failClosedRun.stderr, label).toContain("refuses to start");
+      expect(failClosedRun.stdout, label).toBe("");
+      expect(existsSync(startedMarker), label).toBe(false);
+    }
 
     // 4. With GAMESRV_MODRINTH_PACK unset, mods.sh start unsets all itzg mod/pack/loader vars and execs /image/scripts/start.
     const unsetRun = spawnSync(SH, [epPath], {
