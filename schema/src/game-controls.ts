@@ -122,26 +122,27 @@ const CONFIRMATION_SEVERITY: Readonly<Record<GameControlConfirmationKind, number
  * {@link GAME_CONTROL_CAPABILITIES} must be classified here (`satisfies` fails typecheck
  * if a new capability is added without choosing its minimum confirmation level).
  */
-export const CAPABILITY_MIN_CONFIRMATION = {
+export const CAPABILITY_MIN_CONFIRMATION = Object.freeze({
   start: "standard",
   stop: "player-impact",
   restart: "player-impact",
   status: "standard",
   console: "standard",
   "console-stream": "standard",
-  "world-backup": "standard",
-  "game-update": "standard",
+  "world-backup": "player-impact",
+  "game-update": "player-impact",
   rcon: "standard",
   "rcon.source": "standard",
   "rcon.bercon": "standard",
   roster: "standard",
-  moderation: "standard",
+  // Fail-closed: umbrella moderation capability in Core 091 covers kick/ban.
+  moderation: "destructive",
   "moderation.kick": "player-impact",
   "moderation.ban": "destructive",
   "moderation.ban-permanent": "destructive",
   "moderation.unban": "standard",
   "query.a2s": "standard",
-} as const satisfies Record<GameControlCapability, GameControlConfirmationKind>;
+} as const satisfies Record<GameControlCapability, GameControlConfirmationKind>);
 
 /**
  * URL schemes forbidden inside control descriptor text and defaults:

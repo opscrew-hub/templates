@@ -39,14 +39,20 @@ refuses any reference whose pinned `version` does not match the descriptor's cur
 ### Capability-based minimum confirmation
 
 `GameControlDescriptorSchema` enforces minimum confirmation levels on both shared and local
-descriptors:
+descriptors using the exhaustive, frozen `CAPABILITY_MIN_CONFIRMATION` map in
+`schema/src/game-controls.ts` (every capability in `GAME_CONTROL_CAPABILITIES` must be classified
+there):
 
-- Any descriptor requiring `moderation.ban` or `moderation.ban-permanent` **must** set
-  `confirmation.required: true` and `confirmation.kind: "destructive"`.
-- Any descriptor requiring `moderation.kick`, `stop`, or `restart` **must** set
-  `confirmation.required: true` and `confirmation.kind` to `"player-impact"` or `"destructive"`.
-- Any descriptor with `confirmation.kind !== "standard"` or `warnActivePlayers: true` **must** set
-  `confirmation.required: true`.
+- **`destructive`** (`confirmation.required: true` and `confirmation.kind: "destructive"`):
+  `moderation` (fail-closed umbrella covering kick/ban), `moderation.ban`,
+  `moderation.ban-permanent`.
+- **`player-impact`** (`confirmation.required: true` and `confirmation.kind` of `"player-impact"`
+  or `"destructive"`): `moderation.kick`, `stop`, `restart`, `game-update`, `world-backup`.
+- **`standard`** (minimum `"standard"`, `required` may be `false` unless `warnActivePlayers: true`
+  or `kind !== "standard"`): all remaining read-only or transport capabilities (`start`, `status`,
+  `console`, `console-stream`, `rcon`, `rcon.source`, `rcon.bercon`, `roster`, `moderation.unban`,
+  `query.a2s`).
+- When a descriptor lists multiple capabilities, the strictest minimum confirmation wins.
 
 ## Using `gameControls` on templates (`template.yaml`)
 

@@ -24,6 +24,7 @@ import {
   type GameControlDescriptor,
   GameControlDescriptorSchema,
   type GameControlRef,
+  GameControlRefSchema,
   gameControlContextFor,
   generate,
   type ResolveGameControlsContext,
@@ -157,6 +158,20 @@ const SHARED_DESCRIPTORS: GameControlDescriptor[] = [
       capabilities: ["world-backup"],
     },
     confirmation: {
+      required: true,
+      kind: "player-impact",
+    },
+  },
+  {
+    id: "server.status-check",
+    version: 1,
+    label: "Check server status",
+    description: "Read-only status check for the game server.",
+    requires: {
+      runtimes: ["docker", "linuxgsm"],
+      capabilities: ["status"],
+    },
+    confirmation: {
       required: false,
       kind: "standard",
     },
@@ -266,7 +281,7 @@ describe("game-controls schema and resolver (#45)", () => {
     });
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.descriptors).toHaveLength(3);
+      expect(parsed.data.descriptors).toHaveLength(4);
       expect(parsed.data.descriptors[0]?.id).toBe("players.kick");
     }
   });
@@ -576,6 +591,12 @@ describe("game-controls schema and resolver (#45)", () => {
     });
 
     it("requires version pin on control references and rejects version mismatch", () => {
+      const missingRefVersion = GameControlRefSchema.safeParse({ id: "players.kick" });
+      expect(missingRefVersion.success).toBe(false);
+      if (!missingRefVersion.success) {
+        expect(missingRefVersion.error.issues[0]?.path).toEqual(["version"]);
+      }
+
       const missingVersion = TemplateGameControlsSchema.safeParse({
         schemaVersion: 1,
         controls: [{ id: "players.kick" }],
@@ -913,9 +934,30 @@ describe("game-controls schema and resolver (#45)", () => {
       },
     );
 
+    it("rejects inline regex modifiers before RegExp compilation with a consistent cross-runtime message", () => {
+      const res = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        inputs: [
+          {
+            key: "note",
+            label: "Note",
+            type: "string",
+            required: false,
+            maxLength: 32,
+            pattern: "^(?i:abc)$",
+          },
+        ],
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.path).toEqual(["inputs", 0, "pattern"]);
+        expect(res.error.issues[0]?.message).toContain("inline regex modifiers");
+      }
+    });
+
     it("enforces confirmation invariants: non-standard kind or warnActivePlayers requires confirmation.required: true", () => {
       const destructiveNoConfirm = GameControlDescriptorSchema.safeParse({
-        ...SHARED_DESCRIPTORS[2],
+        ...SHARED_DESCRIPTORS[3],
         confirmation: { required: false, kind: "destructive" },
       });
       expect(destructiveNoConfirm.success).toBe(false);
@@ -924,13 +966,13 @@ describe("game-controls schema and resolver (#45)", () => {
       }
 
       const playerImpactNoConfirm = GameControlDescriptorSchema.safeParse({
-        ...SHARED_DESCRIPTORS[2],
+        ...SHARED_DESCRIPTORS[3],
         confirmation: { required: false, kind: "player-impact" },
       });
       expect(playerImpactNoConfirm.success).toBe(false);
 
       const warnNoConfirm = GameControlDescriptorSchema.safeParse({
-        ...SHARED_DESCRIPTORS[2],
+        ...SHARED_DESCRIPTORS[3],
         confirmation: { required: false, kind: "standard", warnActivePlayers: true },
       });
       expect(warnNoConfirm.success).toBe(false);
@@ -939,7 +981,7 @@ describe("game-controls schema and resolver (#45)", () => {
       }
     });
 
-    it.each(["moderation.ban", "moderation.ban-permanent"] as const)(
+    it.each(["moderation", "moderation.ban", "moderation.ban-permanent"] as const)(
       "enforces destructive confirmation minimum for `%s`",
       (capability) => {
         const withPlayerImpact = GameControlDescriptorSchema.safeParse({
@@ -988,7 +1030,7 @@ describe("game-controls schema and resolver (#45)", () => {
       },
     );
 
-    it.each(["moderation.kick", "stop", "restart"] as const)(
+    it.each(["moderation.kick", "stop", "restart", "game-update", "world-backup"] as const)(
       "enforces player-impact or destructive confirmation minimum for `%s`",
       (capability) => {
         const withStandardConfirmed = GameControlDescriptorSchema.safeParse({
@@ -1033,6 +1075,7 @@ describe("game-controls schema and resolver (#45)", () => {
     );
 
     it("classifies every allowlisted capability in CAPABILITY_MIN_CONFIRMATION and enforces its minimum", () => {
+      expect(Object.isFrozen(CAPABILITY_MIN_CONFIRMATION)).toBe(true);
       expect(Object.keys(CAPABILITY_MIN_CONFIRMATION).sort()).toEqual(
         [...GAME_CONTROL_CAPABILITIES].sort(),
       );
@@ -1367,13 +1410,13 @@ describe("game-controls schema and resolver (#45)", () => {
     });
 
     it("rejects override that upgrades confirmation kind or warnActivePlayers without setting required: true (defense-in-depth re-parse)", () => {
-      // Base world.backup-now has required: false, kind: "standard".
+      // Base server.status-check has required: false, kind: "standard".
       // Upgrading to kind: "destructive" while leaving required: false must fail defense-in-depth re-parse.
       const res = resolveGameControls(
         SHARED_DESCRIPTORS,
         [
           {
-            id: "world.backup-now",
+            id: "server.status-check",
             version: 1,
             confirmation: { kind: "destructive" },
           },
