@@ -117,6 +117,19 @@ const CONFIRMATION_SEVERITY: Readonly<Record<GameControlConfirmationKind, number
   destructive: 2,
 };
 
+/** Capabilities that must require `confirmation.kind: "destructive"` and `required: true`. */
+const DESTRUCTIVE_CONFIRMATION_CAPABILITIES: ReadonlySet<GameControlCapability> = new Set([
+  "moderation.ban",
+  "moderation.ban-permanent",
+]);
+
+/** Capabilities that must require `required: true` and `kind` at least `"player-impact"`. */
+const PLAYER_IMPACT_CONFIRMATION_CAPABILITIES: ReadonlySet<GameControlCapability> = new Set([
+  "moderation.kick",
+  "stop",
+  "restart",
+]);
+
 /**
  * URL schemes forbidden inside control descriptor text and defaults:
  * - any `<scheme>://` URI (`http://`, `https://`, `smb://`, `ldap://`, `file://`, ...);
@@ -206,6 +219,15 @@ function redosPatternProblem(pattern: string): string | undefined {
       }
       prevWasQuantifier = false;
       justClosedGroup = undefined;
+      // Unicode code point (`\u{...}`) and property (`\p{...}`, `\P{...}`) escapes are a single
+      // escaped atom; skip through the closing `}` so `{...}` is not parsed as a brace quantifier.
+      if ((next === "u" || next === "p" || next === "P") && pattern[i + 2] === "{") {
+        const closeBrace = pattern.indexOf("}", i + 3);
+        if (closeBrace > i + 2) {
+          i = closeBrace;
+          continue;
+        }
+      }
       i++;
       continue;
     }
@@ -228,9 +250,11 @@ function redosPatternProblem(pattern: string): string | undefined {
         if (after.startsWith("=") || after.startsWith("!") || after === "<=" || after === "<!") {
           return "must not use lookaround assertions (`(?=`, `(?!`, `(?<=`, `(?<!`)";
         }
-        // Advance past non-capturing `(?:` or named `(?<name>` group header so `?` is not treated as a quantifier.
-        if (pattern[i + 2] === ":") {
-          i += 2;
+        // Advance past non-capturing `(?:`, inline modifier `(?i:` / `(?ims-u:`, or named
+        // `(?<name>` group headers so `?` is not miscounted as a quantifier / choice point.
+        const modifierMatch = /^[a-zA-Z]*(?:-[a-zA-Z]*)?:/.exec(pattern.slice(i + 2));
+        if (modifierMatch !== null) {
+          i += 1 + modifierMatch[0].length;
         } else if (pattern[i + 2] === "<") {
           const endName = pattern.indexOf(">", i + 3);
           if (endName > i + 2) i = endName;
@@ -592,39 +616,84 @@ export const GameControlInputOverrideSchema = z.strictObject({
 export type GameControlInputOverride = z.infer<typeof GameControlInputOverrideSchema>;
 
 /** One reusable, versioned optional game-control descriptor. */
-export const GameControlDescriptorSchema = z.strictObject({
-  /** Stable namespaced ID, e.g. `players.kick` or `world.backup-now`. */
-  id: GameControlIdSchema,
-  /** Control version (1..999, default 1), aligned with Core 091. */
-  version: z.int().min(1).max(GAME_CONTROL_LIMITS.version).default(1),
-  /** Plain-English label shown in the dashboard UI. */
-  label: SafeLabelSchema,
-  /** Plain-English description of what the control does. */
-  description: SafeDescriptionSchema,
-  /** Optional non-empty typed input constraints (omit `inputs` when a control takes no parameters). */
-  inputs: z
-    .array(GameControlInputSchema)
-    .min(1, { message: "must list at least one input, or omit `inputs`" })
-    .max(GAME_CONTROL_LIMITS.inputsPerControl)
-    .superRefine((inputs, ctx) => {
-      const seen = new Set<string>();
-      for (const [index, input] of inputs.entries()) {
-        if (seen.has(input.key)) {
-          ctx.addIssue({
-            code: "custom",
-            path: [index, "key"],
-            message: `duplicate input key \`${input.key}\`; give each input its own key`,
-          });
+export const GameControlDescriptorSchema = z
+  .strictObject({
+    /** Stable namespaced ID, e.g. `players.kick` or `world.backup-now`. */
+    id: GameControlIdSchema,
+    /** Control version (1..999, default 1), aligned with Core 091. */
+    version: z.int().min(1).max(GAME_CONTROL_LIMITS.version).default(1),
+    /** Plain-English label shown in the dashboard UI. */
+    label: SafeLabelSchema,
+    /** Plain-English description of what the control does. */
+    description: SafeDescriptionSchema,
+    /** Optional non-empty typed input constraints (omit `inputs` when a control takes no parameters). */
+    inputs: z
+      .array(GameControlInputSchema)
+      .min(1, { message: "must list at least one input, or omit `inputs`" })
+      .max(GAME_CONTROL_LIMITS.inputsPerControl)
+      .superRefine((inputs, ctx) => {
+        const seen = new Set<string>();
+        for (const [index, input] of inputs.entries()) {
+          if (seen.has(input.key)) {
+            ctx.addIssue({
+              code: "custom",
+              path: [index, "key"],
+              message: `duplicate input key \`${input.key}\`; give each input its own key`,
+            });
+          }
+          seen.add(input.key);
         }
-        seen.add(input.key);
+      })
+      .optional(),
+    /** Capability and runtime prerequisites for offering this control. */
+    requires: GameControlRequiresSchema,
+    /** Confirmation requirements shown before executing this control. */
+    confirmation: GameControlConfirmationSchema,
+  })
+  .superRefine((descriptor, ctx) => {
+    const destructiveCap = descriptor.requires.capabilities.find((cap) =>
+      DESTRUCTIVE_CONFIRMATION_CAPABILITIES.has(cap),
+    );
+    if (destructiveCap !== undefined) {
+      if (!descriptor.confirmation.required && descriptor.confirmation.kind === "standard") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["confirmation", "required"],
+          message: `must be true when requiring capability \`${destructiveCap}\``,
+        });
       }
-    })
-    .optional(),
-  /** Capability and runtime prerequisites for offering this control. */
-  requires: GameControlRequiresSchema,
-  /** Confirmation requirements shown before executing this control. */
-  confirmation: GameControlConfirmationSchema,
-});
+      if (descriptor.confirmation.kind !== "destructive") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["confirmation", "kind"],
+          message: `must be \`destructive\` when requiring capability \`${destructiveCap}\``,
+        });
+      }
+      return;
+    }
+
+    const playerImpactCap = descriptor.requires.capabilities.find((cap) =>
+      PLAYER_IMPACT_CONFIRMATION_CAPABILITIES.has(cap),
+    );
+    if (playerImpactCap !== undefined) {
+      if (!descriptor.confirmation.required && descriptor.confirmation.kind === "standard") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["confirmation", "required"],
+          message: `must be true when requiring capability \`${playerImpactCap}\``,
+        });
+      }
+      if (
+        CONFIRMATION_SEVERITY[descriptor.confirmation.kind] < CONFIRMATION_SEVERITY["player-impact"]
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["confirmation", "kind"],
+          message: `must be \`player-impact\` or \`destructive\` when requiring capability \`${playerImpactCap}\``,
+        });
+      }
+    }
+  });
 export type GameControlDescriptor = z.infer<typeof GameControlDescriptorSchema>;
 
 /** Rejects duplicate control IDs in an array of descriptors or references. */
@@ -1160,13 +1229,13 @@ export function resolveGameControls(
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const suffix = issue.path.length > 0 ? `.${issue.path.join(".")}` : "";
-        problems.push({ path: `descriptors[${index}]${suffix}`, message: issue.message });
+        problems.push({ path: `sharedDescriptors[${index}]${suffix}`, message: issue.message });
       }
       continue;
     }
     if (sharedById.has(parsed.data.id)) {
       problems.push({
-        path: `descriptors[${index}].id`,
+        path: `sharedDescriptors[${index}].id`,
         message: `duplicate descriptor id \`${parsed.data.id}\`; list each descriptor once`,
       });
       continue;

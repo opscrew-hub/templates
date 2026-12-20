@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import {
+  CORE_091_CONSOLES,
+  CORE_091_GAME_CONTROL_ID_PATTERN,
+  CORE_091_GAME_CONTROL_LIMITS,
+  CORE_091_GAME_CONTROL_PARAM_NAME_PATTERN,
+  CORE_091_PARITY_COMMIT,
+  CORE_091_RCON_PROTOCOL_CAPABILITIES,
+  CORE_091_RUNTIMES,
+  TEMPLATES_GAME_CONTROL_EXTRA_LIMITS,
+} from "./__fixtures__/core-091-parity";
+import {
   GAME_CONTROL_CAPABILITIES,
+  GAME_CONTROL_CONSOLES,
   GAME_CONTROL_ID_RE,
   GAME_CONTROL_INPUT_KEY_RE,
   GAME_CONTROL_LIMITS,
+  GAME_CONTROL_RUNTIMES,
   GAME_CONTROLS_CATALOG_FILE,
   GAME_CONTROLS_SCHEMA_VERSION,
   GameControlCatalogSchema,
@@ -258,25 +270,18 @@ describe("game-controls schema and resolver (#45)", () => {
     }
   });
 
-  it("matches Core 091 parity constants (commit 2adb62f0e12892d1edfd5025d29d6940bcc2c1d3)", () => {
-    // Core 091 GAME_CONTROL_LIMITS parity (patternLength & maxChoicePoints are templates-only guards).
+  it(`matches Core 091 parity constants (commit ${CORE_091_PARITY_COMMIT})`, () => {
     expect(GAME_CONTROL_LIMITS).toEqual({
-      controls: 32,
-      version: 999,
-      inputsPerControl: 16,
-      labelLength: 80,
-      descriptionLength: 300,
-      promptLength: 200,
-      stringLength: 128,
-      patternLength: 256,
-      maxChoicePoints: 3,
-      enumValues: 32,
-      enumValueLength: 64,
+      ...CORE_091_GAME_CONTROL_LIMITS,
+      ...TEMPLATES_GAME_CONTROL_EXTRA_LIMITS,
     });
-    expect(GAME_CONTROL_ID_RE.source).toBe("^[a-z][a-z0-9-]{1,31}\\.[a-z][a-z0-9-]{1,31}$");
-    expect(GAME_CONTROL_INPUT_KEY_RE.source).toBe("^[a-z][a-zA-Z0-9]{0,31}$");
-    expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.source");
-    expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.bercon");
+    expect(GAME_CONTROL_ID_RE.source).toBe(CORE_091_GAME_CONTROL_ID_PATTERN);
+    expect(GAME_CONTROL_INPUT_KEY_RE.source).toBe(CORE_091_GAME_CONTROL_PARAM_NAME_PATTERN);
+    expect(GAME_CONTROL_RUNTIMES).toEqual(CORE_091_RUNTIMES);
+    expect(GAME_CONTROL_CONSOLES).toEqual(CORE_091_CONSOLES);
+    for (const cap of CORE_091_RCON_PROTOCOL_CAPABILITIES) {
+      expect(GAME_CONTROL_CAPABILITIES).toContain(cap);
+    }
     expect(GAME_CONTROL_CAPABILITIES as readonly string[]).not.toContain("rcon.battleye");
   });
 
@@ -607,9 +612,30 @@ describe("game-controls schema and resolver (#45)", () => {
       );
       expect(dupResolve.ok).toBe(false);
       if (!dupResolve.ok) {
+        expect(dupResolve.problems[0]?.path).toBe("sharedDescriptors[1].id");
         expect(dupResolve.problems.some((p) => p.message.includes("duplicate descriptor id"))).toBe(
           true,
         );
+      }
+    });
+
+    it("uses distinct sharedDescriptors[i] vs descriptors[i] paths in resolveGameControls", () => {
+      const invalidShared = {
+        ...SHARED_DESCRIPTORS[2],
+        id: "INVALID_ID",
+      } as unknown as GameControlDescriptor;
+      const invalidLocal = {
+        ...SHARED_DESCRIPTORS[2],
+        id: "ALSO_INVALID",
+      } as unknown as GameControlDescriptor;
+
+      const res = resolveGameControls([invalidShared], [], DOCKER_RCON_CTX, {
+        localDescriptors: [invalidLocal],
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.problems.some((p) => p.path === "sharedDescriptors[0].id")).toBe(true);
+        expect(res.problems.some((p) => p.path === "descriptors[0].id")).toBe(true);
       }
     });
 
@@ -816,10 +842,42 @@ describe("game-controls schema and resolver (#45)", () => {
     });
 
     it.each([
+      "^(\\u{41})+$",
+      "^\\u{41}*$",
+      "^\\p{L}+$",
+      "^\\P{L}+$",
+      "^(?i:abc)$",
+      "^(?i:a)(?i:b)(?i:c)(?i:d)$",
+      "^(?im-s:abc)$",
+      "^(?-i:abc)$",
+      "^[a-z0-9-]+$",
+    ])(
+      "accepts valid ReDoS-safe Unicode escape and inline-flag regex pattern `%s`",
+      (safePattern) => {
+        const res = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          inputs: [
+            {
+              key: "note",
+              label: "Note",
+              type: "string",
+              required: false,
+              maxLength: 32,
+              pattern: safePattern,
+            },
+          ],
+        });
+        expect(res.success).toBe(true);
+      },
+    );
+
+    it.each([
       "^(a+)+$",
       "^(a|aa)*$",
       "^([a-z]+)+$",
       "^(a?a?)+$",
+      "^(?i:a?a?)+$",
+      "^(?i:a|aa)*$",
       "^(?:a?){1,128}a{128}$",
       "^a*a*a*a*a*a*a*a*a*a*!$",
       "^[a-z]*[a-z]*[a-z]*[a-z]*$",
@@ -829,7 +887,9 @@ describe("game-controls schema and resolver (#45)", () => {
       "^a++$",
       "^(a)\\1$",
       "^(?=a)a$",
+      "^(?!a)a$",
       "^(?<=a)a$",
+      "^(?<!a)a$",
       `^${"a".repeat(260)}$`,
     ])("deterministically rejects ReDoS / unsafe regex pattern `%s`", (unsafePattern) => {
       const res = GameControlDescriptorSchema.safeParse({
@@ -874,6 +934,122 @@ describe("game-controls schema and resolver (#45)", () => {
       expect(warnNoConfirm.success).toBe(false);
       if (!warnNoConfirm.success) {
         expect(warnNoConfirm.error.issues[0]?.path).toEqual(["confirmation", "required"]);
+      }
+    });
+
+    it.each(["moderation.ban", "moderation.ban-permanent"] as const)(
+      "enforces destructive confirmation minimum for `%s`",
+      (capability) => {
+        const withPlayerImpact = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: true, kind: "player-impact" },
+        });
+        expect(withPlayerImpact.success).toBe(false);
+        if (!withPlayerImpact.success) {
+          expect(withPlayerImpact.error.issues.map((i) => i.path)).toEqual([
+            ["confirmation", "kind"],
+          ]);
+        }
+
+        const withStandardUnconfirmed = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: false, kind: "standard" },
+        });
+        expect(withStandardUnconfirmed.success).toBe(false);
+        if (!withStandardUnconfirmed.success) {
+          expect(withStandardUnconfirmed.error.issues.map((i) => i.path)).toEqual([
+            ["confirmation", "required"],
+            ["confirmation", "kind"],
+          ]);
+        }
+
+        const withDestructiveUnconfirmed = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: false, kind: "destructive" },
+        });
+        expect(withDestructiveUnconfirmed.success).toBe(false);
+        if (!withDestructiveUnconfirmed.success) {
+          expect(withDestructiveUnconfirmed.error.issues.map((i) => i.path)).toEqual([
+            ["confirmation", "required"],
+          ]);
+        }
+
+        const valid = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: true, kind: "destructive" },
+        });
+        expect(valid.success).toBe(true);
+      },
+    );
+
+    it.each(["moderation.kick", "stop", "restart"] as const)(
+      "enforces player-impact or destructive confirmation minimum for `%s`",
+      (capability) => {
+        const withStandardConfirmed = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: true, kind: "standard" },
+        });
+        expect(withStandardConfirmed.success).toBe(false);
+        if (!withStandardConfirmed.success) {
+          expect(withStandardConfirmed.error.issues.map((i) => i.path)).toEqual([
+            ["confirmation", "kind"],
+          ]);
+        }
+
+        const withStandardUnconfirmed = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: false, kind: "standard" },
+        });
+        expect(withStandardUnconfirmed.success).toBe(false);
+        if (!withStandardUnconfirmed.success) {
+          expect(withStandardUnconfirmed.error.issues.map((i) => i.path)).toEqual([
+            ["confirmation", "required"],
+            ["confirmation", "kind"],
+          ]);
+        }
+
+        const validPlayerImpact = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: true, kind: "player-impact" },
+        });
+        expect(validPlayerImpact.success).toBe(true);
+
+        const validDestructive = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: true, kind: "destructive" },
+        });
+        expect(validDestructive.success).toBe(true);
+      },
+    );
+
+    it("enforces capability-based minimum confirmation on template-local descriptors too", () => {
+      const localBanStandard = TemplateGameControlsSchema.safeParse({
+        schemaVersion: 1,
+        descriptors: [
+          {
+            ...SHARED_DESCRIPTORS[2],
+            id: "players.custom-ban",
+            requires: { capabilities: ["moderation.ban"] },
+            confirmation: { required: true, kind: "player-impact" },
+          },
+        ],
+      });
+      expect(localBanStandard.success).toBe(false);
+      if (!localBanStandard.success) {
+        expect(localBanStandard.error.issues[0]?.path).toEqual([
+          "descriptors",
+          0,
+          "confirmation",
+          "kind",
+        ]);
       }
     });
 
