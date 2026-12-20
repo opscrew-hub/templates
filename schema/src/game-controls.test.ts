@@ -259,7 +259,7 @@ describe("game-controls schema and resolver (#45)", () => {
   });
 
   it("matches Core 091 parity constants (commit 2adb62f0e12892d1edfd5025d29d6940bcc2c1d3)", () => {
-    // Core 091 GAME_CONTROL_LIMITS parity (patternLength & maxUnboundedQuantifiers are templates-only guards).
+    // Core 091 GAME_CONTROL_LIMITS parity (patternLength & maxChoicePoints are templates-only guards).
     expect(GAME_CONTROL_LIMITS).toEqual({
       controls: 32,
       version: 999,
@@ -269,7 +269,7 @@ describe("game-controls schema and resolver (#45)", () => {
       promptLength: 200,
       stringLength: 128,
       patternLength: 256,
-      maxUnboundedQuantifiers: 3,
+      maxChoicePoints: 3,
       enumValues: 32,
       enumValueLength: 64,
     });
@@ -823,6 +823,9 @@ describe("game-controls schema and resolver (#45)", () => {
       "^(?:a?){1,128}a{128}$",
       "^a*a*a*a*a*a*a*a*a*a*!$",
       "^[a-z]*[a-z]*[a-z]*[a-z]*$",
+      `^${"a?".repeat(100)}a{100}$`,
+      `^${"(a|a)".repeat(50)}$`,
+      `^${"a{0,40}".repeat(6)}b$`,
       "^a++$",
       "^(a)\\1$",
       "^(?=a)a$",

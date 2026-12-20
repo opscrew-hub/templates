@@ -40,8 +40,11 @@ export const GAME_CONTROL_LIMITS = {
   stringLength: 128,
   /** Maximum characters for a `string` input's `pattern` regex (templates-only ReDoS guard). */
   patternLength: 256,
-  /** Maximum unbounded quantifiers (`*`, `+`, `{n,}`) per `pattern` (templates-only ReDoS guard). */
-  maxUnboundedQuantifiers: 3,
+  /**
+   * Maximum branching choice points (`*`, `+`, non-lazy `?`, `{n,}`, `{n,m}` with `m > n`, `|`)
+   * per `pattern` (templates-only ReDoS guard).
+   */
+  maxChoicePoints: 3,
   /** Maximum allowed values for an `enum` input (matches core 091). */
   enumValues: 32,
   /** Maximum characters per `enum` value (matches core 091). */
@@ -172,15 +175,24 @@ const SafeEnumValueSchema = safeTextSchema(GAME_CONTROL_LIMITS.enumValueLength, 
  * `\k<...>`), lookarounds (`(?=`, `(?!`, `(?<=`, `(?<!`), adjacent quantifiers (`a++`, `a**`,
  * `a+*`), quantified groups containing any quantifier (including non-lazy `?`, `{n,m}`, `{n,}`)
  * or alternation (`(a+)+`, `(a|aa)*`, `([a-z]+)+`, `(a?a?)+`, `(?:a?){1,128}`), and more than
- * {@link GAME_CONTROL_LIMITS.maxUnboundedQuantifiers} unbounded quantifiers (`*`, `+`, `{n,}`).
- * Respects escapes and `[...]` character classes.
+ * {@link GAME_CONTROL_LIMITS.maxChoicePoints} branching choice points (`*`, `+`, non-lazy `?`,
+ * `{n,}`, `{n,m}` with `m > n`, or `|` at any depth). Respects escapes and `[...]` character
+ * classes.
  */
 function redosPatternProblem(pattern: string): string | undefined {
   let inClass = false;
   let prevWasQuantifier = false;
-  let unboundedQuantifiers = 0;
+  let choicePoints = 0;
   let justClosedGroup: { hasQuantifier: boolean; hasAlternation: boolean } | undefined;
   const groupStack: { hasQuantifier: boolean; hasAlternation: boolean }[] = [];
+
+  const addChoicePoint = (): string | undefined => {
+    choicePoints++;
+    if (choicePoints > GAME_CONTROL_LIMITS.maxChoicePoints) {
+      return `must not use more than ${GAME_CONTROL_LIMITS.maxChoicePoints} branching choice points (\`*\`, \`+\`, \`?\`, variable \`{n,m}\`, or \`|\`), which can cause exponential or polynomial backtracking`;
+    }
+    return undefined;
+  };
 
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i] ?? "";
@@ -245,6 +257,8 @@ function redosPatternProblem(pattern: string): string | undefined {
     }
 
     if (ch === "|") {
+      const limitProblem = addChoicePoint();
+      if (limitProblem !== undefined) return limitProblem;
       const top = groupStack[groupStack.length - 1];
       if (top !== undefined) top.hasAlternation = true;
       prevWasQuantifier = false;
@@ -256,22 +270,24 @@ function redosPatternProblem(pattern: string): string | undefined {
     const isBraceQuantifier = braceMatch !== null;
     const isUnbounded =
       ch === "*" || ch === "+" || (braceMatch?.[0].includes(",") === true && braceMatch[2] === "");
-    const isRepeating =
-      isUnbounded ||
-      (braceMatch !== null &&
-        Number(
-          braceMatch[2] !== undefined && braceMatch[2] !== "" ? braceMatch[2] : braceMatch[1],
-        ) > 1);
+    const braceMin = braceMatch !== null ? Number(braceMatch[1]) : 0;
+    const braceMax =
+      braceMatch !== null
+        ? braceMatch[2] !== undefined && braceMatch[2] !== ""
+          ? Number(braceMatch[2])
+          : braceMin
+        : 0;
+    const isVariableRange =
+      braceMatch?.[0].includes(",") === true && (braceMatch[2] === "" || braceMax > braceMin);
+    const isRepeating = isUnbounded || (braceMatch !== null && braceMax > 1);
 
     if (ch === "*" || ch === "+" || isBraceQuantifier) {
       if (prevWasQuantifier) {
         return "must not use adjacent quantifiers (such as `++` or `+*`), which can cause catastrophic backtracking";
       }
-      if (isUnbounded) {
-        unboundedQuantifiers++;
-        if (unboundedQuantifiers > GAME_CONTROL_LIMITS.maxUnboundedQuantifiers) {
-          return `must not use more than ${GAME_CONTROL_LIMITS.maxUnboundedQuantifiers} unbounded quantifiers (\`*\`, \`+\`, \`{n,}\`), which can cause polynomial backtracking`;
-        }
+      if (isUnbounded || isVariableRange) {
+        const limitProblem = addChoicePoint();
+        if (limitProblem !== undefined) return limitProblem;
       }
       if (
         isRepeating &&
@@ -292,10 +308,12 @@ function redosPatternProblem(pattern: string): string | undefined {
 
     if (ch === "?") {
       if (prevWasQuantifier) {
-        // Lazy modifier on the preceding quantifier (e.g. `+?`).
+        // Lazy modifier on the preceding quantifier (e.g. `+?`, `*?`, `??`, `}?`).
         prevWasQuantifier = false;
       } else {
-        // Non-lazy `?` quantifier counts as a quantifier inside its enclosing group.
+        // Non-lazy `?` quantifier counts as a choice point and a quantifier inside its enclosing group.
+        const limitProblem = addChoicePoint();
+        if (limitProblem !== undefined) return limitProblem;
         const top = groupStack[groupStack.length - 1];
         if (top !== undefined) top.hasQuantifier = true;
         prevWasQuantifier = true;

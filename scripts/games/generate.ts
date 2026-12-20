@@ -296,6 +296,13 @@ function comment(text: string, indent = 0): string {
 /** `[a], [b]`: the labels a fact cites. */
 const cite = (labels: readonly string[]) => labels.map((label) => `[${label}]`).join(", ");
 
+/** The `game` block every rendered Docker LinuxGSM template emits, and its matching control context. */
+const LINUXGSM_RENDERED_GAME = { console: "linuxgsm" } as const;
+const LINUXGSM_RENDERED_CONTEXT = gameControlContextFor({
+  runtime: "docker",
+  game: LINUXGSM_RENDERED_GAME,
+});
+
 /** One game's generated files, by path under `templates/game-<shortname>/`. */
 export function renderGame(input: {
   tag: string;
@@ -324,14 +331,10 @@ export function renderGame(input: {
     sharedGameControls = [],
   } = input;
   if (overlay.gameControls !== undefined) {
-    const context = gameControlContextFor({
-      runtime: "docker",
-      game: { console: "linuxgsm" },
-    });
     const resolved = resolveGameControls(
       sharedGameControls,
       overlay.gameControls.controls,
-      context,
+      LINUXGSM_RENDERED_CONTEXT,
     );
     if (!resolved.ok) {
       throw new Error(
@@ -581,7 +584,7 @@ export function renderGame(input: {
         }),
       },
     },
-    game: { console: "linuxgsm" },
+    game: { ...LINUXGSM_RENDERED_GAME },
     ...(overlay.gameControls !== undefined && {
       gameControls: {
         schemaVersion: overlay.gameControls.schemaVersion,
@@ -848,14 +851,10 @@ export async function generateGames(input: {
       continue;
     }
     if (result.data.gameControls !== undefined) {
-      const context = gameControlContextFor({
-        runtime: "docker",
-        game: { console: "linuxgsm" },
-      });
       const resolved = resolveGameControls(
         sharedGameControls,
         result.data.gameControls.controls,
-        context,
+        LINUXGSM_RENDERED_CONTEXT,
       );
       if (!resolved.ok) {
         for (const problem of resolved.problems) {
