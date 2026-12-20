@@ -661,7 +661,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
       "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/mods.test.ts#L161-L163",
     );
     expect(text).toContain(
-      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/server/src/mods/render.ts#L510-L585",
+      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/server/src/mods/render.ts#L510-L583",
     );
     expect(text).toContain(
       "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/gamesrv.ts#L51-L78",

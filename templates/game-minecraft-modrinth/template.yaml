@@ -45,8 +45,8 @@
 #   https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/mods.test.ts#L161-L163
 #   (malformed Modrinth IDs), `#L731-L738` (non-`cdn.modrinth.com` URLs), and `#L1031-L1048`
 #   (`packPinSchema` off-CDN / non-`.mrpack` / bad SHA-512 rejections).
-# [gamesrv-render] https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/server/src/mods/render.ts#L510-L585
-#   `PACK_INDEX` (`#L510-L547`), `PACK_OVERRIDES` (`#L558-L585`), and `INSTALLED_RECORD`
+# [gamesrv-render] https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/server/src/mods/render.ts#L510-L583
+#   `PACK_INDEX` (`#L510-L548`), `PACK_OVERRIDES` (`#L558-L583`), and `INSTALLED_RECORD`
 #   (`.opscrew-mods-installed`, `#L277`).
 # [gamesrv-block] https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/gamesrv.ts#L51-L78
 #   `gamesrvBlockSchema` declares `modLoader` (`#L73`) and `gameVersion` (`#L78`) optional.
@@ -135,6 +135,10 @@
 # - drop privileges via `gosu minecraft:minecraft` (or
 #   `setpriv --reuid=1000 --regid=1000 --clear-groups`) for all download, SHA-256/SHA-512
 #   verification, and `/data` writes;
+# - verify at runtime that `GAMESRV_MODRINTH_PACK` and `GAMESRV_MODRINTH_VERSION` match
+#   `modChoiceSchema` (`^[A-Za-z0-9_-]{1,64}$`) / `modrinthIdSchema` (`^[A-Za-z0-9]{8}$`) and
+#   exactly equal the pack and version pinned in `mods.yaml` (exit `1` on any mismatch or invalid
+#   value);
 # - read `modrinth.index.json` `dependencies` (`minecraft`, `fabric-loader`/`forge`/`neoforge`),
 #   exit `1` on any mismatch with `VERSION`/`TYPE`, refuse `quilt-loader`, and pin the loader from
 #   `dependencies` via verified local installer paths (`FABRIC_LAUNCHER` `[itzg-deploy-fabric]`,
@@ -161,8 +165,9 @@
 # by GameSrv before pinning into `mods.yaml` (`[gamesrv-mods]`): `modrinth-version` by
 # `modrinthIdSchema` (`^[A-Za-z0-9]{8}$`), `modrinth-pack` by `modChoiceSchema` (`project:
 # /^[A-Za-z0-9_-]{1,64}$/`), and the resolved `.mrpack` download URL by `packPinSchema` /
-# `isAllowedPackUrl` (`cdn.modrinth.com` only). Empty-string values are also refused at runtime by
-# starter `mods.sh`'s non-bypassable `${GAMESRV_MODRINTH_PACK+x}${GAMESRV_MODRINTH_VERSION+x}` gate.
+# `isAllowedPackUrl` (`cdn.modrinth.com` only). In the starter script only, empty-string values are
+# refused at runtime by starter `mods.sh`'s `${GAMESRV_MODRINTH_PACK+x}${GAMESRV_MODRINTH_VERSION+x}`
+# gate; the rewritten `mods.sh start` enforces exact equality with `mods.yaml` and the schemas above.
 
 # Note: Process health check: Omitting `web` generates `app.healthCheck: { kind: "process" }`
 # (large modpacks often take minutes to start, past the 60 s command health-check `start_period`,
@@ -191,9 +196,11 @@ name: Minecraft (Modrinth Modpack)
 summary: A dedicated server for Minecraft Java Edition running a pinned Modrinth modpack (.mrpack),
   verified and unpacked by GameSrv.
 category: game
-# Stays `example` until G221h's live check confirms native startup, RCON, and hardening. Note:
-# starter `gamesrv-mods.sh` exits 1 until GameSrv writes a pinned `mods.sh` sync, so G221h's live
-# check requires a GameSrv modpack sync before first boot.
+# Stays `example` until (1) GameSrv's `render.ts` enforces the explicit `.mrpack` override-root
+# allowlist (`config/`, `defaultconfigs/`, `mods/`, `resourcepacks/`, `kubejs/`, `scripts/`) and
+# (2) `G221h`'s live check confirms native startup, RCON, and hardening. Note: starter
+# `gamesrv-mods.sh` exits 1 until GameSrv writes a pinned `mods.sh` sync, so `G221h`'s live check
+# requires a GameSrv modpack sync before first boot.
 stage: example
 upstream:
   homepage: https://modrinth.com/modpacks

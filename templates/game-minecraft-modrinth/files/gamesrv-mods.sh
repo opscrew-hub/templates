@@ -12,10 +12,13 @@
 #   1. Drop privileges via `gosu minecraft:minecraft` (or
 #      `setpriv --reuid=1000 --regid=1000 --clear-groups`, both permitted by `SETUID`/`SETGID`)
 #      for ALL download, SHA-256/SHA-512 verification, and `/data` write work.
-#   2. Read `modrinth.index.json`'s `dependencies` (`minecraft`, `fabric-loader` / `forge` /
-#      `neoforge`), exit `1` on any mismatch with `VERSION` / `TYPE`, refuse `quilt-loader`, and
-#      pin the loader from `dependencies` via a verified local installer path (`FABRIC_LAUNCHER`,
-#      `FORGE_INSTALLER`, or `NEOFORGE_INSTALLER`).
+#   2. Verify at runtime that `GAMESRV_MODRINTH_PACK` and `GAMESRV_MODRINTH_VERSION` match
+#      `modChoiceSchema` (`^[A-Za-z0-9_-]{1,64}$`) / `modrinthIdSchema` (`^[A-Za-z0-9]{8}$`) and
+#      exactly equal the pack and version pinned in `mods.yaml` (exit `1` on any mismatch or
+#      invalid value); then read `modrinth.index.json`'s `dependencies` (`minecraft`,
+#      `fabric-loader` / `forge` / `neoforge`), exit `1` on any mismatch with `VERSION` / `TYPE`,
+#      refuse `quilt-loader`, and pin the loader from `dependencies` via a verified local installer
+#      path (`FABRIC_LAUNCHER`, `FORGE_INSTALLER`, or `NEOFORGE_INSTALLER`).
 #   3. Re-verify every SHA-512 (pack files) and SHA-256 (loader installer) on every start (never
 #      trusting cached files in `/data`).
 #   4. Enforce an explicit `.mrpack` `overrides/` and `server-overrides/` root allowlist:
