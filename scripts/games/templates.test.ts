@@ -66,6 +66,10 @@ const overlays = new Map<string, Overlay>(
 );
 
 const gameFolders = readdirSync(`${ROOT}/templates`).filter((name) => name.startsWith("game-"));
+const linuxgsmGameFolders = gameFolders.filter((name) => {
+  const parsed = parse(readFileSync(`${ROOT}/templates/${name}/template.yaml`, "utf8"));
+  return parsed?.extensions?.gamesrv?.engine === "linuxgsm";
+});
 
 let entries: Map<string, CatalogEntry>;
 
@@ -86,7 +90,9 @@ describe("the game agent's file", () => {
 
 describe("the generated game templates", () => {
   it("are the overlays' games, and no others", () => {
-    expect(gameFolders.sort()).toEqual([...overlays.keys()].map((id) => `game-${id}`).sort());
+    expect(linuxgsmGameFolders.sort()).toEqual(
+      [...overlays.keys()].map((id) => `game-${id}`).sort(),
+    );
     expect(overlays.size).toBeGreaterThanOrEqual(3);
   });
 
@@ -247,6 +253,9 @@ const PUBLISHED_PORTS: Record<string, string[]> = {
   "game-fivem": ["30120/tcp", "30120/udp"],
   "game-mc": ["25565/tcp"],
   "game-mcb": ["19132/tcp", "19132/udp"],
+  "game-minecraft-fabric": ["25565/tcp"],
+  "game-minecraft-forge": ["25565/tcp"],
+  "game-minecraft-neoforge": ["25565/tcp"],
   "game-pmc": ["25565/tcp"],
   "game-pw": ["8211/udp"],
   "game-pz": ["16261/udp", "16262/udp"],
@@ -298,6 +307,24 @@ const CONSOLE_COMMANDS: Record<
     broadcastCommand: "say {message}",
   },
   "game-mcb": { broadcastCommand: "say {message}" },
+  "game-minecraft-fabric": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
+  "game-minecraft-forge": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
+  "game-minecraft-neoforge": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
   "game-pmc": {
     saveCommand: "save-all flush",
     savePauseCommand: "save-off",
