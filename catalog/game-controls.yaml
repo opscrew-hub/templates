@@ -1,4 +1,7 @@
 # Shared optional game-control descriptors referenced by templates and LinuxGSM overlays (#45).
+# Stability rule: any edit to an existing descriptor's inputs, bounds, requires, or confirmation
+# MUST bump its `version` so referencing templates/overlays review and update their version pin.
+# See docs/game-controls.md for schema rules, confirmation minimums, and ReDoS-safe regex limits.
 # No real game extensions are declared yet.
 schemaVersion: 1
 descriptors: []

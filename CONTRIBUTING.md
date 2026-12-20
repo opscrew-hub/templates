@@ -86,6 +86,11 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   which needs an `extensions.<extension id>` block in the same template. Leave out an action the
   product can't do safely. For example, WordPress has no `rollback`, because an upgrade changes
   its database in place.
+- **Optional game controls:** a `category: game` template may declare `gameControls`
+  (`schemaVersion: 1`) referencing version-pinned shared descriptors from
+  `catalog/game-controls.yaml` with tightening-only overrides. See
+  [`docs/game-controls.md`](docs/game-controls.md) for the version-pin workflow, minimum
+  confirmation rules, RCON prerequisites, and the ReDoS-safe regex subset.
 
 ### Starter files
 
@@ -215,6 +220,10 @@ CI runs on every pull request. It runs the four commands above and refuses the c
 - a file is too large: a `template.yaml` over 64 KB, a file over 256 KB, or more than 50 files in
   one template;
 - any string looks like a secret (a private key, a token, an API key, a password assignment);
+- a `gameControls` entry has an unknown descriptor id, mismatched `version` pin, loosened override,
+  local descriptor shadowing `catalog/game-controls.yaml`, missing RCON prerequisite, insufficient
+  confirmation for destructive/player-impact capabilities, or unsafe regex pattern (see
+  [`docs/game-controls.md`](docs/game-controls.md));
 - generation fails with the sample inputs, or the generated `opscrew/declared.yaml` doesn't fit
   OpsCrew's `declared.schema.json` (copied into `scripts/__fixtures__/core/`).
 

@@ -35,3 +35,9 @@ Every game template also gets a starter `gamesrv-mods.sh`, which installs nothin
 it when a member pins a mod. The Dockerfile copies it, owned by root, to `/opt/gamesrv/mods.sh`, and
 the shared entrypoint runs it as the game's user at each start of the game, after LinuxGSM's install
 (a failed install or a failed script stops the start).
+
+An overlay may also declare an optional `gameControls` block referencing version-pinned shared
+descriptors from `catalog/game-controls.yaml` (with `source` citations). Note that
+`rconSupported: { value: true }` on an overlay does not enable RCON-requiring controls because
+generated LinuxGSM Docker templates emit `game: { console: "linuxgsm" }` without `game.rcon`. See
+[`docs/game-controls.md`](../../docs/game-controls.md) for details.

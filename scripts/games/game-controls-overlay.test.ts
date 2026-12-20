@@ -40,8 +40,8 @@ const SHARED_DESCRIPTORS: GameControlDescriptor[] = [
       capabilities: ["world-backup"],
     },
     confirmation: {
-      required: false,
-      kind: "standard",
+      required: true,
+      kind: "player-impact",
     },
   },
   {

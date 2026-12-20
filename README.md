@@ -68,6 +68,8 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
 ## What's here
 
 - `templates/<id>/` — one template each: `template.yaml`, its starter files and its sample inputs.
+- `catalog/game-controls.yaml` — shared versioned optional game-control descriptors (see
+  [docs/game-controls.md](docs/game-controls.md)).
 - `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
   uses a byte-for-byte copy of it.
 - `scripts/` — `pnpm validate`, which CI runs over the whole catalog.
