@@ -40,6 +40,7 @@ export {
   GameControlRequiresSchema,
   type GameControlRuntime,
   GameControlRuntimeSchema,
+  type ResolvedGameControlDescriptor,
   type ResolveGameControlsContext,
   type ResolveGameControlsOptions,
   type ResolveGameControlsResult,
@@ -98,6 +99,7 @@ export {
   CAP_ADD_ALLOWLIST,
   type CatalogFile,
   CatalogFileSchema,
+  gameControlContextFor,
   IMAGE_PLACEHOLDER,
   SHARED_ACTIONS,
   TEMPLATE_SCHEMA_VERSION,
@@ -116,5 +118,6 @@ export {
   type CatalogResult,
   DECLARED_FILE,
   fieldName,
+  type ValidateCatalogOptions,
   validateCatalog,
 } from "./validate";

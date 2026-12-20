@@ -38,8 +38,10 @@ export const GAME_CONTROL_LIMITS = {
   promptLength: 200,
   /** Maximum characters for a `string` input's `maxLength` and default (matches core 091). */
   stringLength: 128,
-  /** Maximum characters for a `string` input's `pattern` regex (guards against ReDoS). */
+  /** Maximum characters for a `string` input's `pattern` regex (templates-only ReDoS guard). */
   patternLength: 256,
+  /** Maximum unbounded quantifiers (`*`, `+`, `{n,}`) per `pattern` (templates-only ReDoS guard). */
+  maxUnboundedQuantifiers: 3,
   /** Maximum allowed values for an `enum` input (matches core 091). */
   enumValues: 32,
   /** Maximum characters per `enum` value (matches core 091). */
@@ -168,12 +170,15 @@ const SafeEnumValueSchema = safeTextSchema(GAME_CONTROL_LIMITS.enumValueLength, 
 /**
  * Structural ReDoS guard for `string` input patterns: rejects backreferences (`\1`..`\9`,
  * `\k<...>`), lookarounds (`(?=`, `(?!`, `(?<=`, `(?<!`), adjacent quantifiers (`a++`, `a**`,
- * `a+*`), and quantified groups containing quantifiers or alternations (`(a+)+`, `(a|aa)*`,
- * `([a-z]+)+`). Respects escapes and `[...]` character classes.
+ * `a+*`), quantified groups containing any quantifier (including non-lazy `?`, `{n,m}`, `{n,}`)
+ * or alternation (`(a+)+`, `(a|aa)*`, `([a-z]+)+`, `(a?a?)+`, `(?:a?){1,128}`), and more than
+ * {@link GAME_CONTROL_LIMITS.maxUnboundedQuantifiers} unbounded quantifiers (`*`, `+`, `{n,}`).
+ * Respects escapes and `[...]` character classes.
  */
 function redosPatternProblem(pattern: string): string | undefined {
   let inClass = false;
   let prevWasQuantifier = false;
+  let unboundedQuantifiers = 0;
   let justClosedGroup: { hasQuantifier: boolean; hasAlternation: boolean } | undefined;
   const groupStack: { hasQuantifier: boolean; hasAlternation: boolean }[] = [];
 
@@ -211,6 +216,13 @@ function redosPatternProblem(pattern: string): string | undefined {
         if (after.startsWith("=") || after.startsWith("!") || after === "<=" || after === "<!") {
           return "must not use lookaround assertions (`(?=`, `(?!`, `(?<=`, `(?<!`)";
         }
+        // Advance past non-capturing `(?:` or named `(?<name>` group header so `?` is not treated as a quantifier.
+        if (pattern[i + 2] === ":") {
+          i += 2;
+        } else if (pattern[i + 2] === "<") {
+          const endName = pattern.indexOf(">", i + 3);
+          if (endName > i + 2) i = endName;
+        }
       }
       groupStack.push({ hasQuantifier: false, hasAlternation: false });
       prevWasQuantifier = false;
@@ -240,24 +252,38 @@ function redosPatternProblem(pattern: string): string | undefined {
       continue;
     }
 
-    const isQuantifier =
-      ch === "*" || ch === "+" || (ch === "{" && /^\{\d+(?:,\d*)?\}/.test(pattern.slice(i)));
+    const braceMatch = ch === "{" ? /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i)) : null;
+    const isBraceQuantifier = braceMatch !== null;
+    const isUnbounded =
+      ch === "*" || ch === "+" || (braceMatch?.[0].includes(",") === true && braceMatch[2] === "");
+    const isRepeating =
+      isUnbounded ||
+      (braceMatch !== null &&
+        Number(
+          braceMatch[2] !== undefined && braceMatch[2] !== "" ? braceMatch[2] : braceMatch[1],
+        ) > 1);
 
-    if (isQuantifier) {
+    if (ch === "*" || ch === "+" || isBraceQuantifier) {
       if (prevWasQuantifier) {
         return "must not use adjacent quantifiers (such as `++` or `+*`), which can cause catastrophic backtracking";
       }
+      if (isUnbounded) {
+        unboundedQuantifiers++;
+        if (unboundedQuantifiers > GAME_CONTROL_LIMITS.maxUnboundedQuantifiers) {
+          return `must not use more than ${GAME_CONTROL_LIMITS.maxUnboundedQuantifiers} unbounded quantifiers (\`*\`, \`+\`, \`{n,}\`), which can cause polynomial backtracking`;
+        }
+      }
       if (
+        isRepeating &&
         justClosedGroup !== undefined &&
         (justClosedGroup.hasQuantifier || justClosedGroup.hasAlternation)
       ) {
-        return "must not quantify a group that contains a quantifier or alternation (such as `(a+)+` or `(a|aa)*`), which can cause catastrophic backtracking";
+        return "must not quantify a group that contains a quantifier or alternation (such as `(a+)+`, `(a|aa)*`, `(a?a?)+`, or `(?:a?){1,128}`), which can cause catastrophic backtracking";
       }
       const top = groupStack[groupStack.length - 1];
       if (top !== undefined) top.hasQuantifier = true;
-      if (ch === "{") {
-        const closeBrace = pattern.indexOf("}", i);
-        if (closeBrace > i) i = closeBrace;
+      if (braceMatch !== null) {
+        i += braceMatch[0].length - 1;
       }
       prevWasQuantifier = true;
       justClosedGroup = undefined;
@@ -265,8 +291,15 @@ function redosPatternProblem(pattern: string): string | undefined {
     }
 
     if (ch === "?") {
-      // `?` after a quantifier makes it lazy; `?` on a group or atom is bounded (0 or 1).
-      prevWasQuantifier = false;
+      if (prevWasQuantifier) {
+        // Lazy modifier on the preceding quantifier (e.g. `+?`).
+        prevWasQuantifier = false;
+      } else {
+        // Non-lazy `?` quantifier counts as a quantifier inside its enclosing group.
+        const top = groupStack[groupStack.length - 1];
+        if (top !== undefined) top.hasQuantifier = true;
+        prevWasQuantifier = true;
+      }
       justClosedGroup = undefined;
       continue;
     }
@@ -711,9 +744,9 @@ export interface GameControlProblem {
 /** Required target context for checking descriptor `requires` during resolution. */
 export interface ResolveGameControlsContext {
   runtime: GameControlRuntime;
-  console?: GameControlConsole;
-  /** Whether the target template/overlay actually supports RCON (`game.rcon` or `rconSupported`). */
-  hasRcon?: boolean;
+  console: GameControlConsole;
+  /** Whether the target template actually declares RCON (`game.console === "rcon"` with `game.rcon`). */
+  hasRcon: boolean;
 }
 
 /** Optional extra parameters for {@link resolveGameControls}. */
@@ -725,9 +758,15 @@ export interface ResolveGameControlsOptions {
   localDescriptors?: readonly GameControlDescriptor[];
 }
 
+/** A resolved optional game control carrying the un-disguised `baseLabel` from its descriptor. */
+export type ResolvedGameControlDescriptor = GameControlDescriptor & {
+  /** The original `label` from the underlying descriptor before any per-game override. */
+  baseLabel: string;
+};
+
 /** Result of resolving control references against a shared descriptor catalog. */
 export type ResolveGameControlsResult =
-  | { ok: true; controls: GameControlDescriptor[] }
+  | { ok: true; controls: ResolvedGameControlDescriptor[] }
   | { ok: false; problems: GameControlProblem[] };
 
 function applyInputOverride(
@@ -1064,7 +1103,6 @@ export function checkControlPrerequisites(
     });
   }
   if (
-    context.console !== undefined &&
     descriptor.requires.console !== undefined &&
     !descriptor.requires.console.includes(context.console)
   ) {
@@ -1073,14 +1111,13 @@ export function checkControlPrerequisites(
       message: `control \`${descriptor.id}\` requires console ${descriptor.requires.console.join(" or ")}, not \`${context.console}\``,
     });
   }
-  const hasRcon = context.hasRcon ?? context.console === "rcon";
   const rconCap = descriptor.requires.capabilities.find(
     (cap) => cap === "rcon" || cap.startsWith("rcon."),
   );
-  if (rconCap !== undefined && !hasRcon) {
+  if (rconCap !== undefined && !context.hasRcon) {
     problems.push({
       path: `${prefix}.id`,
-      message: `control \`${descriptor.id}\` requires RCON capability \`${rconCap}\`, but the target does not support RCON`,
+      message: `control \`${descriptor.id}\` requires RCON capability \`${rconCap}\`, but the target does not declare RCON`,
     });
   }
   return problems;
@@ -1127,7 +1164,7 @@ export function resolveGameControls(
       for (const issue of parsed.error.issues) {
         const suffix = issue.path.length > 0 ? `.${issue.path.join(".")}` : "";
         problems.push({
-          path: `localDescriptors[${index}]${suffix}`,
+          path: `descriptors[${index}]${suffix}`,
           message: issue.message,
         });
       }
@@ -1135,14 +1172,14 @@ export function resolveGameControls(
     }
     if (sharedById.has(parsed.data.id)) {
       problems.push({
-        path: `localDescriptors[${index}].id`,
+        path: `descriptors[${index}].id`,
         message: `local descriptor \`${parsed.data.id}\` shadows a shared catalog descriptor; reference the shared descriptor instead or choose a distinct id`,
       });
       continue;
     }
     if (seenLocal.has(parsed.data.id)) {
       problems.push({
-        path: `localDescriptors[${index}].id`,
+        path: `descriptors[${index}].id`,
         message: `duplicate local descriptor id \`${parsed.data.id}\`; list each descriptor once`,
       });
       continue;
@@ -1159,7 +1196,7 @@ export function resolveGameControls(
   }
 
   const seenRefs = new Set<string>();
-  const resolved: GameControlDescriptor[] = [];
+  const resolved: ResolvedGameControlDescriptor[] = [];
 
   for (const [index, ref] of controls.entries()) {
     const parsed = GameControlRefSchema.safeParse(ref);
@@ -1209,7 +1246,7 @@ export function resolveGameControls(
       }
       continue;
     }
-    resolved.push(verified.data);
+    resolved.push({ ...verified.data, baseLabel: base.label });
   }
 
   return problems.length > 0 ? { ok: false, problems } : { ok: true, controls: resolved };

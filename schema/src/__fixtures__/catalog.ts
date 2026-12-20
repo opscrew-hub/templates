@@ -8,7 +8,7 @@ export const FIXTURE_CATALOG = fileURLToPath(new URL("./catalog", import.meta.ur
 
 /** The fixture catalog as `validateCatalog` takes it. */
 export function fixtureTree(): Promise<Map<string, Uint8Array>> {
-  return readTree(FIXTURE_CATALOG, ["catalog.yaml", "templates"]);
+  return readTree(FIXTURE_CATALOG, ["catalog.yaml", "catalog/game-controls.yaml", "templates"]);
 }
 
 /** A fresh copy of the fixture template's parsed `template.yaml`, for a test to change. */

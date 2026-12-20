@@ -19,6 +19,7 @@ import {
   GAME_CONTROLS_CATALOG_FILE,
   GameControlCatalogSchema,
   type GameControlDescriptor,
+  gameControlContextFor,
   resolveGameControls,
 } from "../../schema/src/index";
 import { type Overlay, OverlaySchema } from "./overlay";
@@ -323,11 +324,15 @@ export function renderGame(input: {
     sharedGameControls = [],
   } = input;
   if (overlay.gameControls !== undefined) {
-    const resolved = resolveGameControls(sharedGameControls, overlay.gameControls.controls, {
+    const context = gameControlContextFor({
       runtime: "docker",
-      console: "linuxgsm",
-      hasRcon: overlay.rconSupported.value,
+      game: { console: "linuxgsm" },
     });
+    const resolved = resolveGameControls(
+      sharedGameControls,
+      overlay.gameControls.controls,
+      context,
+    );
     if (!resolved.ok) {
       throw new Error(
         resolved.problems
@@ -843,11 +848,15 @@ export async function generateGames(input: {
       continue;
     }
     if (result.data.gameControls !== undefined) {
-      const resolved = resolveGameControls(sharedGameControls, result.data.gameControls.controls, {
+      const context = gameControlContextFor({
         runtime: "docker",
-        console: "linuxgsm",
-        hasRcon: result.data.rconSupported.value,
+        game: { console: "linuxgsm" },
       });
+      const resolved = resolveGameControls(
+        sharedGameControls,
+        result.data.gameControls.controls,
+        context,
+      );
       if (!resolved.ok) {
         for (const problem of resolved.problems) {
           problems.push(`${path}: gameControls.${problem.path}: ${problem.message}`);
@@ -930,27 +939,26 @@ export async function main(
       if (!name.endsWith(".sh")) continue;
       startSteps.set(name.slice(0, -3), await readFile(join(root, START_STEP_DIR, name), "utf8"));
     }
-    const catalogRaw = await readFile(join(root, GAME_CONTROLS_CATALOG_FILE), "utf8").catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return undefined;
-        throw error;
-      },
-    );
-    let sharedGameControls: readonly GameControlDescriptor[] = [];
-    if (catalogRaw !== undefined) {
-      const parsedCatalog = GameControlCatalogSchema.safeParse(parse(catalogRaw));
-      if (!parsedCatalog.success) {
+    const catalogPath = join(root, GAME_CONTROLS_CATALOG_FILE);
+    const catalogRaw = await readFile(catalogPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") {
         throw new Error(
-          parsedCatalog.error.issues
-            .map(
-              (issue) =>
-                `${GAME_CONTROLS_CATALOG_FILE}: ${fieldName(issue.path)}: ${issue.message}`,
-            )
-            .join("\n"),
+          `${GAME_CONTROLS_CATALOG_FILE}: is missing; add ${GAME_CONTROLS_CATALOG_FILE} with schemaVersion: 1 and descriptors: []`,
         );
       }
-      sharedGameControls = parsedCatalog.data.descriptors;
+      throw error;
+    });
+    const parsedCatalog = GameControlCatalogSchema.safeParse(parse(catalogRaw));
+    if (!parsedCatalog.success) {
+      throw new Error(
+        parsedCatalog.error.issues
+          .map(
+            (issue) => `${GAME_CONTROLS_CATALOG_FILE}: ${fieldName(issue.path)}: ${issue.message}`,
+          )
+          .join("\n"),
+      );
     }
+    const sharedGameControls: readonly GameControlDescriptor[] = parsedCatalog.data.descriptors;
     const files = await generateGames({
       tag,
       overlays,

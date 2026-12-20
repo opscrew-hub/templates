@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import {
   GAME_CONTROL_CAPABILITIES,
+  GAME_CONTROL_ID_RE,
+  GAME_CONTROL_INPUT_KEY_RE,
+  GAME_CONTROL_LIMITS,
   GAME_CONTROLS_CATALOG_FILE,
   GAME_CONTROLS_SCHEMA_VERSION,
   GameControlCatalogSchema,
   type GameControlDescriptor,
   GameControlDescriptorSchema,
   type GameControlRef,
+  gameControlContextFor,
   generate,
   type ResolveGameControlsContext,
   resolveGameControls,
@@ -254,10 +258,48 @@ describe("game-controls schema and resolver (#45)", () => {
     }
   });
 
-  it("aligns capability allowlist with Core 091 / ADR 0043 without duplicate RCON names", () => {
+  it("matches Core 091 parity constants (commit 2adb62f0e12892d1edfd5025d29d6940bcc2c1d3)", () => {
+    // Core 091 GAME_CONTROL_LIMITS parity (patternLength & maxUnboundedQuantifiers are templates-only guards).
+    expect(GAME_CONTROL_LIMITS).toEqual({
+      controls: 32,
+      version: 999,
+      inputsPerControl: 16,
+      labelLength: 80,
+      descriptionLength: 300,
+      promptLength: 200,
+      stringLength: 128,
+      patternLength: 256,
+      maxUnboundedQuantifiers: 3,
+      enumValues: 32,
+      enumValueLength: 64,
+    });
+    expect(GAME_CONTROL_ID_RE.source).toBe("^[a-z][a-z0-9-]{1,31}\\.[a-z][a-z0-9-]{1,31}$");
+    expect(GAME_CONTROL_INPUT_KEY_RE.source).toBe("^[a-z][a-zA-Z0-9]{0,31}$");
     expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.source");
     expect(GAME_CONTROL_CAPABILITIES).toContain("rcon.bercon");
     expect(GAME_CONTROL_CAPABILITIES as readonly string[]).not.toContain("rcon.battleye");
+  });
+
+  it("derives typed gameControlContextFor purely from runtime and game fields", () => {
+    expect(
+      gameControlContextFor({
+        game: { console: "rcon", rcon: { port: 25575, passwordVar: "RCON_PASS" } },
+      }),
+    ).toEqual({
+      runtime: "docker",
+      console: "rcon",
+      hasRcon: true,
+    });
+    expect(gameControlContextFor({ game: { console: "attach" } })).toEqual({
+      runtime: "docker",
+      console: "attach",
+      hasRcon: false,
+    });
+    expect(gameControlContextFor({ runtime: "linuxgsm", game: { console: "linuxgsm" } })).toEqual({
+      runtime: "linuxgsm",
+      console: "linuxgsm",
+      hasRcon: false,
+    });
   });
 
   it("reuses the same shared descriptors across two synthetic templates with safe per-game overrides", () => {
@@ -348,6 +390,7 @@ describe("game-controls schema and resolver (#45)", () => {
         "players.ban-temp",
       ]);
       expect(dockerResolved.controls[0]?.label).toBe("Kick from Synthetic RCON");
+      expect(dockerResolved.controls[0]?.baseLabel).toBe("Kick player");
       const reasonInput = dockerResolved.controls[0]?.inputs?.find((i) => i.key === "reasonCode");
       // Enum override default is trimmed consistently with SafeEnumValueSchema.
       expect(reasonInput).toMatchObject({ type: "enum", values: ["afk", "rules"], default: "afk" });
@@ -456,9 +499,39 @@ describe("game-controls schema and resolver (#45)", () => {
           catalog.problems.some(
             (p) =>
               p.path === "templates/synthetic-rcon-game/template.yaml" &&
+              p.message.startsWith("gameControls.descriptors[0].id:") &&
               p.message.includes("shadows a shared catalog descriptor"),
           ),
         ).toBe(true);
+      }
+    });
+
+    it("fails validateCatalog when catalog/game-controls.yaml is missing", () => {
+      const templateObj = syntheticDockerGameTemplate({
+        gameControls: {
+          schemaVersion: 1,
+          controls: [{ id: "players.kick", version: 1 }],
+        },
+      });
+      const tree = syntheticCatalogTree(templateObj);
+      tree.delete(GAME_CONTROLS_CATALOG_FILE);
+      const catalog = validateCatalog(tree);
+      expect(catalog.ok).toBe(false);
+      if (!catalog.ok) {
+        expect(
+          catalog.problems.some(
+            (p) => p.path === GAME_CONTROLS_CATALOG_FILE && p.message.startsWith("is missing"),
+          ),
+        ).toBe(true);
+      }
+
+      const emptyTree = new Map<string, Uint8Array>([
+        ["catalog.yaml", new TextEncoder().encode("schemaVersion: 1\n")],
+      ]);
+      const strictMissing = validateCatalog(emptyTree, { requireGameControlsCatalog: true });
+      expect(strictMissing.ok).toBe(false);
+      if (!strictMissing.ok) {
+        expect(strictMissing.problems[0]?.path).toBe(GAME_CONTROLS_CATALOG_FILE);
       }
     });
 
@@ -746,6 +819,10 @@ describe("game-controls schema and resolver (#45)", () => {
       "^(a+)+$",
       "^(a|aa)*$",
       "^([a-z]+)+$",
+      "^(a?a?)+$",
+      "^(?:a?){1,128}a{128}$",
+      "^a*a*a*a*a*a*a*a*a*a*!$",
+      "^[a-z]*[a-z]*[a-z]*[a-z]*$",
       "^a++$",
       "^(a)\\1$",
       "^(?=a)a$",

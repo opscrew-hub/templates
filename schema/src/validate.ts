@@ -8,13 +8,13 @@ import {
   GAME_CONTROLS_CATALOG_FILE,
   GameControlCatalogSchema,
   type GameControlDescriptor,
-  type ResolveGameControlsContext,
   resolveGameControls,
 } from "./game-controls";
 import { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
 import { findSecretShapes, isPasswordField, maskSecretShapes } from "./secrets";
 import {
   CatalogFileSchema,
+  gameControlContextFor,
   IMAGE_PLACEHOLDER,
   IMAGE_PLACEHOLDERS,
   TEMPLATE_SCHEMA_VERSION,
@@ -70,20 +70,34 @@ const SECRET_ADVICE =
 
 type Report = (path: string, message: string) => void;
 
+/** Options for {@link validateCatalog}. */
+export interface ValidateCatalogOptions {
+  /**
+   * When true, a missing `catalog/game-controls.yaml` fails validation even if no template
+   * declares `gameControls`. (Always fails closed when any template declares `gameControls`.)
+   */
+  requireGameControlsCatalog?: boolean;
+}
+
 /**
- * Checks a catalog: `catalog.yaml` and every folder under `templates/`. Other paths (the schema
- * package, scripts, documents) are left alone. Returns the templates when nothing is wrong, else
- * every problem, in path order.
+ * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, and every folder under
+ * `templates/`. Other paths (the schema package, scripts, documents) are left alone. Returns the
+ * templates when nothing is wrong, else every problem, in path order.
  */
-export function validateCatalog(files: ReadonlyMap<string, Uint8Array>): CatalogResult {
+export function validateCatalog(
+  files: ReadonlyMap<string, Uint8Array>,
+  options: ValidateCatalogOptions = {},
+): CatalogResult {
   const problems: CatalogProblem[] = [];
   // No problem repeats a secret, whatever a message quotes (a key, a variable, an id).
   const report: Report = (path, message) =>
     problems.push({ path: maskSecretShapes(path), message: maskSecretShapes(message) });
 
   checkCatalogFile(files.get("catalog.yaml"), report);
+  const hasGameControlsFile = files.has(GAME_CONTROLS_CATALOG_FILE);
   const sharedGameControls = checkGameControlsCatalogFile(
     files.get(GAME_CONTROLS_CATALOG_FILE),
+    options.requireGameControlsCatalog === true,
     report,
   );
 
@@ -108,8 +122,10 @@ export function validateCatalog(files: ReadonlyMap<string, Uint8Array>): Catalog
 
   const templates: CatalogEntry[] = [];
   const ids = new Map<string, string>();
+  let anyTemplateUsesGameControls = false;
   for (const [folder, folderFiles] of folders) {
     const { template, entry } = checkTemplate(folder, folderFiles, sharedGameControls, report);
+    if (template?.gameControls !== undefined) anyTemplateUsesGameControls = true;
     if (template !== undefined) {
       const path = `templates/${folder}/template.yaml`;
       const first = ids.get(template.id);
@@ -122,6 +138,12 @@ export function validateCatalog(files: ReadonlyMap<string, Uint8Array>): Catalog
       }
     }
     if (entry !== undefined) templates.push(entry);
+  }
+  if (!hasGameControlsFile && anyTemplateUsesGameControls && !options.requireGameControlsCatalog) {
+    report(
+      GAME_CONTROLS_CATALOG_FILE,
+      `is missing: templates declaring \`gameControls\` require \`${GAME_CONTROLS_CATALOG_FILE}\` with \`schemaVersion: 1\``,
+    );
   }
 
   return problems.length > 0 ? { ok: false, problems } : { ok: true, templates };
@@ -156,10 +178,19 @@ function checkCatalogFile(content: Uint8Array | undefined, report: Report): void
 
 function checkGameControlsCatalogFile(
   content: Uint8Array | undefined,
+  required: boolean,
   report: Report,
 ): readonly GameControlDescriptor[] {
-  if (content === undefined) return [];
   const path = GAME_CONTROLS_CATALOG_FILE;
+  if (content === undefined) {
+    if (required) {
+      report(
+        path,
+        `is missing: the catalog needs \`${path}\` with \`schemaVersion: 1\` and \`descriptors\``,
+      );
+    }
+    return [];
+  }
   if (content.length > MAX_FILE_BYTES) {
     report(path, `is ${kb(content.length)} KB; ${path} may be at most 256 KB`);
     return [];
@@ -229,17 +260,7 @@ function checkTemplate(
     );
   }
   if (template?.gameControls !== undefined) {
-    const runtime = templateRuntime(template);
-    const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
-    const gamesrv = template.extensions?.gamesrv as { rconSupported?: unknown } | undefined;
-    const hasRcon =
-      (consoleMode === "rcon" && (runtime === "linuxgsm" || template.game?.rcon !== undefined)) ||
-      gamesrv?.rconSupported === true;
-    const context: ResolveGameControlsContext = {
-      runtime,
-      console: consoleMode,
-      hasRcon,
-    };
+    const context = gameControlContextFor(template);
     const resolved = resolveGameControls(
       sharedGameControls,
       template.gameControls.controls ?? [],

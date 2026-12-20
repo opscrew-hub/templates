@@ -178,6 +178,24 @@ export function templateRuntime(template: { runtime?: TemplateRuntime }): Templa
   return template.runtime ?? "docker";
 }
 
+/**
+ * Derives the typed {@link ResolveGameControlsContext} from a template's validated `runtime` and
+ * `game` fields alone (never from untyped `extensions`). Used consistently by `TemplateSchema`,
+ * `validateCatalog`, and `scripts/games/generate.ts`.
+ */
+export function gameControlContextFor(template: {
+  readonly runtime?: TemplateRuntime;
+  readonly game?: {
+    readonly console: "attach" | "linuxgsm" | "rcon";
+    readonly rcon?: { readonly port: number; readonly passwordVar: string };
+  };
+}): ResolveGameControlsContext {
+  const runtime = templateRuntime(template);
+  const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
+  const hasRcon = consoleMode === "rcon" && template.game?.rcon !== undefined;
+  return { runtime, console: consoleMode, hasRcon };
+}
+
 /** Default bare-metal LinuxGSM console mode from `template.game?.console` (`"linuxgsm"` unless `"rcon"`). */
 export function defaultLinuxGsmConsole(template: {
   game?: { console: "linuxgsm" | "attach" | "rcon" };
@@ -939,14 +957,7 @@ export const TemplateSchema = z
       template.gameControls?.descriptors !== undefined &&
       template.gameControls.controls !== undefined
     ) {
-      const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
-      const hasRcon =
-        consoleMode === "rcon" && (runtime === "linuxgsm" || template.game?.rcon !== undefined);
-      const context: ResolveGameControlsContext = {
-        runtime,
-        console: consoleMode,
-        hasRcon,
-      };
+      const context = gameControlContextFor(template);
       const byId = new Map(template.gameControls.descriptors.map((d) => [d.id, d]));
       for (const [index, ref] of template.gameControls.controls.entries()) {
         const base = byId.get(ref.id);

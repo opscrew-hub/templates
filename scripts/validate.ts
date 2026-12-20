@@ -53,7 +53,7 @@ export function validateTree(
   commit: string,
   check: CoreCheck = coreCheck,
 ): { problems: CatalogProblem[]; generated: Generated[] } {
-  const catalog = validateCatalog(files);
+  const catalog = validateCatalog(files, { requireGameControlsCatalog: true });
   if (!catalog.ok) return { problems: catalog.problems, generated: [] };
 
   const problems: CatalogProblem[] = [];

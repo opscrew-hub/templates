@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import {
@@ -8,7 +11,7 @@ import {
   resolveGameControls,
   validateCatalog,
 } from "../../schema/src/index";
-import { renderGame } from "./generate";
+import { main, renderGame } from "./generate";
 import { OverlaySchema } from "./overlay";
 
 const TAG = "v26.6.0";
@@ -394,32 +397,70 @@ describe("LinuxGSM overlay optional gameControls (#45, synthetic only)", () => {
       ),
     ).toThrow(/pins version 2/);
 
-    // rconSupported: false cannot reference an RCON-requiring control
-    expect(() =>
-      renderWith(
-        syntheticOverlay("sga", {
-          rconSupported: { value: false, source: ["guide"] },
-          gameControls: {
-            schemaVersion: 1,
-            controls: [{ id: "players.rcon-ban", version: 1 }],
-            source: ["guide"],
-          },
-        }),
-      ),
-    ).toThrow(/requires RCON capability/);
+    // Both rconSupported: false and rconSupported: true fail for an RCON-requiring control because
+    // rendered LinuxGSM Docker templates emit `game: { console: "linuxgsm" }` (no `game.rcon`),
+    // keeping `renderGame` and `validateCatalog` 100% consistent via `gameControlContextFor`.
+    for (const rconSupported of [false, true]) {
+      expect(() =>
+        renderWith(
+          syntheticOverlay("sga", {
+            rconSupported: { value: rconSupported, source: ["guide"] },
+            gameControls: {
+              schemaVersion: 1,
+              controls: [{ id: "players.rcon-ban", version: 1 }],
+              source: ["guide"],
+            },
+          }),
+        ),
+      ).toThrow(/requires RCON capability/);
+    }
 
-    // rconSupported: true CAN reference an RCON-requiring control
-    expect(() =>
-      renderWith(
-        syntheticOverlay("sga", {
-          rconSupported: { value: true, source: ["guide"] },
-          gameControls: {
-            schemaVersion: 1,
-            controls: [{ id: "players.rcon-ban", version: 1 }],
-            source: ["guide"],
-          },
-        }),
+    // Round-trip: a rendered overlay with non-RCON controls passes validateCatalog whether
+    // rconSupported is true or false, because `game` is `{ console: "linuxgsm" }`.
+    const renderedWithRconFlag = renderWith(
+      syntheticOverlay("sga", {
+        rconSupported: { value: true, source: ["guide"] },
+        gameControls: {
+          schemaVersion: 1,
+          controls: [{ id: "world.backup-now", version: 1 }],
+          source: ["guide"],
+        },
+      }),
+    );
+    const encoder = new TextEncoder();
+    const roundTripTree = new Map<string, Uint8Array>([
+      ["catalog.yaml", encoder.encode("schemaVersion: 1\n")],
+      [
+        GAME_CONTROLS_CATALOG_FILE,
+        encoder.encode(
+          stringify({
+            schemaVersion: GAME_CONTROLS_SCHEMA_VERSION,
+            descriptors: SHARED_DESCRIPTORS,
+          }),
+        ),
+      ],
+      ...Object.entries(renderedWithRconFlag).map(
+        ([name, content]) => [`templates/game-sga/${name}`, encoder.encode(content)] as const,
       ),
-    ).not.toThrow();
+    ]);
+    expect(validateCatalog(roundTripTree).ok).toBe(true);
+  });
+
+  it("fails games:generate main() closed when catalog/game-controls.yaml is missing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opscrew-game-controls-missing-"));
+    try {
+      mkdirSync(join(dir, "overlays", "games"), { recursive: true });
+      mkdirSync(join(dir, "scripts", "games", "start-steps"), { recursive: true });
+      writeFileSync(join(dir, "overlays", "games", "LINUXGSM.md"), "Tag: `v26.6.0`\n");
+      writeFileSync(join(dir, "scripts", "games", "opscrew-game-entrypoint.sh"), ENTRYPOINT);
+      writeFileSync(join(dir, "scripts", "games", "opscrew-game-agent.mjs"), AGENT);
+
+      const lines: string[] = [];
+      const code = await main({ root: dir, print: (line) => lines.push(line) });
+      expect(code).toBe(1);
+      expect(lines.join("\n")).toContain(`${GAME_CONTROLS_CATALOG_FILE}: is missing`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
