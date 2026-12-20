@@ -1,6 +1,7 @@
 // The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
 // same source. It does no I/O: it takes file contents and returns results.
 export {
+  CAPABILITY_MIN_CONFIRMATION,
   checkControlPrerequisites,
   controlPatternProblem,
   GAME_CONTROL_CAPABILITIES,

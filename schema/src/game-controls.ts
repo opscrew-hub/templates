@@ -117,18 +117,31 @@ const CONFIRMATION_SEVERITY: Readonly<Record<GameControlConfirmationKind, number
   destructive: 2,
 };
 
-/** Capabilities that must require `confirmation.kind: "destructive"` and `required: true`. */
-const DESTRUCTIVE_CONFIRMATION_CAPABILITIES: ReadonlySet<GameControlCapability> = new Set([
-  "moderation.ban",
-  "moderation.ban-permanent",
-]);
-
-/** Capabilities that must require `required: true` and `kind` at least `"player-impact"`. */
-const PLAYER_IMPACT_CONFIRMATION_CAPABILITIES: ReadonlySet<GameControlCapability> = new Set([
-  "moderation.kick",
-  "stop",
-  "restart",
-]);
+/**
+ * Exhaustive minimum confirmation severity per allowlisted capability. Every entry in
+ * {@link GAME_CONTROL_CAPABILITIES} must be classified here (`satisfies` fails typecheck
+ * if a new capability is added without choosing its minimum confirmation level).
+ */
+export const CAPABILITY_MIN_CONFIRMATION = {
+  start: "standard",
+  stop: "player-impact",
+  restart: "player-impact",
+  status: "standard",
+  console: "standard",
+  "console-stream": "standard",
+  "world-backup": "standard",
+  "game-update": "standard",
+  rcon: "standard",
+  "rcon.source": "standard",
+  "rcon.bercon": "standard",
+  roster: "standard",
+  moderation: "standard",
+  "moderation.kick": "player-impact",
+  "moderation.ban": "destructive",
+  "moderation.ban-permanent": "destructive",
+  "moderation.unban": "standard",
+  "query.a2s": "standard",
+} as const satisfies Record<GameControlCapability, GameControlConfirmationKind>;
 
 /**
  * URL schemes forbidden inside control descriptor text and defaults:
@@ -219,12 +232,18 @@ function redosPatternProblem(pattern: string): string | undefined {
       }
       prevWasQuantifier = false;
       justClosedGroup = undefined;
-      // Unicode code point (`\u{...}`) and property (`\p{...}`, `\P{...}`) escapes are a single
-      // escaped atom; skip through the closing `}` so `{...}` is not parsed as a brace quantifier.
-      if ((next === "u" || next === "p" || next === "P") && pattern[i + 2] === "{") {
-        const closeBrace = pattern.indexOf("}", i + 3);
-        if (closeBrace > i + 2) {
-          i = closeBrace;
+      // Unicode code point (`\u{hex}`) and property (`\p{name}`, `\P{name}`) escapes are a single
+      // escaped atom; skip only well-formed brace payloads so `{...}` is not parsed as a quantifier.
+      if (next === "u") {
+        const hexBrace = /^\{[0-9A-Fa-f]{1,6}\}/.exec(pattern.slice(i + 2));
+        if (hexBrace !== null) {
+          i += 1 + hexBrace[0].length;
+          continue;
+        }
+      } else if (next === "p" || next === "P") {
+        const propBrace = /^\{[A-Za-z0-9_=]+\}/.exec(pattern.slice(i + 2));
+        if (propBrace !== null) {
+          i += 1 + propBrace[0].length;
           continue;
         }
       }
@@ -250,11 +269,13 @@ function redosPatternProblem(pattern: string): string | undefined {
         if (after.startsWith("=") || after.startsWith("!") || after === "<=" || after === "<!") {
           return "must not use lookaround assertions (`(?=`, `(?!`, `(?<=`, `(?<!`)";
         }
-        // Advance past non-capturing `(?:`, inline modifier `(?i:` / `(?ims-u:`, or named
-        // `(?<name>` group headers so `?` is not miscounted as a quantifier / choice point.
-        const modifierMatch = /^[a-zA-Z]*(?:-[a-zA-Z]*)?:/.exec(pattern.slice(i + 2));
-        if (modifierMatch !== null) {
-          i += 1 + modifierMatch[0].length;
+        // Advance past non-capturing `(?:` or named `(?<name>` group headers so `?` is not
+        // miscounted as a quantifier; explicitly reject ES2025 inline modifiers like `(?i:...)`
+        // for deterministic cross-runtime validation across Node 22, Node 24, and browsers.
+        if (pattern[i + 2] === ":") {
+          i += 2;
+        } else if (/^[a-zA-Z-]+:/.test(pattern.slice(i + 2))) {
+          return "inline regex modifiers like `(?i:...)` are not allowed for cross-runtime compatibility";
         } else if (pattern[i + 2] === "<") {
           const endName = pattern.indexOf(">", i + 3);
           if (endName > i + 2) i = endName;
@@ -651,47 +672,32 @@ export const GameControlDescriptorSchema = z
     confirmation: GameControlConfirmationSchema,
   })
   .superRefine((descriptor, ctx) => {
-    const destructiveCap = descriptor.requires.capabilities.find((cap) =>
-      DESTRUCTIVE_CONFIRMATION_CAPABILITIES.has(cap),
-    );
-    if (destructiveCap !== undefined) {
-      if (!descriptor.confirmation.required && descriptor.confirmation.kind === "standard") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["confirmation", "required"],
-          message: `must be true when requiring capability \`${destructiveCap}\``,
-        });
+    let minKind: GameControlConfirmationKind = "standard";
+    let requiringCap: GameControlCapability | undefined;
+    for (const cap of descriptor.requires.capabilities) {
+      const capMin = CAPABILITY_MIN_CONFIRMATION[cap];
+      if (CONFIRMATION_SEVERITY[capMin] > CONFIRMATION_SEVERITY[minKind]) {
+        minKind = capMin;
+        requiringCap = cap;
       }
-      if (descriptor.confirmation.kind !== "destructive") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["confirmation", "kind"],
-          message: `must be \`destructive\` when requiring capability \`${destructiveCap}\``,
-        });
-      }
-      return;
     }
+    if (minKind === "standard" || requiringCap === undefined) return;
 
-    const playerImpactCap = descriptor.requires.capabilities.find((cap) =>
-      PLAYER_IMPACT_CONFIRMATION_CAPABILITIES.has(cap),
-    );
-    if (playerImpactCap !== undefined) {
-      if (!descriptor.confirmation.required && descriptor.confirmation.kind === "standard") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["confirmation", "required"],
-          message: `must be true when requiring capability \`${playerImpactCap}\``,
-        });
-      }
-      if (
-        CONFIRMATION_SEVERITY[descriptor.confirmation.kind] < CONFIRMATION_SEVERITY["player-impact"]
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["confirmation", "kind"],
-          message: `must be \`player-impact\` or \`destructive\` when requiring capability \`${playerImpactCap}\``,
-        });
-      }
+    if (!descriptor.confirmation.required && descriptor.confirmation.kind === "standard") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmation", "required"],
+        message: `must be true when requiring capability \`${requiringCap}\``,
+      });
+    }
+    if (CONFIRMATION_SEVERITY[descriptor.confirmation.kind] < CONFIRMATION_SEVERITY[minKind]) {
+      const allowed =
+        minKind === "destructive" ? "`destructive`" : "`player-impact` or `destructive`";
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmation", "kind"],
+        message: `must be ${allowed} when requiring capability \`${requiringCap}\``,
+      });
     }
   });
 export type GameControlDescriptor = z.infer<typeof GameControlDescriptorSchema>;

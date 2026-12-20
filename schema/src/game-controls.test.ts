@@ -11,6 +11,7 @@ import {
   TEMPLATES_GAME_CONTROL_EXTRA_LIMITS,
 } from "./__fixtures__/core-091-parity";
 import {
+  CAPABILITY_MIN_CONFIRMATION,
   GAME_CONTROL_CAPABILITIES,
   GAME_CONTROL_CONSOLES,
   GAME_CONTROL_ID_RE,
@@ -279,9 +280,10 @@ describe("game-controls schema and resolver (#45)", () => {
     expect(GAME_CONTROL_INPUT_KEY_RE.source).toBe(CORE_091_GAME_CONTROL_PARAM_NAME_PATTERN);
     expect(GAME_CONTROL_RUNTIMES).toEqual(CORE_091_RUNTIMES);
     expect(GAME_CONTROL_CONSOLES).toEqual(CORE_091_CONSOLES);
-    for (const cap of CORE_091_RCON_PROTOCOL_CAPABILITIES) {
-      expect(GAME_CONTROL_CAPABILITIES).toContain(cap);
-    }
+    expect(GAME_CONTROL_CAPABILITIES.filter((c) => c.startsWith("rcon"))).toEqual([
+      "rcon",
+      ...CORE_091_RCON_PROTOCOL_CAPABILITIES,
+    ]);
     expect(GAME_CONTROL_CAPABILITIES as readonly string[]).not.toContain("rcon.battleye");
   });
 
@@ -841,18 +843,8 @@ describe("game-controls schema and resolver (#45)", () => {
       expect(res.success).toBe(false);
     });
 
-    it.each([
-      "^(\\u{41})+$",
-      "^\\u{41}*$",
-      "^\\p{L}+$",
-      "^\\P{L}+$",
-      "^(?i:abc)$",
-      "^(?i:a)(?i:b)(?i:c)(?i:d)$",
-      "^(?im-s:abc)$",
-      "^(?-i:abc)$",
-      "^[a-z0-9-]+$",
-    ])(
-      "accepts valid ReDoS-safe Unicode escape and inline-flag regex pattern `%s`",
+    it.each(["^(\\u{41})+$", "^\\u{41}*$", "^\\p{L}+$", "^\\P{L}+$", "^(?:abc)+$", "^[a-z0-9-]+$"])(
+      "accepts valid ReDoS-safe Unicode escape and non-capturing regex pattern `%s`",
       (safePattern) => {
         const res = GameControlDescriptorSchema.safeParse({
           ...SHARED_DESCRIPTORS[2],
@@ -875,7 +867,14 @@ describe("game-controls schema and resolver (#45)", () => {
       "^(a+)+$",
       "^(a|aa)*$",
       "^([a-z]+)+$",
+      "^(\\p{L}+)+$",
+      "^(?:\\u{41}+)*$",
+      "^\\u{41}+\\p{L}*\\u{42}+\\P{L}+$",
       "^(a?a?)+$",
+      "^(?i:abc)$",
+      "^(?im-s:abc)$",
+      "^(?-i:abc)$",
+      "^(?i:a)(?i:b)(?i:c)(?i:d)$",
       "^(?i:a?a?)+$",
       "^(?i:a|aa)*$",
       "^(?:a?){1,128}a{128}$",
@@ -891,25 +890,28 @@ describe("game-controls schema and resolver (#45)", () => {
       "^(?<=a)a$",
       "^(?<!a)a$",
       `^${"a".repeat(260)}$`,
-    ])("deterministically rejects ReDoS / unsafe regex pattern `%s`", (unsafePattern) => {
-      const res = GameControlDescriptorSchema.safeParse({
-        ...SHARED_DESCRIPTORS[2],
-        inputs: [
-          {
-            key: "note",
-            label: "Note",
-            type: "string",
-            required: false,
-            maxLength: 32,
-            pattern: unsafePattern,
-          },
-        ],
-      });
-      expect(res.success).toBe(false);
-      if (!res.success) {
-        expect(res.error.issues[0]?.path).toEqual(["inputs", 0, "pattern"]);
-      }
-    });
+    ])(
+      "deterministically rejects ReDoS / unsafe or cross-runtime regex pattern `%s`",
+      (unsafePattern) => {
+        const res = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          inputs: [
+            {
+              key: "note",
+              label: "Note",
+              type: "string",
+              required: false,
+              maxLength: 32,
+              pattern: unsafePattern,
+            },
+          ],
+        });
+        expect(res.success).toBe(false);
+        if (!res.success) {
+          expect(res.error.issues[0]?.path).toEqual(["inputs", 0, "pattern"]);
+        }
+      },
+    );
 
     it("enforces confirmation invariants: non-standard kind or warnActivePlayers requires confirmation.required: true", () => {
       const destructiveNoConfirm = GameControlDescriptorSchema.safeParse({
@@ -1029,6 +1031,51 @@ describe("game-controls schema and resolver (#45)", () => {
         expect(validDestructive.success).toBe(true);
       },
     );
+
+    it("classifies every allowlisted capability in CAPABILITY_MIN_CONFIRMATION and enforces its minimum", () => {
+      expect(Object.keys(CAPABILITY_MIN_CONFIRMATION).sort()).toEqual(
+        [...GAME_CONTROL_CAPABILITIES].sort(),
+      );
+      for (const capability of GAME_CONTROL_CAPABILITIES) {
+        const minKind = CAPABILITY_MIN_CONFIRMATION[capability];
+        const atMinimum = GameControlDescriptorSchema.safeParse({
+          ...SHARED_DESCRIPTORS[2],
+          requires: { capabilities: [capability] },
+          confirmation: { required: minKind !== "standard", kind: minKind },
+        });
+        expect(atMinimum.success, `expected ${capability} to allow ${minKind}`).toBe(true);
+
+        if (minKind !== "standard") {
+          const belowMinimum = GameControlDescriptorSchema.safeParse({
+            ...SHARED_DESCRIPTORS[2],
+            requires: { capabilities: [capability] },
+            confirmation: { required: true, kind: "standard" },
+          });
+          expect(belowMinimum.success, `expected ${capability} to reject standard`).toBe(false);
+        }
+      }
+    });
+
+    it("enforces the strictest confirmation minimum when mixing capabilities (kick + ban -> destructive)", () => {
+      const mixedPlayerImpact = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        requires: { capabilities: ["moderation.kick", "moderation.ban"] },
+        confirmation: { required: true, kind: "player-impact" },
+      });
+      expect(mixedPlayerImpact.success).toBe(false);
+      if (!mixedPlayerImpact.success) {
+        expect(mixedPlayerImpact.error.issues.map((i) => i.path)).toEqual([
+          ["confirmation", "kind"],
+        ]);
+      }
+
+      const mixedDestructive = GameControlDescriptorSchema.safeParse({
+        ...SHARED_DESCRIPTORS[2],
+        requires: { capabilities: ["moderation.kick", "moderation.ban"] },
+        confirmation: { required: true, kind: "destructive" },
+      });
+      expect(mixedDestructive.success).toBe(true);
+    });
 
     it("enforces capability-based minimum confirmation on template-local descriptors too", () => {
       const localBanStandard = TemplateGameControlsSchema.safeParse({

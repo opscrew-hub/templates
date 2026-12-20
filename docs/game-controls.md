@@ -14,7 +14,8 @@ with `schemaVersion: 1` and a `descriptors` list (up to 32 descriptors, unique b
 
 Each descriptor declares:
 
-- `id`: two lowercase kebab-case segments joined by a dot (for example `players.kick`,
+- `id`: two lowercase kebab-case segments of 2–32 characters each, each starting with a letter,
+  joined by a dot (`^[a-z][a-z0-9-]{1,31}\.[a-z][a-z0-9-]{1,31}$`, for example `players.kick` or
   `world.backup-now`).
 - `version`: positive integer `1..999` (default `1`).
 - `label`, `description`: plain-English UI text (no URLs, no shell/script syntax, no secrets).
@@ -49,7 +50,8 @@ descriptors:
 
 ## Using `gameControls` on templates (`template.yaml`)
 
-Only `category: game` templates may declare `gameControls`:
+Only `category: game` templates may declare `gameControls` (illustrative example —
+`catalog/game-controls.yaml` is currently empty until shared controls are published):
 
 ```yaml
 gameControls:
@@ -78,7 +80,7 @@ gameControls:
 
 A LinuxGSM overlay may declare an optional `gameControls` block with `schemaVersion: 1`,
 `controls` (references to shared descriptors in `catalog/game-controls.yaml`), and `source`
-citations:
+citations (illustrative example):
 
 ```yaml
 gameControls:
@@ -116,15 +118,16 @@ A `string` input's optional `pattern` must satisfy all of the following:
 - Valid JavaScript `RegExp` with the `u` flag, both directly and wrapped as `^(?:<pattern>)$`.
 - **No backreferences** (`\1`..`\9`, `\k<...>`).
 - **No lookarounds** (`(?=`, `(?!`, `(?<=`, `(?<!`).
+- **No inline regex modifiers** (`(?i:...)`, `(?im-s:...)`, `(?-i:...)`) — refused for
+  cross-runtime compatibility across Node 22 LTS, Node 24, and browsers.
 - **No adjacent quantifiers** (`a++`, `a**`, `a+*`).
 - **No quantified groups containing any quantifier or alternation** — for example `(a+)+`,
   `(a|aa)*`, `(a?a?)+`, `(?:a?){1,128}`.
 - **At most 3 branching choice points** (`*`, `+`, non-lazy `?`, `{n,}`, `{n,m}` with `m > n`, or
   `|`) across the whole pattern.
-- **Supported escapes and group headers:** Unicode code-point escapes (`\u{41}`), Unicode property
-  escapes (`\p{L}`, `\P{L}`), non-capturing groups (`(?:...)`), named capture groups
-  (`(?<name>...)`), and inline modifier headers (`(?i:...)`, `(?im-s:...)`) are supported without
-  false positives.
+- **Supported escapes and group headers:** well-formed Unicode code-point escapes (`\u{41}`),
+  Unicode property escapes (`\p{L}`, `\P{L}`), non-capturing groups (`(?:...)`), and named capture
+  groups (`(?<name>...)`) are supported without false positives.
 
 ### Slug pattern alternative
 
