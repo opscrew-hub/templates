@@ -545,6 +545,12 @@ export function renderGame(input: {
       },
     },
     game: { console: "linuxgsm" },
+    ...(overlay.gameControls !== undefined && {
+      gameControls: {
+        schemaVersion: overlay.gameControls.schemaVersion,
+        controls: overlay.gameControls.controls,
+      },
+    }),
   };
 
   const doc = new Document(template);
@@ -700,6 +706,12 @@ export function renderGame(input: {
     ["game"],
     "[core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay from the game's own image types console commands there and their delivery is confirmed. Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses `attach`, which never reaches the game on this image: saves and broadcasts are lost, and the agent replies `unconfirmed`.",
   );
+  if (overlay.gameControls !== undefined) {
+    note(
+      ["gameControls"],
+      `${cite(overlay.gameControls.source)}: optional game-control references resolved against the shared control descriptor catalog.`,
+    );
+  }
 
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;

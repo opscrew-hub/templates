@@ -5,6 +5,7 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
+import { TemplateGameControlsSchema } from "./game-controls";
 import { isCredentialName } from "./secrets";
 import {
   EnvVarNameSchema,
@@ -758,6 +759,11 @@ export const TemplateSchema = z
           .optional(),
       })
       .optional(),
+    /**
+     * Optional versioned game-control descriptors and/or references to shared descriptors with
+     * safe per-game overrides (issue #45, aligned with Core 091 / ADR 0043). Only for `category: game`.
+     */
+    gameControls: TemplateGameControlsSchema.optional(),
   })
   .superRefine((template, ctx) => {
     const runtime = templateRuntime(template);
@@ -918,6 +924,13 @@ export const TemplateSchema = z
           });
         }
       }
+    }
+    if (template.gameControls !== undefined && template.category !== "game") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["gameControls"],
+        message: "is only for `category: game` templates; remove `gameControls`",
+      });
     }
     unique(
       ctx,

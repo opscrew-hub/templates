@@ -6,6 +6,7 @@
  * exists, so it never guesses a port.
  */
 import { z } from "zod";
+import { GAME_CONTROLS_SCHEMA_VERSION, GameControlRefsSchema } from "../../schema/src/index";
 
 /** A source's label, such as `guide`: what a fact cites it by. */
 const LABEL = /^[a-z][a-z0-9-]*$/;
@@ -266,6 +267,19 @@ export const OverlaySchema = z
         source: CitesSchema,
       })
       .optional(),
+    /**
+     * Optional versioned game-control references for this game, referencing shared control
+     * descriptors by id with optional safe per-game overrides (issue #45).
+     */
+    gameControls: z
+      .strictObject({
+        schemaVersion: z.literal(GAME_CONTROLS_SCHEMA_VERSION, {
+          error: `must be ${GAME_CONTROLS_SCHEMA_VERSION}: unsupported game controls schemaVersion`,
+        }),
+        controls: GameControlRefsSchema,
+        source: CitesSchema,
+      })
+      .optional(),
     /** What else a reader of the template must know, such as a login the install needs. */
     notes: z.array(z.string().min(1)).optional(),
   })
@@ -302,6 +316,7 @@ export const OverlaySchema = z
       cites([flag], overlay[flag].source);
     }
     if (overlay.queryPort !== undefined) cites(["queryPort"], overlay.queryPort.source);
+    if (overlay.gameControls !== undefined) cites(["gameControls"], overlay.gameControls.source);
     for (const field of [
       "saveCommand",
       "saveSettleSeconds",
