@@ -15,6 +15,7 @@ import {
   IMAGE_REPOSITORY,
   NODE_IMAGE,
   parseServerList,
+  queryFact,
   readImageIndex,
   readTag,
   registryToken,
@@ -419,17 +420,76 @@ describe("OverlaySchema", () => {
     expect(OverlaySchema.safeParse(overlayWithout("queryPort", silent)).success).toBe(true);
   });
 
-  it("refuses a query port that isn't one of its ports over UDP, or cites no listed source", () => {
+  it("takes a verified protocol only from a source other than LinuxGSM's", () => {
+    const hint = (url: string) => ({
+      sources: { ...(overlay().sources as object), lgsm: { url, says: "querytype." } },
+    });
+    for (const url of [
+      "https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/x.cfg",
+      "https://raw.githubusercontent.com/GameServerManagers/LinuxGSM/v26.6.0/x.cfg",
+      "https://docs.linuxgsm.com/game-servers/tg",
+      "https://linuxgsm.com/servers/tgserver/",
+      "https://linuxgsm.com",
+    ]) {
+      const claimed = OverlaySchema.safeParse(
+        overlay({ ...hint(url), queryPort: { port: 7777, protocol: "a2s", source: ["lgsm"] } }),
+      );
+      expect(claimed.error?.issues.map((issue) => issue.path)).toEqual([["queryPort", "protocol"]]);
+    }
+    const parsed = (changes: Record<string, unknown>) => OverlaySchema.parse(overlay(changes));
+    const lgsm = hint("https://docs.linuxgsm.com/game-servers/tg");
+    expect(queryFact(parsed({}))).toBeUndefined();
+    expect(
+      queryFact(parsed({ queryPort: { port: 7777, protocol: "a2s", source: ["guide"] } })),
+    ).toEqual({ protocol: "a2s", port: 7777 });
+    const not = (source: string[]) =>
+      queryFact(
+        OverlaySchema.parse(
+          overlayWithout("queryPort", {
+            ...(source.includes("lgsm") && lgsm),
+            a2sQueryProtection: { value: false, source },
+          }),
+        ),
+      );
+    expect(not(["guide", "lgsm"])).toBe(false);
+    expect(not(["lgsm"])).toBeUndefined();
+  });
+
+  it("takes a verified game without a default port, which has no agent setting for one", async () => {
+    const files = await generateGames({
+      tag: TAG,
+      overlays: new Map([
+        [
+          "overlays/games/tg.yaml",
+          stringify(overlay({ queryPort: { protocol: "a2s", source: ["guide"] } })),
+        ],
+      ]),
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const [entry] = checked(files);
+    expect(entry?.template.extensions?.gamesrv?.query).toEqual({ protocol: "a2s" });
+    expect((entry?.template.settings ?? []).map((setting) => setting.env)).not.toContain(
+      "GAMESRV_QUERY_PORT",
+    );
+    expect(OverlaySchema.safeParse(overlay({ queryPort: { source: ["guide"] } })).success).toBe(
+      false,
+    );
+  });
+
+  it("refuses a query port its ports list over TCP only, or that cites no listed source", () => {
     const tcp = {
       ports: [
         { port: 7777, protocol: "tcp", purpose: "Game traffic from players.", source: ["guide"] },
       ],
     };
-    for (const changes of [tcp, { queryPort: { port: 7778, source: ["guide"] } }]) {
-      expect(
-        OverlaySchema.safeParse(overlay(changes)).error?.issues.map((issue) => issue.message),
-      ).toEqual(["isn't one of `ports` over UDP: Steam's A2S queries go over UDP"]);
-    }
+    expect(
+      OverlaySchema.safeParse(overlay(tcp)).error?.issues.map((issue) => issue.message),
+    ).toEqual(["is in `ports` over TCP only: Steam's A2S queries go over UDP"]);
+    // A query port players don't reach stays out of `ports`, so it is never published.
+    const unpublished = overlay({ queryPort: { port: 7778, source: ["guide"] } });
+    expect(OverlaySchema.safeParse(unpublished).success).toBe(true);
     const uncited = OverlaySchema.safeParse(
       overlay({ queryPort: { port: 7777, source: ["nowhere"] } }),
     );

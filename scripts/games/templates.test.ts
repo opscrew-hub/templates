@@ -16,6 +16,7 @@ import {
   LINUXGSM_FILE,
   NODE_IMAGE,
   OVERLAY_DIR,
+  queryFact,
   readTag,
   START_STEP_DIR,
   starterModsScript,
@@ -143,6 +144,7 @@ describe("the generated game templates", () => {
         });
         for (const action of GAME_ACTIONS) expect(template.actions).toContain(`gamesrv.${action}`);
         const block = template.extensions?.gamesrv ?? {};
+        expect(block.query).toEqual(queryFact(overlay));
         expect(block.saveCommand).toBe(overlay.saveCommand?.command);
         expect(block.saveSettleSeconds).toBe(overlay.saveSettleSeconds?.value);
         expect(block.broadcastCommand).toBe(overlay.broadcastCommand?.command);
@@ -182,7 +184,7 @@ describe("the generated game templates", () => {
           values: [template.extensions?.gamesrv?.linuxgsmCode],
         });
         expect(settings.get("GAMESRV_QUERY_PORT")).toEqual(
-          overlay.queryPort === undefined
+          overlay.queryPort?.port === undefined
             ? undefined
             : expect.objectContaining({ values: [String(overlay.queryPort.port)] }),
         );
@@ -211,7 +213,7 @@ describe("the generated game templates", () => {
           GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
           GAMESRV_DATA_DIR: "/data",
           GAMESRV_INSTANCE: template.extensions?.gamesrv?.linuxgsmCode,
-          ...(overlay.queryPort === undefined
+          ...(overlay.queryPort?.port === undefined
             ? {}
             : { GAMESRV_QUERY_PORT: String(overlay.queryPort.port) }),
         });
@@ -284,6 +286,37 @@ describe("the generated games' published ports", () => {
       ).toEqual(ports);
     });
   }
+});
+
+/**
+ * Each game's query fact, verified against its own or Valve's pages (`false`: verified not to answer
+ * A2S; a game not here is unknown). A change must change this list too, so it is never silent.
+ */
+const QUERIES = {
+  ark: { protocol: "a2s", port: 27015 },
+  cs2: { protocol: "a2s", port: 27015 },
+  mc: false,
+  pmc: false,
+  pz: { protocol: "a2s", port: 16261 },
+  rust: { protocol: "a2s", port: 28017 },
+};
+
+describe("the games' query facts", () => {
+  it("are pinned for every overlay", () => {
+    const facts = [...overlays].flatMap(([shortname, overlay]) => {
+      const fact = queryFact(overlay);
+      return fact === undefined ? [] : [[shortname, fact]];
+    });
+    expect(Object.fromEntries(facts)).toEqual(QUERIES);
+  });
+
+  it("are the overlays' in the LinuxGSM picker's template, plus Arma Reforger without a port", () => {
+    const path = `${ROOT}/templates/linuxgsm-game-server/template.yaml`;
+    expect(parse(readFileSync(path, "utf8")).extensions.gamesrv.queries).toEqual({
+      ...QUERIES,
+      armar: { protocol: "a2s" },
+    });
+  });
 });
 
 /**

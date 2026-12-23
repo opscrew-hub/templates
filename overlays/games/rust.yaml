@@ -12,7 +12,9 @@ sources:
     url: https://wiki.facepunch.com/rust/Creating-a-server
     says: >-
       Facepunch's own guide: server.port defaults to 28015, "This port is UDP"; "server.port and
-      server.queryport both need to be open and accessible, these ports are UDP"; rcon.port "is
+      server.queryport both need to be open and accessible, these ports are UDP"; "If
+      server.queryport is not explicitly set it defaults to 1+ server.port or rcon.port (whichever is
+      greatest)", so 28017 beside rcon.port 28016 (read on 2026-12-23); rcon.port "is
       TCP" and "RCON clients connect to this for admin configuration/control"; "The Rust Server has
       4 ports total; server and query ports are UDP protocol, RCON and Rust+ are TCP." It asks for
       "12 GB free RAM (6k map will use more)" and "15 GB free disc space (SSD/NVMe highly
@@ -49,6 +51,23 @@ sources:
       if it has not been changed by the server host", and a plugin uploaded there "will be loaded
       automatically if Oxide is currently installed". Read through a web search's extract on
       2026-12-04.
+  steam-query:
+    url: https://partner.steamgames.com/doc/api/steam_gameserver
+    says: >-
+      Valve's Steamworks documentation, SteamGameServer_Init: usQueryPort is "The port that will
+      manage server browser related duties and info pings from clients", apart from usGamePort, "The
+      port that clients will connect to for gameplay". This catalog reads those info pings as Valve's
+      server queries (A2S, https://developer.valvesoftware.com/wiki/Server_queries). Read on
+      2026-12-23.
+  devblog:
+    url: https://rust.facepunch.com/news/elevator-update
+    says: >-
+      Facepunch's devblog of 1 October 2020: server.censorplayerlist streamer-modes "the player list
+      returned by A2S_PLAYER server queries", so the server answers A2S; and "the Steam query packet passthrough that we added to
+      RakNet", without which servers "will need to specify a -queryport and make sure that port is
+      open". Its devblog of 2 February 2023 (https://rust.facepunch.com/news/industrial-update)
+      retires "server query port sharing", so Steam's queries go to the query port. Read on
+      2026-12-23.
   steam:
     url: https://store.steampowered.com/subscriber_agreement/
     says: >-
@@ -103,7 +122,8 @@ a2sQueryProtection:
   source: [lgsm-config]
 queryPort:
   port: 28017
-  source: [facepunch, lgsm-ports, lgsm-config]
+  protocol: a2s
+  source: [facepunch, devblog, steam-query, lgsm-ports, lgsm-config]
 notes:
   - >-
     RCON's TCP 28016 (facepunch, lgsm-ports) stays private: GameSrv reaches RCON on the server

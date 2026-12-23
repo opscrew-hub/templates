@@ -6,7 +6,11 @@
  * exists, so it never guesses a port.
  */
 import { z } from "zod";
-import { GAME_CONTROLS_SCHEMA_VERSION, GameControlRefsSchema } from "../../schema/src/index";
+import {
+  GAME_CONTROLS_SCHEMA_VERSION,
+  GAME_QUERY_PROTOCOLS,
+  GameControlRefsSchema,
+} from "../../schema/src/index";
 
 /** A source's label, such as `guide`: what a fact cites it by. */
 const LABEL = /^[a-z][a-z0-9-]*$/;
@@ -103,6 +107,25 @@ const ConsoleCommandSchema = z
     message:
       "must be one line of at most 120 printable ASCII characters, with no space at either end",
   });
+
+/** Where LinuxGSM's own pages are: its repositories, their raw files, its site and its documentation. */
+const LINUXGSM_PAGES =
+  /^https:\/\/(?:(?:github|raw\.githubusercontent)\.com\/GameServerManagers|(?:[a-z0-9-]+\.)*linuxgsm\.com)(?:[/?#]|$)/i;
+
+/**
+ * Whether one of the sources `cites` names isn't LinuxGSM's: what LinuxGSM sets for a game's query
+ * is a hint, so a query fact needs another page. Whether that page is the game's or Valve's own is
+ * for the reviewer to check.
+ */
+export function hasSourceBesidesLinuxGsm(
+  overlay: { readonly sources: Readonly<Record<string, { readonly url: string }>> },
+  cites: readonly string[],
+): boolean {
+  return cites.some((label) => {
+    const url = overlay.sources[label]?.url;
+    return url !== undefined && !LINUXGSM_PAGES.test(url);
+  });
+}
 
 /** One game's overlay. */
 export const OverlaySchema = z
@@ -219,13 +242,29 @@ export const OverlaySchema = z
     rconSupported: FlagSchema,
     /** Whether the game's client finds the server through a DNS SRV record. */
     srvSupported: FlagSchema,
-    /** Whether the server answers Steam's A2S queries, which GameSrv rate-limits. */
+    /**
+     * Whether the server answers Steam's A2S queries, which GameSrv rate-limits. `false` from a
+     * source other than LinuxGSM's says the game is verified not to ({@link hasSourceBesidesLinuxGsm}).
+     */
     a2sQueryProtection: FlagSchema,
     /**
-     * The port the server answers Steam's A2S queries on, one of `ports` over UDP: the game agent
-     * asks it for the player count. Only, and always, for a server that answers them.
+     * The UDP port the server answers Steam's A2S queries on: the game agent asks it for the player
+     * count. Only, and always, for a server that answers them. It publishes nothing: a port players
+     * and server lists reach is in `ports` too.
      */
-    queryPort: z.strictObject({ port: z.int().min(1).max(65535), source: CitesSchema }).optional(),
+    queryPort: z
+      .strictObject({
+        /** Left out when the game has no reliable default: the owner names it. */
+        port: z.int().min(1).max(65535).optional(),
+        /**
+         * The protocol, once the game's or Valve's own pages say the server answers it there: the
+         * template then offers the query to OpsCrew's game server agent. LinuxGSM's config is only
+         * a hint, so with that alone it stays out.
+         */
+        protocol: z.enum(GAME_QUERY_PROTOCOLS).optional(),
+        source: CitesSchema,
+      })
+      .optional(),
     /**
      * The console command that saves the world while the game runs, such as `save`: a backup sends
      * it, waits for the save, then copies the world. Only where the game's or LinuxGSM's own pages
@@ -368,11 +407,23 @@ export const OverlaySchema = z
         ["queryPort"],
         "is only for a server that answers Steam's A2S queries (`a2sQueryProtection`)",
       );
-    } else if (queryPort !== undefined && !ports.has(`${queryPort.port}/udp`)) {
-      issue(
-        ["queryPort", "port"],
-        "isn't one of `ports` over UDP: Steam's A2S queries go over UDP",
-      );
+    } else if (queryPort !== undefined) {
+      const { port, protocol, source } = queryPort;
+      if (port !== undefined && ports.has(`${port}/tcp`) && !ports.has(`${port}/udp`)) {
+        issue(
+          ["queryPort", "port"],
+          "is in `ports` over TCP only: Steam's A2S queries go over UDP",
+        );
+      }
+      if (protocol === undefined && port === undefined) {
+        issue(["queryPort"], "names neither a `port` nor a verified `protocol`");
+      }
+      if (protocol !== undefined && !hasSourceBesidesLinuxGsm(overlay, source)) {
+        issue(
+          ["queryPort", "protocol"],
+          "cites only LinuxGSM, whose config is a hint: cite the game's or Valve's own page, or leave `protocol` out",
+        );
+      }
     }
     const configs = new Set<string>();
     for (const [i, { path }] of overlay.editableConfigs.entries()) {

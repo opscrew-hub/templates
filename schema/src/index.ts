@@ -51,6 +51,16 @@ export {
   TemplateGameControlsSchema,
 } from "./game-controls";
 export {
+  GAME_QUERY_PROTOCOLS,
+  type GameQuery,
+  type GameQueryFact,
+  GameQueryFactSchema,
+  GameQueryFactsSchema,
+  GameQuerySchema,
+  gameAgentAllowsStatus,
+  gameQueryFor,
+} from "./game-query";
+export {
   BARE_METAL_STORAGE_DIR,
   type Blocker,
   blockers,

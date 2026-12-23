@@ -1320,6 +1320,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         capAdd: "0.2.15",
         game: "0.2.15",
         linuxgsm: "0.2.16",
+        gameQuery: "0.2.18",
       });
     });
 

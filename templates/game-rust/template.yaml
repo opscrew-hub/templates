@@ -68,13 +68,15 @@
 #   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
 # [facepunch] https://wiki.facepunch.com/rust/Creating-a-server
 #   Facepunch's own guide: server.port defaults to 28015, "This port is UDP"; "server.port and
-#   server.queryport both need to be open and accessible, these ports are UDP"; rcon.port "is
-#   TCP" and "RCON clients connect to this for admin configuration/control"; "The Rust Server has
-#   4 ports total; server and query ports are UDP protocol, RCON and Rust+ are TCP." It asks for
-#   "12 GB free RAM (6k map will use more)" and "15 GB free disc space (SSD/NVMe highly
-#   preferred)". server.identity names the folder "for all of your server files", and a
-#   server.cfg in "rust/server/server.identity/cfg/" is read at startup and "takes priority over
-#   anything set on the command line".
+#   server.queryport both need to be open and accessible, these ports are UDP"; "If
+#   server.queryport is not explicitly set it defaults to 1+ server.port or rcon.port (whichever
+#   is greatest)", so 28017 beside rcon.port 28016 (read on 2026-12-23); rcon.port "is TCP" and
+#   "RCON clients connect to this for admin configuration/control"; "The Rust Server has 4 ports
+#   total; server and query ports are UDP protocol, RCON and Rust+ are TCP." It asks for "12 GB
+#   free RAM (6k map will use more)" and "15 GB free disc space (SSD/NVMe highly preferred)".
+#   server.identity names the folder "for all of your server files", and a server.cfg in
+#   "rust/server/server.identity/cfg/" is read at startup and "takes priority over anything set
+#   on the command line".
 # [lgsm-ports] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
 #   fn_info_messages_rust lists Game `port` udp, Query `queryport` udp, RCON `rconport` tcp and
 #   App `appport` tcp.
@@ -96,6 +98,19 @@
 #   if it has not been changed by the server host", and a plugin uploaded there "will be loaded
 #   automatically if Oxide is currently installed". Read through a web search's extract on
 #   2026-12-04.
+# [steam-query] https://partner.steamgames.com/doc/api/steam_gameserver
+#   Valve's Steamworks documentation, SteamGameServer_Init: usQueryPort is "The port that will
+#   manage server browser related duties and info pings from clients", apart from usGamePort,
+#   "The port that clients will connect to for gameplay". This catalog reads those info pings as
+#   Valve's server queries (A2S, https://developer.valvesoftware.com/wiki/Server_queries). Read
+#   on 2026-12-23.
+# [devblog] https://rust.facepunch.com/news/elevator-update
+#   Facepunch's devblog of 1 October 2020: server.censorplayerlist streamer-modes "the player
+#   list returned by A2S_PLAYER server queries", so the server answers A2S; and "the Steam query
+#   packet passthrough that we added to RakNet", without which servers "will need to specify a
+#   -queryport and make sure that port is open". Its devblog of 2 February 2023
+#   (https://rust.facepunch.com/news/industrial-update) retires "server query port sharing", so
+#   Steam's queries go to the query port. Read on 2026-12-23.
 # [steam] https://store.steampowered.com/subscriber_agreement/
 #   LinuxGSM installs the server through SteamCMD (appid 258550, lgsm-config), so it comes under
 #   Steam's Subscriber Agreement and Facepunch's own terms for the game.
@@ -271,8 +286,9 @@ settings:
       - rustserver
     default: rustserver
     required: true
-  # [facepunch], [lgsm-ports], [lgsm-config]: the port the server answers Steam's A2S queries on,
-  # which the game agent asks at `app`, the game's service, for the player count.
+  # [facepunch], [devblog], [steam-query], [lgsm-ports], [lgsm-config]: the port the server
+  # answers Steam's A2S queries on, which the game agent asks at `app`, the game's service, for
+  # the player count.
   - key: agent-query-port
     label: The port the game agent asks for the player count (Steam's A2S query)
     env: GAMESRV_QUERY_PORT
@@ -321,6 +337,12 @@ extensions:
     srvSupported: false
     # [lgsm-config].
     a2sQueryProtection: true
+    # [facepunch], [devblog], [steam-query], [lgsm-ports], [lgsm-config]: the query OpsCrew's game
+    # server agent may ask for the player count, on the port in the game's container. Only `ports`
+    # publishes a port.
+    query:
+      protocol: a2s
+      port: 28017
     # None: the overlay names no config file the dashboard may edit; its notes say why.
     editableConfigs: []
     # Where the mod loader reads mods, relative to `/data`: `serverfiles/oxide/plugins` [umod],
