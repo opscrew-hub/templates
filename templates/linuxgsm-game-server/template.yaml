@@ -13,8 +13,9 @@
 #   direct tmux or loopback-only RCON console, and GameSrv Day-2 controls under ADR 0043.
 # [reforger-config] https://community.bistudio.com/wiki/Arma_Reforger:Server_Config
 #   Bohemia Interactive's server config, read through a web search's extract on 2026-12-23 (the page
-#   refuses automated reads): the optional `a2s` object, with its `address` and UDP `port`, turns on
-#   Steam's A2S queries; without it the server answers none.
+#   refuses automated reads): the optional `a2s` object sets Steam's A2S queries, with an `address`
+#   the owner must give and a UDP `port` that is 17777 when left out. That a server without the
+#   object answers no query is this catalog's inference, not a quote.
 # [reforger-lgsm] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_game.sh
 #   fn_info_game_armar reads the query port from the config's `.a2s.port`, and has none without it.
 # [overlays] overlays/games/<shortname>.yaml in this catalog, each fact with its sources.
@@ -103,8 +104,9 @@ extensions:
       ark:
         protocol: a2s
         port: 27015
-      # [reforger-config], [reforger-lgsm]: on only where the server's config has an `a2s` block, so
-      # no default port is reliable: the owner gives the one in that block.
+      # [reforger-config], [reforger-lgsm]: no `port`, though Bohemia's default is 17777, because it
+      # holds only inside an `a2s` block, which a server's config may lack or give another port: the
+      # owner gives the port of that block.
       armar:
         protocol: a2s
       cs2:
