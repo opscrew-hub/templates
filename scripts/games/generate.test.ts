@@ -426,7 +426,10 @@ describe("OverlaySchema", () => {
     });
     for (const url of [
       "https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/x.cfg",
+      "https://raw.githubusercontent.com/GameServerManagers/LinuxGSM/v26.6.0/x.cfg",
       "https://docs.linuxgsm.com/game-servers/tg",
+      "https://linuxgsm.com/servers/tgserver/",
+      "https://linuxgsm.com",
     ]) {
       const claimed = OverlaySchema.safeParse(
         overlay({ ...hint(url), queryPort: { port: 7777, protocol: "a2s", source: ["lgsm"] } }),

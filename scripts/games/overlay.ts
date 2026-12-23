@@ -108,14 +108,16 @@ const ConsoleCommandSchema = z
       "must be one line of at most 120 printable ASCII characters, with no space at either end",
   });
 
-/** Where LinuxGSM's own pages are: its repositories and its documentation. */
-const LINUXGSM_PAGES = /^https:\/\/(?:github\.com\/GameServerManagers|docs\.linuxgsm\.com)\//i;
+/** Where LinuxGSM's own pages are: its repositories, their raw files, its site and its documentation. */
+const LINUXGSM_PAGES =
+  /^https:\/\/(?:(?:github|raw\.githubusercontent)\.com\/GameServerManagers|(?:[a-z0-9-]+\.)*linuxgsm\.com)(?:[/?#]|$)/i;
 
 /**
  * Whether one of the sources `cites` names isn't LinuxGSM's: what LinuxGSM sets for a game's query
- * is a hint, so a query fact counts as verified only with another page.
+ * is a hint, so a query fact needs another page. Whether that page is the game's or Valve's own is
+ * for the reviewer to check.
  */
-export function hasOfficialSource(
+export function hasSourceBesidesLinuxGsm(
   overlay: { readonly sources: Readonly<Record<string, { readonly url: string }>> },
   cites: readonly string[],
 ): boolean {
@@ -242,7 +244,7 @@ export const OverlaySchema = z
     srvSupported: FlagSchema,
     /**
      * Whether the server answers Steam's A2S queries, which GameSrv rate-limits. `false` from a
-     * source other than LinuxGSM's says the game is verified not to ({@link hasOfficialSource}).
+     * source other than LinuxGSM's says the game is verified not to ({@link hasSourceBesidesLinuxGsm}).
      */
     a2sQueryProtection: FlagSchema,
     /**
@@ -416,7 +418,7 @@ export const OverlaySchema = z
       if (protocol === undefined && port === undefined) {
         issue(["queryPort"], "names neither a `port` nor a verified `protocol`");
       }
-      if (protocol !== undefined && !hasOfficialSource(overlay, source)) {
+      if (protocol !== undefined && !hasSourceBesidesLinuxGsm(overlay, source)) {
         issue(
           ["queryPort", "protocol"],
           "cites only LinuxGSM, whose config is a hint: cite the game's or Valve's own page, or leave `protocol` out",

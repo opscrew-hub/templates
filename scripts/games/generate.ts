@@ -23,7 +23,7 @@ import {
   gameControlContextFor,
   resolveGameControls,
 } from "../../schema/src/index";
-import { hasOfficialSource, type Overlay, OverlaySchema } from "./overlay";
+import { hasSourceBesidesLinuxGsm, type Overlay, OverlaySchema } from "./overlay";
 
 /** The subset of `fetch` the generator uses, so a test can stand in for it. */
 export type Fetch = (
@@ -311,7 +311,7 @@ const LINUXGSM_RENDERED_CONTEXT = gameControlContextFor({
 export function queryFact(overlay: Overlay): GameQueryFact | undefined {
   const { a2sQueryProtection, queryPort } = overlay;
   if (!a2sQueryProtection.value) {
-    return hasOfficialSource(overlay, a2sQueryProtection.source) ? false : undefined;
+    return hasSourceBesidesLinuxGsm(overlay, a2sQueryProtection.source) ? false : undefined;
   }
   if (queryPort?.protocol === undefined) return undefined;
   const { protocol, port } = queryPort;
