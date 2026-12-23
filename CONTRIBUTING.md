@@ -91,6 +91,10 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   `catalog/game-controls.yaml` with tightening-only overrides. See
   [`docs/game-controls.md`](docs/game-controls.md) for the version-pin workflow, minimum
   confirmation rules, RCON prerequisites, and the ReDoS-safe regex subset.
+- **Player-count query:** a game verified to answer Steam's A2S queries says so in
+  `extensions.gamesrv.query`, apart from its gameplay and RCON ports. It publishes no port, and a
+  game no official source covers stays unknown. See
+  [`docs/game-queries.md`](docs/game-queries.md).
 
 ### Starter files
 
