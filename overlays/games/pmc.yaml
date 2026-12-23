@@ -16,6 +16,12 @@ sources:
       number rcon listens on"; enable-rcon defaults to false; rcon.password is "The password for
       rcon"; query.port defaults to 25565, "The UDP port number query (see enable-query) listens
       on"; level-name defaults to world, "The world name and the world directory path."
+  query-protocol:
+    url: https://docs.papermc.io/paper/reference/server-properties/
+    says: >-
+      PaperMC's reference of the game's own server.properties: enable-query, false by default,
+      "Enables GameSpy4 protocol server listener. Used to get information about server.": GameSpy's
+      protocol, not Steam's A2S. Read on 2026-12-23.
   tutorial:
     url: https://minecraft.wiki/w/Tutorial:Setting_up_a_Java_Edition_server
     says: >-
@@ -154,7 +160,7 @@ srvSupported:
   source: [tutorial]
 a2sQueryProtection:
   value: false
-  source: [lgsm-config]
+  source: [query-protocol, lgsm-config]
 saveCommand:
   command: save-all flush
   source: [paper-commands, cmd-save-all]

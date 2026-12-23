@@ -81,6 +81,12 @@ sources:
     says: >-
       Steam Support's ports page: TCP 27015 is the SRCDS RCON port, UDP 27015 gameplay traffic.
       Read through a web search's extract on 2026-12-04: the page renders its text by script.
+  server-queries:
+    url: https://developer.valvesoftware.com/wiki/Server_queries
+    says: >-
+      Valve's Developer Community: Source servers answer A2S_INFO over UDP on the port they listen
+      on, with the map, the players and the most players; CS2's -port 27015 is that port (valve).
+      Read through a web search's extract on 2026-12-23: the page refuses automated reads.
   steam:
     url: https://store.steampowered.com/subscriber_agreement/
     says: >-
@@ -143,7 +149,8 @@ a2sQueryProtection:
   source: [lgsm-config]
 queryPort:
   port: 27015
-  source: [lgsm-ports, lgsm-config]
+  protocol: a2s
+  source: [valve, server-queries, lgsm-ports, lgsm-config]
 broadcastCommand:
   command: say "{message}"
   source: [vdc-commands, vdc-console]

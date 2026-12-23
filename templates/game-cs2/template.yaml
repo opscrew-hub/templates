@@ -116,6 +116,10 @@
 # [steam-ports] https://help.steampowered.com/en/faqs/view/2EA8-4D75-DA21-31EB
 #   Steam Support's ports page: TCP 27015 is the SRCDS RCON port, UDP 27015 gameplay traffic.
 #   Read through a web search's extract on 2026-12-04: the page renders its text by script.
+# [server-queries] https://developer.valvesoftware.com/wiki/Server_queries
+#   Valve's Developer Community: Source servers answer A2S_INFO over UDP on the port they listen
+#   on, with the map, the players and the most players; CS2's -port 27015 is that port (valve).
+#   Read through a web search's extract on 2026-12-23: the page refuses automated reads.
 # [steam] https://store.steampowered.com/subscriber_agreement/
 #   LinuxGSM installs the server through SteamCMD (appid 730, lgsm-config), so it comes under
 #   Steam's Subscriber Agreement and Valve's own terms for the game.
@@ -289,8 +293,8 @@ settings:
       - cs2server
     default: cs2server
     required: true
-  # [lgsm-ports], [lgsm-config]: the port the server answers Steam's A2S queries on, which the
-  # game agent asks at `app`, the game's service, for the player count.
+  # [valve], [server-queries], [lgsm-ports], [lgsm-config]: the port the server answers Steam's
+  # A2S queries on, which the game agent asks at `app`, the game's service, for the player count.
   - key: agent-query-port
     label: The port the game agent asks for the player count (Steam's A2S query)
     env: GAMESRV_QUERY_PORT
@@ -339,6 +343,12 @@ extensions:
     srvSupported: false
     # [lgsm-config].
     a2sQueryProtection: true
+    # [valve], [server-queries], [lgsm-ports], [lgsm-config]: the query OpsCrew's game server agent
+    # may ask for the player count, on the port in the game's container. Only `ports` publishes a
+    # port.
+    query:
+      protocol: a2s
+      port: 27015
     # None: the overlay names no config file the dashboard may edit; its notes say why.
     editableConfigs: []
     # Where the mod loader reads mods, relative to `/data`:

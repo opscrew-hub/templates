@@ -54,6 +54,14 @@ sources:
     says: >-
       The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
       user's home to /data (usermod -d /data, HOME=/data), so "~" and "$HOME" are /data.
+  steam-query:
+    url: https://partner.steamgames.com/doc/api/steam_gameserver
+    says: >-
+      Valve's Steamworks documentation, SteamGameServer_Init: usQueryPort is "The port that will
+      manage server browser related duties and info pings from clients", apart from usGamePort, "The
+      port that clients will connect to for gameplay". This catalog reads those info pings as Valve's
+      server queries (A2S, https://developer.valvesoftware.com/wiki/Server_queries). Read on
+      2026-12-23.
   steam:
     url: https://store.steampowered.com/subscriber_agreement/
     says: >-
@@ -114,7 +122,8 @@ a2sQueryProtection:
   source: [devblog, lgsm-config]
 queryPort:
   port: 16261
-  source: [devblog, lgsm-ports, lgsm-config]
+  protocol: a2s
+  source: [devblog, steam-query, lgsm-ports, lgsm-config]
 broadcastCommand:
   command: servermsg "{message}"
   source: [admin-commands]

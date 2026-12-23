@@ -11,6 +11,13 @@
 #   OpsCrew Core 0.2.16 (Feature 082): bare-metal LinuxGSM game server runtime (`game.runtime:
 #   "linuxgsm"`), systemd service isolation under `/srv/gamesrv/<appSlug>`, allowlisted OS packages,
 #   direct tmux or loopback-only RCON console, and GameSrv Day-2 controls under ADR 0043.
+# [reforger-config] https://community.bistudio.com/wiki/Arma_Reforger:Server_Config
+#   Bohemia Interactive's server config, read through a web search's extract on 2026-12-23 (the page
+#   refuses automated reads): the optional `a2s` object, with its `address` and UDP `port`, turns on
+#   Steam's A2S queries; without it the server answers none.
+# [reforger-lgsm] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_game.sh
+#   fn_info_game_armar reads the query port from the config's `.a2s.port`, and has none without it.
+# [overlays] overlays/games/<shortname>.yaml in this catalog, each fact with its sources.
 
 id: linuxgsm-game-server
 name: LinuxGSM Game Server
@@ -88,6 +95,29 @@ extensions:
       - backup
       - command
       - config
+    # What each game answers for its player count, by LinuxGSM shortname, on the port LinuxGSM gives
+    # it. `false`: verified not to answer Steam's A2S queries, the one protocol OpsCrew's game server
+    # agent speaks. A game that isn't listed is unknown. Nothing here publishes a port.
+    queries:
+      # [overlays]: each entry but Arma Reforger's is its game's overlay's.
+      ark:
+        protocol: a2s
+        port: 27015
+      # [reforger-config], [reforger-lgsm]: on only where the server's config has an `a2s` block, so
+      # no default port is reliable: the owner gives the one in that block.
+      armar:
+        protocol: a2s
+      cs2:
+        protocol: a2s
+        port: 27015
+      mc: false
+      pmc: false
+      pz:
+        protocol: a2s
+        port: 16261
+      rust:
+        protocol: a2s
+        port: 28017
 # [core-082]: bare-metal LinuxGSM defaults to direct tmux console (`linuxgsm`); games that support
 # RCON may alternatively select loopback-only `rcon` in the picker.
 game:

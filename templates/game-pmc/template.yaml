@@ -72,6 +72,10 @@
 #   number rcon listens on"; enable-rcon defaults to false; rcon.password is "The password for
 #   rcon"; query.port defaults to 25565, "The UDP port number query (see enable-query) listens
 #   on"; level-name defaults to world, "The world name and the world directory path."
+# [query-protocol] https://docs.papermc.io/paper/reference/server-properties/
+#   PaperMC's reference of the game's own server.properties: enable-query, false by default,
+#   "Enables GameSpy4 protocol server listener. Used to get information about server.": GameSpy's
+#   protocol, not Steam's A2S. Read on 2026-12-23.
 # [tutorial] https://minecraft.wiki/w/Tutorial:Setting_up_a_Java_Edition_server
 #   The Minecraft Wiki's tutorial: the server writes eula.txt, server.properties, ops.json (the
 #   operators) and whitelist.json (the players allowed to join when the whitelist is on), and
@@ -351,8 +355,11 @@ extensions:
     rconSupported: true
     # [tutorial].
     srvSupported: true
-    # [lgsm-config].
+    # [query-protocol], [lgsm-config].
     a2sQueryProtection: false
+    # [query-protocol], [lgsm-config]: verified not to answer Steam's A2S queries, the one protocol
+    # OpsCrew's game server agent speaks.
+    query: false
     # Relative to `/data`: `serverfiles/ops.json` [tutorial], [lgsm-config], [lgsm-image];
     # `serverfiles/whitelist.json` [tutorial], [lgsm-config], [lgsm-image].
     editableConfigs:
