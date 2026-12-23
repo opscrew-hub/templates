@@ -228,6 +228,10 @@ CI runs on every pull request. It runs the four commands above and refuses the c
   local descriptor shadowing `catalog/game-controls.yaml`, missing RCON prerequisite, insufficient
   confirmation for destructive/player-impact capabilities, or unsafe regex pattern (see
   [`docs/game-controls.md`](docs/game-controls.md));
+- a `gamesrv` block's `query` or `queries` isn't `{ protocol: a2s, port }` (`port` may be left out)
+  or `false`, or is on the wrong kind of template: `query` is for a Docker game, `queries` for
+  `runtime: linuxgsm`; or an overlay's `queryPort.protocol` cites only LinuxGSM's pages (see
+  [`docs/game-queries.md`](docs/game-queries.md));
 - generation fails with the sample inputs, or the generated `opscrew/declared.yaml` doesn't fit
   OpsCrew's `declared.schema.json` (copied into `scripts/__fixtures__/core/`).
 

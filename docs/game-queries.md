@@ -27,7 +27,7 @@ extensions:
   gamesrv:
     queries:
       armar:
-        protocol: a2s   # no reliable default port: the owner gives one
+        protocol: a2s   # off, or on a port set per server: the owner gives it
       mc: false         # verified not to answer A2S
 ```
 
@@ -41,6 +41,10 @@ extensions:
 - `port` is the port the game answers on: in its container with Docker, on the server natively.
 - It is a fact of its own. Never work it out from the game's or RCON's port, by an offset or by its
   place in a list.
+- Leave `port` out when a server may have the query off or on a port of its own, even if the game
+  documents a default. Arma Reforger's `a2s.port` defaults to 17777 (read from a search extract of
+  Bohemia's page), but only inside an `a2s` block, which the owner adds to the server's config. That
+  a server without the block answers none is an inference.
 - It publishes nothing. Only `ports` publishes a port, so never add one there just for this query.
 
 The fact is inside `extensions` on purpose: a reader with an earlier schema takes any key there,
@@ -89,3 +93,7 @@ The owner's `queryPort` is part of the recorded inputs, so generating again keep
 for a game that isn't verified. On bare metal, several servers share one address, so the default
 port is used only when it is one of this server's own UDP `ports`; a second server with moved ports
 gives its `queryPort`.
+
+That `queryPort` must be this server's own. Generation sees one server at a time, so it can't tell
+that a port belongs to another server on the same machine, whose player count would then show here.
+A caller that knows the machine's other servers should refuse a port one of them uses.

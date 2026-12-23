@@ -303,7 +303,9 @@ export const GenerationInputsSchema = z.strictObject({
   linuxgsm: LinuxGsmInputSchema.optional(),
   /**
    * The owner's own UDP query port, for a game the template says answers a query: used over the
-   * template's default, and needed where it has none. It publishes nothing.
+   * template's default, and needed where it has none. It publishes nothing. It must be this
+   * server's own: generation can't see another server on the machine, whose count it would read, so
+   * a caller that knows the machine's other servers should refuse a port one of them uses.
    */
   queryPort: PortSchema.optional(),
 });
