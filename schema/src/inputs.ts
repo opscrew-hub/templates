@@ -4,8 +4,9 @@
  * name is the one exception the inputs carry, for the vault: generation records it nowhere.
  */
 import { z } from "zod";
+import { gameQueryFor } from "./game-query";
 import { findSecretShapes } from "./secrets";
-import { plainTextProblem, SmtpSettingsSchema } from "./smtp";
+import { PortSchema, plainTextProblem, SmtpSettingsSchema } from "./smtp";
 import {
   defaultLinuxGsmConsole,
   SettingValueSchema,
@@ -300,6 +301,11 @@ export const GenerationInputsSchema = z.strictObject({
   smtp: SmtpSettingsSchema.optional(),
   /** Bare-metal LinuxGSM game selection and port configuration (for `runtime: "linuxgsm"`). */
   linuxgsm: LinuxGsmInputSchema.optional(),
+  /**
+   * The owner's own UDP query port, for a game the template says answers a query: used over the
+   * template's default, and needed where it has none. It publishes nothing.
+   */
+  queryPort: PortSchema.optional(),
 });
 export type GenerationInputs = z.infer<typeof GenerationInputsSchema>;
 
@@ -308,6 +314,7 @@ export type GenerationInputs = z.infer<typeof GenerationInputsSchema>;
  * one check:
  * - every key is one of its settings, every value fits its setting's type, and every required
  *   setting has a value, a default, or a fill and a domain to fill it from;
+ * - a query port only for a game the template says answers a query;
  * - SMTP settings only for a template that takes SMTP, a login only for one whose app takes it, and
  *   SMTP settings always for one whose app needs them.
  */
@@ -334,6 +341,14 @@ export function inputsSchemaFor(template: Template) {
           setting.fill === undefined
             ? "is required: give it a value"
             : "is required: give it a value, or a domain to fill it from",
+      });
+    }
+    if (inputs.queryPort !== undefined && !gameQueryFor(template, inputs.linuxgsm?.shortname)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["queryPort"],
+        message:
+          "is only for a game this template says answers a player-count query OpsCrew speaks; remove it",
       });
     }
     const smtp = template.smtp;

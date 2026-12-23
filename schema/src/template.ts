@@ -10,6 +10,7 @@ import {
   type ResolveGameControlsContext,
   TemplateGameControlsSchema,
 } from "./game-controls";
+import { GameQueryFactSchema, GameQueryFactsSchema } from "./game-query";
 import { isCredentialName } from "./secrets";
 import {
   EnvVarNameSchema,
@@ -724,7 +725,11 @@ export const TemplateSchema = z
     targets: z.array(TemplateTargetSchema).min(1),
     /** The lifecycle actions it supports: shared ones, or `<extension id>.<action>`. */
     actions: z.array(z.string()),
-    /** One block per extension, keyed by the extension's id: its own settings, at most 8 KB as JSON. */
+    /**
+     * One block per extension, keyed by the extension's id: its own settings, at most 8 KB as JSON.
+     * In `gamesrv`, `query` says what the game answers for its player count, and `queries` says it
+     * by LinuxGSM shortname on bare metal (`game-query.ts`).
+     */
     extensions: z
       .record(
         NameSchema,
@@ -969,6 +974,28 @@ export const TemplateSchema = z
             message: problem.message,
           });
         }
+      }
+    }
+    for (const [key, schema, only] of [
+      ["query", GameQueryFactSchema, "docker"],
+      ["queries", GameQueryFactsSchema, "linuxgsm"],
+    ] as const) {
+      const fact = template.extensions?.gamesrv?.[key];
+      if (fact === undefined) continue;
+      const path = ["extensions", "gamesrv", key];
+      if (runtime !== only) {
+        ctx.addIssue({
+          code: "custom",
+          path,
+          message:
+            only === "docker"
+              ? "is for a template of one game; with `runtime: linuxgsm`, give each game's under `queries`, by its shortname"
+              : "is only for `runtime: linuxgsm`; give this template's game its own `query`",
+        });
+        continue;
+      }
+      for (const issue of schema.safeParse(fact).error?.issues ?? []) {
+        ctx.addIssue({ code: "custom", path: [...path, ...issue.path], message: issue.message });
       }
     }
     unique(
