@@ -1139,6 +1139,36 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
   });
 
+  describe("a companion's user", () => {
+    const withUser = (t: Template) => {
+      t.companions = [{ image: "broker", memoryMb: 64, user: "999:1000", command: ["--x"] }];
+      t.storage = t.storage?.filter((folder) => folder.image === undefined);
+    };
+
+    it("is written into the declared companion, after the memory, as the core's 0.2.15 takes it", () => {
+      const generation = at("paperless-ngx", "0.2.15", withUser);
+      const written = parse(generation.files["opscrew/declared.yaml"] ?? "").companions;
+      expect(written).toEqual([expect.objectContaining({ name: "broker", user: "999:1000" })]);
+      expect(Object.keys(written[0])).toEqual(["name", "image", "memoryMb", "user", "command"]);
+      fits(generation);
+    });
+
+    it("isn't written below 0.2.15, where no companion is", () => {
+      const before = at("paperless-ngx", undefined, withUser);
+      expect(before.files["opscrew/declared.yaml"]).not.toContain("999:1000");
+      expect(at("paperless-ngx", "0.2.14", withUser)).toEqual(before);
+    });
+
+    it("is left out of a companion without one", () => {
+      const generation = at("paperless-ngx", "0.2.15", (t) => {
+        withUser(t);
+        for (const companion of t.companions ?? []) delete companion.user;
+      });
+      expect(generation.declared.companions?.[0]).not.toHaveProperty("user");
+      fits(generation);
+    });
+  });
+
   describe("a companion's command", () => {
     const COMMAND = ["--appendonly", "yes", "--dir", "/data"];
     const withCommand =

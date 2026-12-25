@@ -242,6 +242,8 @@ export interface DeclaredCompanion {
   name: string;
   image: ImagePin;
   memoryMb: number;
+  /** The `uid:gid` it runs as, as the template gives it; the image's own user without it. */
+  user?: string;
   /** Its command in exec form, as the template gives it; the image's own without it. */
   command?: string[];
   envFrom?: string[];
@@ -685,7 +687,8 @@ function parts(
         // The template's schema holds every companion's image to one of `images`.
         image: template.images[companion.image] as ImagePin,
         memoryMb: companion.memoryMb,
-        // Only a companion carries it, so only a core that runs companions (0.2.15) gets it.
+        // Only a companion carries these, so only a core that runs companions (0.2.15) gets them.
+        ...(companion.user !== undefined && { user: companion.user }),
         ...(companion.command !== undefined && { command: [...companion.command] }),
         ...(envFrom.length > 0 && { envFrom }),
         ...(mounts.length > 0 && { volumes: mounts }),
