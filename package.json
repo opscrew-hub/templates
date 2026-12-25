@@ -12,6 +12,7 @@
     "format": "biome check --write .",
     "validate": "tsx scripts/validate.ts",
     "games:generate": "tsx scripts/games/generate.ts",
+    "rcon:sync": "tsx scripts/core-rcon.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm validate"
   },
   "dependencies": {

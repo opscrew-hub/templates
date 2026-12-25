@@ -5,14 +5,19 @@ import { parse, stringify } from "yaml";
 import { readTree } from "../../scripts/read-tree";
 import {
   type CatalogEntry,
+  CORE_RCON_GAMES,
+  CORE_RCON_REFUSALS,
   consoleGameOf,
   GAME_CONSOLES_CATALOG_FILE,
+  GAME_RCON_DIALECTS,
   type GameConsoles,
   GameConsolesSchema,
   gameConsoleOf,
+  gameControlContextFor,
   gameRconSupport,
   generate,
   inputsSchemaFor,
+  resolveGameControls,
   validateCatalog,
 } from "./index";
 
@@ -62,7 +67,7 @@ describe("the catalog's consoles", () => {
     }
     for (const name of Object.keys(consoles.games)) {
       const fact = gameConsoleOf(consoles, name);
-      if (fact?.status === "verified") expect(fact.settings.file, name).not.toBe("");
+      if (fact?.status === "verified") expect(fact.settings?.file, name).not.toBe("");
       else expect(fact?.reason, name).toBeTruthy();
     }
   });
@@ -72,8 +77,11 @@ describe("the catalog's consoles", () => {
       if (!file.endsWith(".yaml")) continue;
       const name = file.slice(0, -".yaml".length);
       const { rconSupported } = parse(read(`overlays/games/${file}`));
-      const status = gameConsoleOf(consoles, name)?.status;
-      expect(rconSupported.value ? status !== "none" : status !== "verified", name).toBe(true);
+      const fact = gameConsoleOf(consoles, name);
+      const status = fact?.status;
+      // The overlays' flag is about RCON by name: 7 Days to Die's console is telnet.
+      const named = status === "verified" && fact?.protocol !== "telnet";
+      expect(rconSupported.value ? status !== "none" : !named, name).toBe(true);
     }
   });
 
@@ -90,22 +98,45 @@ describe("the catalog's consoles", () => {
       dialect: "arma-reforger",
       repliesConfirmed: false,
     });
-    expect(gameConsoleOf(consoles, "rust")).toMatchObject({ status: "unsupported" });
+    expect(gameConsoleOf(consoles, "ql")).toMatchObject({ status: "unsupported" });
+    // The game makes its console's token itself, so there are no settings to name.
+    expect(gameConsoleOf(consoles, "sf")).not.toHaveProperty("settings");
     expect(gameConsoleOf(consoles, "constructor")).toBeUndefined();
   });
 });
 
 describe("what public server code and official docs settled", () => {
-  it.each([
+  const SETTLED: [string, object][] = [
     ["eco", { status: "verified", protocol: "source", defaultPort: 3002 }],
     ["cod4", { status: "verified", protocol: "source", repliesConfirmed: false }],
-    ["cs", { status: "unsupported", reason: expect.stringMatching(/challenge/) }],
-    ["jk2", { status: "unsupported" }],
-    ["jk3", { status: "unsupported" }],
+    ["cs", { status: "verified", protocol: "goldsrc", transport: "udp" }],
+    ["cswon", { reason: expect.stringMatching(/No source confirms/) }],
+    ["jk2", { status: "verified", protocol: "quake" }],
+    [
+      "cod2",
+      { protocol: "quake", settings: expect.objectContaining({ passwordName: "rcon_password" }) },
+    ],
+    ["qw", { protocol: "quakeworld" }],
+    ["xnt", { protocol: "darkplaces" }],
+    ["rust", { protocol: "webrcon", transport: "tcp", defaultPort: 28016 }],
+    ["sdtd", { protocol: "telnet", defaultPort: 8081 }],
+    ["sf", { protocol: "satisfactory", transport: "tcp" }],
     ["pc2", { status: "unsupported" }],
-    ["cs2", { status: "unknown" }],
-    ["ark", { status: "unknown" }],
-  ])("has %s", (name, fact) => {
+    ...["cs2", "ark", "pw", "pz", "mh", "squad44", "sb", "av", "hz", "ohd"].map(
+      (name): [string, object] => [
+        name,
+        { status: "verified", protocol: "source", repliesConfirmed: false },
+      ],
+    ),
+    ["ark", { reason: expect.stringMatching(/admins/) }],
+    ["pw", { reason: expect.stringMatching(/deprecated/) }],
+    ["cs2", { reason: expect.stringMatching(/-usercon/), startOption: "-usercon" }],
+    ["hz", { zeroId: true }],
+    ["ce", { zeroId: true }],
+    ["eco", { repliesConfirmed: false }],
+    ["rw", { status: "unknown" }],
+  ];
+  it.each(SETTLED)("has %s", (name, fact) => {
     expect(gameConsoleOf(consoles, name)).toMatchObject(fact);
   });
 });
@@ -145,17 +176,17 @@ describe("the consoles' schema", () => {
     [
       "a port on a game that isn't verified",
       (raw) => {
-        raw.games.rust.defaultPort = 28016;
+        raw.games.ql.defaultPort = 28960;
       },
-      /^games\.rust\.defaultPort: is only for a game with a verified protocol/,
+      /^games\.ql\.defaultPort: is only for a game with a verified protocol/,
     ],
     [
       "an unsupported game without evidence",
       (raw) => {
-        delete raw.profiles["web-rcon"].source;
-        delete raw.games.rust.source;
+        delete raw.profiles["zmq-rcon"].source;
+        delete raw.games.ql.source;
       },
-      /^games\.rust\.source: is needed/,
+      /^games\.ql\.source: is needed/,
     ],
     [
       "another game with Arma Reforger's dialect",
@@ -195,7 +226,7 @@ describe("the consoles' schema", () => {
     [
       "a protocol the agent doesn't speak",
       (raw) => {
-        raw.profiles.squad.protocol = "telnet";
+        raw.profiles.squad.protocol = "zeromq";
       },
       /^profiles\.squad\.protocol: /,
     ],
@@ -244,7 +275,8 @@ describe("a catalog and its consoles", () => {
 
   it("is refused for `console: rcon` on a game not verified to speak Source RCON", () => {
     for (const [game, says] of [
-      ["rust", "`rust` as unsupported"],
+      ["ql", "`ql` as unsupported"],
+      ["rust", "`rust` as speaking `webrcon`"],
       ["armar", "`armar` as speaking `bercon`"],
     ] as const) {
       const problems = withConsoles((raw) => {
@@ -261,6 +293,7 @@ describe("gameRconSupport", () => {
       use: "controls",
       recommended: false,
       reason: expect.stringMatching(/not been checked on a live server/),
+      controls: GAME_RCON_DIALECTS["arma-reforger"].controls,
     });
     expect(support(LGSM, "armar", "0.2.17")).toMatchObject({ use: "none", needsCore: "0.2.18" });
   });
@@ -274,21 +307,108 @@ describe("gameRconSupport", () => {
   });
 
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {
-    expect(support(LGSM, "css").reason).toMatch(/without Docker yet/);
     expect(support("game-mc").reason).toMatch(/doesn't set up RCON/);
-    expect(support(LGSM, "rust").reason).toMatch(/WebSocket/);
+    expect(support(LGSM, "ql").reason).toMatch(/ZeroMQ/);
     expect(support(LGSM, "nosuchgame").reason).toMatch(/Nobody has checked/);
     for (const [id, name] of [
-      [LGSM, "css"],
       ["game-mc", undefined],
-      [LGSM, "rust"],
-      [LGSM, "ark"],
+      [LGSM, "ql"],
       [LGSM, "nosuchgame"],
     ] as const) {
       expect(support(id, name)).toMatchObject({ use: "none", recommended: false });
     }
   });
 });
+
+describe("gameRconSupport on a server without Docker, for every game", () => {
+  const all = () => Object.keys(consoles.games).filter((name) => name !== "armar");
+
+  it("offers exactly the games the core sets up, from the release that does", () => {
+    for (const name of all()) {
+      const { use, reason } = support(LGSM, name);
+      expect(use, name).toBe(Object.hasOwn(CORE_RCON_GAMES, name) ? "console" : "none");
+      const refusal = CORE_RCON_REFUSALS[name];
+      if (refusal !== undefined) {
+        expect(reason.toLowerCase(), name).toContain(refusal.toLowerCase());
+        expect(reason, name).toMatch(
+          /^[A-Z].*, so commands go through the server's own console\.$/,
+        );
+      }
+    }
+  });
+
+  it("offers none of them below 0.2.18, with the sentence it always had", () => {
+    for (const name of all()) {
+      for (const version of ["0.2.17", undefined]) {
+        const given = gameRconSupport(consoles, entry(LGSM).template, {
+          shortname: name,
+          coreVersion: version,
+        });
+        const fact = gameConsoleOf(consoles, name);
+        expect(given, name).toEqual({
+          use: "none",
+          recommended: false,
+          reason:
+            fact?.status === "verified"
+              ? "OpsCrew can't set up this game's RCON on a server without Docker yet, so commands go through the server's own console."
+              : fact?.reason,
+        });
+      }
+    }
+  });
+
+  it("recommends only games that confirm each command and keep the password private", () => {
+    const recommended = all().filter((name) => support(LGSM, name).recommended);
+    for (const name of recommended) {
+      const fact = gameConsoleOf(consoles, name);
+      expect(fact, name).toMatchObject({ status: "verified", repliesConfirmed: true });
+    }
+    expect(recommended).toEqual(expect.arrayContaining(["css", "gmod", "mc", "pmc", "squad"]));
+    // Unconfirmed replies, a password every login can read, and settings that rest on no source.
+    for (const name of ["cs2", "ark", "pw", "cod4", "fctr", "inss", "arma3", "dayz", "eco", "ce"]) {
+      expect(recommended, name).not.toContain(name);
+    }
+    // Nor one whose console the internet reaches, or whose token only its owner can make.
+    for (const [name, { port, token }] of Object.entries(CORE_RCON_GAMES)) {
+      if (port === "public" || token) expect(recommended, name).not.toContain(name);
+    }
+    for (const name of ["arma3", "dayz"]) {
+      expect(support(LGSM, name).reason).toMatch(/reads its RCON settings has not been checked/);
+    }
+    expect(support(LGSM, "cs").reason).toMatch(/can't be private.*anyone on the internet/);
+    expect(support(LGSM, "sf").reason).toMatch(/you make one in the game/);
+    expect(support(LGSM, "fctr").reason).toMatch(/every login on the server can read it/);
+  });
+});
+
+describe("a dialect's controls", () => {
+  it("are shared descriptors that resolve for a server with its RCON port, and only there", () => {
+    const { template } = entry(LGSM);
+    const { descriptors } = parse(read("catalog/game-controls.yaml"));
+    for (const { nativeGame, controls } of Object.values(GAME_RCON_DIALECTS)) {
+      const refs = controls.map((id) => ({ id, version: 1 }));
+      const resolved = (server: Parameters<typeof gameControlContextFor>[1]) =>
+        resolveGameControls(descriptors, refs, gameControlContextFor(template, server));
+      expect(resolved({ shortname: nativeGame, rconPort: 19999 }).ok).toBe(true);
+      expect(resolved({ shortname: nativeGame }).ok).toBe(false);
+      expect(resolved({ shortname: "css", rconPort: 27015 }).ok).toBe(false);
+      expect(resolved(undefined).ok).toBe(false);
+    }
+  });
+
+  it("have the context of a console over RCON too", () => {
+    const { template } = entry(LGSM);
+    expect(
+      gameControlContextFor(template, { shortname: "css", console: "rcon", rconPort: 27015 }),
+    ).toEqual({ runtime: "linuxgsm", console: "rcon", hasRcon: true });
+  });
+});
+
+/** What the game's console runs over. */
+const gameTransport = (shortname: string) => {
+  const fact = gameConsoleOf(consoles, shortname);
+  return fact?.status === "verified" ? fact.transport : "udp";
+};
 
 describe("the plan's agent RCON on bare metal", () => {
   const inputs = (shortname: string, lgsm: Record<string, unknown> = {}, extra = {}) => ({
@@ -326,7 +446,8 @@ describe("the plan's agent RCON on bare metal", () => {
         passwordVar: "RCON_PASSWORD",
       },
     });
-    expect(generation.generatedSecrets).toContain("RCON_PASSWORD");
+    // The core makes the password, so nothing here asks anyone to hold one.
+    expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
     expect(generation.declared.game).toMatchObject({ console: "linuxgsm" });
     expect(generation.declared.game).not.toHaveProperty("rcon");
     expect(generation.declared.app.publicPorts?.map((p) => p.port)).toEqual([2001]);
@@ -343,10 +464,81 @@ describe("the plan's agent RCON on bare metal", () => {
     }
   });
 
-  it("refuses `console: rcon` from core 0.2.18, which no longer takes it on bare metal", () => {
+  it("gives every game the core sets up its console over RCON, by the plan's agent", () => {
+    for (const [name, game] of Object.entries(CORE_RCON_GAMES)) {
+      const rconPort = game.port === "own" ? 26000 : 2001;
+      // Only a console on the public port decides what players' port is: Satisfactory's is TCP.
+      const protocol = game.port === "public" ? gameTransport(name) : "udp";
+      const ports = [{ port: 2001, protocol, purpose: "Game traffic." }];
+      const generation = run(inputs(name, { console: "rcon", rconPort, ports }));
+      expect(generation.gameAgent, name).toEqual({
+        console: "rcon",
+        rcon: { protocol: game.protocol, port: rconPort, passwordVar: "RCON_PASSWORD" },
+      });
+      // A declared console would replace the agent's; the password is the core's to make.
+      expect(generation.declared.game, name).not.toHaveProperty("console");
+      expect(generation.declared.game, name).not.toHaveProperty("rcon");
+      expect(generation.generatedSecrets, name).not.toContain("RCON_PASSWORD");
+      expect(generation.declared.app.publicPorts, name).toEqual(ports);
+    }
+  });
+
+  it("holds RCON to the game's own port where it answers there, and off the public ones", () => {
+    const problems = (shortname: string, lgsm: Record<string, unknown>, coreVersion = NEXT) => {
+      const given = inputs(shortname, { console: "rcon", ...lgsm });
+      const result = generate(entry(LGSM).template, entry(LGSM).files, given, {
+        commit: COMMIT,
+        coreVersion,
+      });
+      return result.ok ? [] : result.problems.map((problem) => problem.path);
+    };
+    expect(problems("css", { rconPort: 2001 })).toEqual([]);
+    expect(problems("css", { rconPort: 2002 })).toEqual(["linuxgsm.rconPort"]);
+    expect(problems("css", { rconPort: 2001 }, "0.2.17")).toEqual(["linuxgsm.rconPort"]);
+    expect(problems("mc", { rconPort: 2001 })).toEqual(["linuxgsm.ports[0].port"]);
+    const both = [
+      { port: 2001, protocol: "udp", purpose: "Game traffic." },
+      { port: 2001, protocol: "tcp", purpose: "Game traffic." },
+    ];
+    expect(problems("css", { rconPort: 2001, ports: both })).toEqual(["linuxgsm.ports[1].port"]);
+    expect(refusedAt(inputs("arma3", { console: "rcon", rconPort: 2303 }))).toBeUndefined();
+  });
+
+  it("never lets the game's real RCON port be public, whichever UDP port is the game's", () => {
+    const ports = [
+      { port: 27020, protocol: "udp", purpose: "SourceTV." },
+      { port: 27015, protocol: "udp", purpose: "Game traffic." },
+      { port: 27015, protocol: "tcp", purpose: "Query." },
+    ];
+    const problems = (shortname: string, rconPort: number, given: object[], more = {}) => {
+      const result = generate(
+        entry(LGSM).template,
+        entry(LGSM).files,
+        inputs(shortname, { console: "rcon", rconPort, ports: given }, more),
+        { commit: COMMIT, coreVersion: NEXT },
+      );
+      return result.ok ? [] : result.problems;
+    };
+    expect(problems("css", 27020, ports)).toEqual([
+      {
+        path: "linuxgsm.ports[2].port",
+        message: expect.stringMatching(/make 27015 public for UDP alone/),
+      },
+    ]);
+    expect(problems("css", 27015, ports.slice(0, 2))).toEqual([]);
+    // A console on the port players use shares it with everything there.
+    expect(problems("cs", 27015, ports.slice(1))).toEqual([]);
+    // Over the console's own protocol: Satisfactory's is TCP, GoldSrc's UDP.
+    expect(problems("sf", 27015, ports.slice(0, 2))).toMatchObject([
+      { path: "linuxgsm.rconPort", message: expect.stringMatching(/public TCP ports/) },
+    ]);
+    expect(problems("sf", 27015, ports)).toEqual([]);
+  });
+
+  it("refuses `console: rcon` for a game the core sets up no RCON for", () => {
     const { template, files: starter } = entry(LGSM);
     const byDefault = { ...template, game: { console: "rcon" as const } };
-    const rcon = inputs("mc", { console: "rcon", rconPort: 25575 });
+    const rcon = inputs("ql", { console: "rcon", rconPort: 25575 });
     const generated = (t: typeof template, given: unknown, coreVersion: string) =>
       generate(t, starter, given, { commit: COMMIT, coreVersion });
     const refused = {
@@ -354,17 +546,31 @@ describe("the plan's agent RCON on bare metal", () => {
       problems: [
         {
           path: "linuxgsm.console",
-          message: expect.stringMatching(/set `console: "linuxgsm"`.*remove `rconPort`.*Reforger/),
+          message: expect.stringMatching(
+            /ZeroMQ.*Set `console: "linuxgsm"`.*remove `rconPort`.*Reforger/,
+          ),
         },
       ],
     };
     expect(generated(template, rcon, "0.2.17").ok).toBe(true);
     expect(generated(template, rcon, NEXT)).toEqual(refused);
-    const defaulted = inputs("mc", { rconPort: 25575 });
+    const defaulted = inputs("ql", { rconPort: 25575 });
     expect(generated(byDefault, defaulted, "0.2.17").ok).toBe(true);
     expect(generated(byDefault, defaulted, NEXT)).toEqual(refused);
     // The message's fix works, on the same template.
-    expect(generated(byDefault, inputs("mc", { console: "linuxgsm" }), NEXT).ok).toBe(true);
+    expect(generated(byDefault, inputs("ql", { console: "linuxgsm" }), NEXT).ok).toBe(true);
+    // The agent carries RCON, so a Git host it can't be reached on has none.
+    const onGitea = generate(
+      template,
+      starter,
+      inputs("mc", { console: "rcon", rconPort: 25575 }),
+      {
+        commit: COMMIT,
+        coreVersion: NEXT,
+        gitHost: "gitea",
+      },
+    );
+    expect(onGitea).toMatchObject({ ok: false, problems: [{ path: "linuxgsm.console" }] });
   });
 
   it("keeps old Source RCON inputs valid whose TCP port is the UDP query's number", () => {
@@ -373,12 +579,11 @@ describe("the plan's agent RCON on bare metal", () => {
     expect(run(old, "0.2.17").declared.game).toMatchObject({ rcon: { port: 28017 } });
   });
 
-  it("never suggests `console: rcon`, which 0.2.18 refuses", () => {
+  it("says to remove a port that this console doesn't use", () => {
     const message = inputsSchemaFor(entry(LGSM).template).safeParse(
       inputs("css", { rconPort: 27015 }),
     ).error?.issues[0]?.message;
     expect(message).toMatch(/remove `rconPort`/);
-    expect(message).not.toMatch(/console: "rcon"/);
   });
 
   it("refuses the port for another game, and one the server already uses", () => {
@@ -386,6 +591,12 @@ describe("the plan's agent RCON on bare metal", () => {
     expect(refusedAt(inputs("armar", { rconPort: 17777 }, { queryPort: 17777 }))).toEqual([
       "linuxgsm.rconPort",
     ]);
+    // A console on the port players use shares it with the query.
+    const shared = inputs("cs", { console: "rcon", rconPort: 27015 }, { queryPort: 27015 });
+    const template = structuredClone(entry(LGSM).template);
+    const block = template.extensions?.gamesrv as { queries: Record<string, object> };
+    block.queries.cs = { protocol: "a2s", port: 27015 };
+    expect(inputsSchemaFor(template).safeParse(shared).error).toBeUndefined();
     expect(refusedAt(inputs("armar", { rconPort: 19999 }))).toBeUndefined();
     const onPublicPort = generate(
       entry(LGSM).template,

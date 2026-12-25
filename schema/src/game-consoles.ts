@@ -5,6 +5,7 @@
  * a template, and leaves other files alone.
  */
 import { z } from "zod";
+import { CORE_RCON_GAMES, CORE_RCON_PROTOCOLS, CORE_RCON_REFUSALS } from "./core-rcon-games";
 import { coreAtLeast } from "./core-version";
 import { PortSchema } from "./smtp";
 import { type Template, templateRuntime } from "./template";
@@ -12,25 +13,96 @@ import { type Template, templateRuntime } from "./template";
 /** Where the consoles' file is in the catalog. */
 export const GAME_CONSOLES_CATALOG_FILE = "catalog/game-consoles.yaml";
 
-/**
- * The RCON protocols the core's agent speaks (its `GAME_RCON_PROTOCOLS`), each with its transport:
- * Valve's Source RCON, and BattlEye's framing. A copy of the core's list: once the core's 0.2.18
- * `declared.schema.json` is in `scripts/__fixtures__/core/`, compare them in a test.
- */
-export const GAME_RCON_TRANSPORTS = { source: "tcp", bercon: "udp" } as const;
+/** The RCON protocols the core's agent speaks, each with its transport, as the core lists them. */
+export const GAME_RCON_TRANSPORTS: typeof CORE_RCON_PROTOCOLS = CORE_RCON_PROTOCOLS;
 export type GameRconProtocol = keyof typeof GAME_RCON_TRANSPORTS;
 export const GAME_RCON_PROTOCOLS = Object.keys(GAME_RCON_TRANSPORTS) as [
   GameRconProtocol,
   ...GameRconProtocol[],
 ];
 
+/** One file of a game's that the core writes RCON's settings to. Each name is a JSON Pointer. */
+export interface CoreRconWrite {
+  /** `data` is the game's `serverfiles`, `home` the folder around it. */
+  readonly root: "data" | "home";
+  readonly file: string;
+  readonly format: string;
+  readonly password?: string;
+  readonly port?: string;
+  readonly defaultPort?: number;
+  readonly enabled?: { readonly pointer: string; readonly text: readonly [string, string] };
+  readonly address?: string;
+  readonly create?: true;
+}
+
+/** One game whose RCON the core sets up on bare metal, as in the generated `core-rcon-games.ts`. */
+export interface CoreRconGame {
+  /** The first OpsCrew release that sets it up. */
+  readonly since: string;
+  readonly protocol: string;
+  /**
+   * `game`: RCON is on the number of the game's own port. `own`: a private port of its own.
+   * `public`: the console answers on the very port players reach.
+   */
+  readonly port: "game" | "own" | "public";
+  readonly writes: readonly CoreRconWrite[];
+  /** The settings are written only while the game is stopped. */
+  readonly whenStopped?: true;
+  readonly emptyIsOff?: true;
+  /** RCON's password is the game's own admin password too. */
+  readonly adminPassword?: true;
+  readonly keepPassword?: true;
+  readonly logsPassword?: true;
+  readonly token?: true;
+  readonly zeroId?: true;
+  /** The password is a start parameter, which every login on the server can read. */
+  readonly startParameter?: true;
+  /** The game's developer has deprecated its RCON. */
+  readonly deprecated?: true;
+}
+
+/** The first core release that sets up RCON on bare metal for any game but by a dialect. */
+const NATIVE_CONSOLE_SINCE = "0.2.18";
+
+/** What the core at `coreVersion` sets up for the LinuxGSM game `shortname` on bare metal. */
+export function nativeRconGame(
+  shortname: string,
+  coreVersion: string | undefined,
+): CoreRconGame | undefined {
+  const game = Object.hasOwn(CORE_RCON_GAMES, shortname) ? CORE_RCON_GAMES[shortname] : undefined;
+  return game !== undefined && coreAtLeast(coreVersion, game.since) ? game : undefined;
+}
+
+/** The core's own reason for setting up no RCON for `shortname` on bare metal, as a sentence. */
+export function nativeRconRefusal(shortname: string): string {
+  const reason = Object.hasOwn(CORE_RCON_REFUSALS, shortname)
+    ? (CORE_RCON_REFUSALS[shortname] ?? "")
+    : "OpsCrew has no confirmed RCON settings for it";
+  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}, so commands go through the server's own console.`;
+}
+
 /**
- * The core's `GAME_RCON_DIALECTS`: a game's own command set, with the protocol it speaks and the
- * one LinuxGSM game that may use it on bare metal. A copy too, to be compared the same way.
+ * The core's `GAME_RCON_DIALECTS`: a game's own command set, with the protocol it speaks, the one
+ * LinuxGSM game that may use it on bare metal, and the controls it runs, each a shared descriptor in
+ * `catalog/game-controls.yaml`. A copy, from the commit `core-091-parity.ts` names.
  */
 export const GAME_RCON_DIALECTS = {
-  "arma-reforger": { protocol: "bercon", nativeGame: "armar" },
-} as const satisfies Record<string, { protocol: GameRconProtocol; nativeGame: string }>;
+  "arma-reforger": {
+    protocol: "bercon",
+    nativeGame: "armar",
+    controls: [
+      "players.list",
+      "players.kick",
+      "players.ban",
+      "players.ban-permanent",
+      "bans.list",
+      "bans.remove",
+    ],
+  },
+} as const satisfies Record<
+  string,
+  { protocol: GameRconProtocol; nativeGame: string; controls: readonly string[] }
+>;
 export type GameRconDialect = keyof typeof GAME_RCON_DIALECTS;
 export const GAME_RCON_DIALECT_IDS = Object.keys(GAME_RCON_DIALECTS) as [
   GameRconDialect,
@@ -61,11 +133,21 @@ const KeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9._-]*$/, {
   message: "must be the setting's name, never its value",
 });
 
+/** A part of a config file, such as `RconPlugin`, `/Script/Pal.PalGameWorldSettings` or `Host Settings`. */
+const SectionSchema = z.string().regex(/^[A-Za-z/][A-Za-z0-9._/ -]*$/, {
+  message: "must be the section's name, without brackets",
+});
+
 /** Where the game reads its RCON settings: names only, never a value. */
 const SettingsSchema = z.strictObject({
   file: FileSchema.optional(),
+  /**
+   * A part of what OpsCrew writes there rests on no source, such as the file's place or the address:
+   * never recommended by itself. The profile's `reason` says which part, else it is the place.
+   */
+  inferred: z.literal(true).optional(),
   /** The part of the file they are in, such as an INI section. */
-  section: KeySchema.optional(),
+  section: SectionSchema.optional(),
   /** The switch, when a password alone doesn't turn RCON on. */
   enableName: KeySchema.optional(),
   /** Named so, because the secret scan refuses a `password` with a value. */
@@ -80,9 +162,27 @@ const VerifiedSchema = z.strictObject({
   dialect: z.enum(GAME_RCON_DIALECT_IDS).optional(),
   /** Whether it is known that the game answers a command, so a reply proves it arrived. */
   repliesConfirmed: z.boolean(),
+  /**
+   * The game's answers don't carry the command's id: they have 0, or the login's. OpsCrew reads that
+   * only where its own list says so too.
+   */
+  zeroId: z.literal(true).optional(),
+  /** What the game's start line needs for RCON, which LinuxGSM's doesn't have: its owner adds it. */
+  startOption: z
+    .string()
+    .regex(/^[-+][A-Za-z][A-Za-z0-9_-]*$/, {
+      message: "must be one start option, such as `-usercon`",
+    })
+    .optional(),
+  /**
+   * For a game that makes its console's token itself: the commands of the game's own console that
+   * make one and that end them all.
+   */
+  tokenCommands: z.strictObject({ create: KeySchema, end: KeySchema }).optional(),
   /** The game's documented port, a private one: only a template's `ports` publishes a port. */
   defaultPort: PortSchema.optional(),
-  settings: SettingsSchema,
+  /** Left out for a game that has none, because it makes its console's token itself. */
+  settings: SettingsSchema.optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -180,7 +280,10 @@ export const GameConsolesSchema = z
         }
         continue;
       }
-      if (game.file === undefined && profile.settings.file === undefined) {
+      const { settings } = profile;
+      if (settings === undefined && game.file !== undefined) {
+        issue([...path, "file"], "is only for a game whose profile has `settings`");
+      } else if (settings !== undefined && (game.file ?? settings.file) === undefined) {
         issue([...path, "file"], "is needed: name the file the game reads its RCON password from");
       }
       const proves = (label: string) => {
@@ -216,7 +319,7 @@ export type GameConsoles = z.infer<typeof GameConsolesSchema>;
 export type GameConsoleFact =
   | (Omit<z.infer<typeof VerifiedSchema>, "settings" | "source"> & {
       transport: "tcp" | "udp";
-      settings: z.infer<typeof SettingsSchema> & { file: string };
+      settings?: z.infer<typeof SettingsSchema> & { file: string };
       /** The pages it comes from. */
       evidence: string[];
     })
@@ -244,7 +347,9 @@ export function gameConsoleOf(
     ...(reason !== undefined && { reason }),
     ...(defaultPort !== undefined && { defaultPort }),
     transport: GAME_RCON_TRANSPORTS[profile.protocol],
-    settings: { ...settings, file: game.file ?? settings.file ?? "" },
+    ...(settings !== undefined && {
+      settings: { ...settings, file: game.file ?? settings.file ?? "" },
+    }),
     evidence,
   };
 }
@@ -266,8 +371,8 @@ export function consoleGameOf(
   return game !== undefined && Object.hasOwn(consoles.games, game) ? game : undefined;
 }
 
-/** The first core release whose agent speaks each protocol. */
-const AGENT_SPEAKS: Readonly<Record<GameRconProtocol, string>> = {
+/** The first core release whose agent speaks each protocol to a game in Docker. */
+const AGENT_SPEAKS: Readonly<Partial<Record<GameRconProtocol, string>>> = {
   source: "0.2.15",
   bercon: "0.2.18",
 };
@@ -288,6 +393,8 @@ export interface GameRconSupport {
   reason: string;
   /** The core release that would add it, when that is all that is missing. */
   needsCore?: string;
+  /** With `controls`: the shared descriptors in `catalog/game-controls.yaml` that the game runs. */
+  controls?: readonly string[];
 }
 
 /**
@@ -309,10 +416,30 @@ export function gameRconSupport(
   const game = consoleGameOf(consoles, template, shortname);
   const fact = game === undefined ? undefined : gameConsoleOf(consoles, game);
   if (fact === undefined) return none("Nobody has checked this game's remote console yet.");
-  if (fact.status !== "verified") return none(fact.reason);
 
   const native = templateRuntime(template) === "linuxgsm";
-  if (native && fact.dialect === undefined) {
+  const dialect = fact.status === "verified" ? fact.dialect : undefined;
+  if (native && dialect === undefined && coreAtLeast(coreVersion, NATIVE_CONSOLE_SINCE)) {
+    const own = Object.hasOwn(CORE_RCON_GAMES, game ?? "")
+      ? CORE_RCON_GAMES[game ?? ""]
+      : undefined;
+    if (own === undefined || fact.status !== "verified") return none(nativeRconRefusal(game ?? ""));
+    if (!coreAtLeast(coreVersion, own.since)) {
+      return none(`This game's RCON needs OpsCrew ${own.since} or later.`, own.since);
+    }
+    const inferred = fact.settings?.inferred === true;
+    const why = [fact.reason ?? (inferred ? INFERRED : undefined), ...nativeWarnings(own)].filter(
+      (line) => line !== undefined,
+    );
+    if (why.length === 0) why.push(fact.repliesConfirmed ? CONFIRMED : UNCONFIRMED);
+    return {
+      use: "console",
+      recommended: fact.repliesConfirmed && isSecure(own) && !inferred,
+      reason: why.join(" "),
+    };
+  }
+  if (fact.status !== "verified") return none(fact.reason);
+  if (native && dialect === undefined) {
     return none(
       "OpsCrew can't set up this game's RCON on a server without Docker yet, so commands go through the server's own console.",
     );
@@ -323,17 +450,56 @@ export function gameRconSupport(
     );
   }
   const needsCore = AGENT_SPEAKS[fact.protocol];
+  if (needsCore === undefined) {
+    return none("OpsCrew speaks this game's RCON only on a server without Docker.");
+  }
   if (!coreAtLeast(coreVersion, needsCore)) {
     return none(`This game's RCON needs OpsCrew ${needsCore} or later.`, needsCore);
   }
-  const use = native ? "controls" : "console";
+  if (native && dialect !== undefined) {
+    return {
+      use: "controls",
+      recommended: fact.repliesConfirmed,
+      reason:
+        fact.reason ??
+        "Approved controls go over the game's private RCON; commands go through the server's own console.",
+      controls: GAME_RCON_DIALECTS[dialect].controls,
+    };
+  }
   return {
-    use,
+    use: "console",
     recommended: fact.repliesConfirmed,
-    reason:
-      fact.reason ??
-      (use === "console"
-        ? "Commands go over the game's private RCON, and the game confirms each one."
-        : "Approved controls go over the game's private RCON; commands go through the server's own console."),
+    reason: fact.reason ?? CONFIRMED,
   };
+}
+
+const CONFIRMED = "Commands go over the game's private RCON, and the game confirms each one.";
+const INFERRED =
+  "Where the game reads its RCON settings has not been checked yet, so RCON may stay off.";
+const UNCONFIRMED =
+  "Commands go over the game's private RCON. That it answers each one has not been checked on a live server yet.";
+
+/** Whether nobody but OpsCrew can read or reuse the RCON password the core sets for `game`. */
+function isSecure(game: CoreRconGame): boolean {
+  return (
+    game.port !== "public" &&
+    game.startParameter === undefined &&
+    game.adminPassword === undefined &&
+    game.logsPassword === undefined &&
+    game.token === undefined &&
+    game.deprecated === undefined
+  );
+}
+
+/** What the core's list says people should know before they choose RCON for `game`. */
+function nativeWarnings(game: CoreRconGame): string[] {
+  return [
+    game.startParameter &&
+      "LinuxGSM passes its RCON password as a start parameter, so every login on the server can read it.",
+    game.logsPassword && "The game writes its RCON password to its own log.",
+    game.port === "public" &&
+      "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.",
+    game.token &&
+      "The game makes the console's token itself: after the first deploy you make one in the game and give it to OpsCrew.",
+  ].filter((line) => typeof line === "string");
 }
