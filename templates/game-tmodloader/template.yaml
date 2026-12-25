@@ -1,0 +1,213 @@
+# Terraria with tModLoader, from tModLoader's official release (docker-native).
+#
+# Sources, read on 2026-12-25:
+# [release] https://github.com/tModLoader/tModLoader/releases/tag/v2026.10.3.1
+#   tModLoader's newest stable release, published on 2026-12-01 from commit
+#   `34c42cdbe34c8f7c4eff72d318710768acd31928`. Its `tModLoader.zip` is 61168136 bytes, SHA-256
+#   `dea9c28d015997e2f6f4222f29112cf62d456d3be183b088421ef00bf30fd7d4` as GitHub publishes it; the
+#   Dockerfile checks it. `tModLoader.runtimeconfig.json` in it names .NET 8. It is the whole
+#   server: it needs no copy of Terraria and no Steam login.
+# [licence] https://github.com/tModLoader/tModLoader/blob/v2026.10.3.1/LICENSE
+#   tModLoader is under the MIT licence. Terraria itself is under Re-Logic's own terms.
+# [launch] https://github.com/tModLoader/tModLoader/blob/v2026.10.3.1/patches/tModLoader/Terraria/release_extras/serverconfig.txt
+#   The release's own example config: every key and command line option. "Note that unless a world is
+#   specified, some settings like max player count, port, and port forwarding will be ignored."
+#   `autocreate`: "World size is specified by: 1(small), 2(medium), and 3(large)."
+#   `-tmlsavedirectory`: "Specifies the tModLoader save directory. Mod and World directories are
+#   derived from the save directory."
+# [readme] https://github.com/tModLoader/tModLoader/blob/v2026.10.3.1/patches/tModLoader/Terraria/release_extras/DedicatedServerUtils/README.md
+#   tModLoader's own guide to dedicated servers. It has no support for arm64, and its own Dockerfile
+#   runs the server as user 1000 on port 7777.
+# [registry] https://mcr.microsoft.com/v2/dotnet/runtime/manifests/8.0.34-bookworm-slim
+#   The digest of the image index of Microsoft's .NET 8 runtime on Debian 12, read on 2026-12-25;
+#   its manifests: linux/amd64, linux/arm/v7, linux/arm64/v8.
+# [node-registry] https://registry-1.docker.io/v2/library/node/manifests/26.14.0-trixie-slim
+#   The Docker-Content-Digest of the OCI image index, read on 2026-12-09.
+# [node-image] https://github.com/nodejs/docker-node/blob/124c15078a1583bc7507428f416af056abb0ee2b/26/trixie-slim/Dockerfile
+#   The official Node.js 26.14.0 image; its binary links `libatomic1`. Node.js is MIT.
+# [agent] files/opscrew-game-agent.mjs
+#   The game agent's build, copied byte for byte and pinned by its SHA-256 (the same file as in the
+#   Minecraft loader templates). It has no way to ask a Terraria server for its state, so it is given
+#   no port to ping, and the server's state is its container's (`status`).
+# [core-mounts] https://github.com/opscrew-hub/opscrew/blob/77da4ced6fa5db62194a140f69d4c45a62a250bc/docs/guide/game-server-agent.md
+#   OpsCrew's guide: a worker mounts `/data` read-only and gets no `capAdd`, so the entrypoint hands
+#   a worker's command straight to `exec "$@"`. `attach`: "the agent writes the line to the game
+#   container's stdin [...]. It suits a game that reads its console from stdin." With it,
+#   `config-edit` works only while the game's files belong to the deploy user.
+# [core-drain] https://github.com/opscrew-hub/opscrew/blob/164e0de09261ba64929085c9c8694b1d5f33b83f/packages/plan-schema/src/plan.ts#L2592
+#   Docker waits 35 s for the game to stop before it ends it.
+# [wiki] https://terraria.wiki.gg/wiki/Server
+#   The official Terraria Wiki: "The server runs on TCP port 7777 by default". Its console commands:
+#   `say <message>`, "Send a message to all players"; `exit`, "Shutdown the server and save." It
+#   documents no command or setting to pause autosave, and no DNS SRV lookup.
+# [measured] Built and run in Docker on 2026-12-25 with 2 GB of memory and the capabilities below:
+#   without mods it made a small and a large world, used about 0.9 GB once it listened, showed a line
+#   written to the container's stdin as `say` to its players, and on `docker stop` wrote "Saving
+#   before exit..." and ended with code 0 in about a second.
+
+# Note: Who runs the game. The entrypoint starts as root, gives a fresh `/data` to user 1000, and
+# starts the game as the user who owns `/data`, with no capabilities left. On an OpsCrew server that
+# is the deploy user, so config edits keep working [core-mounts].
+
+# Note: Stop. The game reads TERM as its own `exit`: it saves the world and ends [measured]. A stop
+# while a very large modpack still loads can take longer than Docker waits [core-drain]; the world on
+# disk is then the one of the last save.
+
+# Note: No `saveCommand`: there is no documented way to pause autosave while the world is copied
+# [wiki], so a backup stops the server first.
+
+# Note: No `update` action: the version is the release this template pins, so a new one comes with a
+# new version of the template.
+
+# Note: Mods. tModLoader's mods come from the Steam Workshop, and the server reads `.tmod` files from
+# `/data/Mods` and the names to load from `/data/Mods/enabled.json`. Nothing installs them yet, so no
+# mod folder is named here: the owner puts the files there by hand.
+
+# Note: No editable configs. `serverconfig.txt` can hold the server's password, so its settings that
+# aren't secret are edited one by one, through catalog/game-settings.yaml.
+
+# Note: .NET 8 is the runtime this release asks for [release]. Microsoft ended its support on
+# 2026-11-10, so a newer tModLoader that asks for a newer .NET should replace both pins.
+
+id: game-tmodloader
+name: Terraria (tModLoader)
+summary: A dedicated server for Terraria on tModLoader, the mod loader, for playing modded worlds
+  together.
+category: game
+# Stays `example` until a live check on a real server confirms its start, stop, console and backup.
+stage: example
+upstream:
+  homepage: https://www.tmodloader.net
+  source: https://github.com/tModLoader/tModLoader
+  # [licence], [node-image]: tModLoader, .NET and Node.js are MIT; the game is under its own terms.
+  licence: LicenseRef-Terraria-Terms AND MIT
+version: v2026.10.3.1
+images:
+  # [registry]: the .NET runtime tModLoader asks for; the Dockerfile adds tModLoader's release.
+  app:
+    repository: mcr.microsoft.com/dotnet/runtime
+    tag: 8.0.34-bookworm-slim
+    digest: sha256:21b0f8ba67bef2f121781d17a8e21956aeaa2d8da8e4b5db0da1ea8f91e2b6a1
+  # [node-registry], [node-image]: the Node.js binary the game agent runs on.
+  node:
+    repository: docker.io/library/node
+    tag: 26.14.0-trixie-slim
+    digest: sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+# The kept folder is `/data`, so the working folder is `/` and `/data` is `data` relative to it.
+workdir: /
+# No `web`: a game server serves no HTTP, so the app gets a process health check.
+ports:
+  # [wiki], [readme].
+  - port: 7777
+    protocol: tcp
+    purpose: Game traffic from players.
+storage:
+  - path: /data
+    purpose: "The server's data: the worlds in `Worlds`, mods in `Mods`, `serverconfig.txt` and the
+      logs."
+workers:
+  - name: agent
+    command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
+    memoryMb: 128
+resources:
+  # [measured]: about 0.9 GB without mods; mods add their own, so 4 GB is this template's judgement.
+  memoryMb:
+    minimum: 2048
+    recommended: 4096
+  # This template's judgement: the server, its worlds, their own backups and mods.
+  diskGb: 5
+settings:
+  # [launch]: both are read only when the first start makes the world.
+  - key: world-size
+    label: "Size of the new world (1: small, 2: medium, 3: large), used only at the first start"
+    env: WORLD_SIZE
+    type: enum
+    values:
+      - "1"
+      - "2"
+      - "3"
+    default: "2"
+    required: true
+  - key: world-difficulty
+    label: "Difficulty of the new world (0: normal, 1: expert, 2: master, 3: journey), used only at
+      the first start"
+    env: WORLD_DIFFICULTY
+    type: enum
+    values:
+      - "0"
+      - "1"
+      - "2"
+      - "3"
+    default: "0"
+    required: true
+  # [agent]: where the game agent reports, and what it reports as.
+  - key: agent-gamesrv-url
+    label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
+    env: GAMESRV_URL
+    type: string
+    required: true
+  - key: agent-server-id
+    label: The game server's id in GameSrv, which the game agent reports as
+    env: GAMESRV_SERVER_ID
+    type: string
+    required: true
+  - key: agent-data-dir
+    label: The game's data folder the game agent reads
+    env: GAMESRV_DATA_DIR
+    type: enum
+    values:
+      - /data
+    default: /data
+    required: true
+secrets:
+  - key: agent-token
+    label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
+      reports with
+    env: GAMESRV_AGENT_TOKEN
+    source: agent
+    module: gamesrv
+targets:
+  - server
+actions:
+  - deploy
+  - upgrade
+  - logs
+  - restore
+  - destroy
+  - gamesrv.start
+  - gamesrv.stop
+  - gamesrv.restart
+  - gamesrv.backup
+  - gamesrv.command
+  - gamesrv.config
+  - gamesrv.status
+extensions:
+  gamesrv:
+    gameId: tmodloader
+    engine: docker-native
+    linuxgsmCode: null
+    # [wiki]: no remote console and no SRV lookup; the server speaks its own TCP protocol, not A2S.
+    rconSupported: false
+    srvSupported: false
+    a2sQueryProtection: false
+    editableConfigs: []
+    modFolders: []
+    allowedActions:
+      - start
+      - stop
+      - restart
+      - backup
+      - command
+      - config
+      - status
+    # [wiki].
+    broadcastCommand: say {message}
+# The entrypoint gives a fresh `/data` to the game's user and drops to it.
+app:
+  capAdd:
+    - CHOWN
+    - SETUID
+    - SETGID
+# [core-mounts]: the game reads its console from stdin.
+game:
+  console: attach

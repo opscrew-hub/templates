@@ -1,0 +1,176 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type CatalogEntry, generate, validateCatalog } from "../../schema/src/index";
+import { coreCheck, NEXT_CORE } from "../core-check";
+import { readTree } from "../read-tree";
+import { AGENT_COMMAND, NODE_IMAGE } from "./generate";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const ID = "game-tmodloader";
+
+/** The game agent's build: the one the Minecraft loader templates carry. */
+const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
+/** `tModLoader.zip` of the pinned release, as GitHub publishes its SHA-256. */
+const RELEASE_SHA256 = "dea9c28d015997e2f6f4222f29112cf62d456d3be183b088421ef00bf30fd7d4";
+
+/** Finds POSIX `sh` on PATH or in Git for Windows' standard location. */
+const SH = ["sh", "C:\\Program Files\\Git\\usr\\bin\\sh.exe"].find(
+  (bin) => (bin === "sh" || existsSync(bin)) && spawnSync(bin, ["-c", "exit 0"]).status === 0,
+);
+
+const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-tml-"));
+let entry: CatalogEntry;
+
+beforeAll(async () => {
+  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", `templates/${ID}`]));
+  if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
+  entry = result.templates.find(({ template }) => template.id === ID) as CatalogEntry;
+}, 30_000);
+
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+describe(ID, () => {
+  it("stays an example until its live check, and pins both images", () => {
+    const { template } = entry;
+    expect(template.stage).toBe("example");
+    expect(template.images.app).toMatchObject({
+      repository: "mcr.microsoft.com/dotnet/runtime",
+      tag: "8.0.34-bookworm-slim",
+    });
+    expect(template.images.node).toEqual(NODE_IMAGE);
+    expect(template.workers).toEqual([{ name: "agent", command: AGENT_COMMAND, memoryMb: 128 }]);
+  });
+
+  it("downloads the release of its version and checks its hash before unpacking it", () => {
+    const dockerfile = entry.files.Dockerfile ?? "";
+    expect(dockerfile).toContain(
+      `https://github.com/tModLoader/tModLoader/releases/download/${entry.template.version}/tModLoader.zip`,
+    );
+    expect(dockerfile).toContain(RELEASE_SHA256);
+    expect(dockerfile.indexOf("sha256sum --check")).toBeLessThan(dockerfile.indexOf("unzip -q"));
+  });
+
+  it("names no port to ping, so its state is its container's", () => {
+    const { template } = entry;
+    const envs = template.settings?.map(({ env }) => env);
+    expect(envs).not.toContain("GAMESRV_PING_PORT");
+    expect(envs).not.toContain("OPSCREW_GAME_ROOT");
+    expect(template.extensions?.gamesrv).toEqual({
+      gameId: "tmodloader",
+      engine: "docker-native",
+      linuxgsmCode: null,
+      rconSupported: false,
+      srvSupported: false,
+      a2sQueryProtection: false,
+      editableConfigs: [],
+      modFolders: [],
+      allowedActions: ["start", "stop", "restart", "backup", "command", "config", "status"],
+      broadcastCommand: "say {message}",
+    });
+  });
+
+  it("attaches the console and adds only the capabilities it needs to leave root", () => {
+    const { template, files, sampleInputs } = entry;
+    const result = generate(template, files, sampleInputs, {
+      commit: "0".repeat(40),
+      coreVersion: NEXT_CORE,
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    expect(result.generation.blockers).toEqual([]);
+    expect(result.generation.declared.app.capAdd).toEqual(["CHOWN", "SETUID", "SETGID"]);
+    expect(result.generation.declared.game).toEqual({ console: "attach" });
+    expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+    expect(result.generation.agentSecrets).toEqual([
+      { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
+    ]);
+  });
+
+  it("carries the game agent's build byte for byte", () => {
+    const agent = entry.files["opscrew-game-agent.mjs"] ?? "";
+    expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
+  });
+});
+
+// Run as a normal user: these cover what comes after the script has left root.
+describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
+  const root = join(tmp, "root");
+  const posix = root
+    .replaceAll("\\", "/")
+    .replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
+  const config = join(root, "data/serverconfig.txt");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion
+  const token = 'echo "token ${GAMESRV_AGENT_TOKEN-UNSET}"';
+
+  const run = (args: string[] = [], env: Record<string, string> = {}) =>
+    spawnSync(
+      SH as string,
+      // The shell puts the fake `dotnet` first, since only it knows its own form of PATH.
+      ["-c", 'PATH="$OPSCREW_GAME_ROOT/bin:$PATH" exec sh "$0" "$@"', `${posix}/entry.sh`, ...args],
+      {
+        env: {
+          ...process.env,
+          OPSCREW_GAME_ROOT: posix,
+          GAMESRV_AGENT_TOKEN: "placeholder",
+          ...env,
+        },
+        input: "say hi\n",
+        encoding: "utf8",
+      },
+    );
+
+  beforeAll(() => {
+    for (const dir of ["bin", "data", "opt/tmodloader", "opt/opscrew-game-agent"]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, "entry.sh"), entry.files["opscrew-game-entrypoint.sh"] ?? "");
+    const script = (path: string, body: string) => {
+      writeFileSync(join(root, path), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(root, path), 0o755);
+    };
+    script("bin/dotnet", `${token}; echo "in $(pwd)"; echo "args $*"; cat; exit 7`);
+    script("opt/opscrew-game-agent/node", `${token}; echo "args $*"`);
+  });
+
+  it("gives the agent's token to the agent's own command only", () => {
+    const node = `${posix}/opt/opscrew-game-agent/node`;
+    const agent = `${posix}/opt/opscrew-game-agent/opscrew-game-agent.mjs`;
+    expect(run([node, agent]).stdout).toBe(`token placeholder\nargs ${agent}\n`);
+    expect(run([node, "-e", "1"]).stdout).toBe("token UNSET\nargs -e 1\n");
+    expect(existsSync(config)).toBe(false);
+  });
+
+  it("starts the game with a new settings file, its console and its own exit code", () => {
+    const game = run([], { WORLD_SIZE: "3", WORLD_DIFFICULTY: "1" });
+    expect(game.stderr).toBe("");
+    expect(game.stdout).toContain("token UNSET\n");
+    expect(game.stdout).toMatch(/^in .*\/opt\/tmodloader$/m);
+    expect(game.stdout).toContain(
+      `args tModLoader.dll -server -config ${posix}/data/serverconfig.txt -tmlsavedirectory ${posix}/data -nosteam -noupnp\n`,
+    );
+    expect(game.stdout).toContain("say hi\n");
+    expect(game.status).toBe(7);
+    expect(readFileSync(config, "utf8").split("\n")).toEqual(
+      expect.arrayContaining(["autocreate=3", "difficulty=1", "port=7777", "upnp=0", "password="]),
+    );
+    expect(existsSync(`${config}.new`)).toBe(false);
+  });
+
+  it("never writes the settings file again", () => {
+    writeFileSync(config, "motd=mine\n");
+    run([], { WORLD_SIZE: "1" });
+    expect(readFileSync(config, "utf8")).toBe("motd=mine\n");
+  });
+});
