@@ -142,11 +142,16 @@ describe("a LinuxGSM game on another host", () => {
 });
 
 describe("a Docker game on another host", () => {
-  it.each(GIT_HOSTS)("keeps its agent on %s", (host) => {
+  it.each(ELSEWHERE)("keeps its agent on %s", (host) => {
     const one = entry("game-cs2");
-    expect(gitHostLimits(one.template, host)).toEqual([]);
-    expect(on(one, host).gameAgent).toBeDefined();
-    expect(on(one, host).gameAgent).toEqual(on(one).gameAgent);
+    // The agent answers a query only with `status` among its actions.
+    const template = structuredClone(one.template);
+    const game = template.extensions?.gamesrv as { allowedActions: string[] };
+    game.allowedActions = [...new Set([...game.allowedActions, "status"])];
+    const github = on(one, "github", {}, template);
+    expect(github.gameAgent).toEqual({ query: { protocol: "a2s", port: 27015 } });
+    expect(gitHostLimits(template, host)).toEqual([]);
+    expect(on(one, host, {}, template).gameAgent).toEqual(github.gameAgent);
   });
 
   it("limits only LinuxGSM games that have actions", () => {
