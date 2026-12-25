@@ -31,7 +31,7 @@
 # [migrate]   https://github.com/goauthentik/authentik/blob/version/2026.11.0/lifecycle/migrate.py
 #             (`python -m lifecycle.migrate`; `skip_migrations` turns it off at each start)
 # [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
-# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL) and
+# [core]      OpsCrew v0.2.17, packages/iac-templates/src/catalog/entries.ts (PostgreSQL) and
 #             packages/iac-templates/src/runtime/components.ts (plain-word worker command keeps
 #             the image's ENTRYPOINT)
 id: authentik

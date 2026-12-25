@@ -68,7 +68,11 @@ fi
 
 # Not `ak migrate`: that is only Django's own command, without the steps authentik takes before it.
 if [ "${1:-}" = migrate ]; then
-  exec python -m lifecycle.migrate
+  python -m lifecycle.migrate
+  exec python /usr/local/lib/opscrew-grants.py
 fi
+
+# authentik's migration turns PostgreSQL's JIT off, but only for the login that migrates.
+export PGOPTIONS="${PGOPTIONS:--c jit=off}"
 
 exec ak "$@"

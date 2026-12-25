@@ -53,6 +53,7 @@ describe("the authentik template", () => {
       "USER root",
       "RUN install -d -o 1000 -g 1000 -m 0750 /data",
       "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/",
+      "COPY --chown=root:root --chmod=0644 opscrew-grants.py /usr/local/lib/opscrew-grants.py",
       "USER 1000",
       "WORKDIR /",
       'ENTRYPOINT ["dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]',
@@ -61,6 +62,7 @@ describe("the authentik template", () => {
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "opscrew-entrypoint.sh",
+      "opscrew-grants.py",
       "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
@@ -94,7 +96,8 @@ describe("the authentik template", () => {
     expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
     const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
     expect(entrypoint).toContain('sh | /*) exec "$@" ;;');
-    expect(entrypoint).toContain("exec python -m lifecycle.migrate");
+    expect(entrypoint).toContain("python -m lifecycle.migrate\n  exec python /usr/local/lib/");
+    expect(generation.files["opscrew-grants.py"]).toContain("GRANT MAINTAIN ON %s TO app_runtime");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell, not a JavaScript template
     expect(entrypoint).toContain("${AUTHENTIK_SKIP_MIGRATIONS:-true}");
     expect(generation.files["opscrew-release.sh"]).toContain("AUTHENTIK_SKIP_MIGRATIONS=false");
