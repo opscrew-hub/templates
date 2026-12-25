@@ -25,12 +25,12 @@ deploy there, also on a runner of your own.
 
 ## What depends on the host
 
-Only a game's agent, which the dashboard's controls use: the deploy workflow gives it its
+Only a LinuxGSM game's agent, which the dashboard's controls use: the deploy workflow gives it its
 credentials.
 
 | Game | GitHub | Forgejo, Gitea | GitLab |
 |---|---|---|---|
-| In Docker (`game-*`) | works | works | deploys, without the agent |
+| In Docker (`game-*`) | works | works | works |
 | LinuxGSM on Linux itself | works | deploys, without the agent | deploys, without the agent |
 
 Read in OpsCrew's source on 2026-12-25, before 0.2.18. A LinuxGSM game needs

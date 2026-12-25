@@ -81,6 +81,7 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
   deploys the Panel only.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `docs/git-hosts.md` — using the templates on GitHub, GitLab, Forgejo or Gitea, and what differs.
+- `docs/live-checks.md` — what is built and tested, but not yet tried on real servers and accounts.
 - `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
   uses a byte-for-byte copy of it.
 - `scripts/` — `pnpm validate`, which CI runs over the whole catalog.
