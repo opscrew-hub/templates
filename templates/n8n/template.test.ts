@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
   type Generation,
@@ -208,103 +209,105 @@ describe("the n8n template", () => {
     }
   }, 15_000);
 
-  it("opscrew-bootstrap.mjs claims initial owner once on localhost and never prints the owner password", async () => {
-    const bootstrapScript = generation.files["opscrew-bootstrap.mjs"] ?? "";
-    const dir = mkdtempSync(join(tmpdir(), "n8n-bootstrap-"));
-    const calls: string[] = [];
-    let showSetupOnFirstLoad = true;
-    let postedOwner: Record<string, unknown> | undefined;
+  describe("opscrew-bootstrap.mjs", () => {
+    const password = `Pass${randomBytes(8).toString("hex")}9`;
+    let dir: string;
+    let server: Server;
+    let posted: unknown[];
 
-    const server = createServer((req, res) => {
-      const url = req.url ?? "";
-      calls.push(`${req.method ?? "GET"} ${url}`);
-      if (req.method === "GET" && url === "/healthz/readiness") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ status: "ok" }));
-        return;
-      }
-      if (req.method === "GET" && url === "/rest/settings") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ data: { userManagement: { showSetupOnFirstLoad } } }));
-        return;
-      }
-      if (req.method === "POST" && url === "/rest/owner/setup") {
-        let body = "";
-        req.on("data", (chunk) => {
-          body += String(chunk);
-        });
-        req.on("end", () => {
-          postedOwner = JSON.parse(body) as Record<string, unknown>;
-          showSetupOnFirstLoad = false;
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ data: { id: "owner-1" } }));
-        });
-        return;
-      }
-      res.writeHead(404);
-      res.end();
+    // Stands in for the image: an `n8n` that notes how it is started, its `pg`, and its web server.
+    beforeEach(async () => {
+      dir = mkdtempSync(join(tmpdir(), "n8n-bootstrap-"));
+      posted = [];
+      mkdirSync(join(dir, "node_modules/pg"), { recursive: true });
+      const files: Record<string, string> = {
+        "bootstrap.mjs": generation.files["opscrew-bootstrap.mjs"] ?? "",
+        "package.json": "{}",
+        "n8n.cjs": `const args = process.argv.slice(2).join(" ");
+          require("node:fs").appendFileSync(process.env.LOG, "n8n " + args + "\\n");
+          if (args !== "") {
+            if (process.env.BROKEN) console.log("migration X failed", process.env.DB_POSTGRESDB_PASSWORD);
+            process.exit(process.env.BROKEN ? 1 : 0);
+          }
+          setInterval(() => {}, 1000);`,
+        "node_modules/pg/index.js": `const fs = require("node:fs");
+          exports.Client = class {
+            async connect() {}
+            async end() {}
+            async query(sql) {
+              const grant = sql.includes("GRANT TEMPORARY ON DATABASE");
+              fs.appendFileSync(process.env.LOG, grant ? "grant\\n" : "owner?\\n");
+              return { rows: [{ claimed: fs.existsSync(process.env.LOG + ".owner") }] };
+            }
+          };`,
+      };
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+      server = createServer(async (req, res) => {
+        if (req.url === "/rest/owner/setup") {
+          posted.push(JSON.parse(await text(req)));
+          writeFileSync(join(dir, "log.owner"), "");
+        }
+        // Ready only once the full n8n has started.
+        res.statusCode = readFileSync(join(dir, "log"), "utf8").includes("n8n \n") ? 200 : 503;
+        res.end("{}");
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     });
 
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    const { port } = server.address() as AddressInfo;
-
-    try {
-      const bootstrapPath = join(dir, "opscrew-bootstrap.mjs");
-      writeFileSync(bootstrapPath, bootstrapScript, "utf8");
-      const fakeN8nPath = join(dir, "fake-n8n.mjs");
-      writeFileSync(
-        fakeN8nPath,
-        "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000);\n",
-        "utf8",
-      );
-
-      const ownerSecret = `Pass${randomBytes(8).toString("hex")}9`;
-      const runEnv = {
-        ...process.env,
-        N8N_BIN: process.execPath,
-        N8N_BOOTSTRAP_ARG: fakeN8nPath,
-        N8N_BOOTSTRAP_URL: `http://127.0.0.1:${port}`,
-        N8N_BOOTSTRAP_WAIT_SECONDS: "10",
-        N8N_OWNER_EMAIL: "admin@example.com",
-        N8N_OWNER_FIRST_NAME: "Admin",
-        N8N_OWNER_LAST_NAME: "Owner",
-        N8N_OWNER_PASSWORD: ownerSecret,
-      };
-
-      const first = await execFileAsync(process.execPath, [bootstrapPath], {
-        env: runEnv,
-        encoding: "utf8",
-      });
-      expect(first.stdout).toContain("Completed initial n8n owner setup for admin@example.com");
-      expect(first.stdout + first.stderr).not.toContain(ownerSecret);
-      expect(postedOwner).toEqual({
-        email: "admin@example.com",
-        firstName: "Admin",
-        lastName: "Owner",
-        password: ownerSecret,
-      });
-      expect(calls).toEqual([
-        "GET /healthz/readiness",
-        "GET /rest/settings",
-        "POST /rest/owner/setup",
-      ]);
-
-      const second = await execFileAsync(process.execPath, [bootstrapPath], {
-        env: runEnv,
-        encoding: "utf8",
-      });
-      expect(second.stdout).toContain("n8n instance owner already configured");
-      expect(second.stdout + second.stderr).not.toContain(ownerSecret);
-      expect(calls).toEqual([
-        "GET /healthz/readiness",
-        "GET /rest/settings",
-        "POST /rest/owner/setup",
-        "GET /healthz/readiness",
-        "GET /rest/settings",
-      ]);
-    } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+    afterEach(async () => {
+      await new Promise((resolve) => server.close(resolve));
       rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** Runs the release step; what it printed, its exit code, and each start of n8n and query. */
+    async function release(env: Record<string, string> = {}) {
+      writeFileSync(join(dir, "log"), "");
+      const run = await execFileAsync(process.execPath, [join(dir, "bootstrap.mjs")], {
+        env: {
+          ...process.env,
+          LOG: join(dir, "log"),
+          N8N_BIN: process.execPath,
+          N8N_BOOTSTRAP_ARG: join(dir, "n8n.cjs"),
+          N8N_BOOTSTRAP_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          N8N_PACKAGE_DIR: dir,
+          DB_POSTGRESDB_PASSWORD: password,
+          ...env,
+        },
+        encoding: "utf8",
+      }).then(
+        ({ stdout, stderr }) => ({ code: 0, printed: stdout + stderr }),
+        (error) => ({ code: error.code, printed: error.stdout + error.stderr }),
+      );
+      expect(run.printed).not.toContain(password);
+      return { ...run, steps: readFileSync(join(dir, "log"), "utf8").trim().split("\n") };
     }
-  }, 15_000);
+
+    const OWNER = { N8N_OWNER_EMAIL: "admin@example.com", N8N_OWNER_PASSWORD: password };
+    const MIGRATES = "n8n list:workflow --onlyId";
+
+    it("starts n8n itself only to claim the owner, and never again", async () => {
+      const first = await release(OWNER);
+      expect(first).toMatchObject({ code: 0, steps: [MIGRATES, "grant", "owner?", "n8n"] });
+      expect(first.printed).not.toContain("admin@example.com");
+      expect(posted).toEqual([
+        { email: "admin@example.com", firstName: "Admin", lastName: "Owner", password },
+      ]);
+
+      // Not even the owner's details are needed any more.
+      expect(await release()).toMatchObject({ code: 0, steps: [MIGRATES, "grant", "owner?"] });
+      expect(posted).toHaveLength(1);
+    }, 30_000);
+
+    it("stops with n8n's own reason, without its secrets, when the migration fails", async () => {
+      const failed = await release({ ...OWNER, BROKEN: "1" });
+      expect(failed).toMatchObject({ code: 1, steps: [MIGRATES] });
+      expect(failed.printed).toContain("migration X failed ***");
+    }, 30_000);
+
+    it("asks for the owner's details on the first deploy", async () => {
+      const failed = await release();
+      expect(failed.code).toBe(1);
+      expect(failed.printed).toContain("N8N_OWNER_EMAIL must be set");
+    }, 30_000);
+  });
 });
