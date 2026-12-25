@@ -14,6 +14,7 @@ import {
   DECLARED_FILE,
   GAME_CONSOLES_CATALOG_FILE,
   GAME_CONTROLS_CATALOG_FILE,
+  GAME_SETTINGS_CATALOG_FILE,
   type Generation,
   generate,
   templateRuntime,
@@ -57,6 +58,7 @@ export function validateTree(
   const catalog = validateCatalog(files, {
     requireGameControlsCatalog: true,
     requireGameConsolesCatalog: true,
+    requireGameSettingsCatalog: true,
   });
   if (!catalog.ok) return { problems: catalog.problems, generated: [] };
 
@@ -131,7 +133,12 @@ export async function main(
     return 1;
   }
 
-  const shared = ["catalog.yaml", GAME_CONTROLS_CATALOG_FILE, GAME_CONSOLES_CATALOG_FILE];
+  const shared = [
+    "catalog.yaml",
+    GAME_CONTROLS_CATALOG_FILE,
+    GAME_CONSOLES_CATALOG_FILE,
+    GAME_SETTINGS_CATALOG_FILE,
+  ];
   let folder = "templates";
   const [arg] = args;
   if (arg !== undefined) {

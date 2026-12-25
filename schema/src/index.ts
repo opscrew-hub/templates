@@ -78,6 +78,26 @@ export {
   gameQueryFor,
 } from "./game-query";
 export {
+  GAME_CONFIG_FORMATS,
+  GAME_CONFIG_LIMITS,
+  GAME_SETTINGS_CATALOG_FILE,
+  type GameConfigEditableField,
+  type GameConfigField,
+  GameConfigFieldSchema,
+  type GameConfigFile,
+  GameConfigFileSchema,
+  GameConfigFilesSchema,
+  type GameConfigFormat,
+  type GameConfigSecretField,
+  GameConfigSecretFieldSchema,
+  type GameSettings,
+  type GameSettingsFact,
+  GameSettingsSchema,
+  gameSettingsOf,
+  gameSettingsProblem,
+  isSecretConfigField,
+} from "./game-settings";
+export {
   BARE_METAL_STORAGE_DIR,
   type Blocker,
   blockers,

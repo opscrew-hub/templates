@@ -18,11 +18,14 @@ import {
   fieldName,
   GAME_CONSOLES_CATALOG_FILE,
   GAME_CONTROLS_CATALOG_FILE,
+  GAME_SETTINGS_CATALOG_FILE,
   type GameConsoles,
   GameConsolesSchema,
   GameControlCatalogSchema,
   type GameControlDescriptor,
   type GameQueryFact,
+  type GameSettings,
+  GameSettingsSchema,
   gameControlContextFor,
   resolveGameControls,
 } from "../../schema/src/index";
@@ -889,6 +892,8 @@ export async function generateGames(input: {
   sharedGameControls?: readonly GameControlDescriptor[];
   /** The consoles' file, which must classify exactly the games in LinuxGSM's list. */
   gameConsoles?: Pick<GameConsoles, "linuxgsm" | "games">;
+  /** The settings' file, which must have every generated game's template. */
+  gameSettings?: Pick<GameSettings, "templates">;
 }): Promise<Map<string, string>> {
   const { tag, fetch, entrypoint, agent } = input;
   const startSteps = input.startSteps ?? new Map<string, string>();
@@ -950,6 +955,12 @@ export async function generateGames(input: {
     if (!games.has(overlay.shortname)) {
       problems.push(
         `\`${overlay.shortname}\` isn't in LinuxGSM ${tag}'s game list: check the overlay's shortname`,
+      );
+    }
+    const id = `game-${overlay.shortname}`;
+    if (input.gameSettings !== undefined && !Object.hasOwn(input.gameSettings.templates, id)) {
+      problems.push(
+        `${GAME_SETTINGS_CATALOG_FILE}: templates: doesn't have \`${id}\`; describe the game's settings, or give a \`reason\` for having none`,
       );
     }
   }
@@ -1032,6 +1043,17 @@ export async function main(
           .join("\n"),
       );
     }
+    const settingsRaw = await readFile(join(root, GAME_SETTINGS_CATALOG_FILE), "utf8");
+    const parsedSettings = GameSettingsSchema.safeParse(parse(settingsRaw));
+    if (!parsedSettings.success) {
+      throw new Error(
+        parsedSettings.error.issues
+          .map(
+            (issue) => `${GAME_SETTINGS_CATALOG_FILE}: ${fieldName(issue.path)}: ${issue.message}`,
+          )
+          .join("\n"),
+      );
+    }
     const files = await generateGames({
       tag,
       overlays,
@@ -1041,6 +1063,7 @@ export async function main(
       startSteps,
       sharedGameControls,
       gameConsoles: parsedConsoles.data,
+      gameSettings: parsedSettings.data,
     });
     for (const [path, text] of files) {
       await mkdir(dirname(join(root, path)), { recursive: true });

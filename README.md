@@ -74,6 +74,8 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
 - `catalog/game-consoles.yaml`: which RCON protocol each game was verified to speak and where its
   private settings are, or why OpsCrew can't use one (see
   [docs/game-consoles.md](docs/game-consoles.md)).
+- `catalog/game-settings.yaml`: the settings of each Docker game that may be edited, with their types
+  and limits, or why a game has none (see [docs/game-settings.md](docs/game-settings.md)).
 - `docs/pterodactyl.md` — connecting a Wings node to the Pterodactyl template, and why the catalog
   deploys the Panel only.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.

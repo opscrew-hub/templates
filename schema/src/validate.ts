@@ -17,6 +17,12 @@ import {
   type GameControlDescriptor,
   resolveGameControls,
 } from "./game-controls";
+import {
+  GAME_SETTINGS_CATALOG_FILE,
+  type GameSettings,
+  GameSettingsSchema,
+  gameSettingsProblem,
+} from "./game-settings";
 import { type GenerationInputs, GenerationInputsSchema, inputsSchemaFor } from "./inputs";
 import { findSecretShapes, isPasswordField, maskSecretShapes } from "./secrets";
 import {
@@ -52,6 +58,8 @@ export type CatalogResult =
       templates: CatalogEntry[];
       /** How each game takes RCON (`catalog/game-consoles.yaml`), when the catalog has the file. */
       gameConsoles?: GameConsoles;
+      /** Each Docker game's settings (`catalog/game-settings.yaml`), when the catalog has the file. */
+      gameSettings?: GameSettings;
     }
   | { ok: false; problems: CatalogProblem[] };
 
@@ -91,11 +99,13 @@ export interface ValidateCatalogOptions {
   requireGameControlsCatalog?: boolean;
   /** When true, a missing `catalog/game-consoles.yaml` fails validation. */
   requireGameConsolesCatalog?: boolean;
+  /** When true, a missing `catalog/game-settings.yaml` fails validation. */
+  requireGameSettingsCatalog?: boolean;
 }
 
 /**
- * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, `catalog/game-consoles.yaml`, and
- * every folder under `templates/`. Other paths (the schema package, scripts, documents) are left
+ * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, `catalog/game-consoles.yaml`,
+ * `catalog/game-settings.yaml`, and every folder under `templates/`. Other paths (the schema package, scripts, documents) are left
  * alone. Returns the templates when nothing is wrong, else every problem, in path order.
  */
 export function validateCatalog(
@@ -123,6 +133,15 @@ export function validateCatalog(
     GameConsolesSchema,
     options.requireGameConsolesCatalog === true
       ? "`schemaVersion: 1` and every game's classification"
+      : false,
+    report,
+  );
+  const gameSettings = readSharedFile(
+    files.get(GAME_SETTINGS_CATALOG_FILE),
+    GAME_SETTINGS_CATALOG_FILE,
+    GameSettingsSchema,
+    options.requireGameSettingsCatalog === true
+      ? "`schemaVersion: 1` and every Docker game's settings"
       : false,
     report,
   );
@@ -155,6 +174,10 @@ export function validateCatalog(
     if (template !== undefined && gameConsoles !== undefined) {
       checkGameConsole(template, gameConsoles, `templates/${folder}/template.yaml`, report);
     }
+    if (template !== undefined && gameSettings !== undefined) {
+      const problem = gameSettingsProblem(template, gameSettings);
+      if (problem !== undefined) report(`templates/${folder}/template.yaml`, problem);
+    }
     if (template !== undefined) {
       const path = `templates/${folder}/template.yaml`;
       const first = ids.get(template.id);
@@ -177,7 +200,12 @@ export function validateCatalog(
 
   return problems.length > 0
     ? { ok: false, problems }
-    : { ok: true, templates, ...(gameConsoles !== undefined && { gameConsoles }) };
+    : {
+        ok: true,
+        templates,
+        ...(gameConsoles !== undefined && { gameConsoles }),
+        ...(gameSettings !== undefined && { gameSettings }),
+      };
 }
 
 function checkCatalogFile(content: Uint8Array | undefined, report: Report): void {
