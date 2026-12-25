@@ -1,6 +1,10 @@
 # Open WebUI, the self-hosted AI chat interface, on its official slim multi-arch image backed by
 # PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-04.
 #
+# Left out: knowledge bases and search in uploaded documents. The slim image keeps their vectors in
+# PostgreSQL's `vector` extension [slim], which a template can't turn on, and creates their tables
+# while it runs, which the app's login may not do [logins]. Chat and accounts don't need it.
+#
 # Sources:
 # [release]   https://github.com/open-webui/open-webui/releases/tag/v0.13.5 (2026-11-25, latest)
 # [licence]   https://github.com/open-webui/open-webui/blob/v0.13.5/LICENSE (Open WebUI License:
@@ -16,7 +20,7 @@
 #             backend/open_webui/config.py (`DATABASE_URL`, `WEBUI_SECRET_KEY`, `WEBUI_URL`,
 #             `WEBUI_AUTH`, `WEBUI_SESSION_COOKIE_SECURE`, `ENABLE_SIGNUP`,
 #             `ENABLE_VERSION_UPDATE_CHECK`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`,
-#             `WEBUI_ADMIN_PASSWORD`)
+#             `WEBUI_ADMIN_PASSWORD`, `ENABLE_DB_MIGRATIONS`)
 # [admin]     https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/main.py and
 #             backend/open_webui/utils/auth.py (`create_admin_user` creates the initial admin once
 #             when `Users.has_users()` is false, disables signup, and never logs the password)
@@ -24,7 +28,10 @@
 #             (`GET /health/db` executes `async_db_ping()` against PostgreSQL and returns 200 JSON)
 # [deps]      https://github.com/open-webui/open-webui/blob/v0.13.5/backend/requirements.txt
 #             (`psycopg[binary]`, `psycopg2-binary`, `sqlalchemy[asyncio]`, `alembic`)
+# [slim]      https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/retrieval/vector/factory.py
+#             (the slim image keeps document vectors only in PostgreSQL with the `vector` extension)
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
+# [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: open-webui
 name: Open WebUI
 summary: Self-hosted AI chat interface supporting OpenAI-compatible APIs and Ollama, backed by PostgreSQL.
@@ -51,18 +58,20 @@ web:
   port: 8080
   # [health]: `GET /health/db` pings PostgreSQL via `async_db_ping()` and returns 200 when healthy.
   healthPath: /health/db
-  # Document uploads for RAG benefit from a 50 MB edge body limit.
+  # Images and files attached to a chat, up to 50 MB.
   maxBodyMb: 50
 # [image], [env]: holds uploaded files, caches and optional audit logs.
 storage:
   - path: /app/backend/data
     purpose: Open WebUI uploads, caches and runtime data directory.
 services:
-  # [env], [deps], [core]: Open WebUI reads OpsCrew's `DATABASE_URL` directly and runs Alembic
-  # migrations on startup.
+  # [env], [deps]: Open WebUI reads OpsCrew's `DATABASE_URL` directly.
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
+# [logins], [env]: the app's own login can't create or change tables, so the Alembic migrations run
+# here, as the database's owner, and `ENABLE_DB_MIGRATIONS` is off in the app itself.
+releaseCommand: /usr/local/bin/opscrew-release.sh
 resources:
   memoryMb:
     # Template's own judgement: Python/FastAPI slim image without local model weights runs in
@@ -106,6 +115,6 @@ secrets:
     env: WEBUI_ADMIN_PASSWORD
     source: generated
 targets: [server, portainer]
-# No `rollback`: Open WebUI runs forward-only Alembic migrations on startup; restore a snapshot
+# No `rollback`: Open WebUI's Alembic migrations only go forward; restore a snapshot
 # (`restore`) to roll back.
 actions: [deploy, upgrade, logs, restore, destroy]

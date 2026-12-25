@@ -52,7 +52,11 @@ describe("the Open WebUI template", () => {
     expect(dockerfile).toContain("WEBUI_SESSION_COOKIE_SECURE=true");
     expect(dockerfile).toContain("ENABLE_VERSION_UPDATE_CHECK=false");
     expect(dockerfile).toContain('CMD ["bash", "start.sh"]');
-    expect(Object.keys(generation.files).sort()).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      "opscrew-release.sh",
+      "opscrew/declared.yaml",
+    ]);
     expect(generation.pins).toEqual({
       app: {
         repository: "ghcr.io/open-webui/open-webui",
@@ -74,6 +78,12 @@ describe("the Open WebUI template", () => {
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
+  });
+
+  it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
+    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    expect(generation.files.Dockerfile).toContain("ENABLE_DB_MIGRATIONS=false");
+    expect(generation.files["opscrew-release.sh"]).toContain("export ENABLE_DB_MIGRATIONS=true");
   });
 
   it("generates vaulted session key and admin password and fills WEBUI_URL and admin settings", () => {
