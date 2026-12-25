@@ -75,6 +75,11 @@ describe("the immich template", () => {
     ]);
   });
 
+  it("makes the kept folders in the app's image, before the companions start", () => {
+    // Without a release command each companion makes its own folder, as root, and can't write to it.
+    expect(generation.declared.app.releaseCommand).toBe("true");
+  });
+
   it("keeps the uploads, the cache, the models and the database across deploys", () => {
     expect(generation.declared.storage).toMatchObject({
       volumes: [

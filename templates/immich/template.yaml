@@ -152,9 +152,10 @@ resources:
     # [reqs]: 6 GB in all, 8 GB recommended. The three companions above take 4352 MB of it.
     minimum: 2048
     recommended: 3840
-  # This template's judgement: the images, the models, the database (1-3 GB, [reqs]) and a first
-  # library. Plan for your own library plus 20%.
-  diskGb: 50
+  # This template's judgement: the images (5 GB), the models (3 GB, and again in each of the 4
+  # scheduled snapshots OpsCrew keeps), the database (1-3 GB, [reqs]) and a first library. Plan for
+  # your own library plus 20%, and for its copy in each snapshot kept on the server.
+  diskGb: 60
 settings:
   # [env]: for photos without a time zone, and for the hours of nightly jobs.
   - key: timezone
@@ -183,6 +184,11 @@ secrets:
     env: DB_PASSWORD
     source: generated
 targets: [server, portainer]
+# Does nothing itself. The deploy runs it in the app's image before it starts the companions, so the
+# kept folders are made there first and get the owners the starter Dockerfile gives them. Without
+# it, the database's and machine learning's containers make their own folders, as root, and can't
+# write to them.
+releaseCommand: "true"
 # No `rollback`: Immich changes its database one way when a new version starts. Restore instead
 # (docs/immich.md).
 actions: [deploy, upgrade, logs, restore, destroy]

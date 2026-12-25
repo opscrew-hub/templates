@@ -2,8 +2,8 @@
 # the background jobs. Immich's three other containers run beside it from their own images.
 FROM {{image:app}}
 
-# OpsCrew mounts every kept folder in this container too, and a new volume takes the owner this image
-# gives the folder, so each folder gets the user of the container that writes it: 1000 for the
+# OpsCrew mounts every kept folder in this container too, and the release command runs in it before the
+# others start, so a new volume takes the owner this image gives the folder: 1000 for the
 # server and machine learning, as in Immich's own docker-compose.rootless.yml, and 999, the
 # `postgres` user of Immich's database image, for the database.
 USER root

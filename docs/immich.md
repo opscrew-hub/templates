@@ -12,7 +12,7 @@ and a server with 8 GB of memory (Immich's minimum is 6 GB).
    that person. Nobody can register after that: you add the others under **Administration → Users**.
 2. **Connect the mobile app** with the site's address and your account.
 3. **Expect the first searches to wait.** Immich downloads its search and face recognition models
-   (over 1 GB) when it first needs them, then keeps them.
+   (about 3 GB) when it first needs them, then keeps them.
 
 A photo or video of more than 2 GB is refused: that is the most OpsCrew's proxy lets through. One
 that takes longer than 5 minutes to upload may be cut off, so upload long videos over a fast
@@ -34,6 +34,9 @@ Your photos and your database are backed up in two different ways:
 while the database runs, and PostgreSQL
 [needs it stopped for that](https://www.postgresql.org/docs/19/backup-file.html), so the copy may not
 start or may miss data. That is why the steps below restore the uploads folder only.
+
+**Leave room for the snapshots.** Each one holds your whole library and Immich's models (about 3 GB),
+and OpsCrew keeps the last 4 scheduled ones on the server unless you choose another number.
 
 Before you take a snapshot by hand, make a fresh dump: **Administration → Job Queues → Create job →
 Create Database Dump**. Turn on OpsCrew's scheduled snapshots with a copy off the server, so that a
