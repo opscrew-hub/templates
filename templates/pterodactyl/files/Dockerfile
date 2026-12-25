@@ -20,8 +20,8 @@ COPY --chown=root:root --chmod=0644 supervisord.conf /etc/supervisord.conf
 #
 # The database client: the first migration loads the Panel's schema with the image's `mysql`, which
 # is MariaDB's. It lacks MySQL's login plugin (Alpine's `mariadb-connector-c` has it) and refuses the
-# certificate MySQL signs for itself. The connection stays encrypted, and it never leaves the app's
-# private network.
+# certificate MySQL signs for itself. This client's connection stays encrypted. It and the Panel's
+# own connection never leave the app's private network.
 RUN set -eux; \
 	apk add --no-cache mariadb-connector-c; \
 	sed -e 's/listen 80;/listen 8000;/' -e 's!^\( *error_log\) .*;!\1 stderr error;!' \

@@ -35,7 +35,7 @@
 #             release command runs before the companions start)
 id: pterodactyl
 name: Pterodactyl Panel
-summary: Web panel for managing game servers that run in containers on nodes with Pterodactyl's Wings.
+summary: Web panel for managing game servers. It runs none itself; you connect your own nodes with Pterodactyl's Wings.
 # Not `game`, whose templates each run one game: this one runs none itself.
 category: automation
 stage: available

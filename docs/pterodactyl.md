@@ -24,6 +24,10 @@ database: with another key, or without it, they can't be read, not even from a b
 project's recovery copy of its secrets. The key the Panel uses is the SHA-256 of the secret, or the
 secret itself when it starts with `base64:`.
 
+**Give the worker 90 seconds to stop,** as Pterodactyl's image asks: set `stopGraceSeconds: 90` for
+`worker` in `opscrew/plan.yaml`. OpsCrew's default is 30 seconds, so a deploy could cut off a job,
+such as a server's installation, and the queue would then run it again.
+
 Two things differ from Pterodactyl's own installation:
 
 - **Extensions are off**, so that only the pinned Panel's code runs, and `php artisan p:upgrade`
