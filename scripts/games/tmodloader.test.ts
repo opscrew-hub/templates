@@ -63,6 +63,20 @@ describe(ID, () => {
     expect(dockerfile.indexOf("sha256sum --check")).toBeLessThan(dockerfile.indexOf("unzip -q"));
   });
 
+  it("refuses to build on anything but amd64, before it downloads anything", () => {
+    const dockerfile = entry.files.Dockerfile ?? "";
+    const guard = dockerfile.indexOf('if [ "$(dpkg --print-architecture)" != amd64 ]');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(dockerfile.indexOf("apt-get"));
+    expect(entry.template.summary).toContain("amd64");
+  });
+
+  it("tells its users how mods get in, and that its .NET is out of support", () => {
+    expect(entry.template.storage?.[0]?.purpose).toMatch(/`\.tmod`.*`Mods\/enabled\.json`/);
+    expect(entry.template.summary).toContain("You add the mods' files yourself");
+    expect(entry.template.summary).toContain("2026-11-10");
+  });
+
   it("names no port to ping, so its state is its container's", () => {
     const { template } = entry;
     const envs = template.settings?.map(({ env }) => env);

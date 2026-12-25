@@ -60,19 +60,24 @@
 # new version of the template.
 
 # Note: Mods. tModLoader's mods come from the Steam Workshop, and the server reads `.tmod` files from
-# `/data/Mods` and the names to load from `/data/Mods/enabled.json`. Nothing installs them yet, so no
-# mod folder is named here: the owner puts the files there by hand.
+# `/data/Mods` and the names to load from `/data/Mods/enabled.json`, a JSON list such as
+# `["ExampleMod"]`. Nothing installs them yet, so no mod folder is named here: the owner puts the
+# files there by hand.
 
 # Note: No editable configs. `serverconfig.txt` can hold the server's password, so its settings that
 # aren't secret are edited one by one, through catalog/game-settings.yaml.
+
+# Note: amd64 only. tModLoader's dedicated server has no support for arm64 [readme], though both
+# images have an arm64 build, so the Dockerfile refuses any other architecture.
 
 # Note: .NET 8 is the runtime this release asks for [release]. Microsoft ended its support on
 # 2026-11-10, so a newer tModLoader that asks for a newer .NET should replace both pins.
 
 id: game-tmodloader
 name: Terraria (tModLoader)
-summary: A dedicated server for Terraria on tModLoader, the mod loader, for playing modded worlds
-  together.
+summary: A dedicated server for Terraria on tModLoader, the mod loader. You add the mods' files
+  yourself. It needs an amd64 server, and it runs on .NET 8, which Microsoft stopped supporting on
+  2026-11-10.
 category: game
 # Stays `example` until a live check on a real server confirms its start, stop, console and backup.
 stage: example
@@ -103,8 +108,8 @@ ports:
     purpose: Game traffic from players.
 storage:
   - path: /data
-    purpose: "The server's data: the worlds in `Worlds`, mods in `Mods`, `serverconfig.txt` and the
-      logs."
+    purpose: "Worlds, `serverconfig.txt` and logs. For a mod, put its `.tmod` file in `Mods` and its
+      name in `Mods/enabled.json`, then restart the server."
 workers:
   - name: agent
     command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs

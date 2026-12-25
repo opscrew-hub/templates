@@ -2,6 +2,13 @@
 # with OpsCrew's game agent.
 FROM {{image:app}} AS release
 
+# tModLoader's dedicated server runs on amd64 only ([readme]). Elsewhere the image would build, and
+# the game would fail at its first start.
+RUN if [ "$(dpkg --print-architecture)" != amd64 ]; then \
+        echo "tModLoader's server runs on amd64 only, and this machine is $(dpkg --print-architecture). Deploy it to an amd64 server." >&2; \
+        exit 1; \
+    fi
+
 # tModLoader's official release archive ([release]), checked against the SHA-256 GitHub publishes for
 # it before anything is unpacked. The client's sound, video and arm64 libraries go, since a server
 # never loads them; so do the scripts that download .NET, which the base image already has.
