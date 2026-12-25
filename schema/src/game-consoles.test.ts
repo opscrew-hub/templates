@@ -461,12 +461,12 @@ describe("the plan's agent RCON on bare metal", () => {
     expect(problems("css", { rconPort: 2001 })).toEqual([]);
     expect(problems("css", { rconPort: 2002 })).toEqual(["linuxgsm.rconPort"]);
     expect(problems("css", { rconPort: 2001 }, "0.2.17")).toEqual(["linuxgsm.rconPort"]);
-    expect(problems("mc", { rconPort: 2001 })).toEqual(["linuxgsm.ports.0.port"]);
+    expect(problems("mc", { rconPort: 2001 })).toEqual(["linuxgsm.ports[0].port"]);
     const both = [
       { port: 2001, protocol: "udp", purpose: "Game traffic." },
       { port: 2001, protocol: "tcp", purpose: "Game traffic." },
     ];
-    expect(problems("css", { rconPort: 2001, ports: both })).toEqual(["linuxgsm.ports.1.port"]);
+    expect(problems("css", { rconPort: 2001, ports: both })).toEqual(["linuxgsm.ports[1].port"]);
     expect(refusedAt(inputs("arma3", { console: "rcon", rconPort: 2303 }))).toBeUndefined();
   });
 
