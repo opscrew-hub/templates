@@ -312,9 +312,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     if (!first.ok) return;
     expect(first.generation.files[DECLARED_FILE]).toContain("runtime: linuxgsm");
     expect(first.generation.generatedSecrets).toEqual(["RCON_PASSWORD"]);
-    expect(first.generation.declared.storage).toEqual({
-      files: { dir: "/srv/gamesrv/mc-survival" },
-    });
+    expect(first.generation.declared).not.toHaveProperty("storage");
     expect(first.generation.declared.game).toEqual({
       runtime: "linuxgsm",
       linuxgsm: { serverScript: "mcserver", memoryMb: 4096 },
@@ -381,12 +379,8 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     );
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
-    expect(first.generation.declared.storage).toEqual({
-      files: { dir: "/srv/gamesrv/armar-11111111" },
-    });
-    expect(second.generation.declared.storage).toEqual({
-      files: { dir: "/srv/gamesrv/armar-aaaaaaaa" },
-    });
+    expect(first.generation.files["README.md"]).toContain("/srv/gamesrv/armar-11111111");
+    expect(second.generation.files["README.md"]).toContain("/srv/gamesrv/armar-aaaaaaaa");
   });
 
   it("honors template.game.console as default and rejects rconPort when console is linuxgsm", () => {

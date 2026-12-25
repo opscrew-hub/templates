@@ -934,11 +934,8 @@ function generateLinuxGsm(
     },
     processes: { workers: [] },
     services: [],
-    storage: {
-      files: {
-        dir: `${BARE_METAL_STORAGE_DIR}/${appSlug}`,
-      },
-    },
+    // No `storage`: the core keeps the game's files in a folder it names after the app, and refuses
+    // an absolute folder in an app without a Dockerfile of its own.
     ...(onLinuxGsm && {
       game: {
         runtime: "linuxgsm",
