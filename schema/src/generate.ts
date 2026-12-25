@@ -803,6 +803,17 @@ function generateLinuxGsm(
   const { env, variables } = environment(template, given);
   const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
   const consoleMode = lgsm.console ?? defaultLinuxGsmConsole(template);
+  if (consoleMode === "rcon" && coreDeploys("gameRcon", catalog.coreVersion)) {
+    return {
+      ok: false,
+      problems: [
+        {
+          path: "linuxgsm.console",
+          message: `is \`rcon\`, which OpsCrew ${CORE_DEPLOYS.gameRcon} and later no longer take on a server without Docker: set \`console: "linuxgsm"\`, and remove \`rconPort\` unless the game is Arma Reforger.`,
+        },
+      ],
+    };
+  }
   const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
 
   if (lgsm.rconPort !== undefined) {

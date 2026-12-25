@@ -95,6 +95,21 @@ describe("the catalog's consoles", () => {
   });
 });
 
+describe("what public server code and official docs settled", () => {
+  it.each([
+    ["eco", { status: "verified", protocol: "source", defaultPort: 3002 }],
+    ["cod4", { status: "verified", protocol: "source", repliesConfirmed: false }],
+    ["cs", { status: "unsupported", reason: expect.stringMatching(/challenge/) }],
+    ["jk2", { status: "unsupported" }],
+    ["jk3", { status: "unsupported" }],
+    ["pc2", { status: "unsupported" }],
+    ["cs2", { status: "unknown" }],
+    ["ark", { status: "unknown" }],
+  ])("has %s", (name, fact) => {
+    expect(gameConsoleOf(consoles, name)).toMatchObject(fact);
+  });
+});
+
 describe("the consoles' schema", () => {
   // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
   const problems = (change: (raw: any) => void): string[] => {
@@ -326,6 +341,44 @@ describe("the plan's agent RCON on bare metal", () => {
       expect(generation).not.toHaveProperty("gameAgent");
       expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
     }
+  });
+
+  it("refuses `console: rcon` from core 0.2.18, which no longer takes it on bare metal", () => {
+    const { template, files: starter } = entry(LGSM);
+    const byDefault = { ...template, game: { console: "rcon" as const } };
+    const rcon = inputs("mc", { console: "rcon", rconPort: 25575 });
+    const generated = (t: typeof template, given: unknown, coreVersion: string) =>
+      generate(t, starter, given, { commit: COMMIT, coreVersion });
+    const refused = {
+      ok: false,
+      problems: [
+        {
+          path: "linuxgsm.console",
+          message: expect.stringMatching(/set `console: "linuxgsm"`.*remove `rconPort`.*Reforger/),
+        },
+      ],
+    };
+    expect(generated(template, rcon, "0.2.17").ok).toBe(true);
+    expect(generated(template, rcon, NEXT)).toEqual(refused);
+    const defaulted = inputs("mc", { rconPort: 25575 });
+    expect(generated(byDefault, defaulted, "0.2.17").ok).toBe(true);
+    expect(generated(byDefault, defaulted, NEXT)).toEqual(refused);
+    // The message's fix works, on the same template.
+    expect(generated(byDefault, inputs("mc", { console: "linuxgsm" }), NEXT).ok).toBe(true);
+  });
+
+  it("keeps old Source RCON inputs valid whose TCP port is the UDP query's number", () => {
+    const old = inputs("rust", { console: "rcon", rconPort: 28017 }, { queryPort: 28017 });
+    expect(refusedAt(old)).toBeUndefined();
+    expect(run(old, "0.2.17").declared.game).toMatchObject({ rcon: { port: 28017 } });
+  });
+
+  it("never suggests `console: rcon`, which 0.2.18 refuses", () => {
+    const message = inputsSchemaFor(entry(LGSM).template).safeParse(
+      inputs("css", { rconPort: 27015 }),
+    ).error?.issues[0]?.message;
+    expect(message).toMatch(/remove `rconPort`/);
+    expect(message).not.toMatch(/console: "rcon"/);
   });
 
   it("refuses the port for another game, and one the server already uses", () => {

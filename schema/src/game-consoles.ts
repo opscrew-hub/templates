@@ -14,7 +14,8 @@ export const GAME_CONSOLES_CATALOG_FILE = "catalog/game-consoles.yaml";
 
 /**
  * The RCON protocols the core's agent speaks (its `GAME_RCON_PROTOCOLS`), each with its transport:
- * Valve's Source RCON, and BattlEye's framing.
+ * Valve's Source RCON, and BattlEye's framing. A copy of the core's list: once the core's 0.2.18
+ * `declared.schema.json` is in `scripts/__fixtures__/core/`, compare them in a test.
  */
 export const GAME_RCON_TRANSPORTS = { source: "tcp", bercon: "udp" } as const;
 export type GameRconProtocol = keyof typeof GAME_RCON_TRANSPORTS;
@@ -25,7 +26,7 @@ export const GAME_RCON_PROTOCOLS = Object.keys(GAME_RCON_TRANSPORTS) as [
 
 /**
  * The core's `GAME_RCON_DIALECTS`: a game's own command set, with the protocol it speaks and the
- * one LinuxGSM game that may use it on bare metal.
+ * one LinuxGSM game that may use it on bare metal. A copy too, to be compared the same way.
  */
 export const GAME_RCON_DIALECTS = {
   "arma-reforger": { protocol: "bercon", nativeGame: "armar" },

@@ -110,10 +110,12 @@ Control prerequisites are checked against the template's declared `game` context
   templates emit `game: { console: "linuxgsm" }` without `game.rcon`. Because `game.rcon` is not
   declared, controls requiring `rcon`, `rcon.source`, or `rcon.bercon` are refused for those
   templates.
-- **Bare-metal LinuxGSM (`runtime: linuxgsm`) needs `game: { console: "rcon", rcon: ... }` for RCON
-  controls.** A bare-metal LinuxGSM template with `game: { console: "linuxgsm" }` has
-  `hasRcon: false`, so RCON-requiring controls are only allowed when the template explicitly
-  declares `game.console: "rcon"` with `game.rcon`.
+- **Bare-metal LinuxGSM (`runtime: linuxgsm`) has no template that can offer RCON controls from
+  OpsCrew 0.2.18.** Generation refuses `console: "rcon"` there from that version. Below it, such a
+  template still needs `game: { console: "rcon", rcon: ... }`.
+- **Arma Reforger's RCON on bare metal isn't known to this check yet.** It is set per server, by
+  `linuxgsm.rconPort` beside `console: "linuxgsm"` (see [game-consoles.md](game-consoles.md)), so the
+  template still has `hasRcon: false` and its RCON controls are refused.
 
 ## ReDoS-safe regex pattern subset (`string` inputs)
 

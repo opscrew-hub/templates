@@ -234,8 +234,9 @@ export const LinuxGsmInputSchema = z
       .optional(),
     console: LinuxGsmConsoleModeSchema.optional(),
     /**
-     * RCON's private port on this server's own address: with `console: "rcon"`, or for a game whose
-     * RCON the core's agent uses for approved controls (Arma Reforger), beside the tmux console.
+     * RCON's private port on this server's own address: for a game whose RCON the core's agent uses
+     * for approved controls (Arma Reforger), beside the tmux console, or with `console: "rcon"`,
+     * which generation refuses from core 0.2.18.
      */
     rconPort: LinuxGsmPortNumberSchema.optional(),
     aptPackages: z
@@ -417,25 +418,19 @@ export function inputsSchemaFor(template: Template) {
         code: "custom",
         path: ["linuxgsm", "rconPort"],
         message:
-          'Console mode "rcon" requires a loopback RCON port (1024–65535); provide `rconPort`.',
+          'Console mode "rcon" requires a loopback RCON port (1024–65535): set `console: "linuxgsm"`, or provide `rconPort` below OpsCrew 0.2.18, the first that no longer takes this mode.',
       });
-    } else if (
-      consoleMode === "linuxgsm" &&
-      lgsm.rconPort !== undefined &&
-      nativeRconDialect(lgsm.shortname) === undefined
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["linuxgsm", "rconPort"],
-        message: 'is only for console mode "rcon"; remove `rconPort` or set `console: "rcon"`.',
-      });
-    }
-    if (lgsm.rconPort !== undefined && lgsm.rconPort === inputs.queryPort) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["linuxgsm", "rconPort"],
-        message: "is the query port too; give RCON a port of its own.",
-      });
+    } else if (consoleMode === "linuxgsm" && lgsm.rconPort !== undefined) {
+      // With this console, only a dialect's RCON uses the port, over UDP as the query does.
+      const problem =
+        nativeRconDialect(lgsm.shortname) === undefined
+          ? "is only for Arma Reforger, whose RCON OpsCrew uses beside this console; remove `rconPort`."
+          : lgsm.rconPort === inputs.queryPort
+            ? "is the query port too; give RCON a port of its own."
+            : undefined;
+      if (problem !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["linuxgsm", "rconPort"], message: problem });
+      }
     }
     const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
     if (effectiveMemoryMb < template.resources.memoryMb.minimum) {

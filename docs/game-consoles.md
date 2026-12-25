@@ -56,7 +56,9 @@ games:
 - When a page refuses automated reads, say in the source's `says` how it was read.
 
 A new game that fits a profile needs only its entry. Moving to a new LinuxGSM release needs one for
-every new game: `pnpm games:generate` stops with the names of the games that have none.
+every new game: `pnpm games:generate` stops with the names of the games that have none. That check
+needs LinuxGSM's list from the network, so CI doesn't run it. Until a game is classified it gets no
+RCON.
 
 ## What a new server can use
 
@@ -71,7 +73,8 @@ RCON, and why not more. It needs the protocol, the runtime and the agent to be v
 
 `recommended` is true only when the game's replies are confirmed too. Arma Reforger's aren't yet: its
 support has not been checked on a live server. This is for new projects only. An existing project
-keeps its console, and a template keeps its default.
+keeps its console, and a template keeps its default, except bare metal's `console: "rcon"`: OpsCrew
+0.2.18 no longer takes it, so generation refuses it from that version and says what to set instead.
 
 ## What generation writes
 
@@ -86,5 +89,6 @@ gameAgent:
 It goes into the `gameServer.agent` the plan already has, which must also allow `world-backup` or
 `config-edit`: OpsCrew refuses RCON without one of them. The password is only named there and in
 `generatedSecrets`, so OpsCrew makes it. The port is never in `publicPorts`, and is refused when it is
-also a public port or the query port. Without `rconPort`, or below 0.2.18, the output and its hash are
-what they were.
+also a public port or the query port. Without `rconPort` the output and its hash are what they were.
+Below 0.2.18, Arma Reforger's `rconPort` is accepted and only recorded with the inputs: the output has
+no `gameAgent.rcon`.
