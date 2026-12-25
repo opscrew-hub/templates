@@ -9,8 +9,8 @@
 #   upstream installers remain subject to their respective publishers' terms.
 # [core-082] https://github.com/opscrew-hub/opscrew/issues/346
 #   OpsCrew Core 0.2.16 (Feature 082): bare-metal LinuxGSM game server runtime (`game.runtime:
-#   "linuxgsm"`), systemd service isolation under `/srv/gamesrv/<appSlug>`, allowlisted OS packages,
-#   direct tmux or loopback-only RCON console, and GameSrv Day-2 controls under ADR 0043.
+#   "linuxgsm"`), systemd service isolation under `/srv/gamesrv/<app name>`, allowlisted OS
+#   packages, direct tmux or loopback-only RCON console, and GameSrv Day-2 controls under ADR 0043.
 # [reforger-config] https://community.bistudio.com/wiki/Arma_Reforger:Server_Config
 #   Bohemia Interactive's server config, read through a web search's extract on 2026-12-23 (the page
 #   refuses automated reads): the optional `a2s` object sets Steam's A2S queries, with an `address`

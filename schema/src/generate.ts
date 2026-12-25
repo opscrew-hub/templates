@@ -14,6 +14,7 @@ import {
   nativeRconDialect,
 } from "./game-consoles";
 import { type GameQuery, gameAgentAllowsStatus, gameQueryFor } from "./game-query";
+import { GIT_HOSTS, type GitHost, gitHostLimits } from "./git-hosts";
 import {
   deriveLinuxGsmAppSlug,
   type GenerationInputs,
@@ -292,6 +293,11 @@ export interface Generation {
    * template's output, and its hash, stay as they were.
    */
   gameAgent?: { query?: Required<GameQuery>; rcon?: GameAgentRcon };
+  /**
+   * What doesn't work on the project's Git host, to show before its repository is created
+   * ({@link gitHostLimits}). Only when there is any, so GitHub's output stays as it was.
+   */
+  gitHostLimits?: string[];
   /** What the core can't express yet, by code. */
   blockers: Blocker[];
   /** What the template needs, unchanged, for a later preflight. */
@@ -314,14 +320,17 @@ export type GenerationResult =
  * starter files by path under `files/`, as `validateCatalog` returns them; `catalog` names the
  * revision they come from, and `coreVersion` the OpsCrew release the output is for: from the
  * releases {@link CORE_DEPLOYS} names, the declared app holds the parts that release deploys.
- * Without it the output is the one every core since 0.2.14 takes. A placeholder naming an image
+ * Without it the output is the one every core since 0.2.14 takes. `gitHost` is where the project's
+ * repository is, GitHub unless given: the files are the same on each, but where OpsCrew can't
+ * reach the game's agent, the output has no {@link Generation.gameAgent} and says so in
+ * {@link Generation.gitHostLimits}. A placeholder naming an image
  * the template lacks is a problem, and so is a malformed `coreVersion`.
  */
 export function generate(
   template: Template,
   files: Readonly<Record<string, string>>,
   inputs: unknown,
-  catalog: { commit: string; coreVersion?: string },
+  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost },
 ): GenerationResult {
   if (templateRuntime(template) === "linuxgsm") {
     return generateLinuxGsm(template, files, inputs, catalog);
@@ -342,10 +351,12 @@ export function generate(
             message: "must be an OpsCrew release's version such as `0.2.15`",
           },
         ]),
+    ...gitHostProblems(catalog.gitHost),
   ];
   if (!parsed.success || problems.length > 0) return { ok: false, problems };
   const given = parsed.data;
 
+  const limits = gitHostLimits(template, catalog.gitHost ?? "github");
   const { env, variables } = environment(template, given);
   const written = parts(template, files, catalog.coreVersion, new Set(env.map((v) => v.name)));
   const app = declared(template, env, written);
@@ -366,7 +377,9 @@ export function generate(
       .map((secret) => secret.env)
       .sort(),
     ...(agentSecrets.length > 0 && { agentSecrets }),
-    ...gameAgent(agentQuery(template, given, catalog.coreVersion)),
+    ...(limits.length > 0
+      ? { gitHostLimits: limits }
+      : gameAgent(agentQuery(template, given, catalog.coreVersion))),
     blockers: blockersOf(template, written),
     requirements: {
       ...(template.ports && { ports: template.ports }),
@@ -404,6 +417,13 @@ function agentQuery(
     inputs.linuxgsm.ports.some(({ port, protocol }) => protocol === "udp" && port === query.port);
   const port = inputs.queryPort ?? (defaultHolds ? query.port : undefined);
   return port === undefined ? undefined : { protocol: query.protocol, port };
+}
+
+/** A Git host that isn't one of {@link GIT_HOSTS}. */
+function gitHostProblems(gitHost: string | undefined): { path: string; message: string }[] {
+  if (gitHost === undefined || (GIT_HOSTS as readonly string[]).includes(gitHost)) return [];
+  const hosts = GIT_HOSTS.map((host) => `\`${host}\``).join(", ");
+  return [{ path: "gitHost", message: `must be one of: ${hosts}` }];
 }
 
 /** {@link Generation.gameAgent}, only when there is something in it. */
@@ -759,7 +779,7 @@ function generateLinuxGsm(
   template: Template,
   files: Readonly<Record<string, string>>,
   inputs: unknown,
-  catalog: { commit: string; coreVersion?: string },
+  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost },
 ): GenerationResult {
   const parsed = inputsSchemaFor(template).safeParse(inputs);
   const problems: { path: string; message: string }[] = [
@@ -776,6 +796,7 @@ function generateLinuxGsm(
             message: "must be an OpsCrew release's version such as `0.2.16`",
           },
         ]),
+    ...gitHostProblems(catalog.gitHost),
   ];
   if (!parsed.success || problems.length > 0) return { ok: false, problems };
   const given = parsed.data;
@@ -860,8 +881,10 @@ function generateLinuxGsm(
     consoleMode === "rcon" && lgsm.rconPort !== undefined
       ? { host: LOOPBACK_RCON_HOST, port: lgsm.rconPort, passwordVar: rconPasswordVar }
       : undefined;
+  const limits = gitHostLimits(template, catalog.gitHost ?? "github");
   const dialect = nativeRconDialect(lgsm.shortname);
   const agentRcon: GameAgentRcon | undefined =
+    limits.length === 0 &&
     consoleMode === "linuxgsm" &&
     lgsm.rconPort !== undefined &&
     dialect !== undefined &&
@@ -911,11 +934,8 @@ function generateLinuxGsm(
     },
     processes: { workers: [] },
     services: [],
-    storage: {
-      files: {
-        dir: `${BARE_METAL_STORAGE_DIR}/${appSlug}`,
-      },
-    },
+    // No `storage`: the core keeps the game's files in a folder it names after the app, and refuses
+    // an absolute folder in an app without a Dockerfile of its own.
     ...(onLinuxGsm && {
       game: {
         runtime: "linuxgsm",
@@ -945,7 +965,7 @@ function generateLinuxGsm(
       `Bare-metal LinuxGSM dedicated server (\`./${serverScript}\`), managed by OpsCrew and GameSrv.`,
       "",
       `- **Runtime:** Bare metal (\`linuxgsm\`)`,
-      `- **Data directory:** \`${BARE_METAL_STORAGE_DIR}/${appSlug}\``,
+      `- **Data directory:** \`${BARE_METAL_STORAGE_DIR}/<app>\`, with the app's name in \`opscrew/plan.yaml\``,
       `- **Memory limit:** ${effectiveMemoryMb} MB`,
       "",
     ].join("\n");
@@ -1000,7 +1020,9 @@ function generateLinuxGsm(
     variables,
     generatedSecrets,
     ...(agentSecrets.length > 0 && { agentSecrets }),
-    ...gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon),
+    ...(limits.length > 0
+      ? { gitHostLimits: limits }
+      : gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon)),
     blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
     requirements: {
       ports: normalizedPorts,
