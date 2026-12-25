@@ -57,8 +57,14 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   the app, each with its memory and the app's variables it is given (`envFrom`). A port or a
   folder that belongs to one names its image (`image:`); without it, it is the app's.
   - A companion runs its image, with the arguments `command` gives (exec form) if any, and no
-    health check, user or extra capabilities of its own. If the product needs more, keep the
-    image out of `companions`: it stays a blocker (G6).
+    health check or extra capabilities of its own. If the product needs more, keep the image out
+    of `companions`: it stays a blocker (G6).
+  - A companion starts with every Linux capability dropped, so an image that starts as root and
+    switches to its own user (PostgreSQL's, for one) can't switch. `user` runs it as that user
+    from the start: `uid:gid` in digits, never root, such as `999:999`. Create its kept folders
+    in the starter `Dockerfile` with that owner, and give the template a `releaseCommand`
+    (`"true"` when it has nothing to do). A new folder takes its owner from the image that mounts
+    it first, and only a release command runs in the app's image before the companions start.
   - OpsCrew mounts every kept folder in the app's container too, at its place under `workdir`,
     and a companion's folder also at its `path` in that companion.
   - A companion gets only the variables of `envFrom` that the app has: an SMTP setting is

@@ -874,6 +874,37 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
     expect(padded.ports?.[0]?.purpose).toBe("Mail.");
   });
 
+  describe("a companion's user", () => {
+    const withUser = (user: unknown) =>
+      withParts((t) => {
+        t.companions[0].user = user;
+      });
+
+    it.each(["999:999", "70:70", "1000:1001"])("takes a numeric user and group, %s", (user) => {
+      expect(problems(withUser(user))).toEqual([]);
+      expect(TemplateSchema.parse(withUser(user)).companions?.[0]?.user).toBe(user);
+    });
+
+    it("is optional: without it the companion runs as its image's own user", () => {
+      expect(TemplateSchema.parse(withParts(() => {})).companions?.[0]).not.toHaveProperty("user");
+    });
+
+    it.each([
+      ["root", "0:0"],
+      ["root's user", "0:999"],
+      ["root's group", "999:0"],
+      ["root in other digits", "00:00"],
+      ["a user without a group", "999"],
+      ["a name", "postgres:postgres"],
+      ["empty", ""],
+      ["over nine digits", "1000000000:1"],
+      ["followed by a line break", "999:999\n"],
+      ["a number", 999],
+    ])("refuses %s", (_, user) => {
+      expect(problems(withUser(user))).toEqual([expect.stringMatching(/^companions\.0\.user: /)]);
+    });
+  });
+
   describe("a companion's command", () => {
     const withCommand = (command: unknown) =>
       withParts((t) => {

@@ -115,6 +115,14 @@ const MAX_COMMAND_ARGUMENTS = 64;
 const MAX_COMMAND_ARGUMENT_LENGTH = 512;
 
 /**
+ * A companion's user and group as `uid:gid`, neither of them root (0). The core also takes a user
+ * alone and root; a template gives both numbers, so its kept folders' owner is plain to read.
+ */
+const CompanionUserSchema = z.string().regex(/^[1-9]\d{0,8}:[1-9]\d{0,8}$/, {
+  message: "must be a numeric user and group, neither of them root (0), such as `999:999`",
+});
+
+/**
  * One argument of a companion's command: 1 to 512 characters, none of them a control character.
  * The core refuses only NUL; a line break, a tab or an escape has no place in a template's
  * argument either.
@@ -619,6 +627,13 @@ export const TemplateSchema = z
           image: NameSchema,
           /** Its memory in MB. */
           memoryMb: MemoryMbSchema,
+          /**
+           * The user and group it runs as, `uid:gid` in digits, never root (the core's `user`,
+           * 0.2.15). Every companion runs without Linux capabilities, so an image that starts as
+           * root and switches to its own user can't switch: give that user here. Its kept folders
+           * must be that user's in the app's image. Without it, the image's own user.
+           */
+          user: CompanionUserSchema.optional(),
           /**
            * Its command in exec form, one string per argument (the core's `command`, 0.2.15): it
            * replaces the image's `CMD`, and an image with an `ENTRYPOINT` gets it as arguments.
