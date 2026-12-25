@@ -249,8 +249,8 @@ sources:
   scs-server:
     url: https://modding.scssoft.com/wiki/Documentation/Tools/Dedicated_Server
     says: >-
-      SCS Software's dedicated server page, for both truck simulators, describes no remote
-      console.
+      SCS Software's dedicated server page, for both truck simulators, lists every server config
+      parameter and startup option, and none is a remote console.
   luanti-config:
     url: https://github.com/luanti-org/luanti/blob/master/minetest.conf.example
     says: >-
@@ -275,7 +275,8 @@ sources:
   hytale-manual:
     url: https://support.hytale.com/hc/en-us/articles/45326769420827-Hytale-Server-Manual
     says: >-
-      Hypixel Studios' server manual describes no remote console.
+      Hypixel Studios' server manual doesn't mention a remote console. It isn't a full list of
+      settings, and it names plugins for remote access.
   openra-settings:
     url: https://github.com/OpenRA/OpenRA/blob/bleed/OpenRA.Game/Settings.cs
     says: >-
@@ -722,7 +723,9 @@ games:
   hw: { profile: not-checked }
   # Hytale
   hyt:
-    profile: no-console
+    profile: not-checked
+    reason: >-
+      The official server documentation doesn't say whether it has a remote console.
     source: [hytale-manual]
   # Humanitz
   hz: { profile: rcon-unconfirmed }
@@ -892,6 +895,9 @@ games:
   # SCP: Secret Laboratory
   scpsl:
     profile: rcon-unconfirmed
+    reason: >-
+      The game has a remote query console, but no official page was found that says which protocol
+      it speaks.
     source: [scpsl-config]
   # 7 Days to Die
   sdtd: { profile: telnet }
@@ -950,7 +956,9 @@ games:
   tw: { profile: econ }
   # Unturned
   unt:
-    profile: no-console
+    profile: not-checked
+    reason: >-
+      The official server documentation doesn't say whether it has a remote console.
     source: [unturned-docs]
   # Unreal Tournament
   ut:

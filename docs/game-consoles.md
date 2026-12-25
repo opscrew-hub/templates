@@ -11,7 +11,7 @@ earlier schema refuses a new field in a template, but leaves other files alone.
 |---|---|
 | `verified` | An official source shows that it speaks a protocol OpsCrew's agent speaks |
 | `unsupported` | It has a remote console, in a protocol the agent doesn't speak |
-| `none` | Its own documentation has no remote console |
+| `none` | Its complete list of server settings, or its own statement, has no remote console |
 | `unknown` | No official source settles it |
 
 Each answer but `verified` has a `reason`, which people read in the dashboard. A verified one may have
