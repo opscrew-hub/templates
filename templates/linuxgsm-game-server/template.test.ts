@@ -92,9 +92,8 @@ describe("the universal linuxgsm-game-server template", () => {
       },
       console: "linuxgsm",
     });
-    expect(at0216.generation.declared.storage).toEqual({
-      files: { dir: "/srv/gamesrv/armar-00000000" },
-    });
+    // The core names the game's folder itself, and refuses an absolute one here.
+    expect(at0216.generation.declared).not.toHaveProperty("storage");
     expect(at0216.generation.agentSecrets).toEqual([
       { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
     ]);

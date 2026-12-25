@@ -214,7 +214,6 @@ describe("coreCheck: bare-metal LinuxGSM, from core 0.2.17", () => {
             memoryMb: 4096,
             env: [{ name: "GAMESRV_URL", secret: false }],
           },
-          storage: { files: { dir: "/srv/gamesrv/armar" } },
           game: {
             runtime: "linuxgsm",
             linuxgsm: {
