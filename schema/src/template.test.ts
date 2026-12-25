@@ -451,6 +451,8 @@ describe("TemplateSchema", () => {
       ["domain", "number", 2],
       ["domain", "email", 4],
       ["url", "enum", 6],
+      ["dashboard", "hostname", 5],
+      ["dashboard", "number", 2],
     ])("refuses fill %s on a %s setting", (fill, _, index) => {
       const t = fixtureTemplate();
       t.settings[index].fill = fill;
@@ -463,6 +465,7 @@ describe("TemplateSchema", () => {
       ["url", 0],
       ["domain", 0],
       ["domain", 5],
+      ["dashboard", 0],
     ])("takes fill %s on setting %i", (fill, index) => {
       const t = fixtureTemplate();
       t.settings[index].fill = fill;

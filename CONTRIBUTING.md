@@ -72,7 +72,11 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   `SYS_ADMIN`, `NET_ADMIN` or `ALL`). Both targets keep it. Generation writes it into
   `opscrew/declared.yaml` for OpsCrew 0.2.15 and later; an older release's declared app has no
   such field, so the output for it leaves `app.capAdd` out and keeps a blocker (G8).
-- **Inputs:** `settings` are plain values a member gives. `secrets` are references only: the
+- **Inputs:** `settings` are plain values a member gives. Ask only for what the dashboard can't know:
+  `fill: domain` or `fill: url` takes the value from the app's domain, and `fill: dashboard` is the
+  OpsCrew dashboard's own https address, which the dashboard gives and its form never asks for (your
+  `sample-inputs.yaml` still gives one). Leave out a setting nobody needs to change when the
+  product's own default is right. `secrets` are references only: the
   variable's name and whether the member gives it (`user`), OpsCrew generates it (`generated`),
   or it holds the token of an agent of the project (`agent`, with `module` naming the dashboard
   module the token reaches), which the member's browser makes and registers. A `user` secret

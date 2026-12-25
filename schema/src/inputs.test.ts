@@ -121,6 +121,25 @@ describe("inputsSchemaFor", () => {
     expect(problems(value)).toEqual([expect.stringMatching(/^settings\.site-url: .*domain/)]);
   });
 
+  it("asks for the dashboard's address where no dashboard fills it, whatever the domain", () => {
+    const t = structuredClone(template);
+    t.settings = [
+      {
+        key: "dashboard-url",
+        label: "The dashboard's address",
+        env: "DASHBOARD_URL",
+        type: "string",
+        fill: "dashboard",
+        required: true,
+      },
+    ];
+    expect(problems({ domain: "app.example.com", settings: {} }, t)).toEqual([
+      expect.stringMatching(/^settings\.dashboard-url: is required: .*dashboard/),
+    ]);
+    const given = { "dashboard-url": "https://dashboard.example.com" };
+    expect(problems({ settings: given }, t)).toEqual([]);
+  });
+
   it("takes a missing setting that isn't required", () => {
     const t = structuredClone(template);
     t.settings = t.settings?.filter((setting) => setting.key === "cdn-host");
