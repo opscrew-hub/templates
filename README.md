@@ -54,6 +54,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
 | [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | available |
+| [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |

@@ -157,6 +157,16 @@ sources:
     url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/terraria/serverconfig.txt
     says: >-
       LinuxGSM's default file, whose comments give each setting's meaning and range.
+  tmodloader-start:
+    url: https://github.com/opscrew-hub/templates/blob/main/templates/game-tmodloader/files/opscrew-game-entrypoint.sh
+    says: >-
+      The first start writes serverconfig.txt in /data, and every start gives it to the server with
+      -config. Nothing writes the file again.
+  tmodloader-default:
+    url: https://github.com/tModLoader/tModLoader/blob/v2026.10.3.1/patches/tModLoader/Terraria/release_extras/serverconfig.txt
+    says: >-
+      tModLoader's own example: "tModLoader config files work exactly the same as Terraria", with the
+      same keys. Read on 2026-12-25.
   vh-start:
     url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/vhserver/_default.cfg
     says: >-
@@ -1168,6 +1178,12 @@ templates:
       - path: serverfiles/terrariaserver.txt
         profile: terraria
     source: [opscrew-agent, lgsm-image, terraria-start]
+  game-tmodloader:
+    root: /data
+    configFields:
+      - path: serverconfig.txt
+        profile: terraria
+    source: [opscrew-agent, tmodloader-start, tmodloader-default]
   game-vh:
     reason: >-
       Valheim has no settings file. Its name, password and world are set when it starts: change
