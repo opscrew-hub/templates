@@ -12,7 +12,7 @@ import { readTree } from "../../scripts/read-tree";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 const IMAGE =
-  "docker.io/vaultwarden/server@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f";
+  "docker.io/vaultwarden/server@sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950";
 
 let entry: CatalogEntry;
 let generation: Generation;
@@ -47,17 +47,21 @@ describe("the Vaultwarden template", () => {
     const lines = (generation.files.Dockerfile ?? "")
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
-    expect(lines).toEqual([`FROM ${IMAGE}`, "WORKDIR /"]);
+    expect(lines).toEqual([
+      `FROM ${IMAGE}`,
+      "COPY --chown=root:root --chmod=0755 opscrew-release.sh /usr/local/bin/opscrew-release.sh",
+      "WORKDIR /",
+    ]);
     expect(generation.pins).toEqual({
       app: {
         repository: "docker.io/vaultwarden/server",
-        tag: "1.37.5",
+        tag: "1.38.0",
         digest: IMAGE.split("@")[1],
       },
     });
   });
 
-  it("serves port 80 with /alive, persists /data, and pairs with MariaDB, whose login may run its migrations", () => {
+  it("serves port 80 with /alive, persists /data, and pairs with PostgreSQL", () => {
     expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/alive",
@@ -66,7 +70,16 @@ describe("the Vaultwarden template", () => {
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.services).toEqual([{ kind: "mariadb", memoryMb: 384 }]);
+    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+  });
+
+  it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
+    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    const script = generation.files["opscrew-release.sh"] ?? "";
+    expect(script).not.toMatch(/set\s+-[a-z]*x/);
+    expect(script).toContain("GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;");
+    // The project's own data folder stays out of it.
+    expect(script).toContain("export DATA_FOLDER=/tmp/opscrew-release");
   });
 
   it("closes public signups by default, fills DOMAIN from url, and generates ADMIN_TOKEN", () => {
