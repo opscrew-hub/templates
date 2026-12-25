@@ -63,7 +63,7 @@ describe("the paperless-ngx template", () => {
     expect(dockerfile).toContain(`FROM ${APP_IMAGE}`);
     expect(dockerfile).toContain("chown -R root:root /usr/src/paperless/src");
     // The image skips this at start for a container that isn't root's; built in, it starts in time.
-    expect(dockerfile).toMatch(/init-compile-bytecode\/run\n[^]*USER paperless\n/);
+    expect(dockerfile).toMatch(/init-compile-bytecode\/run\n[\s\S]*USER paperless\n/);
     expect(dockerfile).toContain("USER paperless");
     expect(dockerfile).toContain("WORKDIR /usr/src/paperless");
     expect(dockerfile).toContain("PAPERLESS_DATA_DIR=/usr/src/paperless/storage/data");
@@ -104,6 +104,7 @@ describe("the paperless-ngx template", () => {
     expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
     // The app's own login can't change the schema: only `release` may migrate before the start.
     const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own expansion.
     expect(entrypoint).toContain('if [ "${1:-}" = release ]; then');
     expect(entrypoint).toContain("exec python3 manage.py migrate --skip-checks --no-input");
   });
