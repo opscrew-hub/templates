@@ -1,25 +1,31 @@
 # Vaultwarden, an unofficial Bitwarden-compatible password manager server, on its official image
-# with PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-04.
+# with PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-25.
+#
+# New in 1.38.0 [release]: an account made with it needs a Bitwarden app of 2026.10.1 or later, and
+# `ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` is on by default.
 #
 # Sources:
-# [release]   https://github.com/dani-garcia/vaultwarden/releases/tag/1.37.5 (2026-11-01, latest)
-# [licence]   https://github.com/dani-garcia/vaultwarden/blob/1.37.5/LICENSE.txt (AGPL-3.0-only)
-# [image]     https://github.com/dani-garcia/vaultwarden/blob/1.37.5/docker/Dockerfile.debian
+# [release]   https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0 (2026-12-20, latest)
+# [licence]   https://github.com/dani-garcia/vaultwarden/blob/1.38.0/LICENSE.txt (AGPL-3.0-only)
+# [image]     https://github.com/dani-garcia/vaultwarden/blob/1.38.0/docker/Dockerfile.debian
 #             (compiles with `DB=sqlite,mysql,postgresql`, sets `ROCKET_PORT=80`, `WORKDIR /`,
 #             `VOLUME /data`, `EXPOSE 80`, `CMD ["/start.sh"]`; runtime image owns `/vaultwarden`
 #             and `/web-vault` as root)
-# [registry]  https://registry-1.docker.io/v2/vaultwarden/server/manifests/1.37.5 (the
+# [registry]  https://registry-1.docker.io/v2/vaultwarden/server/manifests/1.38.0 (the
 #             Docker-Content-Digest of the OCI image index; its manifests: linux/amd64,
 #             linux/arm64, linux/arm/v7, linux/arm/v6)
-# [config]    https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/config.rs (`DATA_FOLDER`
+# [config]    https://github.com/dani-garcia/vaultwarden/blob/1.38.0/src/config.rs (`DATA_FOLDER`
 #             defaults to `data` relative to `WORKDIR /`; `DATABASE_URL` accepts `postgresql://…`;
 #             `DOMAIN`, `SIGNUPS_ALLOWED`, `ADMIN_TOKEN`; `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`,
 #             `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY` in `"starttls" | "force_tls" |
 #             "off"`)
-# [env]       https://github.com/dani-garcia/vaultwarden/blob/1.37.5/.env.template
-# [health]    https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/api/web.rs (`GET /alive`
+# [env]       https://github.com/dani-garcia/vaultwarden/blob/1.38.0/.env.template
+# [health]    https://github.com/dani-garcia/vaultwarden/blob/1.38.0/src/api/web.rs (`GET /alive`
 #             takes `DbConn`, verifying the database connection before and after first user setup)
-# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
+# [migrate]   https://github.com/dani-garcia/vaultwarden/blob/1.38.0/src/db/mod.rs
+#             (`run_pending_migrations` at every start, then `DATABASE_CONN_INIT` on each connection)
+# [core]      OpsCrew v0.2.17, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
+# [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: vaultwarden
 name: Vaultwarden
 summary: A lightweight, Bitwarden-compatible password manager server for individuals and teams.
@@ -30,13 +36,13 @@ upstream:
   source: https://github.com/dani-garcia/vaultwarden
   # [licence]: GNU Affero General Public License v3.0.
   licence: AGPL-3.0-only
-version: 1.37.5
+version: 1.38.0
 images:
   app:
     # [image], [release], [registry]: official Debian-based server image with embedded web-vault.
     repository: docker.io/vaultwarden/server
-    tag: 1.37.5
-    digest: sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+    tag: 1.38.0
+    digest: sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950
 # [image]: the image works in `/` and stores attachments, RSA keys and caches in `/data` (`data`
 # relative to `/`). The compiled binary `/vaultwarden` and `/web-vault` stay owned by root with no
 # self-updater.
@@ -60,6 +66,9 @@ services:
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
+# [logins], [migrate]: the app's own login can't create or change tables, so the migrations run here,
+# as the database's owner.
+releaseCommand: /usr/local/bin/opscrew-release.sh
 resources:
   memoryMb:
     # [image] gives no fixed memory floor: Vaultwarden is a single Rust binary that idles under
@@ -109,6 +118,6 @@ smtp:
     implicit: force_tls
     none: off
 targets: [server, portainer]
-# No `rollback`: Vaultwarden runs forward-only Diesel database migrations on startup; a backup
+# No `rollback`: Vaultwarden's Diesel database migrations only go forward; a backup
 # (`restore`) is the way back.
 actions: [deploy, upgrade, logs, restore, destroy]
