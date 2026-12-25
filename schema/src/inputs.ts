@@ -4,7 +4,8 @@
  * name is the one exception the inputs carry, for the vault: generation records it nowhere.
  */
 import { z } from "zod";
-import { nativeRconDialect } from "./game-consoles";
+import { CORE_RCON_GAMES } from "./core-rcon-games";
+import { GAME_RCON_TRANSPORTS, type GameRconProtocol, nativeRconDialect } from "./game-consoles";
 import { gameQueryFor } from "./game-query";
 import { findSecretShapes } from "./secrets";
 import { PortSchema, plainTextProblem, SmtpSettingsSchema } from "./smtp";
@@ -209,6 +210,19 @@ export const LinuxGsmConsoleModeSchema = z
   })
   .transform((value) => value as "linuxgsm" | "rcon");
 
+/**
+ * The protocols of a public port that may have RCON's number, for `input`'s game: UDP where RCON
+ * answers on TCP at the game's own port, both where players reach the console itself.
+ */
+export function rconSharesPort(input: {
+  shortname: string;
+  console?: string | undefined;
+}): readonly ("tcp" | "udp")[] {
+  if (input.console !== "rcon" || !Object.hasOwn(CORE_RCON_GAMES, input.shortname)) return [];
+  const port = CORE_RCON_GAMES[input.shortname]?.port;
+  return port === "game" ? ["udp"] : port === "public" ? ["tcp", "udp"] : [];
+}
+
 /** Structured bare-metal LinuxGSM generation input (`inputs.linuxgsm`). */
 export const LinuxGsmInputSchema = z
   .strictObject({
@@ -234,9 +248,10 @@ export const LinuxGsmInputSchema = z
       .optional(),
     console: LinuxGsmConsoleModeSchema.optional(),
     /**
-     * RCON's private port on this server's own address: for a game whose RCON the core's agent uses
-     * for approved controls (Arma Reforger), beside the tmux console, or with `console: "rcon"`,
-     * which generation refuses from core 0.2.18.
+     * RCON's port, which only this server itself reaches: with `console: "rcon"`, or beside the
+     * tmux console for a game whose RCON serves approved controls alone (Arma Reforger). A game
+     * whose RCON shares its own port number (`port: "game"` in the core's list) takes that number,
+     * and lists it under `ports` for UDP alone.
      */
     rconPort: LinuxGsmPortNumberSchema.optional(),
     aptPackages: z
@@ -250,6 +265,7 @@ export const LinuxGsmInputSchema = z
   })
   .superRefine((input, ctx) => {
     const seen = new Set<string>();
+    const shared = rconSharesPort(input);
     for (const [i, entry] of input.ports.entries()) {
       const key = `${entry.protocol}:${entry.port}`;
       if (seen.has(key)) {
@@ -261,7 +277,11 @@ export const LinuxGsmInputSchema = z
       } else {
         seen.add(key);
       }
-      if (input.rconPort !== undefined && entry.port === input.rconPort) {
+      if (
+        input.rconPort !== undefined &&
+        entry.port === input.rconPort &&
+        !shared.includes(entry.protocol)
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["ports", i, "port"],
@@ -418,8 +438,20 @@ export function inputsSchemaFor(template: Template) {
         code: "custom",
         path: ["linuxgsm", "rconPort"],
         message:
-          'Console mode "rcon" requires a loopback RCON port (1024–65535): set `console: "linuxgsm"`, or provide `rconPort` below OpsCrew 0.2.18, the first that no longer takes this mode.',
+          'Console mode "rcon" requires a loopback RCON port (1024–65535): provide `rconPort`, or set `console: "linuxgsm"`.',
       });
+    } else if (consoleMode === "rcon" && lgsm.rconPort === inputs.queryPort) {
+      // A TCP port may have the query's number: only RCON over UDP clashes with it.
+      const protocol = Object.hasOwn(CORE_RCON_GAMES, lgsm.shortname)
+        ? CORE_RCON_GAMES[lgsm.shortname]?.protocol
+        : undefined;
+      if (GAME_RCON_TRANSPORTS[protocol as GameRconProtocol] === "udp") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["linuxgsm", "rconPort"],
+          message: "is the query port too; give RCON a port of its own.",
+        });
+      }
     } else if (consoleMode === "linuxgsm" && lgsm.rconPort !== undefined) {
       // With this console, only a dialect's RCON uses the port, over UDP as the query does.
       const problem =

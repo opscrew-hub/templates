@@ -5,14 +5,19 @@ import { parse, stringify } from "yaml";
 import { readTree } from "../../scripts/read-tree";
 import {
   type CatalogEntry,
+  CORE_RCON_GAMES,
+  CORE_RCON_REFUSALS,
   consoleGameOf,
   GAME_CONSOLES_CATALOG_FILE,
+  GAME_RCON_DIALECTS,
   type GameConsoles,
   GameConsolesSchema,
   gameConsoleOf,
+  gameControlContextFor,
   gameRconSupport,
   generate,
   inputsSchemaFor,
+  resolveGameControls,
   validateCatalog,
 } from "./index";
 
@@ -96,16 +101,25 @@ describe("the catalog's consoles", () => {
 });
 
 describe("what public server code and official docs settled", () => {
-  it.each([
+  const SETTLED: [string, object][] = [
     ["eco", { status: "verified", protocol: "source", defaultPort: 3002 }],
     ["cod4", { status: "verified", protocol: "source", repliesConfirmed: false }],
     ["cs", { status: "unsupported", reason: expect.stringMatching(/challenge/) }],
     ["jk2", { status: "unsupported" }],
     ["jk3", { status: "unsupported" }],
     ["pc2", { status: "unsupported" }],
-    ["cs2", { status: "unknown" }],
-    ["ark", { status: "unknown" }],
-  ])("has %s", (name, fact) => {
+    ...["cs2", "ark", "pw", "pz", "mh", "squad44", "sb", "av", "hz", "ohd"].map(
+      (name): [string, object] => [
+        name,
+        { status: "verified", protocol: "source", repliesConfirmed: false },
+      ],
+    ),
+    ["ark", { reason: expect.stringMatching(/admins/) }],
+    ["pw", { reason: expect.stringMatching(/deprecated/) }],
+    ["cs2", { reason: expect.stringMatching(/-usercon/) }],
+    ["rw", { status: "unknown" }],
+  ];
+  it.each(SETTLED)("has %s", (name, fact) => {
     expect(gameConsoleOf(consoles, name)).toMatchObject(fact);
   });
 });
@@ -261,6 +275,7 @@ describe("gameRconSupport", () => {
       use: "controls",
       recommended: false,
       reason: expect.stringMatching(/not been checked on a live server/),
+      controls: GAME_RCON_DIALECTS["arma-reforger"].controls,
     });
     expect(support(LGSM, "armar", "0.2.17")).toMatchObject({ use: "none", needsCore: "0.2.18" });
   });
@@ -274,19 +289,91 @@ describe("gameRconSupport", () => {
   });
 
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {
-    expect(support(LGSM, "css").reason).toMatch(/without Docker yet/);
     expect(support("game-mc").reason).toMatch(/doesn't set up RCON/);
     expect(support(LGSM, "rust").reason).toMatch(/WebSocket/);
     expect(support(LGSM, "nosuchgame").reason).toMatch(/Nobody has checked/);
     for (const [id, name] of [
-      [LGSM, "css"],
       ["game-mc", undefined],
       [LGSM, "rust"],
-      [LGSM, "ark"],
       [LGSM, "nosuchgame"],
     ] as const) {
       expect(support(id, name)).toMatchObject({ use: "none", recommended: false });
     }
+  });
+});
+
+describe("gameRconSupport on a server without Docker, for every game", () => {
+  const all = () => Object.keys(consoles.games).filter((name) => name !== "armar");
+
+  it("offers exactly the games the core sets up, from the release that does", () => {
+    for (const name of all()) {
+      const { use, reason } = support(LGSM, name);
+      expect(use, name).toBe(Object.hasOwn(CORE_RCON_GAMES, name) ? "console" : "none");
+      const refusal = CORE_RCON_REFUSALS[name];
+      if (refusal !== undefined) {
+        expect(reason.toLowerCase(), name).toContain(refusal.toLowerCase());
+        expect(reason, name).toMatch(
+          /^[A-Z].*, so commands go through the server's own console\.$/,
+        );
+      }
+    }
+  });
+
+  it("offers none of them below 0.2.18, with the sentence it always had", () => {
+    for (const name of all()) {
+      for (const version of ["0.2.17", undefined]) {
+        const given = gameRconSupport(consoles, entry(LGSM).template, {
+          shortname: name,
+          coreVersion: version,
+        });
+        const fact = gameConsoleOf(consoles, name);
+        expect(given, name).toEqual({
+          use: "none",
+          recommended: false,
+          reason:
+            fact?.status === "verified"
+              ? "OpsCrew can't set up this game's RCON on a server without Docker yet, so commands go through the server's own console."
+              : fact?.reason,
+        });
+      }
+    }
+  });
+
+  it("recommends only games that confirm each command and keep the password private", () => {
+    const recommended = all().filter((name) => support(LGSM, name).recommended);
+    for (const name of recommended) {
+      const fact = gameConsoleOf(consoles, name);
+      expect(fact, name).toMatchObject({ status: "verified", repliesConfirmed: true });
+    }
+    expect(recommended).toEqual(expect.arrayContaining(["css", "gmod", "mc", "pmc", "ce", "eco"]));
+    // Unconfirmed replies, a password every login can read, and a file only inferred.
+    for (const name of ["cs2", "ark", "pw", "cod4", "fctr", "inss", "arma3", "dayz"]) {
+      expect(recommended, name).not.toContain(name);
+    }
+    expect(support(LGSM, "fctr").reason).toMatch(/every login on the server can read it/);
+  });
+});
+
+describe("a dialect's controls", () => {
+  it("are shared descriptors that resolve for a server with its RCON port, and only there", () => {
+    const { template } = entry(LGSM);
+    const { descriptors } = parse(read("catalog/game-controls.yaml"));
+    for (const { nativeGame, controls } of Object.values(GAME_RCON_DIALECTS)) {
+      const refs = controls.map((id) => ({ id, version: 1 }));
+      const resolved = (server: Parameters<typeof gameControlContextFor>[1]) =>
+        resolveGameControls(descriptors, refs, gameControlContextFor(template, server));
+      expect(resolved({ shortname: nativeGame, rconPort: 19999 }).ok).toBe(true);
+      expect(resolved({ shortname: nativeGame }).ok).toBe(false);
+      expect(resolved({ shortname: "css", rconPort: 27015 }).ok).toBe(false);
+      expect(resolved(undefined).ok).toBe(false);
+    }
+  });
+
+  it("have the context of a console over RCON too", () => {
+    const { template } = entry(LGSM);
+    expect(
+      gameControlContextFor(template, { shortname: "css", console: "rcon", rconPort: 27015 }),
+    ).toEqual({ runtime: "linuxgsm", console: "rcon", hasRcon: true });
   });
 });
 
@@ -326,7 +413,8 @@ describe("the plan's agent RCON on bare metal", () => {
         passwordVar: "RCON_PASSWORD",
       },
     });
-    expect(generation.generatedSecrets).toContain("RCON_PASSWORD");
+    // The core makes the password, so nothing here asks anyone to hold one.
+    expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
     expect(generation.declared.game).toMatchObject({ console: "linuxgsm" });
     expect(generation.declared.game).not.toHaveProperty("rcon");
     expect(generation.declared.app.publicPorts?.map((p) => p.port)).toEqual([2001]);
@@ -343,10 +431,49 @@ describe("the plan's agent RCON on bare metal", () => {
     }
   });
 
-  it("refuses `console: rcon` from core 0.2.18, which no longer takes it on bare metal", () => {
+  it("gives every game the core sets up its console over RCON, by the plan's agent", () => {
+    for (const [name, game] of Object.entries(CORE_RCON_GAMES)) {
+      const rconPort = game.port === "own" ? 26000 : 2001;
+      const generation = run(inputs(name, { console: "rcon", rconPort }));
+      expect(generation.gameAgent, name).toEqual({
+        console: "rcon",
+        rcon: { protocol: game.protocol, port: rconPort, passwordVar: "RCON_PASSWORD" },
+      });
+      // A declared console would replace the agent's; the password is the core's to make.
+      expect(generation.declared.game, name).not.toHaveProperty("console");
+      expect(generation.declared.game, name).not.toHaveProperty("rcon");
+      expect(generation.generatedSecrets, name).not.toContain("RCON_PASSWORD");
+      expect(generation.declared.app.publicPorts, name).toEqual([
+        { port: 2001, protocol: "udp", purpose: "Game traffic." },
+      ]);
+    }
+  });
+
+  it("holds RCON to the game's own port where it answers there, and off the public ones", () => {
+    const problems = (shortname: string, lgsm: Record<string, unknown>, coreVersion = NEXT) => {
+      const given = inputs(shortname, { console: "rcon", ...lgsm });
+      const result = generate(entry(LGSM).template, entry(LGSM).files, given, {
+        commit: COMMIT,
+        coreVersion,
+      });
+      return result.ok ? [] : result.problems.map((problem) => problem.path);
+    };
+    expect(problems("css", { rconPort: 2001 })).toEqual([]);
+    expect(problems("css", { rconPort: 2002 })).toEqual(["linuxgsm.rconPort"]);
+    expect(problems("css", { rconPort: 2001 }, "0.2.17")).toEqual(["linuxgsm.rconPort"]);
+    expect(problems("mc", { rconPort: 2001 })).toEqual(["linuxgsm.ports.0.port"]);
+    const both = [
+      { port: 2001, protocol: "udp", purpose: "Game traffic." },
+      { port: 2001, protocol: "tcp", purpose: "Game traffic." },
+    ];
+    expect(problems("css", { rconPort: 2001, ports: both })).toEqual(["linuxgsm.ports.1.port"]);
+    expect(refusedAt(inputs("arma3", { console: "rcon", rconPort: 2303 }))).toBeUndefined();
+  });
+
+  it("refuses `console: rcon` for a game the core sets up no RCON for", () => {
     const { template, files: starter } = entry(LGSM);
     const byDefault = { ...template, game: { console: "rcon" as const } };
-    const rcon = inputs("mc", { console: "rcon", rconPort: 25575 });
+    const rcon = inputs("rust", { console: "rcon", rconPort: 25575 });
     const generated = (t: typeof template, given: unknown, coreVersion: string) =>
       generate(t, starter, given, { commit: COMMIT, coreVersion });
     const refused = {
@@ -354,17 +481,31 @@ describe("the plan's agent RCON on bare metal", () => {
       problems: [
         {
           path: "linuxgsm.console",
-          message: expect.stringMatching(/set `console: "linuxgsm"`.*remove `rconPort`.*Reforger/),
+          message: expect.stringMatching(
+            /WebSocket.*Set `console: "linuxgsm"`.*remove `rconPort`.*Reforger/,
+          ),
         },
       ],
     };
     expect(generated(template, rcon, "0.2.17").ok).toBe(true);
     expect(generated(template, rcon, NEXT)).toEqual(refused);
-    const defaulted = inputs("mc", { rconPort: 25575 });
+    const defaulted = inputs("rust", { rconPort: 25575 });
     expect(generated(byDefault, defaulted, "0.2.17").ok).toBe(true);
     expect(generated(byDefault, defaulted, NEXT)).toEqual(refused);
     // The message's fix works, on the same template.
-    expect(generated(byDefault, inputs("mc", { console: "linuxgsm" }), NEXT).ok).toBe(true);
+    expect(generated(byDefault, inputs("rust", { console: "linuxgsm" }), NEXT).ok).toBe(true);
+    // The agent carries RCON, so a Git host it can't be reached on has none.
+    const onGitea = generate(
+      template,
+      starter,
+      inputs("mc", { console: "rcon", rconPort: 25575 }),
+      {
+        commit: COMMIT,
+        coreVersion: NEXT,
+        gitHost: "gitea",
+      },
+    );
+    expect(onGitea).toMatchObject({ ok: false, problems: [{ path: "linuxgsm.console" }] });
   });
 
   it("keeps old Source RCON inputs valid whose TCP port is the UDP query's number", () => {
@@ -373,12 +514,11 @@ describe("the plan's agent RCON on bare metal", () => {
     expect(run(old, "0.2.17").declared.game).toMatchObject({ rcon: { port: 28017 } });
   });
 
-  it("never suggests `console: rcon`, which 0.2.18 refuses", () => {
+  it("says to remove a port that this console doesn't use", () => {
     const message = inputsSchemaFor(entry(LGSM).template).safeParse(
       inputs("css", { rconPort: 27015 }),
     ).error?.issues[0]?.message;
     expect(message).toMatch(/remove `rconPort`/);
-    expect(message).not.toMatch(/console: "rcon"/);
   });
 
   it("refuses the port for another game, and one the server already uses", () => {

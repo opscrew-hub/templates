@@ -241,6 +241,8 @@ CI runs on every pull request. It runs the four commands above and refuses the c
 - a game template's game isn't classified in `catalog/game-consoles.yaml`, a verified protocol there
   cites only LinuxGSM's pages, or a template has `game.console: rcon` for a game not verified to
   speak Source RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
+- a game's entry there disagrees with OpsCrew's own list of games with RCON, which
+  `pnpm rcon:sync` copies into `schema/src/core-rcon-games.ts`;
 - a Docker game template has neither settings nor a reason in `catalog/game-settings.yaml`, or a
   file there has an unsafe path, two fields for one setting, a secret offered as a setting, or
   a format OpsCrew can't edit (see [`docs/game-settings.md`](docs/game-settings.md));

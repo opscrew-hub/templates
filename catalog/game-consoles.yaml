@@ -82,6 +82,49 @@ sources:
     says: >-
       BattlEye's RCon protocol: UDP; a login is type 0x00, a command type 0x01 with a
       sequence number, and the server answers each command with that number.
+  gorcon:
+    url: https://github.com/gorcon/rcon/blob/ee38ab9793a296a003d36002ee279df1c1cf06b6/README.md
+    says: >-
+      A Source RCON client, "Tested on" ARK: Survival Evolved, Palworld and Project Zomboid among
+      others.
+  cs2-client:
+    url: https://github.com/v9rt3x/cs2-rcon-mcp/blob/c7344e57143f86dcd6100d9dbe59d0f4bfc4357d/src/rcon_mcp/commands.py
+    says: >-
+      A tool that manages Counter-Strike 2 servers with a Source RCON client.
+  mordhau-client:
+    url: https://github.com/UltimateForm/mh-gobot/blob/2b863adc568b949fc4f12c0652a609df369f3bd7/internal/rcon_client/main.go
+    says: >-
+      A bot for MORDHAU servers: it sends commands as Source RCON packets and reads each answer by
+      the command's id.
+  squad44-client:
+    url: https://github.com/SquadMS/PostScriptum-RCON-PHP/blob/163c544080afda84bd1cc9920baea110d8cf0eb4/src/Runners/PostScriptumRconRunner.php
+    says: >-
+      A client for the game under its earlier name, Post Scriptum, over a Source RCON library.
+  starbound-server:
+    url: https://github.com/OpenStarbound/OpenStarbound/blob/0644f066c341b582c7e2b62b9be500d6dff1a939/source/server/StarServerRconClient.cpp
+    says: >-
+      OpenStarbound, a server built on the game's own code, not the developer's release: it reads
+      Source RCON's packets and answers each command with its id.
+  starbound-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/sb/starbound_server.config
+    says: >-
+      LinuxGSM's default config turns RCON on with one password shared by every install, which must
+      be replaced.
+  avorion-wiki:
+    url: https://avorion.fandom.com/wiki/Server
+    says: >-
+      The Official Avorion Wiki: `rconIp`, `rconPassword` and `rconPort` in the galaxy's
+      server.ini, and it names n0la/rcon, a Source RCON client, among those that work. Read
+      through a web search's extract: the page refuses automated reads.
+  humanitz-client:
+    url: https://github.com/Minidoracat/humanitz-bot/blob/e135b2632507f7e074a30efff1809c56499c1bd6/src/humanitz_bot/rcon_client.py
+    says: >-
+      A bot for HumanitZ servers: Source RCON's packets, but every answer has id 0, takes about 3
+      seconds, and an empty command gets none.
+  ohd-client:
+    url: https://github.com/OHD-Tools/OHD-RCON/blob/a6bda328aea67bdcc220f0ab2d125287005d185c/src/OHD.ts
+    says: >-
+      A client for Operation: Harsh Doorstop, over Source RCON's packets.
   battleye-docs:
     url: https://www.battleye.com/support/documentation/
     says: >-
@@ -366,7 +409,7 @@ profiles:
     protocol: source
     repliesConfirmed: true
     settings:
-      file: lgsm/config-lgsm/fctrserver/fctrserver.cfg
+      file: lgsm/config-lgsm/fctrserver/secrets-fctrserver.cfg
       passwordName: rconpassword
       portName: rconport
     source: [factorio-post, lgsm-config]
@@ -382,16 +425,15 @@ profiles:
       passwordName: RconPassword
       portName: RconPort
     source: [conan-wiki, lgsm-config]
+  # LinuxGSM starts the game with both, which win over the settings in the game's own Game.ini.
   insurgency-sandstorm:
     status: verified
     protocol: source
     repliesConfirmed: true
     settings:
-      file: serverfiles/Insurgency/Saved/Config/LinuxServer/Game.ini
-      section: Rcon
-      enableName: bEnabled
-      passwordName: Password
-      portName: ListenPort
+      file: lgsm/config-lgsm/inssserver/secrets-inssserver.cfg
+      passwordName: rconpassword
+      portName: rconport
     source: [sandstorm-guide, lgsm-config]
   squad:
     status: verified
@@ -426,14 +468,147 @@ profiles:
       Its RCON listens on TCP on the game's own port number. That comes from the server's code and
       has not been checked on a live server yet.
     source: [cod4x-rcon, cod4x-net]
+  # Source RCON, by clients made for each game. Nobody has checked these on a live server.
+  counter-strike-2:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/game/csgo/cfg/cs2server.cfg
+      passwordName: rcon_password
+    reason: >-
+      Its RCON listens on TCP on the game's own port number, and only when the game starts with
+      `-usercon`, which LinuxGSM's start line doesn't have. A client made for the game shows the
+      protocol; it has not been checked on a live server yet.
+    source: [valve-ports, cs2-client]
+  ark:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    defaultPort: 27020
+    settings:
+      file: serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
+      section: ServerSettings
+      enableName: RCONEnabled
+      passwordName: ServerAdminPassword
+      portName: RCONPort
+    reason: >-
+      Its RCON password is also the password players become admins with in the game. A client made
+      for the game shows the protocol; it has not been checked on a live server yet.
+    source: [ark-wiki, gorcon]
+  palworld:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
+      section: /Script/Pal.PalGameWorldSettings
+      enableName: RCONEnabled
+      passwordName: AdminPassword
+      portName: RCONPort
+    reason: >-
+      Its developer has deprecated RCON and says it will stop working in a later update. Its RCON
+      password is also the password players become admins with in the game. It has not been checked
+      on a live server yet.
+    source: [palworld-rcon, gorcon]
+  project-zomboid:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    defaultPort: 27015
+    settings:
+      file: Zomboid/Server/pzserver.ini
+      passwordName: RCONPassword
+      portName: RCONPort
+    reason: >-
+      A client made for the game shows the protocol; it has not been checked on a live server yet.
+    source: [pz-wiki, gorcon]
+  mordhau:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/Mordhau/Saved/Config/LinuxServer/Game.ini
+      section: /Script/Mordhau.MordhauGameSession
+      passwordName: RconPassword
+      portName: RconPort
+    reason: >-
+      A client made for the game shows the protocol; it has not been checked on a live server yet.
+    source: [mordhau-client, lgsm-info]
+  squad-44:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/PostScriptum/ServerConfig/Rcon.cfg
+      passwordName: Password
+      portName: Port
+    reason: >-
+      A client made for the game shows the protocol; it has not been checked on a live server yet.
+    source: [squad44-client, lgsm-info]
+  starbound:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/storage/starbound_server.config
+      enableName: runRconServer
+      passwordName: rconServerPassword
+      portName: rconServerPort
+    reason: >-
+      LinuxGSM's default config turns RCON on with a password every install shares, which OpsCrew
+      replaces. A server built on the game's code shows the protocol; it has not been checked on a
+      live server yet.
+    source: [starbound-server, starbound-config]
+  avorion:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/galaxy/avserver/server.ini
+      section: Networking
+      passwordName: rconPassword
+      portName: rconPort
+    reason: >-
+      The game's wiki names a Source RCON client among those that work; it has not been checked on a
+      live server yet.
+    source: [avorion-wiki, lgsm-info]
+  humanitz:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/HumanitZServer/GameServerSettings.ini
+      section: Host Settings
+      enableName: RCONEnabled
+      passwordName: RCONPass
+      portName: RConPort
+    reason: >-
+      The game gives no answer to a command it doesn't know, and answers the others slowly. A client
+      made for the game shows the protocol; it has not been checked on a live server yet.
+    source: [humanitz-client, lgsm-info]
+  harsh-doorstop:
+    status: verified
+    protocol: source
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/HarshDoorstop/Saved/Config/LinuxServer/Game.ini
+      section: /Script/RCON.RCONServerSystem
+      enableName: bEnabled
+      passwordName: Password
+      portName: ListenPort
+    reason: >-
+      A client made for the game shows the protocol; it has not been checked on a live server yet.
+    source: [ohd-client, lgsm-info]
   # BattlEye's own RCon, beside the game. The file is in BattlEye's working directory (`bepath` in
-  # LinuxGSM's config).
+  # LinuxGSM's config), which no source names for these games: hence `inferred`.
   battleye:
     status: verified
     protocol: bercon
     repliesConfirmed: true
     settings:
-      file: beserver_x64.cfg
+      file: serverfiles/battleye/beserver_x64.cfg
+      inferred: true
       passwordName: RConPassword
       portName: RConPort
     source: [battleye-protocol, battleye-docs]
@@ -556,11 +731,7 @@ games:
     profile: source-engine
     file: serverfiles/ahl2/cfg/ahl2server.cfg
   # ARK: Survival Evolved
-  ark:
-    profile: rcon-unconfirmed
-    reason: >-
-      The official wiki documents RCON's settings, but not which protocol it speaks.
-    source: [ark-wiki]
+  ark: { profile: ark }
   # ARMA 3
   arma3:
     profile: battleye
@@ -572,7 +743,7 @@ games:
     profile: no-console
     source: [scs-server]
   # Avorion
-  av: { profile: rcon-unconfirmed }
+  av: { profile: avorion }
   # BrainBread
   bb: { profile: goldsrc }
   # BrainBread 2
@@ -626,12 +797,7 @@ games:
   # Counter-Strike 1.6
   cs: { profile: goldsrc }
   # Counter-Strike 2
-  cs2:
-    profile: rcon-unconfirmed
-    reason: >-
-      Valve lists a TCP port for remote console, but no Valve page read says that
-      Counter-Strike 2 still speaks Source RCON.
-    source: [valve-ports]
+  cs2: { profile: counter-strike-2 }
   # Counter-Strike: Condition Zero
   cscz: { profile: goldsrc }
   # Counter-Strike: Global Offensive
@@ -728,7 +894,7 @@ games:
       The official server documentation doesn't say whether it has a remote console.
     source: [hytale-manual]
   # Humanitz
-  hz: { profile: rcon-unconfirmed }
+  hz: { profile: humanitz }
   # Insurgency
   ins:
     profile: source-engine
@@ -786,7 +952,7 @@ games:
     profile: source-engine
     file: serverfiles/vietnam/cfg/mcvserver.cfg
   # MORDHAU
-  mh: { profile: rcon-unconfirmed }
+  mh: { profile: mordhau }
   # Medal of Honor: Allied Assault
   mohaa:
     profile: rcon-unconfirmed
@@ -815,7 +981,7 @@ games:
   # NS2: Combat
   ns2c: { profile: web-admin }
   # Operation: Harsh Doorstop
-  ohd: { profile: rcon-unconfirmed }
+  ohd: { profile: harsh-doorstop }
   # Opposing Force
   opfor: { profile: goldsrc }
   # OpenRA: Red Alert
@@ -841,19 +1007,11 @@ games:
   # Pavlov VR
   pvr: { profile: pavlov-text }
   # Palworld
+  # On two lines, because the secret scan reads a name like this with a value as a password.
   pw:
-    profile: rcon-unconfirmed
-    reason: >-
-      The official guide documents RCON's settings, but not its protocol, and says that RCON
-      will stop working in a later update in favour of the REST API.
-    source: [palworld-rcon]
+    profile: palworld
   # Project Zomboid
-  pz:
-    profile: rcon-unconfirmed
-    reason: >-
-      The game's wiki documents RCON's settings and that it uses TCP, but not which protocol
-      it speaks.
-    source: [pz-wiki]
+  pz: { profile: project-zomboid }
   # Quake 2
   q2:
     profile: quake-udp
@@ -889,7 +1047,7 @@ games:
   # San Andreas Multiplayer
   samp: { profile: samp-query }
   # Starbound
-  sb: { profile: rcon-unconfirmed }
+  sb: { profile: starbound }
   # StickyBots
   sbots: { profile: not-checked }
   # SCP: Secret Laboratory
@@ -921,7 +1079,7 @@ games:
   # Squad
   squad: { profile: squad }
   # Squad 44
-  squad44: { profile: rcon-unconfirmed }
+  squad44: { profile: squad-44 }
   # Stationeers
   st: { profile: not-checked }
   # Survive the Nights

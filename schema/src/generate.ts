@@ -8,10 +8,13 @@
 import { stringify } from "yaml";
 import { CORE_VERSION, coreAtLeast } from "./core-version";
 import {
+  type CoreRconGame,
   GAME_RCON_DIALECTS,
   type GameRconDialect,
   type GameRconProtocol,
   nativeRconDialect,
+  nativeRconGame,
+  nativeRconRefusal,
 } from "./game-consoles";
 import { type GameQuery, gameAgentAllowsStatus, gameQueryFor } from "./game-query";
 import { GIT_HOSTS, type GitHost, gitHostLimits } from "./git-hosts";
@@ -20,6 +23,7 @@ import {
   type GenerationInputs,
   inputsSchemaFor,
   type LinuxGsmAptPackage,
+  rconSharesPort,
 } from "./inputs";
 import { findSecretShapes, isCredentialName } from "./secrets";
 import {
@@ -79,7 +83,7 @@ export const CORE_DEPLOYS = {
   linuxgsm: "0.2.16",
   /** The plan's `gameServer.agent.query`: how the game server agent reads the player count. */
   gameQuery: "0.2.18",
-  /** The plan's `gameServer.agent.rcon` with a protocol and a dialect: RCON for approved controls. */
+  /** The plan's `gameServer.agent.rcon` with a protocol: RCON on bare metal, by the core's list. */
   gameRcon: "0.2.18",
 } as const;
 
@@ -161,7 +165,8 @@ export type DeclaredGame =
   | {
       runtime: "linuxgsm";
       linuxgsm: DeclaredLinuxGsm;
-      console: "linuxgsm" | "rcon";
+      /** Left out where the plan's agent has the console: a declared one would replace it. */
+      console?: "linuxgsm" | "rcon";
       rcon?: { port: number; passwordVar: string };
     };
 
@@ -248,10 +253,11 @@ export interface DeclaredCompanion {
   publicPorts?: DeclaredPublicPort[];
 }
 
-/** The core's `gameServer.agent.rcon` with a dialect (0.2.18). `port` is private, never published. */
+/** The core's `gameServer.agent.rcon` on bare metal (0.2.18). Nothing publishes `port` for RCON. */
 export interface GameAgentRcon {
   protocol: GameRconProtocol;
-  dialect: GameRconDialect;
+  /** The game's command set, for approved controls. */
+  dialect?: GameRconDialect;
   port: number;
   /** The variable OpsCrew generates RCON's password in. */
   passwordVar: string;
@@ -286,13 +292,13 @@ export interface Generation {
   /**
    * From core 0.2.18: what to put in the `gameServer.agent` the plan already has. `query` when the
    * game is verified to answer one, its port is known and the template's agent allows `status`.
-   * `rcon` on bare metal, when the owner names a private RCON port for a game whose commands the
-   * agent knows: it serves approved controls, and the password is only named, never written. It is
-   * apart from {@link Generation.declared}, because a declared `game.agent` replaces every grant of
+   * `rcon` on bare metal, when the owner names RCON's port: with `console: rcon` console commands go
+   * over it, and without for a game whose commands the agent knows it serves approved controls. The
+   * password is only named, never written: the core makes it. It is apart from {@link Generation.declared}, because a declared `game.agent` replaces every grant of
    * the plan's agent, and the core takes none for Docker. Only when there is one, so another
    * template's output, and its hash, stay as they were.
    */
-  gameAgent?: { query?: Required<GameQuery>; rcon?: GameAgentRcon };
+  gameAgent?: { console?: "rcon"; query?: Required<GameQuery>; rcon?: GameAgentRcon };
   /**
    * What doesn't work on the project's Git host, to show before its repository is created
    * ({@link gitHostLimits}). Only when there is any, so GitHub's output stays as it was.
@@ -433,7 +439,11 @@ function gameAgent(
 ): Pick<Generation, "gameAgent"> {
   if (query === undefined && rcon === undefined) return {};
   return {
-    gameAgent: { ...(query !== undefined && { query }), ...(rcon !== undefined && { rcon }) },
+    gameAgent: {
+      ...(rcon !== undefined && rcon.dialect === undefined && { console: "rcon" as const }),
+      ...(query !== undefined && { query }),
+      ...(rcon !== undefined && { rcon }),
+    },
   };
 }
 
@@ -824,16 +834,15 @@ function generateLinuxGsm(
   const { env, variables } = environment(template, given);
   const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
   const consoleMode = lgsm.console ?? defaultLinuxGsmConsole(template);
-  if (consoleMode === "rcon" && coreDeploys("gameRcon", catalog.coreVersion)) {
-    return {
-      ok: false,
-      problems: [
-        {
-          path: "linuxgsm.console",
-          message: `is \`rcon\`, which OpsCrew ${CORE_DEPLOYS.gameRcon} and later no longer take on a server without Docker: set \`console: "linuxgsm"\`, and remove \`rconPort\` unless the game is Arma Reforger.`,
-        },
-      ],
-    };
+  const limits = gitHostLimits(template, catalog.gitHost ?? "github");
+  const agentConsole = coreDeploys("gameRcon", catalog.coreVersion);
+  const consoleRcon =
+    consoleMode === "rcon" ? nativeRconGame(lgsm.shortname, catalog.coreVersion) : undefined;
+  if (consoleMode === "rcon") {
+    const problem = agentConsole
+      ? nativeConsoleProblem(lgsm, consoleRcon, limits)
+      : sharedPortProblem(lgsm);
+    if (problem !== undefined) return { ok: false, problems: [problem] };
   }
   const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
 
@@ -878,20 +887,19 @@ function generateLinuxGsm(
   }
 
   const rconBinding =
-    consoleMode === "rcon" && lgsm.rconPort !== undefined
+    consoleMode === "rcon" && !agentConsole && lgsm.rconPort !== undefined
       ? { host: LOOPBACK_RCON_HOST, port: lgsm.rconPort, passwordVar: rconPasswordVar }
       : undefined;
-  const limits = gitHostLimits(template, catalog.gitHost ?? "github");
-  const dialect = nativeRconDialect(lgsm.shortname);
+  const dialect = consoleMode === "linuxgsm" ? nativeRconDialect(lgsm.shortname) : undefined;
+  const protocol =
+    dialect !== undefined
+      ? GAME_RCON_DIALECTS[dialect].protocol
+      : (consoleRcon?.protocol as GameRconProtocol | undefined);
   const agentRcon: GameAgentRcon | undefined =
-    limits.length === 0 &&
-    consoleMode === "linuxgsm" &&
-    lgsm.rconPort !== undefined &&
-    dialect !== undefined &&
-    coreDeploys("gameRcon", catalog.coreVersion)
+    limits.length === 0 && lgsm.rconPort !== undefined && protocol !== undefined && agentConsole
       ? {
-          protocol: GAME_RCON_DIALECTS[dialect].protocol,
-          dialect,
+          protocol,
+          ...(dialect !== undefined && { dialect }),
           port: lgsm.rconPort,
           passwordVar: rconPasswordVar,
         }
@@ -945,7 +953,7 @@ function generateLinuxGsm(
           memoryMb: effectiveMemoryMb,
           ...(lgsm.cpuQuotaPercent !== undefined && { cpuQuotaPercent: lgsm.cpuQuotaPercent }),
         },
-        console: consoleMode,
+        ...(consoleRcon === undefined && { console: consoleMode }),
         ...(rconBinding !== undefined && {
           rcon: { port: rconBinding.port, passwordVar: rconBinding.passwordVar },
         }),
@@ -991,7 +999,8 @@ function generateLinuxGsm(
       ...(template.secrets ?? [])
         .filter((secret) => secret.source === "generated")
         .map((secret) => secret.env),
-      ...(rconBinding !== undefined || agentRcon !== undefined ? [rconPasswordVar] : []),
+      // From core 0.2.18 the core makes RCON's password itself, so nobody else ever holds it.
+      ...(rconBinding !== undefined ? [rconPasswordVar] : []),
     ]),
   ].sort();
 
@@ -1042,6 +1051,50 @@ function generateLinuxGsm(
   return {
     ok: true,
     generation: { ...canonical, sha256: sha256Hex(JSON.stringify(canonical)) },
+  };
+}
+
+/** Why the core at 0.2.18 or later wouldn't take `console: rcon` for this server, if it wouldn't. */
+function nativeConsoleProblem(
+  lgsm: NonNullable<GenerationInputs["linuxgsm"]>,
+  game: CoreRconGame | undefined,
+  limits: readonly string[],
+): { path: string; message: string } | undefined {
+  const back = 'Set `console: "linuxgsm"`, and remove `rconPort` unless the game is Arma Reforger.';
+  if (game === undefined) {
+    return {
+      path: "linuxgsm.console",
+      message: `is \`rcon\`, but OpsCrew doesn't set up this game's RCON on a server without Docker. ${nativeRconRefusal(lgsm.shortname)} ${back}`,
+    };
+  }
+  if (limits.length > 0) {
+    return {
+      path: "linuxgsm.console",
+      message: `is \`rcon\`, which goes through the game's agent, and OpsCrew can't reach that on this Git host. ${back}`,
+    };
+  }
+  const shared = rconSharesPort({ shortname: lgsm.shortname, console: "rcon" });
+  const onGamePort = lgsm.ports.some(
+    (p) => shared.includes(p.protocol) && p.port === lgsm.rconPort,
+  );
+  if (shared.length > 0 && !onGamePort) {
+    return {
+      path: "linuxgsm.rconPort",
+      message:
+        "must be the game's own port, one of the public ports under `ports`: this game answers RCON on that number.",
+    };
+  }
+  return undefined;
+}
+
+/** Below core 0.2.18, a public port with RCON's number is refused whatever the game. */
+function sharedPortProblem(
+  lgsm: NonNullable<GenerationInputs["linuxgsm"]>,
+): { path: string; message: string } | undefined {
+  if (!lgsm.ports.some((p) => p.port === lgsm.rconPort)) return undefined;
+  return {
+    path: "linuxgsm.rconPort",
+    message: `is a public port too, which OpsCrew takes for this game only from ${CORE_DEPLOYS.gameRcon}; give RCON a private port of its own.`,
   };
 }
 

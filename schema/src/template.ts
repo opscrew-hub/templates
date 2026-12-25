@@ -5,6 +5,7 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
+import { nativeRconDialect } from "./game-consoles";
 import {
   checkControlPrerequisites,
   type ResolveGameControlsContext,
@@ -184,14 +185,35 @@ export function templateRuntime(template: { runtime?: TemplateRuntime }): Templa
  * `game` fields alone (never from untyped `extensions`). Used consistently by `TemplateSchema`,
  * `validateCatalog`, and `scripts/games/generate.ts`.
  */
-export function gameControlContextFor(template: {
-  readonly runtime?: TemplateRuntime;
-  readonly game?: {
-    readonly console: "attach" | "linuxgsm" | "rcon";
-    readonly rcon?: { readonly port: number; readonly passwordVar: string };
-  };
-}): ResolveGameControlsContext {
+export function gameControlContextFor(
+  template: {
+    readonly runtime?: TemplateRuntime;
+    readonly game?: {
+      readonly console: "attach" | "linuxgsm" | "rcon";
+      readonly rcon?: { readonly port: number; readonly passwordVar: string };
+    };
+  },
+  /**
+   * One server on bare metal, whose game and RCON port are its own (`inputs.linuxgsm`), not the
+   * template's.
+   */
+  server?: {
+    readonly shortname: string;
+    readonly console?: "linuxgsm" | "rcon";
+    readonly rconPort?: number;
+  },
+): ResolveGameControlsContext {
   const runtime = templateRuntime(template);
+  if (runtime === "linuxgsm" && server !== undefined) {
+    const consoleMode = server.console ?? defaultLinuxGsmConsole(template);
+    // Beside the tmux console, only a dialect's RCON is there, for its controls.
+    const usesRcon = consoleMode === "rcon" || nativeRconDialect(server.shortname) !== undefined;
+    return {
+      runtime,
+      console: consoleMode,
+      hasRcon: usesRcon && server.rconPort !== undefined,
+    };
+  }
   const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
   const hasRcon = consoleMode === "rcon" && template.game?.rcon !== undefined;
   return { runtime, console: consoleMode, hasRcon };
