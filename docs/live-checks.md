@@ -6,6 +6,7 @@ OpsCrew release it needs, note the date and result here, and open an issue for w
 | What | Needs | Check | Result |
 |---|---|---|---|
 | Pterodactyl Panel (#47) | Two servers and two domain names | Deploy the Panel with OpsCrew and sign in; connect a Wings node as [the guide](pterodactyl.md) says; start and stop a test server; deploy again and confirm the servers and the key are still there. | Not run |
+| Pterodactyl Panel on a Portainer | A Portainer and a domain name | Deploy the Panel to the Portainer and sign in as the first administrator; deploy again and sign in again. | Not run |
 | A web app on Gitea and GitLab (#43) | OpsCrew 0.2.18, a Gitea and a GitLab account, a runner of your own | `opscrew publish`, then a deploy and an upgrade on each host. | Not run |
 | A LinuxGSM game on Gitea and GitLab (#43) | OpsCrew 0.2.18, the same accounts and a server | The same, with the game's agent off. | Not run |
 | A Docker game's agent on GitLab (#43) | OpsCrew 0.2.18, a GitLab account and a server | Deploy with the agent on, then read its status and restart the game from the dashboard. | Not run |

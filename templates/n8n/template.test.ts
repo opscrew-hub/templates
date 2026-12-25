@@ -64,6 +64,7 @@ describe("the n8n template", () => {
     expect(dockerfile).toContain("N8N_SECURE_COOKIE=true");
     expect(dockerfile).toContain("N8N_VERSION_NOTIFICATIONS_ENABLED=false");
     expect(dockerfile).toContain("N8N_DIAGNOSTICS_ENABLED=false");
+    expect(dockerfile).toContain("N8N_DISABLED_MODULES=data-table");
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "opscrew-bootstrap.mjs",

@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 
 const port = process.env.N8N_BOOTSTRAP_PORT || "5678";
 const baseUrl = process.env.N8N_BOOTSTRAP_URL || `http://127.0.0.1:${port}`;
-const waitSeconds = Number(process.env.N8N_BOOTSTRAP_WAIT_SECONDS || "90");
+// The first start makes every table: a minute on a busy machine, longer on a small server.
+const waitSeconds = Number(process.env.N8N_BOOTSTRAP_WAIT_SECONDS || "300");
 const n8nBin = process.env.N8N_BIN || "n8n";
 const n8nArgs = process.env.N8N_BOOTSTRAP_ARG ? [process.env.N8N_BOOTSTRAP_ARG] : [];
 
