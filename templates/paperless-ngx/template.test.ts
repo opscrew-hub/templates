@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,6 +75,7 @@ describe("the paperless-ngx template", () => {
       "Dockerfile",
       "opscrew-entrypoint.sh",
       "opscrew-env.sh",
+      "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -95,18 +96,28 @@ describe("the paperless-ngx template", () => {
     expect(generation.declared.app).toMatchObject({
       port: 8000,
       healthPath: "/accounts/login/",
-      releaseCommand: "release",
+      releaseCommand: "/usr/local/bin/opscrew-release.sh",
       maxBodyMb: 100,
       memoryMb: 2048,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
     expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
-    // The app's own login can't change the schema: only `release` may migrate before the start.
+    // Only the release command's login may change the schema. Paperless's own check for a skipped
+    // version comes first.
+    expect(generation.files["opscrew-release.sh"]).toMatch(
+      /manage\.py check --tag compatibility paperless\nexec python3 manage\.py migrate --skip-checks --no-input\n/,
+    );
+  });
+
+  // A server passes the command to the image's entrypoint as it is, a Portainer stack inside `sh -c`.
+  it.skipIf(process.platform === "win32").each([
+    ["a server", ["/bin/echo", "ran"]],
+    ["a Portainer stack", ["sh", "-c", 'if [ "$NOPE" = skip ]; then exit 0; fi; /bin/echo ran']],
+  ])("runs the release command of %s without s6", (_target, args) => {
     const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own expansion.
-    expect(entrypoint).toContain('if [ "${1:-}" = release ]; then');
-    expect(entrypoint).toContain("exec python3 manage.py migrate --skip-checks --no-input");
+    const ran = spawnSync("sh", ["-c", entrypoint, "entrypoint", ...args], { encoding: "utf8" });
+    expect({ status: ran.status, out: ran.stdout }).toEqual({ status: 0, out: "ran\n" });
   });
 
   it("runs Valkey as a private companion and keeps its queue beside the documents", () => {
@@ -123,10 +134,12 @@ describe("the paperless-ngx template", () => {
       volumes: [{ volume: "redis", target: "/usr/src/paperless/redis" }],
     });
     expect(broker?.publicPorts).toBeUndefined();
-    expect(broker?.command?.at(-1)).toContain("--dir /usr/src/paperless/redis ");
+    // Valkey's own user in its image, never root; the image gives that user its folder.
+    expect(broker?.user).toBe("999:1000");
+    expect(broker?.command?.join(" ")).toContain("valkey-server --dir /usr/src/paperless/redis ");
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain("PAPERLESS_REDIS=redis://broker:6379 ");
-    expect(dockerfile).toContain("install -d -o root -g root -m 0700 /usr/src/paperless/redis\n");
+    expect(dockerfile).toContain("install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis\n");
   });
 
   it("has no blocker on OpsCrew 0.2.17, and names the broker and its folder on one before 0.2.15", () => {

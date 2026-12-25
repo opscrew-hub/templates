@@ -4,19 +4,19 @@ FROM {{image:app}}
 USER root
 # Keep application source code owned by root (read-only to `paperless`), prepare the
 # storage tree owned by `paperless` (UID/GID 1000), and install root-owned bridge scripts. The
-# broker's folder is root's: its container runs as root without the right to write elsewhere, and a
-# new volume takes the owner this image gives the folder.
+# broker's folder belongs to the user its container runs as (`valkey`, 999:1000 in its image): a new
+# volume takes the owner this image gives the folder.
 RUN chown -R root:root /usr/src/paperless/src \
  && install -d -o paperless -g paperless -m 0750 \
       /usr/src/paperless/storage \
       /usr/src/paperless/storage/data \
       /usr/src/paperless/storage/media \
       /usr/src/paperless/storage/consume \
- && install -d -o root -g root -m 0700 /usr/src/paperless/redis
+ && install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis
 # The image compiles its Python files at each start, but skips it for a container that isn't root's,
 # which then takes much longer to answer. Run that same step once, here.
 RUN PAPERLESS_SRC_DIR=/usr/src/paperless/src bash /etc/s6-overlay/s6-rc.d/init-compile-bytecode/run
-COPY --chown=root:root --chmod=0755 opscrew-env.sh opscrew-entrypoint.sh /usr/local/bin/
+COPY --chown=root:root --chmod=0755 opscrew-env.sh opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/
 USER paperless
 
 # Consolidate persistent paths under `/usr/src/paperless/storage`, trust OpsCrew's HTTPS reverse
