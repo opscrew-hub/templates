@@ -1,36 +1,37 @@
 # Open WebUI, the self-hosted AI chat interface, on its official slim multi-arch image backed by
-# PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-04.
+# PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-25.
 #
-# Left out: knowledge bases and search in uploaded documents. The slim image keeps their vectors in
-# PostgreSQL's `vector` extension [slim], which a template can't turn on, and creates their tables
-# while it runs, which the app's login may not do [logins]. Chat and accounts don't need it.
+# Left out: searching in documents, and memories. The slim image keeps their vectors only in
+# PostgreSQL's `vector` extension [slim], which a template can't turn on. A document attached to a
+# chat is given to the model whole instead (`BYPASS_EMBEDDING_AND_RETRIEVAL`), so a long one uses
+# more of the model's context. Deleting an uploaded file shows an error, though the file is gone.
 #
 # Sources:
-# [release]   https://github.com/open-webui/open-webui/releases/tag/v0.13.5 (2026-11-25, latest)
-# [licence]   https://github.com/open-webui/open-webui/blob/v0.13.5/LICENSE (Open WebUI License:
+# [release]   https://github.com/open-webui/open-webui/releases/tag/v0.14.3 (2026-12-18, latest)
+# [licence]   https://github.com/open-webui/open-webui/blob/v0.14.3/LICENSE (Open WebUI License:
 #             BSD-3-Clause-style terms plus a branding preservation clause for deployments over 50
 #             end users in any rolling 30-day window)
-# [image]     https://github.com/open-webui/open-webui/blob/v0.13.5/Dockerfile and
+# [image]     https://github.com/open-webui/open-webui/blob/v0.14.3/Dockerfile and
 #             backend/start.sh (`WORKDIR /app/backend`, `EXPOSE 8080`, `CMD ["bash", "start.sh"]`,
 #             `USE_SLIM_DOCKER=true` on the `-slim` tag, `DATA_DIR=/app/backend/data`)
-# [registry]  https://ghcr.io/v2/open-webui/open-webui/manifests/v0.13.5-slim (the
+# [registry]  https://ghcr.io/v2/open-webui/open-webui/manifests/v0.14.3-slim (the
 #             Docker-Content-Digest of the OCI image index; manifests: linux/amd64, linux/arm64;
 #             OCI config confirms `WorkingDir: /app/backend`, `8080/tcp`, Python 3.12.16)
-# [env]       https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/env.py and
+# [env]       https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/env.py and
 #             backend/open_webui/config.py (`DATABASE_URL`, `WEBUI_SECRET_KEY`, `WEBUI_URL`,
 #             `WEBUI_AUTH`, `WEBUI_SESSION_COOKIE_SECURE`, `ENABLE_SIGNUP`,
 #             `ENABLE_VERSION_UPDATE_CHECK`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`,
 #             `WEBUI_ADMIN_PASSWORD`, `ENABLE_DB_MIGRATIONS`)
-# [admin]     https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/main.py and
+# [admin]     https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/main.py and
 #             backend/open_webui/utils/auth.py (`create_admin_user` creates the initial admin once
 #             when `Users.has_users()` is false, disables signup, and never logs the password)
-# [health]    https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/main.py
+# [health]    https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/main.py
 #             (`GET /health/db` executes `async_db_ping()` against PostgreSQL and returns 200 JSON)
-# [deps]      https://github.com/open-webui/open-webui/blob/v0.13.5/backend/requirements.txt
+# [deps]      https://github.com/open-webui/open-webui/blob/v0.14.3/backend/requirements.txt
 #             (`psycopg[binary]`, `psycopg2-binary`, `sqlalchemy[asyncio]`, `alembic`)
-# [slim]      https://github.com/open-webui/open-webui/blob/v0.13.5/backend/open_webui/retrieval/vector/factory.py
+# [slim]      https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/retrieval/vector/factory.py
 #             (the slim image keeps document vectors only in PostgreSQL with the `vector` extension)
-# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
+# [core]      OpsCrew v0.2.17, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
 # [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: open-webui
 name: Open WebUI
@@ -42,14 +43,14 @@ upstream:
   source: https://github.com/open-webui/open-webui
   # [licence]: custom "Open WebUI License" (BSD-3-Clause terms with a >50-user branding clause).
   licence: LicenseRef-Open-WebUI
-version: 0.13.5
+version: 0.14.3
 images:
   app:
     # [image], [release], [registry]: official multi-arch slim image (linux/amd64 + linux/arm64),
     # omitting bundled local ML model weights so it runs cleanly on standard VPS instances.
     repository: ghcr.io/open-webui/open-webui
-    tag: v0.13.5-slim
-    digest: sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
+    tag: v0.14.3-slim
+    digest: sha256:89dc128359c27d7380dc6096b03a53d3a5e9740289e859086b25acd1a3762b47
 # [image]: the image works in `/app/backend` and keeps writable state in `/app/backend/data` (`data`
 # relative to `WORKDIR /app/backend`).
 workdir: /app/backend
