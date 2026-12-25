@@ -35,7 +35,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
 | [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
-| [`immich`](templates/immich) | Immich, a self-hosted photo and video management solution | media | available |
+| [`immich`](templates/immich) | Immich, a self-hosted photo and video management solution (first sign-in and backups: [docs/immich.md](docs/immich.md)) | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
 | [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | available |
 | [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |
@@ -77,6 +77,7 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
   [docs/game-consoles.md](docs/game-consoles.md)).
 - `catalog/game-settings.yaml`: the settings of each Docker game that may be edited, with their types
   and limits, or why a game has none (see [docs/game-settings.md](docs/game-settings.md)).
+- `docs/immich.md` — the first steps on a new Immich, and how to back up and restore it.
 - `docs/pterodactyl.md` — connecting a Wings node to the Pterodactyl template, and why the catalog
   deploys the Panel only.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
