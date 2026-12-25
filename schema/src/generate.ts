@@ -10,6 +10,7 @@ import { CORE_VERSION, coreAtLeast } from "./core-version";
 import {
   type CoreRconGame,
   GAME_RCON_DIALECTS,
+  GAME_RCON_TRANSPORTS,
   type GameRconDialect,
   type GameRconProtocol,
   nativeRconDialect,
@@ -23,7 +24,6 @@ import {
   type GenerationInputs,
   inputsSchemaFor,
   type LinuxGsmAptPackage,
-  rconSharesPort,
 } from "./inputs";
 import { findSecretShapes, isCredentialName } from "./secrets";
 import {
@@ -1073,15 +1073,23 @@ function nativeConsoleProblem(
       message: `is \`rcon\`, which goes through the game's agent, and OpsCrew can't reach that on this Git host. ${back}`,
     };
   }
-  const shared = rconSharesPort({ shortname: lgsm.shortname, console: "rcon" });
-  const onGamePort = lgsm.ports.some(
-    (p) => shared.includes(p.protocol) && p.port === lgsm.rconPort,
-  );
-  if (shared.length > 0 && !onGamePort) {
+  if (game.port === "own") return undefined;
+  // Players reach the game itself over UDP; a console on the public port has a protocol of its own.
+  const played =
+    game.port === "public" ? GAME_RCON_TRANSPORTS[game.protocol as GameRconProtocol] : "udp";
+  const numbers = lgsm.ports.flatMap((p) => (p.protocol === played ? [p.port] : []));
+  if (!numbers.some((port) => port === lgsm.rconPort)) {
     return {
       path: "linuxgsm.rconPort",
-      message:
-        "must be the game's own port, one of the public ports under `ports`: this game answers RCON on that number.",
+      message: `must be the game's own port, one of the public ${played.toUpperCase()} ports under \`ports\`: this game answers RCON on that number.`,
+    };
+  }
+  // Nothing says which of several UDP ports is the game's, so none may have its TCP twin public.
+  const twin = lgsm.ports.findIndex((p) => p.protocol === "tcp" && numbers.includes(p.port));
+  if (game.port === "game" && twin !== -1) {
+    return {
+      path: `linuxgsm.ports[${twin}].port`,
+      message: `is public over TCP and UDP. This game answers RCON on TCP at the number of its own UDP port, so make ${lgsm.ports[twin]?.port} public for UDP alone.`,
     };
   }
   return undefined;

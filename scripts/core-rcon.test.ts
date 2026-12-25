@@ -13,7 +13,7 @@ const core: CoreRconModule = {
   LINUXGSM_RCON_GAMES: {
     oneserver: game(),
     // A protocol, a port and a flag that today's list doesn't have.
-    twothreeserver: game({ protocol: "goldsrc", port: "public", writes: [], token: true }),
+    twothreeserver: game({ protocol: "new-one", port: "public", writes: [], token: true }),
   },
   linuxGsmRconRefusal: (script) => `${script} has none`,
   linuxGsmRconTransport: ({ protocol }) => (protocol === "source" ? "tcp" : "udp"),
@@ -39,7 +39,7 @@ describe("coreRconSource", () => {
       "two-three": {
         since: "0.2.19",
         ...copied,
-        protocol: "goldsrc",
+        protocol: "new-one",
         port: "public",
         writes: [],
         token: true,
@@ -50,13 +50,17 @@ describe("coreRconSource", () => {
     expect(value(text, "CORE_RCON_PROTOCOLS")).toEqual({
       source: "tcp",
       bercon: "udp",
-      goldsrc: "udp",
+      "new-one": "udp",
     });
   });
 
-  it("keeps the release a game came with, so an older OpsCrew is never offered a newer one", () => {
-    const text = coreRconSource(core, { ...options, known: { one: { since: "0.2.18" } } });
-    const games = value(text, "CORE_RCON_GAMES");
+  it("keeps the release an unchanged game came with, and gives a new or changed one this one", () => {
+    const { evidence: _evidence, checkedLive: _checkedLive, ...entry } = game();
+    const known = {
+      one: { since: "0.2.18", ...entry },
+      "two-three": { since: "0.2.18", ...entry },
+    };
+    const games = value(coreRconSource(core, { ...options, known }), "CORE_RCON_GAMES");
     expect(games.one.since).toBe("0.2.18");
     expect(games["two-three"].since).toBe("0.2.19");
   });

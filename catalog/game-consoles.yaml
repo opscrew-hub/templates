@@ -49,6 +49,11 @@ sources:
       its remote control functionality", and it links to Valve's Source RCON Protocol.
       `RconEnabled`, `RconPassword` and `RconPort` (25575 by default) are in Game.ini's
       [RconPlugin].
+  conan-client:
+    url: https://github.com/balnaimi/conan-exiles-server/blob/4cf865f6020e9fbf9948f2bdfdaee615b367fd97/scripts/native/rcon.py
+    says: >-
+      A client for Conan Exiles Enhanced, over Source RCON's packets: the game answers the login with
+      id 0, and a command with the login's id.
   sandstorm-guide:
     url: https://mod.io/g/insurgencysandstorm/r/server-admin-guide
     says: >-
@@ -121,6 +126,11 @@ sources:
     says: >-
       A bot for HumanitZ servers: Source RCON's packets, but every answer has id 0, takes about 3
       seconds, and an empty command gets none.
+  humanitz-server:
+    url: https://github.com/heyvaldemar/humanitz-server-docker-compose/blob/007802ba8462ae72af33cc6285e791e6a2c4340f/scripts/rcon.py
+    says: >-
+      A client in a template of a HumanitZ server, which its tests start: an unknown command gets no
+      reply at all.
   ohd-client:
     url: https://github.com/OHD-Tools/OHD-RCON/blob/a6bda328aea67bdcc220f0ab2d125287005d185c/src/OHD.ts
     says: >-
@@ -166,10 +176,6 @@ sources:
     url: https://github.com/id-Software/Quake-2/blob/master/server/sv_main.c
     says: >-
       id Software's source: the same connectionless `rcon` packet (SVC_RemoteCommand).
-  id-quakeworld:
-    url: https://github.com/id-Software/Quake/blob/master/QW/server/sv_main.c
-    says: >-
-      id Software's source: the same connectionless `rcon` packet (Rcon_Validate).
   id-rtcw:
     url: https://github.com/id-Software/RTCW-MP/blob/master/src/server/sv_main.c
     says: >-
@@ -207,6 +213,21 @@ sources:
     url: https://github.com/TeamForbiddenLLC/warfork-qfusion/blob/master/source/server/sv_oob.c
     says: >-
       Warfork's source: the same connectionless `rcon` packet.
+  codextended:
+    url: https://github.com/xtnded/codextended/blob/14f7295423e17fc37d46b24c79f64dbdcbac4687/src/sv_main.c
+    says: >-
+      An extension of Call of Duty's Linux server, not the developer's own code: the same
+      connectionless `rcon` packet, checked against `rconPassword`.
+  b3-rcon:
+    url: https://github.com/BigBrotherBot/big-brother-bot/blob/b7b7eb6b4a19acbc4fe60e15f2f13d68b32e3455/b3/parsers/q3a/rcon.py
+    says: >-
+      Big Brother Bot, an admin tool made for several games: the same connectionless `rcon`
+      packet. Its parsers for Soldier of Fortune 2, Call of Duty and World at War use it.
+  mvdsv:
+    url: https://github.com/QW-Group/mvdsv/blob/3333323a09080a1e181cdddd13fda863f0bf2e6c/src/sv_main.c
+    says: >-
+      MVDSV, the QuakeWorld server LinuxGSM runs: the `rcon` packet carries a SHA-1 hash of the
+      password and the time (`sv_crypt_rcon`), and a used-up limit answers `Bad rcon_password` too.
   darkplaces:
     url: https://github.com/DarkPlacesEngine/darkplaces/blob/master/netconn.c
     says: >-
@@ -249,7 +270,7 @@ sources:
     url: https://satisfactory.wiki.gg/wiki/Dedicated_servers/HTTPS_API
     says: >-
       The Official Satisfactory Wiki: a server is managed over an HTTPS API on the game's
-      port, with a token.
+      port, with a token that a command in the game's console makes.
   sdtd-wiki:
     url: https://7daystodie.wiki.gg/wiki/Server
     says: >-
@@ -417,6 +438,7 @@ profiles:
     status: verified
     protocol: source
     repliesConfirmed: true
+    zeroId: true
     defaultPort: 25575
     settings:
       file: serverfiles/ConanSandbox/Saved/Config/LinuxServer/Game.ini
@@ -424,7 +446,11 @@ profiles:
       enableName: RconEnabled
       passwordName: RconPassword
       portName: RconPort
-    source: [conan-wiki, lgsm-config]
+      inferred: true
+    reason: >-
+      The settings come from the game's wiki, and OpsCrew creates the file they go in. That has not
+      been checked on a live server yet.
+    source: [conan-wiki, conan-client, lgsm-config]
   # LinuxGSM starts the game with both, which win over the settings in the game's own Game.ini.
   insurgency-sandstorm:
     status: verified
@@ -449,12 +475,17 @@ profiles:
   eco:
     status: verified
     protocol: source
-    repliesConfirmed: true
+    repliesConfirmed: false
     defaultPort: 3002
     settings:
       file: serverfiles/Configs/Network.eco
       passwordName: RconPassword
       portName: RconServerPort
+      inferred: true
+    reason: >-
+      OpsCrew has the game answer RCON only on the server itself. No source says that the game takes
+      that address. Whether it confirms a command has not been checked on a live server yet either,
+      so a command's result may stay unknown.
     source: [eco-api, eco-wiki, lgsm-info]
   # RCON shares the game's port number, over TCP.
   cod4x:
@@ -476,6 +507,7 @@ profiles:
     settings:
       file: serverfiles/game/csgo/cfg/cs2server.cfg
       passwordName: rcon_password
+    startOption: -usercon
     reason: >-
       Its RCON listens on TCP on the game's own port number, and only when the game starts with
       `-usercon`, which LinuxGSM's start line doesn't have. A client made for the game shows the
@@ -500,6 +532,7 @@ profiles:
     status: verified
     protocol: source
     repliesConfirmed: false
+    zeroId: true
     settings:
       file: serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
       section: /Script/Pal.PalGameWorldSettings
@@ -570,13 +603,14 @@ profiles:
       passwordName: rconPassword
       portName: rconPort
     reason: >-
-      The game's wiki names a Source RCON client among those that work; it has not been checked on a
-      live server yet.
+      The game's wiki names a Source RCON client among those that work. Whether the game confirms a
+      command has not been checked on a live server yet, so a command's result may stay unknown.
     source: [avorion-wiki, lgsm-info]
   humanitz:
     status: verified
     protocol: source
     repliesConfirmed: false
+    zeroId: true
     settings:
       file: serverfiles/HumanitZServer/GameServerSettings.ini
       section: Host Settings
@@ -584,9 +618,10 @@ profiles:
       passwordName: RCONPass
       portName: RConPort
     reason: >-
-      The game gives no answer to a command it doesn't know, and answers the others slowly. A client
-      made for the game shows the protocol; it has not been checked on a live server yet.
-    source: [humanitz-client, lgsm-info]
+      The game takes about three seconds to answer a command, and gives no answer to an empty command
+      or one it doesn't know. Clients made for the game show the protocol; it has not been checked
+      on a live server yet.
+    source: [humanitz-client, humanitz-server, lgsm-info]
   harsh-doorstop:
     status: verified
     protocol: source
@@ -612,6 +647,98 @@ profiles:
       passwordName: RConPassword
       portName: RConPort
     source: [battleye-protocol, battleye-docs]
+  # From here to Satisfactory: protocols that only OpsCrew's agent on a server without Docker speaks.
+  # The engine Half-Life's games run on, with the console on the game's own port.
+  goldsrc:
+    status: verified
+    protocol: goldsrc
+    repliesConfirmed: false
+    settings:
+      passwordName: rcon_password
+    reason: >-
+      A rebuilt source of the server program shows the protocol; it has not been checked on a live
+      server yet.
+    source: [rehlds, lgsm-config]
+  # Quake's own remote console, on the game's own port. The setting's name has two spellings.
+  quake-rconpassword:
+    status: verified
+    protocol: quake
+    repliesConfirmed: false
+    settings:
+      passwordName: rconpassword
+    reason: >-
+      The game's published or rebuilt source shows the protocol; it has not been checked on a live
+      server yet.
+  quake-rcon-password:
+    status: verified
+    protocol: quake
+    repliesConfirmed: false
+    settings:
+      passwordName: rcon_password
+    reason: >-
+      The game's published or rebuilt source shows the protocol; it has not been checked on a live
+      server yet.
+  quakeworld:
+    status: verified
+    protocol: quakeworld
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/ktx/qwserver.cfg
+      passwordName: rcon_password
+    reason: >-
+      The server's source shows the protocol; it has not been checked on a live server yet.
+    source: [mvdsv]
+  xonotic:
+    status: verified
+    protocol: darkplaces
+    repliesConfirmed: false
+    settings:
+      file: serverfiles/xntserver/data/server.cfg
+      passwordName: rcon_password
+    reason: >-
+      The source of the game's engine shows the protocol; it has not been checked on a live server
+      yet.
+    source: [darkplaces]
+  # Start parameters, which LinuxGSM keeps in its own config.
+  rust:
+    status: verified
+    protocol: webrcon
+    repliesConfirmed: false
+    defaultPort: 28016
+    settings:
+      file: lgsm/config-lgsm/rustserver/secrets-rustserver.cfg
+      enableName: rconweb
+      passwordName: rconpassword
+      portName: rconport
+    reason: >-
+      The developer's own web console shows the protocol; it has not been checked on a live server
+      yet.
+    source: [webrcon, lgsm-config]
+  seven-days-to-die:
+    status: verified
+    protocol: telnet
+    repliesConfirmed: false
+    defaultPort: 8081
+    settings:
+      file: serverfiles/sdtdserver.xml
+      section: ServerSettings
+      enableName: TelnetEnabled
+      passwordName: TelnetPassword
+      portName: TelnetPort
+    reason: >-
+      Its remote console is telnet, and LinuxGSM stops the game through it. It has not been checked
+      on a live server yet.
+    source: [sdtd-wiki, lgsm-config]
+  # The game makes the token itself, so there is no settings file.
+  satisfactory:
+    status: verified
+    protocol: satisfactory
+    repliesConfirmed: false
+    tokenCommands: { create: server.GenerateAPIToken, end: server.InvalidateAPITokens }
+    reason: >-
+      Its console is the game's own HTTPS API, which is always on; it has not been checked on a live
+      server yet.
+    source: [satisfactory-api]
   # The game's own RCON, not BattlEye's.
   arma-reforger:
     status: verified
@@ -629,27 +756,11 @@ profiles:
       been checked on a live server yet.
     source: [reforger-config, reforger-lgsm, battleye-protocol, core-reforger]
   # Unsupported: a remote console OpsCrew's agent doesn't speak.
-  quake-udp:
-    status: unsupported
-    reason: >-
-      Its RCON is one UDP packet that carries the password with every command, which
-      OpsCrew's agent doesn't speak.
-  # The engine Half-Life's games run on.
-  goldsrc:
-    status: unsupported
-    reason: >-
-      Its RCON is a challenge and a command over UDP, which OpsCrew's agent doesn't speak.
-    source: [rehlds]
   soldat-text:
     status: unsupported
     reason: >-
       Its remote console is lines of text over TCP, which OpsCrew's agent doesn't speak.
     source: [opensoldat]
-  web-rcon:
-    status: unsupported
-    reason: >-
-      Its RCON runs over WebSocket, which OpsCrew's agent doesn't speak.
-    source: [webrcon]
   zmq-rcon:
     status: unsupported
     reason: >-
@@ -684,16 +795,6 @@ profiles:
     reason: >-
       Its RCON is the game's own protocol, which OpsCrew's agent doesn't speak.
     source: [chivalry-rcon]
-  https-api:
-    status: unsupported
-    reason: >-
-      It is managed over its own HTTPS API, which OpsCrew's agent doesn't speak.
-    source: [satisfactory-api]
-  telnet:
-    status: unsupported
-    reason: >-
-      Its remote console is telnet, which OpsCrew's agent doesn't speak.
-    source: [sdtd-wiki]
   server-query:
     status: unsupported
     reason: >-
@@ -725,7 +826,9 @@ games:
   # Assetto Corsa
   ac: { profile: not-checked }
   # Action Half-Life
-  ahl: { profile: goldsrc }
+  ahl:
+    profile: goldsrc
+    file: serverfiles/action/ahlserver.cfg
   # Action: Source
   ahl2:
     profile: source-engine
@@ -745,13 +848,17 @@ games:
   # Avorion
   av: { profile: avorion }
   # BrainBread
-  bb: { profile: goldsrc }
+  bb:
+    profile: goldsrc
+    file: serverfiles/brainbread/bbserver.cfg
   # BrainBread 2
   bb2:
     profile: source-engine
     file: serverfiles/brainbread2/cfg/bb2server.cfg
   # Base Defense
-  bd: { profile: goldsrc }
+  bd:
+    profile: goldsrc
+    file: serverfiles/bdef/bdserver.cfg
   # Battlefield 1942
   bf1942: { profile: not-checked }
   # Battlefront Eternal
@@ -781,25 +888,48 @@ games:
   # Chivalry: Medieval Warfare
   cmw: { profile: chivalry-binary }
   # Call of Duty
-  cod: { profile: rcon-unconfirmed }
+  cod:
+    profile: quake-rconpassword
+    file: serverfiles/main/codserver.cfg
+    reason: >-
+      An extension of the server and an admin tool made for the game show the protocol; it has not
+      been checked on a live server yet.
+    source: [codextended, b3-rcon]
   # Call of Duty 2
   cod2:
-    profile: quake-udp
+    profile: quake-rcon-password
+    file: serverfiles/main/cod2server.cfg
     source: [cod2rev]
   # Call of Duty 4
   cod4: { profile: cod4x }
   # Call of Duty: United Offensive
-  coduo: { profile: rcon-unconfirmed }
+  coduo:
+    profile: quake-rconpassword
+    file: serverfiles/uo/coduoserver.cfg
+    reason: >-
+      The protocol is that of Call of Duty, whose expansion this is; no source shows it for this game,
+      and it has not been checked on a live server yet.
+    source: [codextended]
   # Call of Duty: World at War
-  codwaw: { profile: rcon-unconfirmed }
+  codwaw:
+    profile: quake-rcon-password
+    file: serverfiles/main/codwawserver.cfg
+    reason: >-
+      An admin tool made for the game shows the protocol; it has not been checked on a live server
+      yet.
+    source: [b3-rcon]
   # Colony Survival
   col: { profile: rcon-unconfirmed }
   # Counter-Strike 1.6
-  cs: { profile: goldsrc }
+  cs:
+    profile: goldsrc
+    file: serverfiles/cstrike/csserver.cfg
   # Counter-Strike 2
   cs2: { profile: counter-strike-2 }
   # Counter-Strike: Condition Zero
-  cscz: { profile: goldsrc }
+  cscz:
+    profile: goldsrc
+    file: serverfiles/czero/csczserver.cfg
   # Counter-Strike: Global Offensive
   csgo:
     profile: source-engine
@@ -809,7 +939,12 @@ games:
     profile: source-engine
     file: serverfiles/cstrike/cfg/cssserver.cfg
   # Counter-Strike: WON2
-  cswon: { profile: goldsrc }
+  cswon:
+    profile: goldsrc
+    file: serverfiles/cstrike/cswonserver.cfg
+    reason: >-
+      No source confirms that this older server (WON2) speaks this protocol, and nobody has checked
+      it on a live server yet.
   # Craftopia
   ct: { profile: not-checked }
   # Double Action: Boogaloo
@@ -824,9 +959,13 @@ games:
     profile: battleye
     source: [battleye-protocol, battleye-docs, dayz-config]
   # Deathmatch Classic
-  dmc: { profile: goldsrc }
+  dmc:
+    profile: goldsrc
+    file: serverfiles/dmc/dmcserver.cfg
   # Day of Defeat
-  dod: { profile: goldsrc }
+  dod:
+    profile: goldsrc
+    file: serverfiles/dod/dodserver.cfg
   # Day of Dragons
   dodr: { profile: not-checked }
   # Day of Defeat: Source
@@ -853,7 +992,8 @@ games:
     file: serverfiles/empires/cfg/emserver.cfg
   # ET: Legacy
   etl:
-    profile: quake-udp
+    profile: quake-rconpassword
+    file: serverfiles/etmain/etlserver.cfg
     source: [etlegacy]
   # Euro Truck Simulator 2
   ets2:
@@ -878,13 +1018,20 @@ games:
     profile: source-engine
     file: serverfiles/hl2mp/cfg/hl2dmserver.cfg
   # Half-Life: Deathmatch
-  hldm: { profile: goldsrc }
+  hldm:
+    profile: goldsrc
+    file: serverfiles/valve/hldmserver.cfg
   # Half-Life Deathmatch: Source
   hldms:
     profile: source-engine
     file: serverfiles/hl1mp/cfg/hldmsserver.cfg
   # Half-Life: WON2
-  hlwon: { profile: goldsrc }
+  hlwon:
+    profile: goldsrc
+    file: serverfiles/valve/hlwonserver.cfg
+    reason: >-
+      No source confirms that this older server (WON2) speaks this protocol, and nobody has checked
+      it on a live server yet.
   # Hurtworld
   hw: { profile: not-checked }
   # Hytale
@@ -915,11 +1062,13 @@ games:
   jc3: { profile: not-checked }
   # Jedi Knight II: Jedi Outcast
   jk2:
-    profile: quake-udp
+    profile: quake-rconpassword
+    file: serverfiles/GameData/base/jk2server.cfg
     source: [jk2mv]
   # Jedi Knight: Jedi Academy
   jk3:
-    profile: quake-udp
+    profile: quake-rconpassword
+    file: serverfiles/GameData/base/jk3server.cfg
     source: [openjk]
   # Killing Floor
   kf: { profile: web-admin }
@@ -975,7 +1124,9 @@ games:
     profile: source-engine
     file: serverfiles/nmrih/cfg/nmrihserver.cfg
   # Natural Selection
-  ns: { profile: goldsrc }
+  ns:
+    profile: goldsrc
+    file: serverfiles/ns/nsserver.cfg
   # Natural Selection 2
   ns2: { profile: web-admin }
   # NS2: Combat
@@ -983,7 +1134,9 @@ games:
   # Operation: Harsh Doorstop
   ohd: { profile: harsh-doorstop }
   # Opposing Force
-  opfor: { profile: goldsrc }
+  opfor:
+    profile: goldsrc
+    file: serverfiles/gearbox/opforserver.cfg
   # OpenRA: Red Alert
   orar:
     profile: no-console
@@ -1014,32 +1167,35 @@ games:
   pz: { profile: project-zomboid }
   # Quake 2
   q2:
-    profile: quake-udp
+    profile: quake-rcon-password
+    file: serverfiles/baseq2/q2server.cfg
     source: [id-quake2]
   # Quake 3: Arena
   q3:
-    profile: quake-udp
+    profile: quake-rconpassword
+    file: serverfiles/baseq3/q3server.cfg
     source: [id-quake3]
   # Quake 4
   q4: { profile: rcon-unconfirmed }
   # Quake Live
   ql: { profile: zmq-rcon }
   # Quake World
-  qw:
-    profile: quake-udp
-    source: [id-quakeworld]
+  qw: { profile: quakeworld }
   # Ricochet
-  ricochet: { profile: goldsrc }
+  ricochet:
+    profile: goldsrc
+    file: serverfiles/ricochet/ricochetserver.cfg
   # Red Orchestra: Ostfront 41-45
   ro: { profile: web-admin }
   # RuneScape: Dragonwilds
   rsdw: { profile: not-checked }
   # Return to Castle Wolfenstein
   rtcw:
-    profile: quake-udp
+    profile: quake-rconpassword
+    file: serverfiles/main/rtcwserver.cfg
     source: [id-rtcw]
   # Rust
-  rust: { profile: web-rcon }
+  rust: { profile: rust }
   # Rising World
   rw: { profile: rcon-unconfirmed }
   # Running With Rifles
@@ -1058,9 +1214,9 @@ games:
       it speaks.
     source: [scpsl-config]
   # 7 Days to Die
-  sdtd: { profile: telnet }
+  sdtd: { profile: seven-days-to-die }
   # Satisfactory
-  sf: { profile: https-api }
+  sf: { profile: satisfactory }
   # SourceForts Classic
   sfc:
     profile: source-engine
@@ -1073,7 +1229,13 @@ games:
       page of the developer's was found that names its protocol.
     source: [lgsm-messages]
   # Soldier Of Fortune 2: Gold Edition
-  sof2: { profile: rcon-unconfirmed }
+  sof2:
+    profile: quake-rconpassword
+    file: serverfiles/base/sof2server.cfg
+    reason: >-
+      An admin tool made for the game shows the protocol; it has not been checked on a live server
+      yet.
+    source: [b3-rcon]
   # Soldat
   sol: { profile: soldat-text }
   # Squad
@@ -1085,7 +1247,9 @@ games:
   # Survive the Nights
   stn: { profile: not-checked }
   # Sven Co-op
-  sven: { profile: goldsrc }
+  sven:
+    profile: goldsrc
+    file: serverfiles/svencoop/svenserver.cfg
   # Terraria
   terraria:
     profile: no-console
@@ -1101,11 +1265,15 @@ games:
     profile: source-engine
     file: serverfiles/tf2classified/cfg/tf2cserver.cfg
   # Team Fortress Classic
-  tfc: { profile: goldsrc }
+  tfc:
+    profile: goldsrc
+    file: serverfiles/tfc/tfcserver.cfg
   # The Isle
   ti: { profile: rcon-unconfirmed }
   # The Specialists
-  ts: { profile: goldsrc }
+  ts:
+    profile: goldsrc
+    file: serverfiles/ts/tsserver.cfg
   # Teamspeak 3
   ts3: { profile: server-query }
   # Tower Unite
@@ -1141,23 +1309,25 @@ games:
     profile: no-console
     source: [velocity-docs]
   # Vampire Slayer
-  vs: { profile: goldsrc }
+  vs:
+    profile: goldsrc
+    file: serverfiles/vs/vsserver.cfg
   # Wolfenstein: Enemy Territory
   wet:
-    profile: quake-udp
+    profile: quake-rconpassword
+    file: serverfiles/etmain/wetserver.cfg
     source: [id-et]
   # Warfork
   wf:
-    profile: quake-udp
+    profile: quake-rcon-password
+    file: serverfiles/basewf/wfserver.cfg
     source: [warfork]
   # WaterfallMC
   wmc: { profile: not-checked }
   # Wurm Unlimited
   wurm: { profile: not-checked }
   # Xonotic
-  xnt:
-    profile: quake-udp
-    source: [darkplaces]
+  xnt: { profile: xonotic }
   # Zombie Master: Reborn
   zmr:
     profile: source-engine

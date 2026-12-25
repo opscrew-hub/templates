@@ -17,8 +17,9 @@ earlier schema refuses a new field in a template, but leaves other files alone.
 Each answer but `verified` has a `reason`, which people read in the dashboard. A verified one may have
 a `reason` too, when there is something to know before using it.
 
-The agent speaks two protocols: `source` (Valve's Source RCON, over TCP) and `bercon` (BattlEye's,
-over UDP, from OpsCrew 0.2.18). A `dialect` is one game's own command set over a protocol, with the
+In a container the agent speaks two protocols: `source` (Valve's Source RCON, over TCP) and `bercon`
+(BattlEye's, over UDP, from OpsCrew 0.2.18). Without Docker it speaks those of the games on
+[OpsCrew's own list](#opscrews-own-list) too, such as GoldSrc's, Quake's and Rust's. A `dialect` is one game's own command set over a protocol, with the
 controls it runs, each a shared descriptor in [`catalog/game-controls.yaml`](game-controls.md). Only
 Arma Reforger has one: OpsCrew has no roster, kick or ban commands for any other game yet.
 
@@ -44,7 +45,12 @@ games:
 
 - `settings` names the file the game reads and its keys. The file is relative to LinuxGSM's folder, as
   for LinuxGSM's first server of the game, and it is the file OpsCrew writes. `inferred: true` says
-  that no source names the file itself, as with BattlEye's in its own working directory.
+  that a part of it rests on no source: the file's place, as with BattlEye's in its own working
+  directory, or what `reason` names. A game that makes its console's token itself has no `settings`.
+- `zeroId: true` says that the game's answers don't carry the command's id: they have 0, or the
+  login's. OpsCrew's own list must say so too, or it can't read them; a test compares the two.
+- `startOption` is what the game's start line needs for RCON and LinuxGSM's doesn't have.
+- `tokenCommands` are the commands of the game's own console that make such a token and end them all.
 - `repliesConfirmed` is whether the game is known to answer each command. It is `false` for a game
   whose protocol only a client made by someone else shows.
 - `defaultPort` is the documented port. It is private and publishes nothing: only `ports` publishes
@@ -76,12 +82,13 @@ LinuxGSM shortname. A script writes it from one commit of
 pnpm rcon:sync <commit> <release>   # the 40-character commit, and the first release that has it
 ```
 
-A game already in the copy keeps the release it came with, so a longer list never offers a game to an
-OpsCrew that can't set it up. When the list changes:
+A game whose entry didn't change keeps the release it came with, so a longer list never offers a game
+to an OpsCrew that can't set it up. A changed entry gets the new release: an older OpsCrew would set
+the game up in another way than the copy says. When the list changes:
 
 1. Run the script and read its difference.
 2. Run `pnpm test`. `schema/src/core-rcon-games.test.ts` names each game whose entry here disagrees:
-   its protocol, its settings' file and names, or a game in neither list.
+   its protocol, its settings' file and names, how it answers, or a game in neither list.
 3. Correct those games in `catalog/game-consoles.yaml`, each with its source. A new protocol needs no
    change to the schema: `protocol` takes the ones the copy names.
 
@@ -98,8 +105,9 @@ RCON, and why not more. It needs the protocol, the runtime and the agent to be v
 
 `recommended` is true only when the game's replies are confirmed too. On bare metal its password must
 also stay private: not when LinuxGSM passes it as a start parameter, when it is the game's admin
-password too, or when the settings' file is only `inferred`, and not for RCON its developer has
-deprecated. This is for new projects only. An existing project keeps its console.
+password too, or when the console answers on the port players use. Nor is RCON recommended when the
+settings are `inferred`, when the game makes the token itself, or when its developer has deprecated
+it. This is for new projects only. An existing project keeps its console.
 
 ## What generation writes
 
@@ -124,6 +132,8 @@ It goes into the `gameServer.agent` the plan already has, which must also allow 
 `config-edit`: OpsCrew refuses RCON without one of them. The password is only named, and OpsCrew makes
 it, so it is not in `generatedSecrets`. The port is refused when it is also a public port, or the
 query port with RCON over UDP. Where the game answers RCON on TCP at its own port's number, as Source
-games do, `rconPort` is that port, public for UDP alone. Without `rconPort` the output and its hash
+games do, `rconPort` is that port, public for UDP alone. No public TCP port may then have the number of
+any public UDP port, since nothing says which of those is the game's. A few games answer on the very
+port players use: there `rconPort` is that public port. Without `rconPort` the output and its hash
 are what they were. Below 0.2.18, `console: "rcon"` gives what it always did, and Arma Reforger's
 `rconPort` is accepted and only recorded with the inputs: the output has no `gameAgent.rcon`.

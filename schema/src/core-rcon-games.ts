@@ -7,16 +7,39 @@
 import type { CoreRconGame } from "./game-consoles";
 
 /** The commit of opscrew-hub/opscrew it was copied from. */
-export const CORE_RCON_COMMIT = "e64e476e8b171f18c0ef4195b1d6769c8f1ad469";
+export const CORE_RCON_COMMIT = "39507e6b0f17356dc3b2c6b203a88ac41e3c687b";
 
 /** The RCON protocols OpsCrew's agent speaks, each with its transport. */
 export const CORE_RCON_PROTOCOLS = {
   source: "tcp",
   bercon: "udp",
+  goldsrc: "udp",
+  quake: "udp",
+  quakeworld: "udp",
+  webrcon: "tcp",
+  telnet: "tcp",
+  satisfactory: "tcp",
+  darkplaces: "udp",
 } as const;
 
 /** The games whose RCON OpsCrew sets up, each with the first release that does. */
 export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
+  ahl: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "action/ahlserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   ahl2: {
     since: "0.2.18",
     protocol: "source",
@@ -84,6 +107,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     whenStopped: true,
   },
+  bb: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "brainbread/bbserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   bb2: {
     since: "0.2.18",
     protocol: "source",
@@ -97,6 +136,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     emptyIsOff: true,
+  },
+  bd: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "bdef/bdserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
   },
   bmdm: {
     since: "0.2.18",
@@ -160,6 +215,37 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     whenStopped: true,
+    zeroId: true,
+  },
+  cod: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "main/codserver.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  cod2: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "main/cod2server.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
   },
   cod4: {
     since: "0.2.18",
@@ -175,6 +261,52 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     emptyIsOff: true,
   },
+  coduo: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "uo/coduoserver.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  codwaw: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "main/codwawserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  cs: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "cstrike/csserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   cs2: {
     since: "0.2.18",
     protocol: "source",
@@ -188,6 +320,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     emptyIsOff: true,
+  },
+  cscz: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "czero/csczserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
   },
   csgo: {
     since: "0.2.18",
@@ -217,6 +365,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     emptyIsOff: true,
   },
+  cswon: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "cstrike/cswonserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   dayz: {
     since: "0.2.18",
     protocol: "bercon",
@@ -233,6 +397,38 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     whenStopped: true,
+  },
+  dmc: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "dmc/dmcserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
+  dod: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "dod/dodserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
   },
   dods: {
     since: "0.2.18",
@@ -307,6 +503,21 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     emptyIsOff: true,
   },
+  etl: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "etmain/etlserver.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
   fctr: {
     since: "0.2.18",
     protocol: "source",
@@ -365,6 +576,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     emptyIsOff: true,
   },
+  hldm: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "valve/hldmserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   hldms: {
     since: "0.2.18",
     protocol: "source",
@@ -378,6 +605,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     emptyIsOff: true,
+  },
+  hlwon: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "valve/hlwonserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
   },
   hz: {
     since: "0.2.18",
@@ -397,6 +640,7 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     whenStopped: true,
+    zeroId: true,
   },
   ins: {
     since: "0.2.18",
@@ -455,6 +699,36 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     emptyIsOff: true,
+  },
+  jk2: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "GameData/base/jk2server.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  jk3: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "GameData/base/jk3server.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
   },
   l4d: {
     since: "0.2.18",
@@ -560,6 +834,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     emptyIsOff: true,
   },
+  ns: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "ns/nsserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   ohd: {
     since: "0.2.18",
     protocol: "source",
@@ -585,6 +875,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     whenStopped: true,
+  },
+  opfor: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "gearbox/opforserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
   },
   pmc: {
     since: "0.2.18",
@@ -656,6 +962,102 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     whenStopped: true,
   },
+  q2: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "baseq2/q2server.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  q3: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "baseq3/q3server.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  qw: {
+    since: "0.2.18",
+    protocol: "quakeworld",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "ktx/qwserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  ricochet: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "ricochet/ricochetserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
+  rtcw: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "main/rtcwserver.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  rust: {
+    since: "0.2.18",
+    protocol: "webrcon",
+    port: "own",
+    writes: [
+      {
+        root: "home",
+        file: "lgsm/config-lgsm/rustserver/secrets-rustserver.cfg",
+        format: "linuxgsm",
+        password: "/rconpassword",
+        port: "/rconport",
+        enabled: {
+          pointer: "/rconweb",
+          text: ["1", "1"],
+        },
+        create: true,
+      },
+    ],
+    startParameter: true,
+  },
   sb: {
     since: "0.2.18",
     protocol: "source",
@@ -676,6 +1078,32 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     whenStopped: true,
   },
+  sdtd: {
+    since: "0.2.18",
+    protocol: "telnet",
+    port: "own",
+    writes: [
+      {
+        root: "data",
+        file: "sdtdserver.xml",
+        format: "xml",
+        password: "/ServerSettings/property[@name=TelnetPassword]/@value",
+        port: "/ServerSettings/property[@name=TelnetPort]/@value",
+        enabled: {
+          pointer: "/ServerSettings/property[@name=TelnetEnabled]/@value",
+          text: ["true", "true"],
+        },
+      },
+    ],
+    whenStopped: true,
+  },
+  sf: {
+    since: "0.2.18",
+    protocol: "satisfactory",
+    port: "public",
+    writes: [],
+    token: true,
+  },
   sfc: {
     since: "0.2.18",
     protocol: "source",
@@ -689,6 +1117,21 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     emptyIsOff: true,
+  },
+  sof2: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "base/sof2server.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
   },
   squad: {
     since: "0.2.18",
@@ -722,6 +1165,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
     ],
     emptyIsOff: true,
   },
+  sven: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "svencoop/svenserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
   tf2: {
     since: "0.2.18",
     protocol: "source",
@@ -749,6 +1208,99 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     emptyIsOff: true,
+  },
+  tfc: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "tfc/tfcserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
+  ts: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "ts/tsserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
+  vs: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "vs/vsserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    logsPassword: true,
+  },
+  wet: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "etmain/wetserver.cfg",
+        format: "cvars",
+        password: "/rconpassword",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  wf: {
+    since: "0.2.18",
+    protocol: "quake",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "basewf/wfserver.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+  },
+  xnt: {
+    since: "0.2.18",
+    protocol: "darkplaces",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "xntserver/data/server.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
   },
   zmr: {
     since: "0.2.18",
@@ -783,12 +1335,9 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
 /** Why OpsCrew sets up no RCON for the others, in words that follow the game's name. */
 export const CORE_RCON_REFUSALS: Readonly<Record<string, string>> = {
   ac: "OpsCrew has no confirmed RCON settings for it",
-  ahl: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   armar:
     "on bare metal its RCON serves only controls, with console: linuxgsm and rcon.dialect: arma-reforger",
   ats: "OpsCrew has no confirmed RCON settings for it",
-  bb: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
-  bd: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   bf1942: "OpsCrew has no confirmed RCON settings for it",
   bfe: "OpsCrew has no confirmed RCON settings for it",
   bfv: "OpsCrew has no confirmed RCON settings for it",
@@ -796,32 +1345,18 @@ export const CORE_RCON_REFUSALS: Readonly<Record<string, string>> = {
   bt: "OpsCrew has no confirmed RCON settings for it",
   ck: "OpsCrew has no confirmed RCON settings for it",
   cmw: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
-  cod: "no source confirms that its remote console speaks a protocol OpsCrew does",
-  cod2: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  coduo: "no source confirms that its remote console speaks a protocol OpsCrew does",
-  codwaw: "no source confirms that its remote console speaks a protocol OpsCrew does",
   col: "no source confirms that its remote console speaks a protocol OpsCrew does",
-  cs: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
-  cscz: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
-  cswon: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   ct: "OpsCrew has no confirmed RCON settings for it",
   dab: "no source confirms that its remote console speaks a protocol OpsCrew does",
-  dmc: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
-  dod: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   dodr: "OpsCrew has no confirmed RCON settings for it",
   dst: "OpsCrew has no confirmed RCON settings for it",
-  etl: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
   ets2: "OpsCrew has no confirmed RCON settings for it",
   fivem: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
   hcu: "OpsCrew has no confirmed RCON settings for it",
-  hldm: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
-  hlwon: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   hw: "OpsCrew has no confirmed RCON settings for it",
   hyt: "OpsCrew has no confirmed RCON settings for it",
   jc2: "OpsCrew has no confirmed RCON settings for it",
   jc3: "OpsCrew has no confirmed RCON settings for it",
-  jk2: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  jk3: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
   kf: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   kf2: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   luanti: "OpsCrew has no confirmed RCON settings for it",
@@ -829,42 +1364,28 @@ export const CORE_RCON_REFUSALS: Readonly<Record<string, string>> = {
   mohaa: "no source confirms that its remote console speaks a protocol OpsCrew does",
   mta: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   nec: "OpsCrew has no confirmed RCON settings for it",
-  ns: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   ns2: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   ns2c: "its remote console is a web page or web service, which OpsCrew doesn't speak",
-  opfor: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   orar: "OpsCrew has no confirmed RCON settings for it",
   pc: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   pc2: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   pvr: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
-  q2: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  q3: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  q4: "no source confirms that its remote console speaks a protocol OpsCrew does",
+  q4: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
   ql: "its RCON runs over ZeroMQ, which OpsCrew doesn't speak",
-  qw: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  ricochet: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   ro: "its remote console is a web page or web service, which OpsCrew doesn't speak",
   rsdw: "OpsCrew has no confirmed RCON settings for it",
-  rtcw: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  rust: "its RCON runs over WebSocket, which OpsCrew doesn't speak yet",
   rw: "no source confirms that its remote console speaks a protocol OpsCrew does",
   rwr: "OpsCrew has no confirmed RCON settings for it",
   samp: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
-  sbots: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
+  sbots: "no source confirms that its remote console speaks a protocol OpsCrew does",
   scpsl: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
-  sdtd: "its console is Telnet, which OpsCrew doesn't speak",
-  sf: "its console is an HTTPS service, which OpsCrew doesn't speak",
   sm: "no source confirms that its remote console speaks a protocol OpsCrew does",
-  sof2: "no source confirms that its remote console speaks a protocol OpsCrew does",
   sol: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
   st: "OpsCrew has no confirmed RCON settings for it",
   stn: "OpsCrew has no confirmed RCON settings for it",
-  sven: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   terraria: "it has no remote console",
   tf: "OpsCrew has no confirmed RCON settings for it",
-  tfc: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   ti: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
-  ts: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
   ts3: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
   tu: "OpsCrew has no confirmed RCON settings for it",
   tw: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
@@ -876,10 +1397,6 @@ export const CORE_RCON_REFUSALS: Readonly<Record<string, string>> = {
   vh: "it has no remote console",
   vints: "OpsCrew has no confirmed RCON settings for it",
   vpmc: "OpsCrew has no confirmed RCON settings for it",
-  vs: "its remote console is GoldSrc's over UDP, which OpsCrew doesn't speak",
-  wet: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
-  wf: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
   wmc: "OpsCrew has no confirmed RCON settings for it",
   wurm: "OpsCrew has no confirmed RCON settings for it",
-  xnt: "its remote console is Quake's over UDP, which OpsCrew doesn't speak",
 };

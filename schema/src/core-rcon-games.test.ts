@@ -20,10 +20,11 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const consoles = GameConsolesSchema.parse(
   parse(readFileSync(`${ROOT}/${GAME_CONSOLES_CATALOG_FILE}`, "utf8")),
 );
-/** A JSON Pointer's names. */
+/** A JSON Pointer's names; of an XML `property`, its own `name`, as the file's readers call it. */
 const names = (pointer: string) =>
   pointer
     .slice(1)
+    .replace(/property\[@name=([^\]]+)\]\/@value$/, "$1")
     .split("/")
     .map((name) => name.replaceAll("~1", "/").replaceAll("~0", "~"));
 const name = (pointer: string | undefined) =>
@@ -38,7 +39,7 @@ describe("the copy of the core's RCON list", () => {
     const set = Object.keys(CORE_RCON_GAMES);
     const refused = Object.keys(CORE_RCON_REFUSALS);
     expect([...set, ...refused].sort()).toEqual(Object.keys(consoles.games).sort());
-    expect(set.length).toBeGreaterThanOrEqual(49);
+    expect(set.length).toBeGreaterThanOrEqual(83);
     for (const reason of Object.values(CORE_RCON_REFUSALS)) expect(reason).toMatch(/^\S.*[^.]$/);
   });
 });
@@ -71,8 +72,7 @@ describe("each game's console in the catalog agrees with the core's list", () =>
     const core = Object.hasOwn(CORE_RCON_GAMES, shortname) ? CORE_RCON_GAMES[shortname] : undefined;
     if (core === undefined) {
       // A game with a dialect has RCON for its controls alone, outside this list.
-      const verified = fact?.status === "verified";
-      expect(verified).toBe(nativeRconDialect(shortname) !== undefined);
+      expect(fact?.status === "verified").toBe(nativeRconDialect(shortname) !== undefined);
       return;
     }
     if (fact?.status !== "verified") {
@@ -80,6 +80,10 @@ describe("each game's console in the catalog agrees with the core's list", () =>
     }
     expect(fact.protocol).toBe(core.protocol);
     expect(fact.transport).toBe(CORE_RCON_PROTOCOLS[fact.protocol]);
+    expect(fact.zeroId).toBe(core.zeroId);
+    expect(fact.tokenCommands !== undefined).toBe(core.token === true);
+    expect(fact.settings === undefined).toBe(core.writes.length === 0);
+    if (fact.settings === undefined) return;
     expect(fact.settings.portName !== undefined).toBe(core.port === "own");
     // The file with the password; Operation: Harsh Doorstop has its port in a second one.
     const main = core.writes.find((write) => write.password !== undefined);

@@ -5,9 +5,9 @@
  *
  *   pnpm rcon:sync <commit> <release>
  *
- * `<release>` is the first OpsCrew release that has that commit. A game the copy already has keeps
- * the release it came with, so a longer list never offers a game to an older OpsCrew. How to use it:
- * docs/game-consoles.md.
+ * `<release>` is the first OpsCrew release that has that commit. A game whose entry is as the copy
+ * has it keeps the release it came with; a new or changed one gets `<release>`, so the copy never
+ * describes an older OpsCrew by a newer entry. How to use it: docs/game-consoles.md.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { CORE_RCON_GAMES } from "../schema/src/core-rcon-games";
 import { coreAtLeast } from "../schema/src/core-version";
 import type { CoreRconGame } from "../schema/src/game-consoles";
@@ -46,7 +47,7 @@ export function coreRconSource(
     commit: string;
     release: string;
     shortnames: readonly string[];
-    known?: Readonly<Record<string, Pick<CoreRconGame, "since">>>;
+    known?: Readonly<Record<string, CoreRconGame>>;
   },
 ): string {
   const games: Record<string, CoreRconGame> = {};
@@ -67,9 +68,10 @@ export function coreRconSource(
     }
     left.delete(script);
     const { evidence: _evidence, checkedLive: _checkedLive, ...rest } = game;
-    const before = known[shortname]?.since;
+    const { since: before, ...was } = known[shortname] ?? {};
+    const same = before !== undefined && isDeepStrictEqual(was, rest);
     games[shortname] = {
-      since: before !== undefined && coreAtLeast(release, before) ? before : release,
+      since: same && coreAtLeast(release, before) ? before : release,
       ...rest,
     };
     protocols[game.protocol] = core.linuxGsmRconTransport(game);

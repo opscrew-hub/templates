@@ -141,7 +141,10 @@ const SectionSchema = z.string().regex(/^[A-Za-z/][A-Za-z0-9._/ -]*$/, {
 /** Where the game reads its RCON settings: names only, never a value. */
 const SettingsSchema = z.strictObject({
   file: FileSchema.optional(),
-  /** No source names the file itself, only how the game finds it: never recommended by itself. */
+  /**
+   * A part of what OpsCrew writes there rests on no source, such as the file's place or the address:
+   * never recommended by itself. The profile's `reason` says which part, else it is the place.
+   */
   inferred: z.literal(true).optional(),
   /** The part of the file they are in, such as an INI section. */
   section: SectionSchema.optional(),
@@ -159,9 +162,27 @@ const VerifiedSchema = z.strictObject({
   dialect: z.enum(GAME_RCON_DIALECT_IDS).optional(),
   /** Whether it is known that the game answers a command, so a reply proves it arrived. */
   repliesConfirmed: z.boolean(),
+  /**
+   * The game's answers don't carry the command's id: they have 0, or the login's. OpsCrew reads that
+   * only where its own list says so too.
+   */
+  zeroId: z.literal(true).optional(),
+  /** What the game's start line needs for RCON, which LinuxGSM's doesn't have: its owner adds it. */
+  startOption: z
+    .string()
+    .regex(/^[-+][A-Za-z][A-Za-z0-9_-]*$/, {
+      message: "must be one start option, such as `-usercon`",
+    })
+    .optional(),
+  /**
+   * For a game that makes its console's token itself: the commands of the game's own console that
+   * make one and that end them all.
+   */
+  tokenCommands: z.strictObject({ create: KeySchema, end: KeySchema }).optional(),
   /** The game's documented port, a private one: only a template's `ports` publishes a port. */
   defaultPort: PortSchema.optional(),
-  settings: SettingsSchema,
+  /** Left out for a game that has none, because it makes its console's token itself. */
+  settings: SettingsSchema.optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -259,7 +280,10 @@ export const GameConsolesSchema = z
         }
         continue;
       }
-      if (game.file === undefined && profile.settings.file === undefined) {
+      const { settings } = profile;
+      if (settings === undefined && game.file !== undefined) {
+        issue([...path, "file"], "is only for a game whose profile has `settings`");
+      } else if (settings !== undefined && (game.file ?? settings.file) === undefined) {
         issue([...path, "file"], "is needed: name the file the game reads its RCON password from");
       }
       const proves = (label: string) => {
@@ -295,7 +319,7 @@ export type GameConsoles = z.infer<typeof GameConsolesSchema>;
 export type GameConsoleFact =
   | (Omit<z.infer<typeof VerifiedSchema>, "settings" | "source"> & {
       transport: "tcp" | "udp";
-      settings: z.infer<typeof SettingsSchema> & { file: string };
+      settings?: z.infer<typeof SettingsSchema> & { file: string };
       /** The pages it comes from. */
       evidence: string[];
     })
@@ -323,7 +347,9 @@ export function gameConsoleOf(
     ...(reason !== undefined && { reason }),
     ...(defaultPort !== undefined && { defaultPort }),
     transport: GAME_RCON_TRANSPORTS[profile.protocol],
-    settings: { ...settings, file: game.file ?? settings.file ?? "" },
+    ...(settings !== undefined && {
+      settings: { ...settings, file: game.file ?? settings.file ?? "" },
+    }),
     evidence,
   };
 }
@@ -401,11 +427,14 @@ export function gameRconSupport(
     if (!coreAtLeast(coreVersion, own.since)) {
       return none(`This game's RCON needs OpsCrew ${own.since} or later.`, own.since);
     }
-    const why = [fact.reason, ...nativeWarnings(own)].filter((line) => line !== undefined);
+    const inferred = fact.settings?.inferred === true;
+    const why = [fact.reason ?? (inferred ? INFERRED : undefined), ...nativeWarnings(own)].filter(
+      (line) => line !== undefined,
+    );
     if (why.length === 0) why.push(fact.repliesConfirmed ? CONFIRMED : UNCONFIRMED);
     return {
       use: "console",
-      recommended: fact.repliesConfirmed && isSecure(own) && fact.settings.inferred === undefined,
+      recommended: fact.repliesConfirmed && isSecure(own) && !inferred,
       reason: why.join(" "),
     };
   }
@@ -445,6 +474,8 @@ export function gameRconSupport(
 }
 
 const CONFIRMED = "Commands go over the game's private RCON, and the game confirms each one.";
+const INFERRED =
+  "Where the game reads its RCON settings has not been checked yet, so RCON may stay off.";
 const UNCONFIRMED =
   "Commands go over the game's private RCON. That it answers each one has not been checked on a live server yet.";
 
@@ -467,6 +498,8 @@ function nativeWarnings(game: CoreRconGame): string[] {
       "LinuxGSM passes its RCON password as a start parameter, so every login on the server can read it.",
     game.logsPassword && "The game writes its RCON password to its own log.",
     game.port === "public" &&
-      "Its console answers on the port players use, so it can't be private.",
+      "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.",
+    game.token &&
+      "The game makes the console's token itself: after the first deploy you make one in the game and give it to OpsCrew.",
   ].filter((line) => typeof line === "string");
 }

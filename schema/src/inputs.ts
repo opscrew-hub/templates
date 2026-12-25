@@ -442,10 +442,14 @@ export function inputsSchemaFor(template: Template) {
       });
     } else if (consoleMode === "rcon" && lgsm.rconPort === inputs.queryPort) {
       // A TCP port may have the query's number: only RCON over UDP clashes with it.
-      const protocol = Object.hasOwn(CORE_RCON_GAMES, lgsm.shortname)
-        ? CORE_RCON_GAMES[lgsm.shortname]?.protocol
+      // A console on the public port answers beside the query there.
+      const game = Object.hasOwn(CORE_RCON_GAMES, lgsm.shortname)
+        ? CORE_RCON_GAMES[lgsm.shortname]
         : undefined;
-      if (GAME_RCON_TRANSPORTS[protocol as GameRconProtocol] === "udp") {
+      if (
+        game?.port === "own" &&
+        GAME_RCON_TRANSPORTS[game.protocol as GameRconProtocol] === "udp"
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["linuxgsm", "rconPort"],
