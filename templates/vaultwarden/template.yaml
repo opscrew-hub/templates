@@ -1,6 +1,9 @@
 # Vaultwarden, an unofficial Bitwarden-compatible password manager server, on its official image
 # with PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-25.
 #
+# New in 1.38.0 [release]: an account made with it needs a Bitwarden app of 2026.10.1 or later, and
+# `ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` is on by default.
+#
 # Sources:
 # [release]   https://github.com/dani-garcia/vaultwarden/releases/tag/1.38.0 (2026-12-20, latest)
 # [licence]   https://github.com/dani-garcia/vaultwarden/blob/1.38.0/LICENSE.txt (AGPL-3.0-only)

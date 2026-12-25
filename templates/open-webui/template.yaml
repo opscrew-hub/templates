@@ -4,7 +4,12 @@
 # Left out: searching in documents, and memories. The slim image keeps their vectors only in
 # PostgreSQL's `vector` extension [slim], which a template can't turn on. A document attached to a
 # chat is given to the model whole instead (`BYPASS_EMBEDDING_AND_RETRIEVAL`), so a long one uses
-# more of the model's context. Deleting an uploaded file shows an error, though the file is gone.
+# more of the model's context; web pages and web search the same way
+# (`BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL`). Deleting an uploaded file shows an error, though the
+# file is gone.
+#
+# During an update that changes the database, the version still running can show errors until the new
+# one takes over: Open WebUI's old and new versions aren't made to share one database.
 #
 # Sources:
 # [release]   https://github.com/open-webui/open-webui/releases/tag/v0.14.3 (2026-12-18, latest)

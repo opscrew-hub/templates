@@ -84,6 +84,7 @@ describe("the Open WebUI template", () => {
     expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
     expect(generation.files.Dockerfile).toContain("ENABLE_DB_MIGRATIONS=false");
     expect(generation.files.Dockerfile).toContain("BYPASS_EMBEDDING_AND_RETRIEVAL=true");
+    expect(generation.files.Dockerfile).toContain("BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL=true");
     expect(generation.files["opscrew-release.sh"]).toContain("export ENABLE_DB_MIGRATIONS=true");
   });
 
