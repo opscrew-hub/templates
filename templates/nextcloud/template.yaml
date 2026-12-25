@@ -32,7 +32,9 @@ id: nextcloud
 name: Nextcloud
 summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL.
 category: files
-stage: available
+# Not offered for now: its first deploy fails (opscrew-hub/templates#67), and a restore would lock
+# it out of its own tables until opscrew-hub/opscrew#620 is released.
+stage: example
 upstream:
   homepage: https://nextcloud.com
   source: https://github.com/nextcloud/server
