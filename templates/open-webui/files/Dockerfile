@@ -5,15 +5,27 @@ USER root
 RUN groupadd --system --gid 1000 openwebui \
  && useradd --system --uid 1000 --gid 1000 --home-dir /tmp --shell /usr/sbin/nologin openwebui \
  && install -d -o openwebui -g openwebui -m 0750 /app/backend/data
+# The image ships its Python code uncompiled and this user can't save the compiled files, so every
+# start would compile it again. A file that doesn't compile is no reason to stop: it only starts slower.
+RUN set -eu; \
+    libraries="$(python3 -c 'import site; print(site.getsitepackages()[0])')"; \
+    test -d "$libraries/fastapi"; \
+    python3 -m compileall -q -j 0 /app/backend "$libraries" || true
+COPY --chown=root:root --chmod=0755 opscrew-release.sh /usr/local/bin/opscrew-release.sh
 USER openwebui
 
 # Keep authentication on, secure session cookies behind OpsCrew's HTTPS edge, disable version
-# update checks, and point HOME to /tmp so nothing writes under /root.
+# update checks, and point HOME to /tmp so nothing writes under /root. The app's own database login
+# can't change the schema, so opscrew-release.sh migrates the database before each new version starts.
+# Documents and web pages go to the model whole: there is no `vector` extension to search them with.
 ENV HOME=/tmp \
     DATA_DIR=/app/backend/data \
     WEBUI_AUTH=true \
     WEBUI_SESSION_COOKIE_SECURE=true \
-    ENABLE_VERSION_UPDATE_CHECK=false
+    ENABLE_VERSION_UPDATE_CHECK=false \
+    ENABLE_DB_MIGRATIONS=false \
+    BYPASS_EMBEDDING_AND_RETRIEVAL=true \
+    BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL=true
 
 # OpsCrew keeps `/app/backend/data` relative to `WORKDIR /app/backend`, never `WORKDIR` itself.
 WORKDIR /app/backend
