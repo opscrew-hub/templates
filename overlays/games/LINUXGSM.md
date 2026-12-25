@@ -8,7 +8,9 @@ Released 2026-11-08; the latest release when checked on 2026-12-04
 ([releases](https://github.com/GameServerManagers/LinuxGSM/releases)). To move to a newer release,
 change the tag above, check that each overlay's facts still hold at it, and run the generator. It
 stops until every game in the new list is classified in `catalog/game-consoles.yaml` (see
-[`docs/game-consoles.md`](../../docs/game-consoles.md)).
+[`docs/game-consoles.md`](../../docs/game-consoles.md)), and until every generated template has its
+settings, or a reason for having none, in `catalog/game-settings.yaml` (see
+[`docs/game-settings.md`](../../docs/game-settings.md)).
 
 Each game gets a template only when it has an overlay here, `<shortname>.yaml`. The overlay gives
 what LinuxGSM doesn't publish (ports with their protocols and purposes, memory and disk, the saves

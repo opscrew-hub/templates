@@ -12,6 +12,7 @@ export function fixtureTree(): Promise<Map<string, Uint8Array>> {
     "catalog.yaml",
     "catalog/game-controls.yaml",
     "catalog/game-consoles.yaml",
+    "catalog/game-settings.yaml",
     "templates",
   ]);
 }

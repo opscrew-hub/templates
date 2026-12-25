@@ -98,6 +98,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Remote console:** every game is classified in `catalog/game-consoles.yaml`: its verified RCON
   protocol and private settings, or why there is none OpsCrew can use. A new game needs only an
   entry there. See [`docs/game-consoles.md`](docs/game-consoles.md).
+- **Editable settings:** every Docker game template has an entry in `catalog/game-settings.yaml`: its
+  settings files with their fields, or the reason it has none. It grants nothing. See
+  [`docs/game-settings.md`](docs/game-settings.md).
 
 ### Starter files
 
@@ -238,6 +241,9 @@ CI runs on every pull request. It runs the four commands above and refuses the c
 - a game template's game isn't classified in `catalog/game-consoles.yaml`, a verified protocol there
   cites only LinuxGSM's pages, or a template has `game.console: rcon` for a game not verified to
   speak Source RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
+- a Docker game template has neither settings nor a reason in `catalog/game-settings.yaml`, or a
+  file there has an unsafe path, two fields for one setting, a secret offered as a setting, or
+  a format OpsCrew can't edit (see [`docs/game-settings.md`](docs/game-settings.md));
 - generation fails with the sample inputs, or the generated `opscrew/declared.yaml` doesn't fit
   OpsCrew's `declared.schema.json` (copied into `scripts/__fixtures__/core/`).
 

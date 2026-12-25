@@ -47,8 +47,9 @@ extensions:
   a server without the block answers none is an inference.
 - It publishes nothing. Only `ports` publishes a port, so never add one there just for this query.
 
-The fact is inside `extensions` on purpose: a reader with an earlier schema takes any key there,
-and would refuse the whole catalog over a new field elsewhere.
+The fact is inside `extensions` on purpose: earlier versions of this schema take any key there, and
+would refuse the whole catalog over a new field elsewhere. A program that reads the block itself may
+accept only the keys it knows, so check the ones you use before you add a key.
 
 ## Verifying a game
 

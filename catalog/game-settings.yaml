@@ -1,0 +1,1175 @@
+# The settings of each Docker game that may be edited: its files, and in each the fields with their
+# types and limits, or why the game has none. docs/game-settings.md explains it; the schema is
+# schema/src/game-settings.ts. It grants nothing: only the plan the owner approves does.
+#
+# Never described: a port, an address, a password, a token, a path, a program, an access list or a
+# mod list, and a setting that a variable or a start parameter replaces. A file's secrets are named
+# with `secret: true`, so nobody edits them.
+schemaVersion: 1
+# When the sources were read, except where one says another date.
+read: "2026-12-24"
+
+sources:
+  opscrew-agent:
+    url: https://github.com/opscrew-hub/opscrew/blob/main/docs/guide/game-server-agent.md
+    says: >-
+      OpsCrew's guide: in Docker, a typed config entry's path starts in the game's data folder. "A
+      LinuxGSM Docker image keeps its files in `serverfiles` there".
+  lgsm-image:
+    url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
+    says: >-
+      The base image of every LinuxGSM image sets LGSM_SERVERFILES=/data/serverfiles and
+      LGSM_CONFIG=/data/config-lgsm. Its entrypoint makes /data the game user's home, and changes
+      no game setting.
+  ark-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/arkserver/_default.cfg
+    says: >-
+      The file is GameUserSettings.ini in ShooterGame/Saved/Config/LinuxServer. The start
+      parameters pass the map, its save folder, addresses and ports, and none of the settings
+      here.
+  ark-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/ark/GameUserSettings.ini
+    says: >-
+      LinuxGSM's default file.
+  ark-wiki:
+    url: https://ark.wiki.gg/wiki/Server_configuration
+    says: >-
+      The official ARK wiki's list of settings, with the passwords ServerPassword,
+      ServerAdminPassword and SpectatorPassword. It gives no range for the rates: those limits are
+      the catalog's own, cautious ones.
+  cs2-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/cs2server/_default.cfg
+    says: >-
+      The file is cs2server.cfg in game/csgo/cfg, run with +exec. The start parameters pass the
+      address, port, player limit and Steam token, which are left out here.
+  cs2-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/cs2/server.cfg
+    says: >-
+      LinuxGSM's default file, whose comments say what each setting does and list game_alias's
+      values.
+  fivem-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/fivemserver/_default.cfg
+    says: >-
+      The file is server.cfg in the server's folder, run with +exec, the only start parameter.
+  fivem-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/fivem/server.cfg
+    says: >-
+      LinuxGSM's default file. The limits are the catalog's own.
+  fivem-step:
+    url: https://github.com/opscrew-hub/templates/blob/main/scripts/games/start-steps/fivem.sh
+    says: >-
+      This catalog's start step: it adds sv_licenseKey and an exec line to server.cfg. The file it
+      runs sets sv_licenseKey only, so it replaces no setting here.
+  mc-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/mcserver/_default.cfg
+    says: >-
+      The file is server.properties in the server's folder. The start parameters set nothing in
+      it. PaperMC's is the same.
+  paper-properties:
+    url: https://docs.papermc.io/paper/reference/server-properties/
+    says: >-
+      PaperMC's reference of the game's own server.properties: each setting, its values, and 3 to
+      32 chunks for both distances.
+  itzg-properties:
+    url: https://github.com/itzg/docker-minecraft-server/blob/2026.12.0/scripts/start-setupServerProperties
+    says: >-
+      At each start the image writes into /data/server.properties the settings whose variables are
+      set, and leaves the others as they are. It sets a message of the day only when it makes the
+      file. Read on 2026-12-25.
+  itzg-definitions:
+    url: https://github.com/itzg/docker-minecraft-server/blob/2026.12.0/files/property-definitions.json
+    says: >-
+      The variable of each setting. These templates set LEVEL, ENABLE_RCON, RCON_PORT and
+      RCON_PASSWORD only (level-name, enable-rcon, rcon.port and rcon.password), none of which is
+      offered here. Read on 2026-12-25.
+  paper-bukkit:
+    url: https://docs.papermc.io/paper/reference/bukkit-configuration/
+    says: >-
+      PaperMC's reference of bukkit.yml. It gives no range: the limits are the catalog's own.
+  paper-spigot:
+    url: https://docs.papermc.io/paper/reference/spigot-configuration/
+    says: >-
+      PaperMC's reference of spigot.yml. It gives no range: the limits are the catalog's own.
+      settings.restart-script names a script the server runs, so it is left out.
+  mcb-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/mcbserver/_default.cfg
+    says: >-
+      The file is server.properties in the server's folder. There are no start parameters.
+  mcb-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/mcb/server.properties
+    says: >-
+      LinuxGSM's default file, whose comments give each setting's values.
+  mcb-wiki:
+    url: https://minecraft.wiki/w/Server.properties
+    says: >-
+      The Minecraft Wiki, Bedrock Edition: script-debugger-passcode is a passcode a debugger is
+      prompted for.
+  pw-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/pwserver/_default.cfg
+    says: >-
+      The file is PalWorldSettings.ini in Pal/Saved/Config/LinuxServer. The start parameters pass
+      the server's name and its ports, which are left out here.
+  pw-docs:
+    url: https://docs.palworldgame.com/settings-and-operation/configuration
+    says: >-
+      Pocketpair's list of settings. It gives no range for the rates: those limits are the
+      catalog's own.
+  pz-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/pzserver/_default.cfg
+    says: >-
+      The file is Zomboid/Server/pzserver.ini in the game user's home. The start parameters pass
+      the server's name and the admin password.
+  pz-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/pz/server.ini
+    says: >-
+      LinuxGSM's default file, with the lowest and highest values the game writes into its
+      comments.
+  rust-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/rustserver/_default.cfg
+    says: >-
+      The file is server/rustserver/cfg/server.cfg. The start parameters pass, among others, the
+      name, player limit and tags.
+  rust-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/rust/server.cfg
+    says: >-
+      LinuxGSM's default file. The limits are the catalog's own.
+  rust-wiki:
+    url: https://wiki.facepunch.com/rust/Creating-a-server
+    says: >-
+      Facepunch: server.cfg is read at startup and "takes priority over anything set on the
+      command line", so the name, player limit and tags in the file count. The server never writes
+      it.
+  sdtd-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/sdtdserver/_default.cfg
+    says: >-
+      The file is sdtdserver.xml in the server's folder, given with -configfile. No start
+      parameter sets one of its settings.
+  sdtd-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/sdtd/serverconfig.xml
+    says: >-
+      LinuxGSM's default file, whose comments give each setting's meaning and range.
+  terraria-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/terrariaserver/_default.cfg
+    says: >-
+      The file is terrariaserver.txt in the server's folder, given with -config, the only start
+      parameter.
+  terraria-default:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/terraria/serverconfig.txt
+    says: >-
+      LinuxGSM's default file, whose comments give each setting's meaning and range.
+  vh-start:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/vhserver/_default.cfg
+    says: >-
+      Every setting is a start parameter: name, password, world, saves, backups and world
+      modifiers. LinuxGSM names no settings file for the game.
+  factorio-image:
+    url: https://github.com/factoriotools/factorio-docker/blob/76008f3d934f4e229aae0230cd2aa9095476d3fd/docker/files/docker-entrypoint.sh
+    says: >-
+      The image copies the game's example to config/server-settings.json in /factorio when it is
+      missing, and starts the server with it. No variable of the template sets one of the settings
+      here. Read on 2026-12-25.
+  factorio-default:
+    url: https://github.com/wube/factorio-data/blob/2.1.25/server-settings.example.json
+    says: >-
+      Wube's example file: every setting and its meaning. In it 0 means no limit, or never. The
+      upper limits are the catalog's own.
+
+# What a kind of file holds. Every template that names a profile gets all of its fields.
+profiles:
+  ark-user-settings:
+    format: ini
+    requireStopped: true
+    source: [ark-default, ark-wiki]
+    fields:
+      - { pointer: "/SessionSettings/SessionName", label: Server name, type: string, maxLength: 63 }
+      - pointer: "/~1Script~1Engine.GameSession/MaxPlayers"
+        label: Player slots
+        type: integer
+        min: 1
+        max: 127
+      - pointer: "/ServerSettings/serverPVE"
+        label: "PvE: players can't attack each other"
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/DifficultyOffset"
+        label: Difficulty (0 to 1)
+        type: number
+        min: 0
+        max: 1
+      - pointer: "/ServerSettings/OverrideOfficialDifficulty"
+        label: "Difficulty override (0 is off, 5 matches the official servers)"
+        type: number
+        min: 0
+        max: 10
+      - pointer: "/ServerSettings/XPMultiplier"
+        label: Experience multiplier
+        type: number
+        min: 0.1
+        max: 100
+      - pointer: "/ServerSettings/TamingSpeedMultiplier"
+        label: Taming speed multiplier
+        type: number
+        min: 0.1
+        max: 100
+      - pointer: "/ServerSettings/HarvestAmountMultiplier"
+        label: Harvest amount multiplier
+        type: number
+        min: 0.1
+        max: 100
+      - pointer: "/ServerSettings/ResourcesRespawnPeriodMultiplier"
+        label: Resource respawn time multiplier (lower is faster)
+        type: number
+        min: 0.1
+        max: 10
+      - pointer: "/ServerSettings/DayCycleSpeedScale"
+        label: Day and night cycle speed
+        type: number
+        min: 0.1
+        max: 10
+      - pointer: "/ServerSettings/DayTimeSpeedScale"
+        label: Daytime speed
+        type: number
+        min: 0.1
+        max: 10
+      - pointer: "/ServerSettings/NightTimeSpeedScale"
+        label: Night-time speed
+        type: number
+        min: 0.1
+        max: 10
+      - pointer: "/ServerSettings/PlayerCharacterFoodDrainMultiplier"
+        label: Player hunger multiplier
+        type: number
+        min: 0.1
+        max: 10
+      - pointer: "/ServerSettings/PlayerCharacterWaterDrainMultiplier"
+        label: Player thirst multiplier
+        type: number
+        min: 0.1
+        max: 10
+      - pointer: "/ServerSettings/MaxTamedDinos"
+        label: Tamed creature limit for the whole server
+        type: number
+        min: 1
+        max: 10000
+      - pointer: "/ServerSettings/AllowFlyerCarryPvE"
+        label: Flyers can carry wild creatures in PvE
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/AllowThirdPersonPlayer"
+        label: Third-person view
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/ServerCrosshair"
+        label: Crosshair
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/AllowHitMarkers"
+        label: Hit markers
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/ShowMapPlayerLocation"
+        label: Players see their position on the map
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/ProximityChat"
+        label: Only nearby players see chat
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/ServerSettings/AutoSavePeriodMinutes"
+        label: Minutes between world saves
+        type: number
+        min: 1
+        max: 1440
+      - pointer: "/ServerSettings/ServerPassword"
+        label: Join password
+        type: string
+        secret: true
+      - pointer: "/ServerSettings/ServerAdminPassword"
+        label: Admin password
+        type: string
+        secret: true
+      - pointer: "/ServerSettings/SpectatorPassword"
+        label: Spectator password
+        type: string
+        secret: true
+  bukkit:
+    format: yaml
+    requireStopped: true
+    source: [paper-bukkit]
+    fields:
+      - { pointer: "/settings/allow-end", label: The End, type: boolean }
+      - pointer: "/settings/shutdown-message"
+        label: Message when the server stops
+        type: string
+        maxLength: 200
+      - pointer: "/spawn-limits/monsters"
+        label: Most monsters around each player
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/spawn-limits/animals"
+        label: Most animals around each player
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/spawn-limits/water-animals"
+        label: Most water animals around each player
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/spawn-limits/water-ambient"
+        label: Most fish around each player
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/spawn-limits/water-underground-creature"
+        label: Most glow squid around each player
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/spawn-limits/axolotls"
+        label: Most axolotls around each player
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/spawn-limits/ambient"
+        label: Most bats around each player
+        type: integer
+        min: 0
+        max: 1000
+      - { pointer: "/database/password", type: string, secret: true }
+  counter-strike-2:
+    format: cvars
+    source: [cs2-default]
+    fields:
+      - { pointer: "/hostname", label: Server name, type: string, maxLength: 100 }
+      - pointer: "/game_alias"
+        label: Game mode
+        type: string
+        maxLength: 11
+        enum: ["casual", "deathmatch", "competitive", "wingman"]
+      - { pointer: "/sv_voiceenable", label: Voice chat, type: boolean }
+      - { pointer: "/sv_alltalk", label: Voice chat reaches both teams, type: boolean }
+      - { pointer: "/mp_autoteambalance", label: Balance the teams automatically, type: boolean }
+      - { pointer: "/sv_password", type: string, secret: true }
+      - { pointer: "/rcon_password", type: string, secret: true }
+      - { pointer: "/tv_password", type: string, secret: true }
+      - { pointer: "/tv_relaypassword", type: string, secret: true }
+      - { pointer: "/sv_setsteamaccount", type: string, secret: true }
+  factorio:
+    format: json
+    requireStopped: true
+    source: [factorio-default]
+    fields:
+      - { pointer: "/name", label: Server name, type: string, maxLength: 100 }
+      - { pointer: "/description", label: Description, type: string, maxLength: 256 }
+      - pointer: "/max_players"
+        label: Player limit (0 is unlimited)
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/ignore_player_limit_for_returning_players"
+        label: Returning players can join a full server
+        type: boolean
+      - pointer: "/afk_autokick_interval"
+        label: Minutes before an idle player is kicked (0 is never)
+        type: integer
+        min: 0
+        max: 1440
+      - { pointer: "/auto_pause", label: Pause while nobody is online, type: boolean }
+      - pointer: "/auto_pause_when_players_connect"
+        label: Pause while a player is connecting
+        type: boolean
+      - pointer: "/only_admins_can_pause_the_game"
+        label: Only admins can pause the game
+        type: boolean
+      - pointer: "/autosave_interval"
+        label: Minutes between autosaves
+        type: integer
+        min: 1
+        max: 1440
+      - { pointer: "/autosave_slots", label: Autosaves to keep, type: integer, min: 1, max: 100 }
+      - pointer: "/autosave_only_on_server"
+        label: "Save only on the server, not on players' computers"
+        type: boolean
+      - { pointer: "/password", label: factorio.com password, type: string, secret: true }
+      - { pointer: "/token", label: factorio.com token, type: string, secret: true }
+      - { pointer: "/game_password", label: Join password, type: string, secret: true }
+  fivem:
+    format: cvars
+    source: [fivem-default]
+    fields:
+      - { pointer: "/sv_hostname", label: Server name, type: string, maxLength: 128 }
+      - { pointer: "/sv_projectName", label: Project name, type: string, maxLength: 100 }
+      - { pointer: "/sv_projectDesc", label: Project description, type: string, maxLength: 200 }
+      - { pointer: "/sv_maxclients", label: Player slots, type: integer, min: 1, max: 2048 }
+      - pointer: "/tags"
+        label: "Server tags, separated by commas"
+        type: string
+        maxLength: 128
+      - { pointer: "/locale", label: "Language, such as en-US", type: string, maxLength: 16 }
+      - { pointer: "/sv_licenseKey", type: string, secret: true }
+      - { pointer: "/steam_webApiKey", type: string, secret: true }
+      - { pointer: "/rcon_password", type: string, secret: true }
+      - { pointer: "/sv_tebexSecret", type: string, secret: true }
+      - { pointer: "/mysql_connection_string", type: string, secret: true }
+  minecraft-bedrock:
+    format: properties
+    requireStopped: true
+    source: [mcb-default, mcb-wiki]
+    fields:
+      - { pointer: "/server-name", label: Server name, type: string, maxLength: 100 }
+      - pointer: "/gamemode"
+        label: Game mode
+        type: string
+        maxLength: 9
+        enum: ["survival", "creative", "adventure"]
+      - pointer: "/difficulty"
+        label: Difficulty
+        type: string
+        maxLength: 8
+        enum: ["peaceful", "easy", "normal", "hard"]
+      - { pointer: "/max-players", label: Player slots, type: integer, min: 1, max: 1000 }
+      - { pointer: "/view-distance", label: View distance (chunks), type: integer, min: 5, max: 96 }
+      - pointer: "/tick-distance"
+        label: Distance from players at which the world runs (chunks)
+        type: integer
+        min: 4
+        max: 12
+      - pointer: "/player-idle-timeout"
+        label: Minutes before an idle player is kicked (0 is never)
+        type: integer
+        min: 0
+        max: 1440
+      - pointer: "/texturepack-required"
+        label: Players must use the world's texture pack
+        type: boolean
+      - pointer: "/script-debugger-passcode"
+        label: Script debugger passcode
+        type: string
+        secret: true
+  minecraft-java:
+    format: properties
+    requireStopped: true
+    source: [paper-properties]
+    fields:
+      - { pointer: "/motd", label: Message in the server list, type: string, maxLength: 256 }
+      - { pointer: "/max-players", label: Player limit, type: integer, min: 1, max: 1000 }
+      - pointer: "/difficulty"
+        label: Difficulty
+        type: string
+        maxLength: 8
+        enum: ["peaceful", "easy", "normal", "hard"]
+      - pointer: "/gamemode"
+        label: Default game mode
+        type: string
+        maxLength: 9
+        enum: ["survival", "creative", "adventure", "spectator"]
+      - pointer: "/force-gamemode"
+        label: Put players back in the default game mode when they join
+        type: boolean
+      - { pointer: "/view-distance", label: View distance (chunks), type: integer, min: 3, max: 32 }
+      - pointer: "/simulation-distance"
+        label: Simulation distance (chunks)
+        type: integer
+        min: 3
+        max: 32
+      - pointer: "/spawn-protection"
+        label: "Spawn protection radius (blocks, 0 is off)"
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/player-idle-timeout"
+        label: Minutes before an idle player is kicked (0 is never)
+        type: integer
+        min: 0
+        max: 1440
+      - { pointer: "/allow-flight", label: Allow flying in survival mode, type: boolean }
+      - pointer: "/hide-online-players"
+        label: Hide player names in the server list
+        type: boolean
+      - { pointer: "/rcon.password", label: RCON password, type: string, secret: true }
+      - pointer: "/management-server-secret"
+        label: Management server secret
+        type: string
+        secret: true
+      - pointer: "/management-server-tls-keystore-password"
+        label: Management server keystore password
+        type: string
+        secret: true
+      - pointer: "/text-filtering-config"
+        label: Text filtering service settings
+        type: string
+        secret: true
+  palworld:
+    format: ini
+    requireStopped: true
+    source: [pw-docs]
+    fields:
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/ServerDescription"
+        label: Server description
+        type: string
+        maxLength: 200
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/ServerPlayerMaxNum"
+        label: Player slots
+        type: integer
+        min: 1
+        max: 32
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/DeathPenalty"
+        label: Dropped on death
+        type: string
+        maxLength: 16
+        enum: ["None", "Item", "ItemAndEquipment", "All"]
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/bIsPvP"
+        label: Players can fight each other (PvP)
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/bEnablePlayerToPlayerDamage"
+        label: Players can hurt each other
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/bEnableFriendlyFire"
+        label: Guild members can hurt each other
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/bEnableInvaderEnemy"
+        label: Raids on bases
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/bEnableFastTravel"
+        label: Fast travel
+        type: boolean
+        text: ["True", "False"]
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/BaseCampWorkerMaxNum"
+        label: Pals working at a base
+        type: integer
+        min: 1
+        max: 50
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/GuildPlayerMaxNum"
+        label: Players per guild
+        type: integer
+        min: 1
+        max: 100
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalEggDefaultHatchingTime"
+        label: Hours a huge egg takes to hatch
+        type: number
+        min: 0
+        max: 240
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/DayTimeSpeedRate"
+        label: Speed of the day (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/NightTimeSpeedRate"
+        label: Speed of the night (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/ExpRate"
+        label: Experience (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalCaptureRate"
+        label: Chance to catch Pals (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalSpawnNumRate"
+        label: Number of Pals (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalDamageRateAttack"
+        label: Damage Pals do (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalDamageRateDefense"
+        label: Damage Pals take (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PlayerDamageRateAttack"
+        label: Damage players do (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PlayerDamageRateDefense"
+        label: Damage players take (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PlayerStomachDecreaceRate"
+        label: How fast players get hungry (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PlayerStaminaDecreaceRate"
+        label: How fast players get tired (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PlayerAutoHPRegeneRate"
+        label: How fast players heal (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PlayerAutoHpRegeneRateInSleep"
+        label: How fast players heal asleep (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalStomachDecreaceRate"
+        label: How fast Pals get hungry (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalStaminaDecreaceRate"
+        label: How fast Pals get tired (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalAutoHPRegeneRate"
+        label: How fast Pals heal (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/PalAutoHpRegeneRateInSleep"
+        label: How fast Pals heal in the Palbox (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/CollectionDropRate"
+        label: Items gathered (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/EnemyDropItemRate"
+        label: Items enemies drop (1 is normal)
+        type: number
+        min: 0.1
+        max: 20
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/AdminPassword"
+        type: string
+        secret: true
+      - pointer: "/~1Script~1Pal.PalGameWorldSettings/OptionSettings/ServerPassword"
+        type: string
+        secret: true
+  project-zomboid:
+    format: ini
+    requireStopped: true
+    source: [pz-default]
+    fields:
+      - { pointer: "/PublicName", label: Server name, type: string, maxLength: 100 }
+      - { pointer: "/PublicDescription", label: Server description, type: string, maxLength: 200 }
+      - { pointer: "/MaxPlayers", label: Player slots, type: integer, min: 1, max: 100 }
+      - pointer: "/PingLimit"
+        label: Highest ping before a player is kicked (100 turns this off)
+        type: integer
+        min: 100
+        max: 10000
+      - { pointer: "/PVP", label: Players can hurt each other, type: boolean }
+      - pointer: "/SafetySystem"
+        label: Each player chooses whether to fight other players
+        type: boolean
+      - { pointer: "/ShowSafety", label: Show who has chosen to fight, type: boolean }
+      - pointer: "/SafetyToggleTimer"
+        label: Seconds it takes to change that choice
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/SafetyCooldownTimer"
+        label: Seconds before that choice can change again
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/PVPMeleeDamageModifier"
+        label: Melee damage between players (30 is normal)
+        type: number
+        min: 0
+        max: 500
+      - pointer: "/PVPFirearmDamageModifier"
+        label: Gun damage between players (50 is normal)
+        type: number
+        min: 0
+        max: 500
+      - { pointer: "/PauseEmpty", label: Pause while nobody plays, type: boolean }
+      - { pointer: "/GlobalChat", label: Chat to everyone, type: boolean }
+      - { pointer: "/AnnounceDeath", label: Say when a player dies, type: boolean }
+      - pointer: "/HoursForLootRespawn"
+        label: Hours before loot returns (0 is never)
+        type: integer
+        min: 0
+        max: 100000
+      - pointer: "/MaxItemsForLootRespawn"
+        label: Loot returns only with fewer items than this
+        type: integer
+        min: 1
+        max: 1000
+      - { pointer: "/NoFire", label: No fire except campfires, type: boolean }
+      - pointer: "/MinutesPerPage"
+        label: In-game minutes to read one page
+        type: number
+        min: 0
+        max: 60
+      - { pointer: "/PlayerSafehouse", label: Players may claim a safehouse, type: boolean }
+      - { pointer: "/SafehouseAllowFire", label: Fire damages safehouses, type: boolean }
+      - pointer: "/SafehouseAllowLoot"
+        label: Others may take items from a safehouse
+        type: boolean
+      - pointer: "/SafehouseAllowTrepass"
+        label: Others may enter a safehouse without an invitation
+        type: boolean
+      - pointer: "/SafehouseAllowRespawn"
+        label: Players respawn in their safehouse
+        type: boolean
+      - { pointer: "/SleepAllowed", label: Players may sleep, type: boolean }
+      - { pointer: "/SleepNeeded", label: Players need sleep, type: boolean }
+      - { pointer: "/VoiceEnable", label: Voice chat, type: boolean }
+      - { pointer: "/Faction", label: Players may form factions, type: boolean }
+      - pointer: "/FastForwardMultiplier"
+        label: Speed of time while everyone sleeps
+        type: number
+        min: 1
+        max: 100
+      - pointer: "/BloodSplatLifespanDays"
+        label: Days blood stays (0 is forever)
+        type: integer
+        min: 0
+        max: 365
+      - pointer: "/CarEngineAttractionModifier"
+        label: How far engines attract zombies
+        type: number
+        min: 0
+        max: 10
+      - pointer: "/MapRemotePlayerVisibility"
+        label: "On the map: 1 no players, 2 friends, 3 everyone"
+        type: integer
+        min: 1
+        max: 3
+      - { pointer: "/SpeedLimit", label: Speed limit of vehicles, type: number, min: 10, max: 150 }
+      - pointer: "/BackupsCount"
+        label: Copies of the world to keep
+        type: integer
+        min: 1
+        max: 300
+      - pointer: "/BackupsPeriod"
+        label: Minutes between copies of the world (0 is off)
+        type: integer
+        min: 0
+        max: 1500
+      - { pointer: "/RCONPassword", type: string, secret: true }
+      - { pointer: "/Password", type: string, secret: true }
+      - { pointer: "/DiscordToken", type: string, secret: true }
+  rust:
+    format: cvars
+    source: [rust-default, rust-wiki]
+    fields:
+      - { pointer: "/server.hostname", label: Server name, type: string, maxLength: 100 }
+      - { pointer: "/server.description", label: Server description, type: string, maxLength: 200 }
+      - pointer: "/server.tags"
+        label: "Server tags, separated by commas"
+        type: string
+        maxLength: 100
+      - { pointer: "/server.maxplayers", label: Player slots, type: integer, min: 1, max: 1000 }
+      - { pointer: "/server.pve", label: Players can't hurt each other, type: boolean }
+      - pointer: "/server.globalchat"
+        label: "Everyone sees the chat (off: only players nearby)"
+        type: boolean
+      - { pointer: "/falldamage.enabled", label: Fall damage, type: boolean }
+      - pointer: "/heli.bulletaccuracy"
+        label: Patrol helicopter's aim (a higher number misses more)
+        type: number
+        min: 0
+        max: 100
+      - pointer: "/spawn.min_rate"
+        label: Slowest rate at which resources return
+        type: number
+        min: 0
+        max: 10
+      - pointer: "/spawn.max_rate"
+        label: Fastest rate at which resources return
+        type: number
+        min: 0
+        max: 10
+      - pointer: "/spawn.min_density"
+        label: Least resources on the map
+        type: number
+        min: 0
+        max: 10
+      - pointer: "/spawn.max_density"
+        label: Most resources on the map
+        type: number
+        min: 0
+        max: 10
+      - { pointer: "/rcon.password", type: string, secret: true }
+  seven-days-to-die:
+    format: xml
+    requireStopped: true
+    source: [sdtd-default]
+    fields:
+      - pointer: "/ServerSettings/property[@name=ServerName]/@value"
+        label: Server name
+        type: string
+        maxLength: 100
+      - pointer: "/ServerSettings/property[@name=ServerDescription]/@value"
+        label: Server description
+        type: string
+        maxLength: 200
+      - pointer: "/ServerSettings/property[@name=ServerMaxPlayerCount]/@value"
+        label: Player slots
+        type: integer
+        min: 1
+        max: 64
+      - pointer: "/ServerSettings/property[@name=GameDifficulty]/@value"
+        label: "Difficulty (0 is easiest, 5 is hardest)"
+        type: integer
+        min: 0
+        max: 5
+      - pointer: "/ServerSettings/property[@name=XPMultiplier]/@value"
+        label: Experience (percent)
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/ServerSettings/property[@name=BlockDamagePlayer]/@value"
+        label: Damage players do to blocks (percent)
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/ServerSettings/property[@name=BlockDamageAI]/@value"
+        label: Damage zombies do to blocks (percent)
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/ServerSettings/property[@name=BlockDamageAIBM]/@value"
+        label: Damage zombies do to blocks on a blood moon (percent)
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/ServerSettings/property[@name=DayNightLength]/@value"
+        label: Minutes per day
+        type: integer
+        min: 10
+        max: 1440
+      - pointer: "/ServerSettings/property[@name=DayLightLength]/@value"
+        label: Hours of daylight per day
+        type: integer
+        min: 0
+        max: 24
+      - pointer: "/ServerSettings/property[@name=DeathPenalty]/@value"
+        label: "Death: 0 no penalty, 1 classic XP penalty, 2 injured, 3 all progress lost"
+        type: integer
+        min: 0
+        max: 3
+      - pointer: "/ServerSettings/property[@name=DropOnDeath]/@value"
+        label: "Dropped on death: 0 nothing, 1 all, 2 toolbelt, 3 backpack, 4 deleted"
+        type: integer
+        min: 0
+        max: 4
+      - pointer: "/ServerSettings/property[@name=DropOnQuit]/@value"
+        label: "Dropped on leaving: 0 nothing, 1 all, 2 toolbelt, 3 backpack"
+        type: integer
+        min: 0
+        max: 3
+      - pointer: "/ServerSettings/property[@name=PlayerKillingMode]/@value"
+        label: "Players can hurt: 0 nobody, 1 allies, 2 strangers, 3 everyone"
+        type: integer
+        min: 0
+        max: 3
+      - pointer: "/ServerSettings/property[@name=PartySharedKillRange]/@value"
+        label: Distance at which a party shares experience (metres)
+        type: integer
+        min: 0
+        max: 10000
+      - pointer: "/ServerSettings/property[@name=EnemySpawnMode]/@value"
+        label: Enemies appear
+        type: boolean
+      - pointer: "/ServerSettings/property[@name=EnemyDifficulty]/@value"
+        label: "Enemies: 0 normal, 1 feral"
+        type: integer
+        min: 0
+        max: 1
+      - pointer: "/ServerSettings/property[@name=ZombieFeralSense]/@value"
+        label: "Zombies notice players far away: 0 off, 1 day, 2 night, 3 always"
+        type: integer
+        min: 0
+        max: 3
+      - pointer: "/ServerSettings/property[@name=ZombieMove]/@value"
+        label: "Zombies by day: 0 walk, 1 jog, 2 run, 3 sprint, 4 nightmare"
+        type: integer
+        min: 0
+        max: 4
+      - pointer: "/ServerSettings/property[@name=ZombieMoveNight]/@value"
+        label: "Zombies at night: 0 walk, 1 jog, 2 run, 3 sprint, 4 nightmare"
+        type: integer
+        min: 0
+        max: 4
+      - pointer: "/ServerSettings/property[@name=ZombieFeralMove]/@value"
+        label: "Feral zombies: 0 walk, 1 jog, 2 run, 3 sprint, 4 nightmare"
+        type: integer
+        min: 0
+        max: 4
+      - pointer: "/ServerSettings/property[@name=ZombieBMMove]/@value"
+        label: "Blood moon zombies: 0 walk, 1 jog, 2 run, 3 sprint, 4 nightmare"
+        type: integer
+        min: 0
+        max: 4
+      - pointer: "/ServerSettings/property[@name=BloodMoonFrequency]/@value"
+        label: Days between blood moons (0 is never)
+        type: integer
+        min: 0
+        max: 365
+      - pointer: "/ServerSettings/property[@name=BloodMoonRange]/@value"
+        label: Days a blood moon may come early or late
+        type: integer
+        min: 0
+        max: 365
+      - pointer: "/ServerSettings/property[@name=BloodMoonEnemyCount]/@value"
+        label: Zombies per player on a blood moon
+        type: integer
+        min: 0
+        max: 64
+      - pointer: "/ServerSettings/property[@name=MaxSpawnedZombies]/@value"
+        label: Most zombies at once
+        type: integer
+        min: 0
+        max: 500
+      - pointer: "/ServerSettings/property[@name=MaxSpawnedAnimals]/@value"
+        label: Most animals at once
+        type: integer
+        min: 0
+        max: 500
+      - pointer: "/ServerSettings/property[@name=LootAbundance]/@value"
+        label: Loot (percent)
+        type: integer
+        min: 0
+        max: 1000
+      - pointer: "/ServerSettings/property[@name=LootRespawnDays]/@value"
+        label: Days before loot returns
+        type: integer
+        min: 0
+        max: 365
+      - pointer: "/ServerSettings/property[@name=AirDropFrequency]/@value"
+        label: Hours between air drops (0 is never)
+        type: integer
+        min: 0
+        max: 10000
+      - pointer: "/ServerSettings/property[@name=AirDropMarker]/@value"
+        label: Show air drops on the map
+        type: boolean
+      - pointer: "/ServerSettings/property[@name=LandClaimCount]/@value"
+        label: Land claims per player
+        type: integer
+        min: 0
+        max: 100
+      - pointer: "/ServerSettings/property[@name=LandClaimSize]/@value"
+        label: Size of a land claim (blocks)
+        type: integer
+        min: 1
+        max: 500
+      - pointer: "/ServerSettings/property[@name=LandClaimDeadZone]/@value"
+        label: Blocks between land claims of strangers
+        type: integer
+        min: 0
+        max: 500
+      - pointer: "/ServerSettings/property[@name=LandClaimExpiryTime]/@value"
+        label: Days away before a land claim ends
+        type: integer
+        min: 0
+        max: 365
+      - pointer: "/ServerSettings/property[@name=LandClaimDecayMode]/@value"
+        label: "Land claims fade: 0 slowly, 1 fast, 2 not until they end"
+        type: integer
+        min: 0
+        max: 2
+      - pointer: "/ServerSettings/property[@name=ServerMaxAllowedViewDistance]/@value"
+        label: View distance players may choose (chunks)
+        type: integer
+        min: 6
+        max: 12
+      - pointer: "/ServerSettings/property[@name=ServerPassword]/@value"
+        type: string
+        secret: true
+      - pointer: "/ServerSettings/property[@name=TelnetPassword]/@value"
+        type: string
+        secret: true
+  spigot:
+    format: yaml
+    requireStopped: true
+    source: [paper-spigot]
+    fields:
+      - pointer: "/messages/whitelist"
+        label: Message to players who aren't on the whitelist
+        type: string
+        maxLength: 200
+      - pointer: "/messages/server-full"
+        label: Message when the server is full
+        type: string
+        maxLength: 200
+      - pointer: "/messages/restart"
+        label: Message when the server restarts
+        type: string
+        maxLength: 200
+      - pointer: "/world-settings/default/item-despawn-rate"
+        label: Ticks before a dropped item disappears (20 per second)
+        type: integer
+        min: 20
+        max: 1728000
+      - pointer: "/world-settings/default/arrow-despawn-rate"
+        label: Ticks before an arrow disappears (20 per second)
+        type: integer
+        min: 20
+        max: 1728000
+      - pointer: "/world-settings/default/mob-spawn-range"
+        label: Distance from players at which mobs appear (chunks)
+        type: integer
+        min: 1
+        max: 32
+      - pointer: "/world-settings/default/merge-radius/item"
+        label: Distance at which dropped items join (blocks)
+        type: number
+        min: 0
+        max: 16
+      - pointer: "/world-settings/default/merge-radius/exp"
+        label: Distance at which experience orbs join (blocks)
+        type: number
+        min: 0
+        max: 16
+  terraria:
+    format: keyvalue
+    requireStopped: true
+    source: [terraria-default]
+    fields:
+      - { pointer: "/motd", label: Message of the day, type: string, maxLength: 200 }
+      - { pointer: "/maxplayers", label: Player slots, type: integer, min: 1, max: 255 }
+      - pointer: "/difficulty"
+        label: "New world: 0 normal, 1 expert, 2 master, 3 journey"
+        type: integer
+        min: 0
+        max: 3
+      - pointer: "/secure"
+        label: Extra checks against cheats (off leaves out these checks)
+        type: boolean
+        text: ["1", "0"]
+      - pointer: "/language"
+        label: Language of the server
+        type: string
+        maxLength: 7
+        enum: ["en-US", "de-DE", "it-IT", "fr-FR", "es-ES", "ru-RU", "zh-Hans", "pt-BR", "pl-PL"]
+      - pointer: "/npcstream"
+        label: "Smoother enemies (lower is smoother but sends more data, 0 is off)"
+        type: integer
+        min: 0
+        max: 600
+      - { pointer: "/password", type: string, secret: true }
+
+# Every Docker game template. A path starts in `root`, the game's data folder in the container.
+templates:
+  example-game:
+    root: /factorio
+    configFields:
+      - path: config/server-settings.json
+        profile: factorio
+    source: [opscrew-agent, factorio-image]
+  game-ark:
+    root: /data
+    configFields:
+      - path: serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
+        profile: ark-user-settings
+    source: [opscrew-agent, lgsm-image, ark-start]
+  game-cs2:
+    root: /data
+    configFields:
+      - path: serverfiles/game/csgo/cfg/cs2server.cfg
+        profile: counter-strike-2
+    source: [opscrew-agent, lgsm-image, cs2-start]
+  game-fivem:
+    root: /data
+    configFields:
+      - path: serverfiles/server.cfg
+        profile: fivem
+    source: [opscrew-agent, lgsm-image, fivem-start, fivem-step]
+  game-mc:
+    root: /data
+    configFields:
+      - path: serverfiles/server.properties
+        profile: minecraft-java
+    source: [opscrew-agent, lgsm-image, mc-start]
+  game-mcb:
+    root: /data
+    configFields:
+      - path: serverfiles/server.properties
+        profile: minecraft-bedrock
+    source: [opscrew-agent, lgsm-image, mcb-start]
+  game-minecraft-fabric:
+    root: /data
+    configFields:
+      - path: server.properties
+        profile: minecraft-java
+    source: [opscrew-agent, itzg-properties, itzg-definitions]
+  game-minecraft-forge:
+    root: /data
+    configFields:
+      - path: server.properties
+        profile: minecraft-java
+    source: [opscrew-agent, itzg-properties, itzg-definitions]
+  # The template's notes: until its list of allowed pack files is in place, a pack that carries its own
+  # server.properties may replace an edited one.
+  game-minecraft-modrinth:
+    root: /data
+    configFields:
+      - path: server.properties
+        profile: minecraft-java
+    source: [opscrew-agent, itzg-properties, itzg-definitions]
+  game-minecraft-neoforge:
+    root: /data
+    configFields:
+      - path: server.properties
+        profile: minecraft-java
+    source: [opscrew-agent, itzg-properties, itzg-definitions]
+  game-pmc:
+    root: /data
+    configFields:
+      - path: serverfiles/server.properties
+        profile: minecraft-java
+      - path: serverfiles/bukkit.yml
+        profile: bukkit
+      - path: serverfiles/spigot.yml
+        profile: spigot
+    source: [opscrew-agent, lgsm-image, mc-start]
+  game-pw:
+    root: /data
+    configFields:
+      - path: serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
+        profile: palworld
+    source: [opscrew-agent, lgsm-image, pw-start]
+  game-pz:
+    root: /data
+    configFields:
+      - path: Zomboid/Server/pzserver.ini
+        profile: project-zomboid
+    source: [opscrew-agent, lgsm-image, pz-start]
+  game-rust:
+    root: /data
+    configFields:
+      - path: serverfiles/server/rustserver/cfg/server.cfg
+        profile: rust
+    source: [opscrew-agent, lgsm-image, rust-start, rust-wiki]
+  game-sdtd:
+    root: /data
+    configFields:
+      - path: serverfiles/sdtdserver.xml
+        profile: seven-days-to-die
+    source: [opscrew-agent, lgsm-image, sdtd-start]
+  game-terraria:
+    root: /data
+    configFields:
+      - path: serverfiles/terrariaserver.txt
+        profile: terraria
+    source: [opscrew-agent, lgsm-image, terraria-start]
+  game-vh:
+    reason: >-
+      Valheim has no settings file. Its name, password and world are set when it starts: change
+      them in config-lgsm/vhserver/vhserver.cfg in the game's data folder, then restart the game.
+    source: [lgsm-image, vh-start]

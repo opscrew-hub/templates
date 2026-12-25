@@ -555,6 +555,23 @@ describe("generateGames", () => {
     expect((await refresh({ tg: profile, og: profile })).size).toBeGreaterThan(0);
   });
 
+  it("fails when nobody described a generated game's settings, or said why it has none", async () => {
+    const generated = (templates: Record<string, { reason: string; source: string[] }>) =>
+      generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+        gameSettings: { templates },
+      });
+    await expect(generated({})).rejects.toThrow(
+      /catalog\/game-settings\.yaml: templates: doesn't have `game-tg`/,
+    );
+    const none = { reason: "The game has no settings file.", source: ["page"] };
+    expect((await generated({ "game-tg": none })).size).toBeGreaterThan(0);
+  });
+
   it("takes a list whose every game is classified, whatever the profile", () => {
     const games = parseServerList(SERVERLIST);
     const profile = { profile: "any" };
