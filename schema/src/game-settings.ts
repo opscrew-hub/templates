@@ -210,6 +210,27 @@ export function withoutHarmlessSessions(tokens: readonly string[], format?: stri
 const runsArmaCode = (name: string) =>
   ARMACFG_CODE.test(name) || ARMACFG_CODE.test(name.toLowerCase());
 
+/**
+ * Names this catalog refuses beyond the core's: who may join, a world's folder, whether players are
+ * checked, and a key's file. Compared in small letters, without punctuation. A message shown to
+ * players (`/messages/whitelist`) isn't one.
+ */
+const CATALOG_READ_ONLY =
+  /^(?:(?:enforce)?(?:white|allow|ban|block|black|deny)list(?:ed)?|banned(?:players|ips)?|ops|operators|onlinemode|levelname|allowedcheatersteamids|.*keystore)$/;
+
+/** Why this catalog refuses to offer a field for a change by its name, if it does. */
+function catalogNameIssue(
+  tokens: readonly string[],
+  access: "read" | "read-write",
+): string | false {
+  if (access === "read" || tokens.at(-2) === "messages") return false;
+  const name = tokens.at(-1) ?? "";
+  return (
+    CATALOG_READ_ONLY.test(name.replace(/[^A-Za-z0-9]+/g, "").toLowerCase()) &&
+    `"${name}" is who may join, a world's folder or a key's file, which this catalog never offers for a change`
+  );
+}
+
 /** Why the core refuses to grant a field by its names, if it does. */
 function coreNameIssue(
   tokens: readonly string[],
@@ -569,7 +590,8 @@ export const GameConfigFileSchema = z
             // Rust takes its global commands with `global.` in front too.
             CVARS_COMMANDS.has((tokens[0] ?? "").toLowerCase().replace(/^(?:global\.)+/, "")) &&
             "names a console command or a credential, which the core refuses") ||
-            coreNameIssue(tokens, file.format, field.access)));
+            coreNameIssue(tokens, file.format, field.access) ||
+            catalogNameIssue(tokens, field.access)));
       if (issue) {
         ctx.addIssue({ code: "custom", path: ["fields", index, "pointer"], message: issue });
       }

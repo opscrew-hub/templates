@@ -209,7 +209,7 @@ describe("the template's query facts", () => {
   const issues = (t: Template) =>
     TemplateSchema.safeParse(t).error?.issues.map(({ path, message }) => [path.join("."), message]);
 
-  it("are only under `extensions`, where a reader of an earlier schema takes any key", () => {
+  it("are only under `extensions`, where earlier versions of this schema take any key", () => {
     for (const id of ["game-rust", LGSM]) {
       const { extensions: _, ...rest } = entry(id).template;
       expect(JSON.stringify(rest)).not.toContain('"a2s"');

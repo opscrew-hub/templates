@@ -186,6 +186,27 @@ describe("a described file", () => {
     ).toEqual([expect.stringContaining(`holds ${part}, which the core grants only with`)]);
   });
 
+  it.each([
+    "/ops",
+    "/white-list",
+    "/enforce-whitelist",
+    "/allow-list",
+    "/banned-players",
+    "/online-mode",
+    "/level-name",
+    "/management-server-tls-keystore",
+    "/ServerSettings/AllowedCheaterSteamIDs",
+  ])("refuses to offer %s, which the core would grant", (pointer) => {
+    const file = {
+      path: "serverfiles/server.json",
+      format: "json",
+      fields: [{ pointer, label: "A name", type: "string", maxLength: 10 }],
+    };
+    expect(GameConfigFileSchema.safeParse(file).error?.issues).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("never offers for a change") }),
+    ]);
+  });
+
   it("refuses an unsupported format, and one that doesn't fit the file", () => {
     expect(
       problemsOf(reforger(), (file) => {
@@ -338,6 +359,16 @@ describe("the catalog's settings", () => {
 });
 
 describe("validateCatalog", () => {
+  it("leaves out settings of a later format, and refuses them where the file is required", () => {
+    const raw = structuredClone(RAW);
+    raw.profiles["minecraft-java"].format = "later";
+    const later = new Map([...files, [GAME_SETTINGS_CATALOG_FILE, bytes(stringify(raw))]]);
+    const result = validateCatalog(later);
+    expect(result.ok && result.templates.length).toBeGreaterThan(0);
+    expect(result.ok && result.gameSettings).toBeUndefined();
+    expect(validateCatalog(later, { requireGameSettingsCatalog: true }).ok).toBe(false);
+  });
+
   /** The catalog with its settings' file changed. */
   // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
   function validated(change: (raw: any) => void) {

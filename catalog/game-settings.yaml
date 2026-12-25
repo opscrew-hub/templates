@@ -163,7 +163,7 @@ sources:
       Every setting is a start parameter: name, password, world, saves, backups and world
       modifiers. LinuxGSM names no settings file for the game.
   factorio-image:
-    url: https://github.com/factoriotools/factorio-docker/blob/master/docker/files/docker-entrypoint.sh
+    url: https://github.com/factoriotools/factorio-docker/blob/76008f3d934f4e229aae0230cd2aa9095476d3fd/docker/files/docker-entrypoint.sh
     says: >-
       The image copies the game's example to config/server-settings.json in /factorio when it is
       missing, and starts the server with it. No variable of the template sets one of the settings
@@ -1114,6 +1114,8 @@ templates:
       - path: server.properties
         profile: minecraft-java
     source: [opscrew-agent, itzg-properties, itzg-definitions]
+  # The template's notes: until its list of allowed pack files is in place, a pack that carries its own
+  # server.properties may replace an edited one.
   game-minecraft-modrinth:
     root: /data
     configFields:

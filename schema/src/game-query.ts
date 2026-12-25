@@ -2,8 +2,8 @@
  * What a game template says about its game's read-only query, which OpsCrew's game server agent asks
  * for the player count while it answers `status` (`gameServer.agent.query` in `opscrew/plan.yaml`,
  * from core 0.2.18). The facts are in the template's `extensions.gamesrv` block, beside the agent's
- * `allowedActions`: a reader of an earlier schema takes any key there, and would refuse the whole
- * catalog over a new field anywhere else.
+ * `allowedActions`: earlier versions of this schema take any key there, and would refuse the whole
+ * catalog over a new field anywhere else. A program that reads the block itself may be stricter.
  */
 import { z } from "zod";
 import { PortSchema } from "./smtp";

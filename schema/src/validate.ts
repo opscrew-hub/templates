@@ -99,14 +99,18 @@ export interface ValidateCatalogOptions {
   requireGameControlsCatalog?: boolean;
   /** When true, a missing `catalog/game-consoles.yaml` fails validation. */
   requireGameConsolesCatalog?: boolean;
-  /** When true, a missing `catalog/game-settings.yaml` fails validation. */
+  /**
+   * When true, a missing or unreadable `catalog/game-settings.yaml` fails validation. Otherwise a
+   * file this version can't read, such as one with a later format, only leaves the settings out: a
+   * description grants nothing, and no template depends on it.
+   */
   requireGameSettingsCatalog?: boolean;
 }
 
 /**
  * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, `catalog/game-consoles.yaml`,
- * `catalog/game-settings.yaml`, and every folder under `templates/`. Other paths (the schema package, scripts, documents) are left
- * alone. Returns the templates when nothing is wrong, else every problem, in path order.
+ * `catalog/game-settings.yaml`, and every folder under `templates/`. Other paths (the schema
+ * package, scripts, documents) are left alone. Returns the templates when nothing is wrong, else every problem, in path order.
  */
 export function validateCatalog(
   files: ReadonlyMap<string, Uint8Array>,
@@ -143,7 +147,7 @@ export function validateCatalog(
     options.requireGameSettingsCatalog === true
       ? "`schemaVersion: 1` and every Docker game's settings"
       : false,
-    report,
+    options.requireGameSettingsCatalog === true ? report : () => {},
   );
 
   const folders = new Map<string, Map<string, Uint8Array>>();

@@ -242,8 +242,8 @@ CI runs on every pull request. It runs the four commands above and refuses the c
   cites only LinuxGSM's pages, or a template has `game.console: rcon` for a game not verified to
   speak Source RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
 - a Docker game template has neither settings nor a reason in `catalog/game-settings.yaml`, or a
-  file there has an unsafe path, two fields for one setting, a secret that isn't declared, or a
-  format OpsCrew can't edit (see [`docs/game-settings.md`](docs/game-settings.md));
+  file there has an unsafe path, two fields for one setting, a secret offered as a setting, or
+  a format OpsCrew can't edit (see [`docs/game-settings.md`](docs/game-settings.md));
 - generation fails with the sample inputs, or the generated `opscrew/declared.yaml` doesn't fit
   OpsCrew's `declared.schema.json` (copied into `scripts/__fixtures__/core/`).
 

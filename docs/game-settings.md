@@ -73,13 +73,19 @@ templates:
 - a setting that a variable of the template or a start parameter replaces, because a change in the
   file would do nothing. Rust's name stays: its file wins over the start parameters.
 
+The schema refuses names like these, but it can't know every game's: the reviewer checks the rest.
+
+A new format or field key is safe to add here: a program with an earlier version of this schema then
+leaves all the settings out, and still reads the templates.
+
 ## Adding a game
 
 1. Find the file the game reads in its container, from the image's own scripts.
 2. Check which settings the image's variables and the start parameters set, and leave those out.
 3. Use the profile of a game with the same file, or write one. Cite where the meaning and the limits
    come from; when no page gives a limit, choose a careful one and say so in the source.
-4. Declare every secret the file can hold.
+4. Declare every secret the file can hold. No check finds one you leave out; `pnpm validate` only
+   refuses a secret-looking name offered as a setting.
 5. When there is nothing to describe, give a `reason` that says why and where the settings are.
 
 `pnpm validate` fails for a Docker game template with neither, and `pnpm games:generate` stops.
