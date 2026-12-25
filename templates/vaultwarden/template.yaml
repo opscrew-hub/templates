@@ -1,5 +1,5 @@
 # Vaultwarden, an unofficial Bitwarden-compatible password manager server, on its official image
-# with PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-04.
+# with MariaDB. Every fact below names the official page it comes from, as read on 2026-12-25.
 #
 # Sources:
 # [release]   https://github.com/dani-garcia/vaultwarden/releases/tag/1.37.5 (2026-11-01, latest)
@@ -12,14 +12,18 @@
 #             Docker-Content-Digest of the OCI image index; its manifests: linux/amd64,
 #             linux/arm64, linux/arm/v7, linux/arm/v6)
 # [config]    https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/config.rs (`DATA_FOLDER`
-#             defaults to `data` relative to `WORKDIR /`; `DATABASE_URL` accepts `postgresql://…`;
+#             defaults to `data` relative to `WORKDIR /`; `DATABASE_URL` accepts `mysql://…`;
 #             `DOMAIN`, `SIGNUPS_ALLOWED`, `ADMIN_TOKEN`; `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`,
 #             `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY` in `"starttls" | "force_tls" |
 #             "off"`)
 # [env]       https://github.com/dani-garcia/vaultwarden/blob/1.37.5/.env.template
 # [health]    https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/api/web.rs (`GET /alive`
 #             takes `DbConn`, verifying the database connection before and after first user setup)
-# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
+# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the MariaDB entry)
+# [mariadb]   https://github.com/dani-garcia/vaultwarden/wiki/Using-the-MariaDB-%28MySQL%29-Backend
+# [db]        https://github.com/dani-garcia/vaultwarden/blob/1.37.5/src/db/mod.rs
+#             (`run_pending_migrations` at every start)
+# [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: vaultwarden
 name: Vaultwarden
 summary: A lightweight, Bitwarden-compatible password manager server for individuals and teams.
@@ -45,7 +49,7 @@ web:
   # [image]: Rocket listens on HTTP port 80; the edge terminates TLS and forwards HTTP to it.
   port: 80
   # [health]: `GET /alive` acquires a database connection (`DbConn`), answering 200 before and
-  # after the first account exists and failing while PostgreSQL is unreachable.
+  # after the first account exists and failing while the database is unreachable.
   healthPath: /alive
   # Vault attachments and Sends can carry files up to 100 MB; the edge lets the same through.
   maxBodyMb: 100
@@ -54,19 +58,20 @@ storage:
   - path: /data
     purpose: Vault attachments, Sends, icon cache and RSA signing keys.
 services:
-  # [image], [config]: Vaultwarden natively reads `DATABASE_URL` (`postgresql://…`), which OpsCrew
-  # injects for a PostgreSQL service. [core]: OpsCrew chooses the version (default 17), memory and
-  # licence.
-  - kind: postgres
-    memoryMb: 512
-    licence: PostgreSQL
+  # [image], [config], [mariadb]: Vaultwarden reads OpsCrew's `DATABASE_URL` (`mysql://…`) itself.
+  # MariaDB, not PostgreSQL: at every start Vaultwarden runs `CREATE TABLE IF NOT EXISTS` for its
+  # migrations [db], which OpsCrew's PostgreSQL login for a running app may never do, even when the
+  # table is there [logins]. MariaDB's one login may. OpsCrew chooses its version (12.3) [core].
+  - kind: mariadb
+    memoryMb: 384
+    licence: GPL-2.0
 resources:
   memoryMb:
     # [image] gives no fixed memory floor: Vaultwarden is a single Rust binary that idles under
     # 64 MB; 128 MB minimum and 256 MB recommended are this template's judgement.
     minimum: 128
     recommended: 256
-  # Vault data lives in PostgreSQL; 2 GB holds attachments, Sends and icon cache.
+  # Vault data lives in MariaDB; 2 GB holds attachments, Sends and icon cache.
   diskGb: 2
 settings:
   # [env], [config]: full https:// URL, required for WebAuthn/passkeys, email links and invites.

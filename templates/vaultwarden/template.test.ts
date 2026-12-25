@@ -57,7 +57,7 @@ describe("the Vaultwarden template", () => {
     });
   });
 
-  it("serves port 80 with /alive, persists /data, and pairs with PostgreSQL", () => {
+  it("serves port 80 with /alive, persists /data, and pairs with MariaDB, whose login may run its migrations", () => {
     expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/alive",
@@ -66,7 +66,7 @@ describe("the Vaultwarden template", () => {
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(generation.declared.services).toEqual([{ kind: "mariadb", memoryMb: 384 }]);
   });
 
   it("closes public signups by default, fills DOMAIN from url, and generates ADMIN_TOKEN", () => {
