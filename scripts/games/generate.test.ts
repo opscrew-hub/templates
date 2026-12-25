@@ -20,6 +20,7 @@ import {
   readTag,
   registryToken,
   starterModsScript,
+  unclassifiedGames,
 } from "./generate";
 import { OverlaySchema } from "./overlay";
 
@@ -529,6 +530,37 @@ describe("generateGames", () => {
       "templates/game-tg/sample-inputs.yaml",
       "templates/game-tg/template.yaml",
     ]);
+  });
+
+  it("fails when LinuxGSM's list has a game whose console nobody classified", async () => {
+    const refresh = (games: Record<string, { profile: string }>, linuxgsm = TAG) =>
+      generateGames({
+        tag: TAG,
+        overlays,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+        gameConsoles: { linuxgsm, games },
+      });
+    const profile = { profile: "not-checked" };
+    await expect(refresh({ tg: profile })).rejects.toThrow(
+      /catalog\/game-consoles\.yaml: games: doesn't classify `og` \(Other Game\)/,
+    );
+    await expect(refresh({ tg: profile, og: profile, gone: profile })).rejects.toThrow(
+      /games\.gone: isn't in LinuxGSM v26\.6\.0's game list/,
+    );
+    await expect(refresh({ tg: profile, og: profile }, "v26.5.0")).rejects.toThrow(
+      /covers LinuxGSM v26\.5\.0/,
+    );
+    expect((await refresh({ tg: profile, og: profile })).size).toBeGreaterThan(0);
+  });
+
+  it("takes a list whose every game is classified, whatever the profile", () => {
+    const games = parseServerList(SERVERLIST);
+    const profile = { profile: "any" };
+    expect(
+      unclassifiedGames(games, TAG, { linuxgsm: TAG, games: { tg: profile, og: profile } }),
+    ).toEqual([]);
   });
 
   it("fetches nothing without an overlay", async () => {

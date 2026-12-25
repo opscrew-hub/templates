@@ -1,5 +1,22 @@
 // The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
 // same source. It does no I/O: it takes file contents and returns results.
+
+export {
+  consoleGameOf,
+  GAME_CONSOLES_CATALOG_FILE,
+  GAME_RCON_DIALECTS,
+  GAME_RCON_PROTOCOLS,
+  GAME_RCON_TRANSPORTS,
+  type GameConsoleFact,
+  type GameConsoles,
+  GameConsolesSchema,
+  type GameRconDialect,
+  type GameRconProtocol,
+  type GameRconSupport,
+  gameConsoleOf,
+  gameRconSupport,
+  nativeRconDialect,
+} from "./game-consoles";
 export {
   CAPABILITY_MIN_CONFIRMATION,
   checkControlPrerequisites,
@@ -75,6 +92,7 @@ export {
   type DeclaredPublicPort,
   type DeclaredVariable,
   type DeclaredVolume,
+  type GameAgentRcon,
   type Generation,
   type GenerationResult,
   generate,

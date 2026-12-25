@@ -5,6 +5,13 @@
 import { parseDocument } from "yaml";
 import type { z } from "zod";
 import {
+  consoleGameOf,
+  GAME_CONSOLES_CATALOG_FILE,
+  type GameConsoles,
+  GameConsolesSchema,
+  gameConsoleOf,
+} from "./game-consoles";
+import {
   GAME_CONTROLS_CATALOG_FILE,
   GameControlCatalogSchema,
   type GameControlDescriptor,
@@ -40,7 +47,12 @@ export interface CatalogEntry {
 
 /** A valid catalog's templates, by id, or every problem found. */
 export type CatalogResult =
-  | { ok: true; templates: CatalogEntry[] }
+  | {
+      ok: true;
+      templates: CatalogEntry[];
+      /** How each game takes RCON (`catalog/game-consoles.yaml`), when the catalog has the file. */
+      gameConsoles?: GameConsoles;
+    }
   | { ok: false; problems: CatalogProblem[] };
 
 const KB = 1024;
@@ -77,12 +89,14 @@ export interface ValidateCatalogOptions {
    * declares `gameControls`. (Always fails closed when any template declares `gameControls`.)
    */
   requireGameControlsCatalog?: boolean;
+  /** When true, a missing `catalog/game-consoles.yaml` fails validation. */
+  requireGameConsolesCatalog?: boolean;
 }
 
 /**
- * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, and every folder under
- * `templates/`. Other paths (the schema package, scripts, documents) are left alone. Returns the
- * templates when nothing is wrong, else every problem, in path order.
+ * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, `catalog/game-consoles.yaml`, and
+ * every folder under `templates/`. Other paths (the schema package, scripts, documents) are left
+ * alone. Returns the templates when nothing is wrong, else every problem, in path order.
  */
 export function validateCatalog(
   files: ReadonlyMap<string, Uint8Array>,
@@ -95,9 +109,21 @@ export function validateCatalog(
 
   checkCatalogFile(files.get("catalog.yaml"), report);
   const hasGameControlsFile = files.has(GAME_CONTROLS_CATALOG_FILE);
-  const sharedGameControls = checkGameControlsCatalogFile(
-    files.get(GAME_CONTROLS_CATALOG_FILE),
-    options.requireGameControlsCatalog === true,
+  const sharedGameControls =
+    readSharedFile(
+      files.get(GAME_CONTROLS_CATALOG_FILE),
+      GAME_CONTROLS_CATALOG_FILE,
+      GameControlCatalogSchema,
+      options.requireGameControlsCatalog === true ? "`schemaVersion: 1` and `descriptors`" : false,
+      report,
+    )?.descriptors ?? [];
+  const gameConsoles = readSharedFile(
+    files.get(GAME_CONSOLES_CATALOG_FILE),
+    GAME_CONSOLES_CATALOG_FILE,
+    GameConsolesSchema,
+    options.requireGameConsolesCatalog === true
+      ? "`schemaVersion: 1` and every game's classification"
+      : false,
     report,
   );
 
@@ -126,6 +152,9 @@ export function validateCatalog(
   for (const [folder, folderFiles] of folders) {
     const { template, entry } = checkTemplate(folder, folderFiles, sharedGameControls, report);
     if (template?.gameControls !== undefined) anyTemplateUsesGameControls = true;
+    if (template !== undefined && gameConsoles !== undefined) {
+      checkGameConsole(template, gameConsoles, `templates/${folder}/template.yaml`, report);
+    }
     if (template !== undefined) {
       const path = `templates/${folder}/template.yaml`;
       const first = ids.get(template.id);
@@ -146,7 +175,9 @@ export function validateCatalog(
     );
   }
 
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, templates };
+  return problems.length > 0
+    ? { ok: false, problems }
+    : { ok: true, templates, ...(gameConsoles !== undefined && { gameConsoles }) };
 }
 
 function checkCatalogFile(content: Uint8Array | undefined, report: Report): void {
@@ -176,35 +207,65 @@ function checkCatalogFile(content: Uint8Array | undefined, report: Report): void
   reportIssues(CatalogFileSchema.safeParse(parsed.value), path, report);
 }
 
-function checkGameControlsCatalogFile(
+/**
+ * A file under `catalog/` that templates share, checked against `schema`. Undefined when it is
+ * missing or wrong; `required` says what a missing one needs, or false when it may be missing.
+ */
+function readSharedFile<T>(
   content: Uint8Array | undefined,
-  required: boolean,
+  path: string,
+  schema: z.ZodType<T>,
+  required: string | false,
   report: Report,
-): readonly GameControlDescriptor[] {
-  const path = GAME_CONTROLS_CATALOG_FILE;
+): T | undefined {
   if (content === undefined) {
-    if (required) {
-      report(
-        path,
-        `is missing: the catalog needs \`${path}\` with \`schemaVersion: 1\` and \`descriptors\``,
-      );
+    if (required !== false) {
+      report(path, `is missing: the catalog needs \`${path}\` with ${required}`);
     }
-    return [];
+    return undefined;
   }
   if (content.length > MAX_FILE_BYTES) {
     report(path, `is ${kb(content.length)} KB; ${path} may be at most 256 KB`);
-    return [];
+    return undefined;
   }
   const text = decodeText(content);
   if (text === undefined) {
     report(path, "is not UTF-8 text");
-    return [];
+    return undefined;
   }
   for (const { shape, line } of findSecretShapes(text)) {
     report(path, `line ${line} looks like ${shape}: ${SECRET_ADVICE}`);
   }
-  const parsed = readYamlFile(text, path, report, GameControlCatalogSchema);
-  return parsed?.descriptors ?? [];
+  return readYamlFile(text, path, report, schema);
+}
+
+/**
+ * Checks a game template against the consoles' file: its game is classified there, and a template
+ * that takes commands over RCON is for a game verified to speak the one protocol a template can
+ * name, Source RCON.
+ */
+function checkGameConsole(
+  template: Template,
+  consoles: GameConsoles,
+  path: string,
+  report: Report,
+): void {
+  if (template.category !== "game" || templateRuntime(template) === "linuxgsm") return;
+  const game = consoleGameOf(consoles, template);
+  if (game === undefined) {
+    report(
+      path,
+      `is for a game \`${GAME_CONSOLES_CATALOG_FILE}\` doesn't classify; add the game there, and this template under \`templates\` when its id isn't \`game-<shortname>\``,
+    );
+    return;
+  }
+  if (template.game?.console !== "rcon") return;
+  const fact = gameConsoleOf(consoles, game);
+  if (fact?.status === "verified" && fact.protocol === "source") return;
+  report(
+    path,
+    `game.console: is \`rcon\`, which speaks Source RCON, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; choose another console, or verify the game first`,
+  );
 }
 
 /**

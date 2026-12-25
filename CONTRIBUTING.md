@@ -95,6 +95,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   `extensions.gamesrv.query`, apart from its gameplay and RCON ports. It publishes no port, and a
   game no official source covers stays unknown. See
   [`docs/game-queries.md`](docs/game-queries.md).
+- **Remote console:** every game is classified in `catalog/game-consoles.yaml`: its verified RCON
+  protocol and private settings, or why there is none OpsCrew can use. A new game needs only an
+  entry there. See [`docs/game-consoles.md`](docs/game-consoles.md).
 
 ### Starter files
 
@@ -232,6 +235,9 @@ CI runs on every pull request. It runs the four commands above and refuses the c
   or `false`, or is on the wrong kind of template: `query` is for a Docker game, `queries` for
   `runtime: linuxgsm`; or an overlay's `queryPort.protocol` cites only LinuxGSM's pages (see
   [`docs/game-queries.md`](docs/game-queries.md));
+- a game template's game isn't classified in `catalog/game-consoles.yaml`, a verified protocol there
+  cites only LinuxGSM's pages, or a template has `game.console: rcon` for a game not verified to
+  speak Source RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
 - generation fails with the sample inputs, or the generated `opscrew/declared.yaml` doesn't fit
   OpsCrew's `declared.schema.json` (copied into `scripts/__fixtures__/core/`).
 
