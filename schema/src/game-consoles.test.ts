@@ -593,7 +593,10 @@ describe("the plan's agent RCON on bare metal", () => {
     ]);
     // A console on the port players use shares it with the query.
     const shared = inputs("cs", { console: "rcon", rconPort: 27015 }, { queryPort: 27015 });
-    expect(refusedAt(shared)).toBeUndefined();
+    const template = structuredClone(entry(LGSM).template);
+    const block = template.extensions?.gamesrv as { queries: Record<string, object> };
+    block.queries.cs = { protocol: "a2s", port: 27015 };
+    expect(inputsSchemaFor(template).safeParse(shared).error).toBeUndefined();
     expect(refusedAt(inputs("armar", { rconPort: 19999 }))).toBeUndefined();
     const onPublicPort = generate(
       entry(LGSM).template,
