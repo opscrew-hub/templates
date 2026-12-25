@@ -53,6 +53,13 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
   memory, licence), `workers`, `resources` and an optional `releaseCommand`.
+  - With PostgreSQL, the running app's login can't create or change a table, not even with
+    `CREATE TABLE IF NOT EXISTS`. Migrate in a `releaseCommand`, which gets a login that can, and
+    turn migrations at start off. Grant there whatever else the app needs.
+    `scripts/postgres-release.test.ts` checks only that the command exists. Use the app's features
+    in a real deploy, where they run with the smaller login.
+  - Give a `releaseCommand` as one script by its full path, and let an `ENTRYPOINT` of your own run
+    `sh …` and `/…` as they are: a Portainer stack passes the command inside `sh -c`.
 - **Other containers:** `companions` lists the images that run as containers of their own beside
   the app, each with its memory and the app's variables it is given (`envFrom`). A port or a
   folder that belongs to one names its image (`image:`); without it, it is the app's.

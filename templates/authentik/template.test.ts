@@ -52,7 +52,8 @@ describe("the authentik template", () => {
       `FROM ${IMAGE}`,
       "USER root",
       "RUN install -d -o 1000 -g 1000 -m 0750 /data",
-      "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
+      "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/",
+      "COPY --chown=root:root --chmod=0644 opscrew-grants.py /usr/local/lib/opscrew-grants.py",
       "USER 1000",
       "WORKDIR /",
       'ENTRYPOINT ["dumb-init", "--", "/usr/local/bin/opscrew-entrypoint.sh"]',
@@ -61,6 +62,8 @@ describe("the authentik template", () => {
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "opscrew-entrypoint.sh",
+      "opscrew-grants.py",
+      "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -87,6 +90,17 @@ describe("the authentik template", () => {
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
+  });
+
+  it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
+    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    expect(entrypoint).toContain('sh | /*) exec "$@" ;;');
+    expect(entrypoint).toContain("python -m lifecycle.migrate\n  exec python /usr/local/lib/");
+    expect(generation.files["opscrew-grants.py"]).toContain("GRANT MAINTAIN ON %s TO app_runtime");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell, not a JavaScript template
+    expect(entrypoint).toContain("${AUTHENTIK_SKIP_MIGRATIONS:-true}");
+    expect(generation.files["opscrew-release.sh"]).toContain("AUTHENTIK_SKIP_MIGRATIONS=false");
   });
 
   it("generates secret key and bootstrap admin password and bridges PostgreSQL and SMTP", () => {

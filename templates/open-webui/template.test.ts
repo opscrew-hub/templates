@@ -12,7 +12,7 @@ import { readTree } from "../../scripts/read-tree";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 const IMAGE =
-  "ghcr.io/open-webui/open-webui@sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f";
+  "ghcr.io/open-webui/open-webui@sha256:89dc128359c27d7380dc6096b03a53d3a5e9740289e859086b25acd1a3762b47";
 
 let entry: CatalogEntry;
 let generation: Generation;
@@ -39,7 +39,7 @@ describe("the Open WebUI template", () => {
     expect(entry.template.id).toBe("open-webui");
     expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("ai");
-    expect(entry.template.version).toBe("0.13.5");
+    expect(entry.template.version).toBe("0.14.3");
     expect(entry.template.upstream.licence).toBe("LicenseRef-Open-WebUI");
   });
 
@@ -52,11 +52,15 @@ describe("the Open WebUI template", () => {
     expect(dockerfile).toContain("WEBUI_SESSION_COOKIE_SECURE=true");
     expect(dockerfile).toContain("ENABLE_VERSION_UPDATE_CHECK=false");
     expect(dockerfile).toContain('CMD ["bash", "start.sh"]');
-    expect(Object.keys(generation.files).sort()).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      "opscrew-release.sh",
+      "opscrew/declared.yaml",
+    ]);
     expect(generation.pins).toEqual({
       app: {
         repository: "ghcr.io/open-webui/open-webui",
-        tag: "v0.13.5-slim",
+        tag: "v0.14.3-slim",
         digest: IMAGE.split("@")[1],
       },
     });
@@ -74,6 +78,14 @@ describe("the Open WebUI template", () => {
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
+  });
+
+  it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
+    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    expect(generation.files.Dockerfile).toContain("ENABLE_DB_MIGRATIONS=false");
+    expect(generation.files.Dockerfile).toContain("BYPASS_EMBEDDING_AND_RETRIEVAL=true");
+    expect(generation.files.Dockerfile).toContain("BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL=true");
+    expect(generation.files["opscrew-release.sh"]).toContain("export ENABLE_DB_MIGRATIONS=true");
   });
 
   it("generates vaulted session key and admin password and fills WEBUI_URL and admin settings", () => {
