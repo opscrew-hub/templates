@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { nativeRconGame } from "./game-consoles";
 import {
   CORE_RCON_COMMIT,
   CORE_RCON_GAMES,
   CORE_RCON_PROTOCOLS,
   CORE_RCON_REFUSALS,
+  type CoreRconGame,
   GAME_CONSOLES_CATALOG_FILE,
   GameConsolesSchema,
   gameConsoleOf,
@@ -38,6 +40,28 @@ describe("the copy of the core's RCON list", () => {
     expect([...set, ...refused].sort()).toEqual(Object.keys(consoles.games).sort());
     expect(set.length).toBeGreaterThanOrEqual(49);
     for (const reason of Object.values(CORE_RCON_REFUSALS)) expect(reason).toMatch(/^\S.*[^.]$/);
+  });
+});
+
+describe("a game of the list", () => {
+  it("is never offered to an OpsCrew before the release that added it", () => {
+    for (const [shortname, game] of Object.entries(CORE_RCON_GAMES)) {
+      expect(nativeRconGame(shortname, "0.2.17"), shortname).toBeUndefined();
+      expect(nativeRconGame(shortname, undefined), shortname).toBeUndefined();
+      expect(nativeRconGame(shortname, game.since), shortname).toBe(game);
+    }
+  });
+
+  it("that a later release added stays away from the releases before it", () => {
+    const games = CORE_RCON_GAMES as Record<string, CoreRconGame>;
+    const before = games.mc as CoreRconGame;
+    try {
+      games.mc = { ...before, since: "0.2.19" };
+      expect(nativeRconGame("mc", "0.2.18")).toBeUndefined();
+      expect(nativeRconGame("mc", "0.2.19")).toBe(games.mc);
+    } finally {
+      games.mc = before;
+    }
   });
 });
 
