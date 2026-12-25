@@ -1,0 +1,197 @@
+# Pterodactyl Panel, the web panel for game servers, on its official multi-arch image with MySQL and
+# a Valkey (Redis) companion. Every fact below names the official page it comes from, as read on
+# 2026-12-25.
+#
+# This template deploys the Panel only. Wings, the service that runs the game servers on each node,
+# needs the host's Docker socket and root: docs/pterodactyl.md says how to connect a node that
+# already runs Wings, and why the catalog can't deploy one.
+#
+# Sources:
+# [release]   https://github.com/pterodactyl/panel/releases/tag/v2.0.0 (2026-12-09, "The first stable
+#             2.0 release"; GitHub still marks 1.15.3 as its latest release). New projects start on
+#             2.0: https://docs.pterodactyl.io/v2/upgrading/upgrading-from-v1 moves a 1.x Panel by hand
+# [licence]   https://github.com/pterodactyl/panel/blob/v2.0.0/LICENSE.md (MIT)
+# [registry]  https://ghcr.io/v2/pterodactyl/panel/manifests/v2.0.0 and
+#             https://registry-1.docker.io/v2/valkey/valkey/manifests/8.1.13-alpine (each the
+#             Docker-Content-Digest of the OCI image index; both list linux/amd64 and linux/arm64)
+# [image]     https://github.com/pterodactyl/panel/blob/v2.0.0/Dockerfile and .github/docker/
+#             (README.md, entrypoint.sh, supervisord.conf, default.conf, health.conf, optimize.sh:
+#             nginx, PHP-FPM, the queue worker's command, migrations as "an explicit release step")
+# [compose]   https://github.com/pterodactyl/panel/blob/v2.0.0/docker-compose.example.yml (Redis for
+#             cache, sessions and queue, kept with `--appendonly yes`)
+# [reqs]      https://docs.pterodactyl.io/v2/panel/requirements ("MariaDB 10.11 or 11, or MySQL 8 or
+#             9", Redis, a queue worker and the scheduler; Wings "is not part of the Panel image")
+# [docker]    https://docs.pterodactyl.io/v2/panel/docker (behind a proxy, leave LE_EMAIL empty; "All
+#             Panel containers must share the same APP_KEY and HASHIDS_SALT")
+# [config]    https://github.com/pterodactyl/panel/tree/v2.0.0/config (app.php, database.php,
+#             extensions.php, filesystems.php, hashids.php, mail.php, pterodactyl.php, recaptcha.php,
+#             trustedproxy.php: the variables below)
+# [users]     https://github.com/pterodactyl/panel/blob/v2.0.0/app/Actions/Users/CreateUser.php (the
+#             action behind `p:user:make`)
+# [laravel]   https://laravel.com/docs/13.x/scheduling#running-the-scheduler-locally (`schedule:work`
+#             runs the scheduler in the foreground)
+# [core]      OpsCrew v0.2.17, packages/iac-templates/src: catalog/entries.ts (MySQL 8.4),
+#             runtime/index.ts and runtime/services.ts (every container drops all capabilities; the
+#             release command runs before the companions start)
+id: pterodactyl
+name: Pterodactyl Panel
+summary: Web panel for managing game servers that run in containers on nodes with Pterodactyl's Wings.
+# Not `game`, whose templates each run one game: this one runs none itself.
+category: automation
+stage: available
+upstream:
+  homepage: https://pterodactyl.io
+  source: https://github.com/pterodactyl/panel
+  licence: MIT
+version: 2.0.0
+releaseNotes: https://github.com/pterodactyl/panel/releases/tag/v2.0.0
+images:
+  app:
+    # [release], [registry]: the official image.
+    repository: ghcr.io/pterodactyl/panel
+    tag: v2.0.0
+    digest: sha256:d51e724898d7dc67dabf4c0d9e805ae0146bb4cd539232bf993f8912e89bbae7
+  cache:
+    # [compose] runs Redis 7.4; Valkey 8.1 speaks the same protocol, under the BSD licence, and is
+    # the line OpsCrew's own service catalog runs. A template's `services` can't name it yet.
+    repository: docker.io/valkey/valkey
+    tag: 8.1.13-alpine
+    digest: sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
+workdir: /app
+web:
+  # The starter Dockerfile moves the image's nginx from 80 to a port that needs no privilege.
+  port: 8000
+  # The starter opscrew-health.php: 200 while the Panel boots and its database and Redis answer,
+  # else 503. The release command has filled the database before the first check.
+  healthPath: /opscrew-health.php
+  # [image] default.conf and php.ini: requests and uploads of up to 100 MB. Files of game servers go
+  # from the browser straight to Wings.
+  maxBodyMb: 100
+storage:
+  # [config] filesystems.php: uploaded avatars and the panel's logo. Logs go to the container's log.
+  - path: /app/storage/app
+    purpose: Uploaded user avatars and panel logo.
+  # Valkey's append-only file, as [compose] keeps Redis's: queued jobs and logins outlive a restart.
+  - path: /app/redis
+    purpose: Queued jobs, sessions and cache (Valkey).
+    image: cache
+companions:
+  - image: cache
+    memoryMb: 192
+    envFrom: [REDIS_PASSWORD]
+    # Through a shell, so that the password is on no command line; as root without capabilities,
+    # which owns a new volume's folder. Only entries that expire (cache, sessions) make room for
+    # others at the limit: queued jobs never do. The limit is this template's judgement.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 && printf 'requirepass "%s"\n' "$REDIS_PASSWORD" > /tmp/valkey.conf &&
+        exec valkey-server /tmp/valkey.conf --dir /app/redis --appendonly yes
+        --maxmemory 128mb --maxmemory-policy volatile-lru
+services:
+  # [reqs]: MySQL 8 or 9, and [core] runs 8.4. Not MariaDB: [core] runs 12.3, which [reqs] doesn't
+  # list. The Panel's data, users, nodes and servers are all here.
+  - kind: mysql
+    memoryMb: 512
+    licence: GPL-2.0
+# [reqs]: both are needed. They run the app's image through its entrypoint, beside the web container.
+workers:
+  # [image] supervisord.conf: mail, server installs, transfers and power actions of schedules.
+  - name: worker
+    command: worker
+    memoryMb: 256
+  # [laravel]: game servers' own schedules run each minute. One container, never two.
+  - name: scheduler
+    command: scheduler
+    memoryMb: 256
+# Migrates and seeds the database ([image]: never done at start), then creates the first
+# administrator if there is no user yet.
+releaseCommand: release
+resources:
+  memoryMb:
+    # No official figure: this template's judgement, for the image's 9 PHP processes and OPcache.
+    minimum: 512
+    recommended: 768
+  # This template's judgement: the Panel, its database and uploads. Game servers live on the nodes.
+  diskGb: 10
+settings:
+  # [config] app.php. HTTPS ends at OpsCrew's own proxy; Wings nodes reach the Panel here too.
+  - key: url
+    label: Panel address
+    env: APP_URL
+    type: string
+    fill: url
+    required: true
+  # [config] app.php.
+  - key: timezone
+    label: Timezone
+    env: APP_TIMEZONE
+    type: string
+    default: UTC
+    required: true
+  # [users]: the first administrator, created once by the release command.
+  - key: admin-email
+    label: Admin email
+    env: PANEL_ADMIN_EMAIL
+    type: email
+    required: true
+  - key: admin-username
+    label: Admin username
+    env: PANEL_ADMIN_USERNAME
+    type: string
+    default: admin
+    required: true
+  # [config] recaptcha.php: Google's reCAPTCHA on the login page, on by default with Pterodactyl's
+  # shared key.
+  - key: recaptcha
+    label: Protect the login with Google reCAPTCHA
+    env: RECAPTCHA_ENABLED
+    type: boolean
+    default: true
+    required: true
+  # [config] pterodactyl.php: on upstream. Off here unless the member turns it on.
+  - key: telemetry
+    label: Send anonymous usage data to Pterodactyl
+    env: PTERODACTYL_TELEMETRY_ENABLED
+    type: boolean
+    default: false
+    required: true
+secrets:
+  # [docker]: encrypts node tokens, database passwords and two-factor secrets in the database. The
+  # vault keeps it, so every deploy has the same one; a new one makes that data unreadable.
+  - key: app-key
+    label: Application key (never change it)
+    env: APP_KEY
+    source: generated
+  # [config] hashids.php: part of the ids of database hosts and more; stable for the same reason.
+  - key: hashids-salt
+    label: Hashids salt (never change it)
+    env: HASHIDS_SALT
+    source: generated
+  - key: admin-password
+    label: First admin password
+    env: PANEL_ADMIN_PASSWORD
+    source: generated
+  - key: redis-password
+    label: Redis password
+    env: REDIS_PASSWORD
+    source: generated
+# [config] mail.php; the starter Dockerfile makes the TLS choice hold (MAIL_TLS). Password resets
+# and new accounts' mail need it.
+smtp:
+  need: optional
+  env:
+    host: MAIL_HOST
+    port: MAIL_PORT
+    tls: MAIL_TLS
+    from: MAIL_FROM_ADDRESS
+    username: MAIL_USERNAME
+    password: MAIL_PASSWORD
+  tlsValues:
+    starttls: starttls
+    implicit: implicit
+    none: none
+targets: [server, portainer]
+# No `rollback`: migrations change the database one way; restore a snapshot (`restore`) instead.
+actions: [deploy, upgrade, logs, restore, destroy]

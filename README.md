@@ -40,6 +40,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | available |
 | [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |
 | [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | available |
+| [`pterodactyl`](templates/pterodactyl) | Pterodactyl Panel, a web panel for game servers (Wings nodes are connected by hand: [docs/pterodactyl.md](docs/pterodactyl.md)) | automation | available |
 | [`dnssrv-node`](templates/dnssrv-node) | DNS node: PowerDNS Authoritative 4.9 behind dnsdist 2.0 on port 53, kept in sync by a pull agent | dns | available |
 | [`linuxgsm-game-server`](templates/linuxgsm-game-server) | LinuxGSM Game Server (148+ dedicated game servers on bare-metal Linux) | game | available |
 | [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
@@ -73,6 +74,8 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
 - `catalog/game-consoles.yaml`: which RCON protocol each game was verified to speak and where its
   private settings are, or why OpsCrew can't use one (see
   [docs/game-consoles.md](docs/game-consoles.md)).
+- `docs/pterodactyl.md` — connecting a Wings node to the Pterodactyl template, and why the catalog
+  deploys the Panel only.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
   uses a byte-for-byte copy of it.
