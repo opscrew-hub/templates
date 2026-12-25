@@ -25,7 +25,8 @@ interface GitHostTemplate {
  * Only a game's agent depends on the host, because the deploy workflow hands it its credentials.
  * Read in OpsCrew's source on 2026-12-25 (commit e39eda3b4, before 0.2.18): on bare metal
  * `checkGameServerAgent` refuses every host but GitHub, and for a game in Docker the Forgejo and
- * Gitea workflows deliver them while the GitLab pipeline (`workflow/gitlab.ts`) doesn't.
+ * Gitea workflows deliver them and create the agent's folders, while the GitLab pipeline
+ * (`workflow/gitlab.ts`) does neither.
  */
 export function gitHostLimits(template: GitHostTemplate, gitHost: GitHost): string[] {
   const actions = template.extensions?.gamesrv?.allowedActions;
@@ -38,6 +39,6 @@ export function gitHostLimits(template: GitHostTemplate, gitHost: GitHost): stri
   }
   if (gitHost !== "gitlab") return [];
   return [
-    "On GitLab the game deploys, but its controls in the dashboard don't work: OpsCrew's GitLab pipeline doesn't give the game's agent its credentials. Put the project on GitHub, Forgejo or Gitea to use them.",
+    "On GitLab the game deploys, but its controls in the dashboard don't work: OpsCrew's GitLab pipeline doesn't give the game's agent its credentials or prepare its folders. Leave `gameServer.agent` off there, or put the project on GitHub, Forgejo or Gitea.",
   ];
 }
