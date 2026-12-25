@@ -5,13 +5,10 @@ import { parse } from "yaml";
 
 const TEMPLATES = fileURLToPath(new URL("../templates", import.meta.url));
 
-/**
- * Templates with PostgreSQL that need no release command, each with why: the app must run without
- * ever creating or changing a table.
- */
-const NO_RELEASE_COMMAND: Record<string, string> = {
-  nextcloud: "Broken this way on a server today; its move to MariaDB is a change of its own.",
-  "paperless-ngx": "Can't be deployed yet; the change that makes it deployable adds the command.",
+/** Templates that still lack the command, each with why that is known. An entry goes with its fix. */
+const NOT_FIXED_YET: Record<string, string> = {
+  nextcloud: "It can't start on a server; its own change fixes that.",
+  "paperless-ngx": "Its image is still a blocker; the change that lifts it adds the command.",
 };
 
 interface Template {
@@ -26,18 +23,27 @@ const templates = readdirSync(TEMPLATES).map(
 );
 const withPostgres = templates.filter(
   ({ services, targets }) =>
-    services?.some(({ kind }) => kind === "postgres") && targets?.includes("server"),
+    services?.some(({ kind }) => kind === "postgres") &&
+    targets?.some((target) => target === "server" || target === "portainer"),
 );
 
 // OpsCrew gives a running app a PostgreSQL login that can read and write rows but never create or
 // change a table, `CREATE TABLE IF NOT EXISTS` included. Only the release command gets the login that
-// can, so an app that migrates when it starts never becomes healthy.
+// can, so an app that migrates when it starts never becomes healthy. This checks only that there is a
+// release command: whether the app's features work with the runtime login takes a real deploy.
 describe("templates with PostgreSQL", () => {
   it("finds them", () => {
     expect(withPostgres.length).toBeGreaterThan(0);
   });
 
-  it.each(withPostgres)("$id migrates in a release command, or says why not", (template) => {
-    expect(template.releaseCommand ?? NO_RELEASE_COMMAND[template.id]).toBeTruthy();
+  it.each(withPostgres)("$id has a release command, or is known not to", (template) => {
+    const known = NOT_FIXED_YET[template.id];
+    if (template.releaseCommand === undefined) expect(known).toBeTruthy();
+    else expect(known, "fixed: remove its entry").toBeUndefined();
+  });
+
+  it("knows only templates with PostgreSQL", () => {
+    const ids = withPostgres.map(({ id }) => id);
+    expect(ids).toEqual(expect.arrayContaining(Object.keys(NOT_FIXED_YET)));
   });
 });
