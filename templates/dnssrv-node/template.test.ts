@@ -73,6 +73,17 @@ describe("the DNS node template", () => {
     expect(t.web).toBeUndefined();
   });
 
+  it("asks for nothing, and tells an existing node what became of its pull interval", () => {
+    const t = entry.template;
+    expect(t.settings?.filter(({ fill }) => fill !== "dashboard")).toEqual([]);
+    expect(t.upgradeNote).toBe(
+      "The node's pull interval is no longer a setting. A node made with it keeps its interval until you remove DNSSRV_PULL_SECONDS from its plan. It then pulls every 30 seconds.",
+    );
+    const agent = entry.files[AGENT] ?? "";
+    expect(agent).toContain('value("DNSSRV_PULL_SECONDS")');
+    expect(agent).toMatch(/DEFAULT_PULL_SECONDS = 30;/);
+  });
+
   it("pins dnsdist 2.0, the official Node image and PowerDNS 4.9 by their index digests", () => {
     expect(entry.template.images).toEqual(PINS);
   });
