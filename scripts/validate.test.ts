@@ -7,6 +7,10 @@ import { main, validateTree } from "./validate";
 const TEMPLATE = "templates/sample-app/template.yaml";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
+/** A consoles' file that classifies no game, for a catalog without games. */
+const NO_CONSOLES =
+  'schemaVersion: 1\nlinuxgsm: v26.6.0\nread: "2026-12-25"\nsources: {}\nprofiles: {}\ngames: {}\ntemplates: {}\n';
+
 /** The fixture tree with its template's parsed `template.yaml` changed. */
 // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
 async function treeWith(change: (template: any) => void): Promise<Map<string, Uint8Array>> {
@@ -61,24 +65,23 @@ describe("validateTree", () => {
       new Map([
         ["catalog.yaml", bytes("schemaVersion: 1\n")],
         ["catalog/game-controls.yaml", bytes("schemaVersion: 1\ndescriptors: []\n")],
+        ["catalog/game-consoles.yaml", bytes(NO_CONSOLES)],
       ]),
       COMMIT,
     );
     expect(result).toEqual({ problems: [], generated: [] });
   });
 
-  it("fails closed when catalog/game-controls.yaml is missing", async () => {
-    const tree = await fixtureTree();
-    tree.delete("catalog/game-controls.yaml");
-    const result = validateTree(tree, COMMIT);
-    expect(result.generated).toEqual([]);
-    expect(result.problems).toEqual([
-      {
-        path: "catalog/game-controls.yaml",
-        message: expect.stringMatching(/^is missing/),
-      },
-    ]);
-  });
+  it.each(["catalog/game-controls.yaml", "catalog/game-consoles.yaml"])(
+    "fails closed when %s is missing",
+    async (path) => {
+      const tree = await fixtureTree();
+      tree.delete(path);
+      const result = validateTree(tree, COMMIT);
+      expect(result.generated).toEqual([]);
+      expect(result.problems).toEqual([{ path, message: expect.stringMatching(/^is missing/) }]);
+    },
+  );
 
   it("reports the catalog's problems with their paths, and generates nothing then", async () => {
     const tree = await fixtureTree();
@@ -129,6 +132,7 @@ describe("validateTree", () => {
     const tree = new Map<string, Uint8Array>([
       ["catalog.yaml", bytes("schemaVersion: 1\n")],
       ["catalog/game-controls.yaml", bytes("schemaVersion: 1\ndescriptors: []\n")],
+      ["catalog/game-consoles.yaml", bytes(NO_CONSOLES)],
       [
         "templates/linuxgsm-game-server/template.yaml",
         bytes(

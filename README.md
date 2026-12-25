@@ -70,6 +70,9 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
 - `templates/<id>/` — one template each: `template.yaml`, its starter files and its sample inputs.
 - `catalog/game-controls.yaml` — shared versioned optional game-control descriptors (see
   [docs/game-controls.md](docs/game-controls.md)).
+- `catalog/game-consoles.yaml`: which RCON protocol each game was verified to speak and where its
+  private settings are, or why OpsCrew can't use one (see
+  [docs/game-consoles.md](docs/game-consoles.md)).
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
   uses a byte-for-byte copy of it.

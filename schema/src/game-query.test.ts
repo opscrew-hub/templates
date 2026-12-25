@@ -93,19 +93,19 @@ describe("the plan's agent query on bare-metal LinuxGSM", () => {
 
   it("asks a second A2S game on its default port, or the owner's", () => {
     const t = template(LGSM, allowStatus);
-    expect(run(t, native("rust", [28015, 28017])).gameAgent?.query.port).toBe(28017);
-    expect(run(t, native("rust", [28015, 28017], { queryPort: 28099 })).gameAgent?.query.port).toBe(
-      28099,
-    );
+    expect(run(t, native("rust", [28015, 28017])).gameAgent?.query?.port).toBe(28017);
+    expect(
+      run(t, native("rust", [28015, 28017], { queryPort: 28099 })).gameAgent?.query?.port,
+    ).toBe(28099);
   });
 
   it("gives each of several servers its own port, never another's default", () => {
     const t = template(LGSM, allowStatus);
-    expect(run(t, native("rust", [28015, 28017])).gameAgent?.query.port).toBe(28017);
+    expect(run(t, native("rust", [28015, 28017])).gameAgent?.query?.port).toBe(28017);
     expect(run(t, native("rust", [28115, 28117]))).not.toHaveProperty("gameAgent");
-    expect(run(t, native("rust", [28115, 28117], { queryPort: 28117 })).gameAgent?.query.port).toBe(
-      28117,
-    );
+    expect(
+      run(t, native("rust", [28115, 28117], { queryPort: 28117 })).gameAgent?.query?.port,
+    ).toBe(28117);
   });
 
   it("doesn't take a TCP port of the same number for the default", () => {
@@ -141,7 +141,7 @@ describe("the plan's agent query with Docker", () => {
     });
     expect(TemplateSchema.safeParse(t).success).toBe(true);
     const generation = run(t, sampleInputs);
-    expect(generation.gameAgent?.query.port).toBe(27999);
+    expect(generation.gameAgent?.query?.port).toBe(27999);
     expect(generation.declared.app.publicPorts?.map((p) => p.port)).not.toContain(27999);
   });
 
@@ -200,7 +200,7 @@ describe("when the query is written", () => {
       allowStatus(block);
       (block.queries as Block).armar = { protocol: "a2s", port: 17777 };
     });
-    expect(run(later, first.inputsRecorded).gameAgent?.query.port).toBe(17800);
+    expect(run(later, first.inputsRecorded).gameAgent?.query?.port).toBe(17800);
     expect(run(t, first.inputsRecorded)).toEqual(first);
   });
 });

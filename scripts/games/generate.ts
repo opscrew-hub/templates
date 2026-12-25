@@ -16,7 +16,10 @@ import { Document, isMap, isScalar, parse, type Scalar } from "yaml";
 import { z } from "zod";
 import {
   fieldName,
+  GAME_CONSOLES_CATALOG_FILE,
   GAME_CONTROLS_CATALOG_FILE,
+  type GameConsoles,
+  GameConsolesSchema,
   GameControlCatalogSchema,
   type GameControlDescriptor,
   type GameQueryFact,
@@ -176,6 +179,36 @@ export function readTag(text: string): string {
     );
   }
   return tag;
+}
+
+/**
+ * What `catalog/game-consoles.yaml` misses of LinuxGSM's list at `tag`: a refresh that adds a game
+ * fails until somebody says how its remote console works, or that it is unknown.
+ */
+export function unclassifiedGames(
+  games: ReadonlyMap<string, ServerListRow>,
+  tag: string,
+  consoles: Pick<GameConsoles, "linuxgsm" | "games">,
+): string[] {
+  const problems: string[] = [];
+  if (consoles.linuxgsm !== tag) {
+    problems.push(
+      `${GAME_CONSOLES_CATALOG_FILE}: linuxgsm: covers LinuxGSM ${consoles.linuxgsm}, but ${LINUXGSM_FILE} names ${tag}; classify the new release's games, then change it`,
+    );
+  }
+  for (const { shortname, gamename } of games.values()) {
+    if (Object.hasOwn(consoles.games, shortname)) continue;
+    problems.push(
+      `${GAME_CONSOLES_CATALOG_FILE}: games: doesn't classify \`${shortname}\` (${gamename}); verify its remote console, or give it a profile that is \`unknown\``,
+    );
+  }
+  for (const shortname of Object.keys(consoles.games)) {
+    if (games.has(shortname)) continue;
+    problems.push(
+      `${GAME_CONSOLES_CATALOG_FILE}: games.${shortname}: isn't in LinuxGSM ${tag}'s game list; remove it`,
+    );
+  }
+  return problems;
 }
 
 /** Where LinuxGSM's game list is at `tag`. */
@@ -854,6 +887,8 @@ export async function generateGames(input: {
   agent: string;
   startSteps?: ReadonlyMap<string, string>;
   sharedGameControls?: readonly GameControlDescriptor[];
+  /** The consoles' file, which must classify exactly the games in LinuxGSM's list. */
+  gameConsoles?: Pick<GameConsoles, "linuxgsm" | "games">;
 }): Promise<Map<string, string>> {
   const { tag, fetch, entrypoint, agent } = input;
   const startSteps = input.startSteps ?? new Map<string, string>();
@@ -908,6 +943,9 @@ export async function generateGames(input: {
     );
   }
   const games = parseServerList(await response.text());
+  if (input.gameConsoles !== undefined) {
+    problems.push(...unclassifiedGames(games, tag, input.gameConsoles));
+  }
   for (const { overlay } of overlays) {
     if (!games.has(overlay.shortname)) {
       problems.push(
@@ -983,6 +1021,17 @@ export async function main(
       );
     }
     const sharedGameControls: readonly GameControlDescriptor[] = parsedCatalog.data.descriptors;
+    const consolesRaw = await readFile(join(root, GAME_CONSOLES_CATALOG_FILE), "utf8");
+    const parsedConsoles = GameConsolesSchema.safeParse(parse(consolesRaw));
+    if (!parsedConsoles.success) {
+      throw new Error(
+        parsedConsoles.error.issues
+          .map(
+            (issue) => `${GAME_CONSOLES_CATALOG_FILE}: ${fieldName(issue.path)}: ${issue.message}`,
+          )
+          .join("\n"),
+      );
+    }
     const files = await generateGames({
       tag,
       overlays,
@@ -991,6 +1040,7 @@ export async function main(
       agent,
       startSteps,
       sharedGameControls,
+      gameConsoles: parsedConsoles.data,
     });
     for (const [path, text] of files) {
       await mkdir(dirname(join(root, path)), { recursive: true });

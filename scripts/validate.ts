@@ -12,6 +12,7 @@ import { parse } from "yaml";
 import {
   type CatalogProblem,
   DECLARED_FILE,
+  GAME_CONSOLES_CATALOG_FILE,
   GAME_CONTROLS_CATALOG_FILE,
   type Generation,
   generate,
@@ -53,7 +54,10 @@ export function validateTree(
   commit: string,
   check: CoreCheck = coreCheck,
 ): { problems: CatalogProblem[]; generated: Generated[] } {
-  const catalog = validateCatalog(files, { requireGameControlsCatalog: true });
+  const catalog = validateCatalog(files, {
+    requireGameControlsCatalog: true,
+    requireGameConsolesCatalog: true,
+  });
   if (!catalog.ok) return { problems: catalog.problems, generated: [] };
 
   const problems: CatalogProblem[] = [];
@@ -127,26 +131,21 @@ export async function main(
     return 1;
   }
 
-  let paths = ["catalog.yaml", GAME_CONTROLS_CATALOG_FILE, "templates"];
+  const shared = ["catalog.yaml", GAME_CONTROLS_CATALOG_FILE, GAME_CONSOLES_CATALOG_FILE];
+  let folder = "templates";
   const [arg] = args;
   if (arg !== undefined) {
-    const folder = relative(root, resolve(root, arg)).replaceAll("\\", "/");
+    folder = relative(root, resolve(root, arg)).replaceAll("\\", "/");
     if (!/^templates\/[^/]+$/.test(folder)) {
       print(`${arg}: is not a template's folder; ${usage}.`);
       return 1;
     }
-    paths = ["catalog.yaml", GAME_CONTROLS_CATALOG_FILE, folder];
   }
 
-  const files = await readTree(root, paths);
+  const files = await readTree(root, [...shared, folder]);
   const problems: CatalogProblem[] = [];
-  if (
-    arg !== undefined &&
-    ![...files.keys()].some(
-      (path) => path !== "catalog.yaml" && path !== GAME_CONTROLS_CATALOG_FILE,
-    )
-  ) {
-    problems.push({ path: paths[2] ?? arg, message: "has no files: check the template's folder" });
+  if (arg !== undefined && [...files.keys()].every((path) => shared.includes(path))) {
+    problems.push({ path: folder, message: "has no files: check the template's folder" });
   }
   const result = validateTree(files, options.commit ?? headCommit(root));
   problems.push(...result.problems);

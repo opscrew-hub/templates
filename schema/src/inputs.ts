@@ -4,6 +4,7 @@
  * name is the one exception the inputs carry, for the vault: generation records it nowhere.
  */
 import { z } from "zod";
+import { nativeRconDialect } from "./game-consoles";
 import { gameQueryFor } from "./game-query";
 import { findSecretShapes } from "./secrets";
 import { PortSchema, plainTextProblem, SmtpSettingsSchema } from "./smtp";
@@ -232,6 +233,10 @@ export const LinuxGsmInputSchema = z
       .max(6400, { message: "CPU quota must be a whole percentage between 10 and 6400." })
       .optional(),
     console: LinuxGsmConsoleModeSchema.optional(),
+    /**
+     * RCON's private port on this server's own address: with `console: "rcon"`, or for a game whose
+     * RCON the core's agent uses for approved controls (Arma Reforger), beside the tmux console.
+     */
     rconPort: LinuxGsmPortNumberSchema.optional(),
     aptPackages: z
       .array(LinuxGsmAptPackageSchema)
@@ -414,11 +419,22 @@ export function inputsSchemaFor(template: Template) {
         message:
           'Console mode "rcon" requires a loopback RCON port (1024–65535); provide `rconPort`.',
       });
-    } else if (consoleMode === "linuxgsm" && lgsm.rconPort !== undefined) {
+    } else if (
+      consoleMode === "linuxgsm" &&
+      lgsm.rconPort !== undefined &&
+      nativeRconDialect(lgsm.shortname) === undefined
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["linuxgsm", "rconPort"],
         message: 'is only for console mode "rcon"; remove `rconPort` or set `console: "rcon"`.',
+      });
+    }
+    if (lgsm.rconPort !== undefined && lgsm.rconPort === inputs.queryPort) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["linuxgsm", "rconPort"],
+        message: "is the query port too; give RCON a port of its own.",
       });
     }
     const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;

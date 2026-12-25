@@ -6,6 +6,13 @@
  * the same SHA-256.
  */
 import { stringify } from "yaml";
+import { CORE_VERSION, coreAtLeast } from "./core-version";
+import {
+  GAME_RCON_DIALECTS,
+  type GameRconDialect,
+  type GameRconProtocol,
+  nativeRconDialect,
+} from "./game-consoles";
 import { type GameQuery, gameAgentAllowsStatus, gameQueryFor } from "./game-query";
 import {
   deriveLinuxGsmAppSlug,
@@ -71,6 +78,8 @@ export const CORE_DEPLOYS = {
   linuxgsm: "0.2.16",
   /** The plan's `gameServer.agent.query`: how the game server agent reads the player count. */
   gameQuery: "0.2.18",
+  /** The plan's `gameServer.agent.rcon` with a protocol and a dialect: RCON for approved controls. */
+  gameRcon: "0.2.18",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -83,21 +92,9 @@ export type CorePart = keyof typeof CORE_DEPLOYS;
  */
 export const PUBLIC_PORTS_REFUSED_ON: readonly Template["targets"][number][] = ["portainer"];
 
-/** A core release's version, such as `0.2.15`. */
-const CORE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-
 /** Whether the core at `coreVersion` deploys `part`: never without a version or with a malformed one. */
 export function coreDeploys(part: CorePart, coreVersion: string | undefined): boolean {
-  const have = CORE_VERSION.exec(coreVersion ?? "")
-    ?.slice(1)
-    .map(Number);
-  const need = CORE_VERSION.exec(CORE_DEPLOYS[part])?.slice(1).map(Number);
-  if (have === undefined || need === undefined) return false;
-  for (const [i, n] of need.entries()) {
-    const h = have[i] ?? 0;
-    if (h !== n) return h > n;
-  }
-  return true;
+  return coreAtLeast(coreVersion, CORE_DEPLOYS[part]);
 }
 
 /**
@@ -250,6 +247,15 @@ export interface DeclaredCompanion {
   publicPorts?: DeclaredPublicPort[];
 }
 
+/** The core's `gameServer.agent.rcon` with a dialect (0.2.18). `port` is private, never published. */
+export interface GameAgentRcon {
+  protocol: GameRconProtocol;
+  dialect: GameRconDialect;
+  port: number;
+  /** The variable OpsCrew generates RCON's password in. */
+  passwordVar: string;
+}
+
 /** One generation's output. */
 export interface Generation {
   /** The catalog commit and the template it comes from. */
@@ -277,13 +283,15 @@ export interface Generation {
    */
   agentSecrets?: { env: string; module: string }[];
   /**
-   * From core 0.2.18: what to put in the `gameServer.agent` the plan already has, when the game is
-   * verified to answer a query, its port is known and the template's agent allows `status`. It is
+   * From core 0.2.18: what to put in the `gameServer.agent` the plan already has. `query` when the
+   * game is verified to answer one, its port is known and the template's agent allows `status`.
+   * `rcon` on bare metal, when the owner names a private RCON port for a game whose commands the
+   * agent knows: it serves approved controls, and the password is only named, never written. It is
    * apart from {@link Generation.declared}, because a declared `game.agent` replaces every grant of
    * the plan's agent, and the core takes none for Docker. Only when there is one, so another
    * template's output, and its hash, stay as they were.
    */
-  gameAgent?: { query: Required<GameQuery> };
+  gameAgent?: { query?: Required<GameQuery>; rcon?: GameAgentRcon };
   /** What the core can't express yet, by code. */
   blockers: Blocker[];
   /** What the template needs, unchanged, for a later preflight. */
@@ -358,7 +366,7 @@ export function generate(
       .map((secret) => secret.env)
       .sort(),
     ...(agentSecrets.length > 0 && { agentSecrets }),
-    ...gameAgent(template, given, catalog.coreVersion),
+    ...gameAgent(agentQuery(template, given, catalog.coreVersion)),
     blockers: blockersOf(template, written),
     requirements: {
       ...(template.ports && { ports: template.ports }),
@@ -377,25 +385,36 @@ export function generate(
 }
 
 /**
- * {@link Generation.gameAgent} for the core at `coreVersion`, or nothing. The owner's port wins.
+ * {@link Generation.gameAgent}'s query for the core at `coreVersion`, or none. The owner's port wins.
  * On bare metal every game shares the server's loopback, so the default counts only while this game
  * listens there, among its own UDP ports: on a second server with moved ports it would be the other
  * game's.
  */
-function gameAgent(
+function agentQuery(
   template: Template,
   inputs: GenerationInputs,
   coreVersion: string | undefined,
-): Pick<Generation, "gameAgent"> {
+): Required<GameQuery> | undefined {
   const query = gameQueryFor(template, inputs.linuxgsm?.shortname);
   if (!query || !coreDeploys("gameQuery", coreVersion) || !gameAgentAllowsStatus(template)) {
-    return {};
+    return undefined;
   }
   const defaultHolds =
     inputs.linuxgsm === undefined ||
     inputs.linuxgsm.ports.some(({ port, protocol }) => protocol === "udp" && port === query.port);
   const port = inputs.queryPort ?? (defaultHolds ? query.port : undefined);
-  return port === undefined ? {} : { gameAgent: { query: { protocol: query.protocol, port } } };
+  return port === undefined ? undefined : { protocol: query.protocol, port };
+}
+
+/** {@link Generation.gameAgent}, only when there is something in it. */
+function gameAgent(
+  query: Required<GameQuery> | undefined,
+  rcon?: GameAgentRcon,
+): Pick<Generation, "gameAgent"> {
+  if (query === undefined && rcon === undefined) return {};
+  return {
+    gameAgent: { ...(query !== undefined && { query }), ...(rcon !== undefined && { rcon }) },
+  };
 }
 
 /** `inputs` without the SMTP login: its user name goes to the vault, never into a record. */
@@ -597,6 +616,7 @@ function parts(
     game: coreDeploys("game", coreVersion),
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),
+    gameRcon: coreDeploys("gameRcon", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -785,7 +805,7 @@ function generateLinuxGsm(
   const consoleMode = lgsm.console ?? defaultLinuxGsmConsole(template);
   const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
 
-  if (consoleMode === "rcon") {
+  if (lgsm.rconPort !== undefined) {
     if (
       !RCON_PASSWORD_VAR_RE.test(rconPasswordVar) ||
       RESERVED_ENV_PREFIXES.some((prefix) => rconPasswordVar.startsWith(prefix))
@@ -828,6 +848,19 @@ function generateLinuxGsm(
   const rconBinding =
     consoleMode === "rcon" && lgsm.rconPort !== undefined
       ? { host: LOOPBACK_RCON_HOST, port: lgsm.rconPort, passwordVar: rconPasswordVar }
+      : undefined;
+  const dialect = nativeRconDialect(lgsm.shortname);
+  const agentRcon: GameAgentRcon | undefined =
+    consoleMode === "linuxgsm" &&
+    lgsm.rconPort !== undefined &&
+    dialect !== undefined &&
+    coreDeploys("gameRcon", catalog.coreVersion)
+      ? {
+          protocol: GAME_RCON_DIALECTS[dialect].protocol,
+          dialect,
+          port: lgsm.rconPort,
+          passwordVar: rconPasswordVar,
+        }
       : undefined;
 
   const normalizedPorts: DeclaredPublicPort[] = lgsm.ports.map(({ port, protocol, purpose }) => ({
@@ -927,7 +960,7 @@ function generateLinuxGsm(
       ...(template.secrets ?? [])
         .filter((secret) => secret.source === "generated")
         .map((secret) => secret.env),
-      ...(rconBinding !== undefined ? [rconBinding.passwordVar] : []),
+      ...(rconBinding !== undefined || agentRcon !== undefined ? [rconPasswordVar] : []),
     ]),
   ].sort();
 
@@ -956,7 +989,7 @@ function generateLinuxGsm(
     variables,
     generatedSecrets,
     ...(agentSecrets.length > 0 && { agentSecrets }),
-    ...gameAgent(template, given, catalog.coreVersion),
+    ...gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon),
     blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
     requirements: {
       ports: normalizedPorts,

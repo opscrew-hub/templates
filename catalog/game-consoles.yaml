@@ -1,0 +1,850 @@
+# How each game takes console commands from outside: its RCON protocol and where its private settings
+# are, or why OpsCrew can't use one (#42). Every game in LinuxGSM's list is here, and every game
+# template. Rules, and how to verify a game: docs/game-consoles.md. Schema:
+# schema/src/game-consoles.ts.
+#
+# Unknown stays unknown: never work a protocol out from a port, an engine's name or a similar game.
+# Nothing here publishes a port, and no password is ever written here. `settings` names the game's own
+# config file and its keys; the file's path is that of LinuxGSM's first server of the game.
+schemaVersion: 1
+# The LinuxGSM release this list covers: the same as in overlays/games/LINUXGSM.md, so moving to
+# another release fails the checks until its new games are classified here.
+linuxgsm: v26.6.0
+read: "2026-12-25"
+sources:
+  valve-rcon:
+    url: https://developer.valvesoftware.com/wiki/Source_RCON_Protocol
+    says: >-
+      Valve: the Source RCON Protocol is the TCP protocol the Source Dedicated Server's
+      remote console speaks; a login is packet type 3, a command type 2 and its answer type
+      0 with the command's id. Read through a web search's extract: the page refuses
+      automated reads.
+  valve-commands:
+    url: https://developer.valvesoftware.com/wiki/Console_Command_List
+    says: >-
+      Valve: `rcon_password` is the remote console's password, and an address is banned
+      after repeated wrong ones (`sv_rcon_maxfailures`). Read through a web search's
+      extract: the page refuses automated reads.
+  valve-ports:
+    url: https://help.steampowered.com/en/faqs/view/2EA8-4D75-DA21-31EB
+    says: >-
+      Steam Support: TCP 27015 is the SRCDS RCON port. It names no protocol. As
+      overlays/games/cs2.yaml cites it.
+  minecraft-wiki:
+    url: https://minecraft.wiki/w/RCON
+    says: >-
+      RCON is a TCP protocol, "an implementation of the Source RCON protocol for Minecraft",
+      in Java Edition only. Its settings are `enable-rcon`, `rcon.port` (25575 by default)
+      and `rcon.password` in server.properties.
+  factorio-post:
+    url: https://forums.factorio.com/viewtopic.php?f=3&t=27101
+    says: >-
+      Wube's release post for 0.13.0: RCON needs both `--rcon-port` and `--rcon-password`,
+      and "The network protocol is specified here", which links to Valve's Source RCON
+      Protocol.
+  conan-wiki:
+    url: https://conanexiles.fandom.com/wiki/Rcon
+    says: >-
+      The Official Conan Exiles Wiki: Minecraft's RCON clients work because both games speak
+      one protocol, and it refers to Valve's Source RCON Protocol. `RconEnabled`,
+      `RconPassword` and `RconPort` (25575 by default) are in Game.ini's [RconPlugin]. Read
+      through a web search's extract: the page refuses automated reads.
+  sandstorm-guide:
+    url: https://mod.io/g/insurgencysandstorm/r/server-admin-guide
+    says: >-
+      The game's Server Admin Guide: its RCON takes Source RCON clients such as mcrcon and
+      Simple SourceDS RCON. `bEnabled`, `Password` and `ListenPort` are in Game.ini's
+      [Rcon], in Insurgency/Saved/Config/LinuxServer. Read through a web search's extract:
+      the page refuses automated reads.
+  squad-client:
+    url: https://github.com/OffworldIndustries/SquadRemoteAdmin/tree/af396cbae44afab92508a5666681a0ccc2baa5fb/Squad.Admin.Console/RCON
+    says: >-
+      The developer's own admin tool for Squad servers logs in and sends commands with
+      Source RCON's packets (SERVERDATA_AUTH and SERVERDATA_EXECCOMMAND) over TCP. The
+      repository is archived.
+  squad-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/squad/Rcon.cfg
+    says: >-
+      The game's Rcon.cfg: `Port` 21114, and an empty `Password` keeps RCON off.
+  battleye-protocol:
+    url: https://www.battleye.com/downloads/BERConProtocol.txt
+    says: >-
+      BattlEye's RCon protocol: UDP; a login is type 0x00, a command type 0x01 with a
+      sequence number, and the server answers each command with that number.
+  battleye-docs:
+    url: https://www.battleye.com/support/documentation/
+    says: >-
+      BattlEye: `RConPassword` and `RConPort` are both required, in beserver(_x64).cfg in
+      BattlEye's working directory on Linux, and the port must differ from the game's.
+  bohemia-battleye:
+    url: https://community.bistudio.com/wiki/BattlEye
+    says: >-
+      Bohemia Interactive: Arma 3 servers take BattlEye's RCon, set up in BEServer_x64.cfg.
+      Read through a web search's extract: the page refuses automated reads.
+  dayz-config:
+    url: https://community.bistudio.com/wiki/DayZ:Server_Configuration
+    says: >-
+      Bohemia Interactive: DayZ servers take BattlEye's RCon, set up in BEServer_x64.cfg
+      beside BattlEye's library. Read through a web search's extract: the page refuses
+      automated reads.
+  reforger-config:
+    url: https://community.bistudio.com/wiki/Arma_Reforger:Server_Config
+    says: >-
+      Bohemia Interactive: the `rcon` object sets `address`, `port`, `password` and
+      `permission`; RCON is "a UDP-based communication protocol" and needs a password. Read
+      through a web search's extract: the page refuses automated reads.
+  reforger-lgsm:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/armar/server.json
+    says: >-
+      LinuxGSM's default config turns RCON on, on UDP port 19999, with one password shared by every
+      install, which must be replaced.
+  core-reforger:
+    url: https://github.com/opscrew-hub/opscrew/blob/main/specs/091-game-rcon-controls/research.md
+    says: >-
+      OpsCrew's research on Arma Reforger: its RCON is taken to use BattlEye's framing,
+      which no official page says outright and no live server has confirmed yet.
+  id-quake3:
+    url: https://github.com/id-Software/Quake-III-Arena/blob/master/code/server/sv_main.c
+    says: >-
+      id Software's source: `rcon <password> <command>` arrives as a connectionless UDP
+      packet (SV_ConnectionlessPacket, SVC_RemoteCommand).
+  id-quake2:
+    url: https://github.com/id-Software/Quake-2/blob/master/server/sv_main.c
+    says: >-
+      id Software's source: the same connectionless `rcon` packet (SVC_RemoteCommand).
+  id-quakeworld:
+    url: https://github.com/id-Software/Quake/blob/master/QW/server/sv_main.c
+    says: >-
+      id Software's source: the same connectionless `rcon` packet (Rcon_Validate).
+  id-rtcw:
+    url: https://github.com/id-Software/RTCW-MP/blob/master/src/server/sv_main.c
+    says: >-
+      id Software's source: the same connectionless `rcon` packet.
+  id-et:
+    url: https://github.com/id-Software/Enemy-Territory/blob/master/src/server/sv_main.c
+    says: >-
+      id Software's source: the same connectionless `rcon` packet.
+  etlegacy:
+    url: https://github.com/etlegacy/etlegacy/blob/master/src/server/sv_main.c
+    says: >-
+      ET: Legacy's source: the same connectionless `rcon` packet.
+  warfork:
+    url: https://github.com/TeamForbiddenLLC/warfork-qfusion/blob/master/source/server/sv_oob.c
+    says: >-
+      Warfork's source: the same connectionless `rcon` packet.
+  darkplaces:
+    url: https://github.com/DarkPlacesEngine/darkplaces/blob/master/netconn.c
+    says: >-
+      The engine Xonotic runs on: connectionless `rcon` and `srcon` packets, the second with
+      a hashed password.
+  webrcon:
+    url: https://github.com/Facepunch/webrcon
+    says: >-
+      Facepunch: `+rcon.web 1` turns on RCON over WebSocket. The old RCON is to be removed
+      in time.
+  ql-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/ql/server.cfg
+    says: >-
+      Quake Live's server.cfg: "Enable remote console, provided through ZeroMQ", on a TCP
+      port of its own (`zmq_rcon_port`, `zmq_rcon_password`).
+  teeworlds:
+    url: https://github.com/teeworlds/teeworlds/blob/master/src/engine/shared/econ.cpp
+    says: >-
+      Teeworlds' source: the external console (econ) is lines of text over TCP that start
+      with "Enter password:".
+  openmp:
+    url: https://open.mp/docs/tutorials/QueryMechanism
+    says: >-
+      open.mp's documentation of the SA-MP query mechanism: opcode `x` of the query packet
+      is an RCON command.
+  cfx:
+    url: https://docs.fivem.net/docs/server-manual/server-commands/
+    says: >-
+      Cfx.re: "FXServer RCon uses UDP." As overlays/games/fivem.yaml cites it.
+  pavlov-client:
+    url: https://github.com/vankruptgames/PavlovVR-Rcon
+    says: >-
+      The developer's own RCON client: it logs in with the password's MD5 hash.
+  chivalry-rcon:
+    url: https://tornbannerjira.atlassian.net/wiki/spaces/CHIVCOM/pages/9175118/RCon+Protocol
+    says: >-
+      Torn Banner's protocol: the server sends a challenge, the client answers with a SHA-1
+      hash of the password and the challenge, and messages have the game's own numbers. Read
+      through a web search's extract: the page refuses automated reads.
+  satisfactory-api:
+    url: https://satisfactory.wiki.gg/wiki/Dedicated_servers/HTTPS_API
+    says: >-
+      The Official Satisfactory Wiki: a server is managed over an HTTPS API on the game's
+      port, with a token. Read through a web search's extract: the page refuses automated
+      reads.
+  sdtd-wiki:
+    url: https://7daystodie.wiki.gg/wiki/Server
+    says: >-
+      The game's wiki names no RCON: its remote console is telnet (TelnetPort 8081). As
+      overlays/games/sdtd.yaml cites it.
+  bedrock:
+    url: https://minecraft.wiki/w/Bedrock_Dedicated_Server
+    says: >-
+      The Minecraft Wiki: the Bedrock server "Doesn't support remote console (RCON)". As
+      overlays/games/mcb.yaml cites it.
+  terraria-wiki:
+    url: https://terraria.wiki.gg/wiki/Server
+    says: >-
+      The wiki's server guide describes no remote console. As overlays/games/terraria.yaml
+      cites it.
+  valheim-guide:
+    url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
+    says: >-
+      The game's dedicated server guide describes no remote console. As
+      overlays/games/vh.yaml cites it.
+  lgsm-messages:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
+    says: >-
+      LinuxGSM lists each game's ports and consoles: a password-protected web interface for
+      the Killing Floor, Red Orchestra, Natural Selection 2 and Unreal Tournament servers, a
+      telnet console for Soulmask, and TeamSpeak's query ports.
+  lgsm-info:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_game.sh
+    says: >-
+      LinuxGSM reads this game's RCON port, password or switch from its config. That names
+      no protocol.
+  lgsm-config:
+    url: https://github.com/GameServerManagers/LinuxGSM/tree/v26.6.0/lgsm/config-default/config-lgsm
+    says: >-
+      LinuxGSM's defaults for each game: its engine, the program it starts (`srcds`, Valve's
+      dedicated server, for each `source-engine` game) and its config file, and `rconport` and `rconpassword` where they are start parameters.
+  ark-wiki:
+    url: https://ark.wiki.gg/wiki/Server_configuration
+    says: >-
+      ARK's Official Community Wiki: `RCONEnabled`, `RCONPort` (27020 by default) and
+      `ServerAdminPassword`. It names no protocol. Read through a web search's extract: the
+      page refuses automated reads.
+  palworld-rcon:
+    url: https://docs.palworldgame.com/api/rcon/
+    says: >-
+      Pocketpair: "RCON is now deprecated" and "is scheduled to stop functioning in an
+      upcoming update". It names no protocol.
+  pz-wiki:
+    url: https://pzwiki.net/wiki/Server_settings
+    says: >-
+      The game's wiki: `RCONPort` (27015 by default), and an empty `RCONPassword` turns RCON
+      off. It names no protocol. Read through a web search's extract: the page refuses
+      automated reads.
+  eco-api:
+    url: https://docs.play.eco/api/server/eco.plugins/Eco.Plugins.Rcon.html
+    says: >-
+      Eco's API reference: its RCON plugin follows the Source RCON protocol. Read through a
+      web search's extract: the page refuses automated reads.
+  eco-wiki:
+    url: https://wiki.play.eco/en/RCON
+    says: >-
+      Eco's wiki: its RCON is "loosely based" on Source RCON. Read through a web search's
+      extract: the page refuses automated reads.
+profiles:
+  # Verified: a protocol OpsCrew's agent speaks.
+  # Every game LinuxGSM starts with `srcds`, Valve's own Source Dedicated Server, whose protocol Valve
+  # documents. The engine alone isn't enough. `file` is each game's own.
+  source-engine:
+    status: verified
+    protocol: source
+    repliesConfirmed: true
+    settings:
+      passwordName: rcon_password
+    source: [valve-rcon, valve-commands, lgsm-config]
+  minecraft:
+    status: verified
+    protocol: source
+    repliesConfirmed: true
+    defaultPort: 25575
+    settings:
+      enableName: enable-rcon
+      passwordName: rcon.password
+      portName: rcon.port
+    source: [minecraft-wiki]
+  # Start parameters, which LinuxGSM keeps in its own config.
+  factorio:
+    status: verified
+    protocol: source
+    repliesConfirmed: true
+    settings:
+      file: lgsm/config-lgsm/fctrserver/fctrserver.cfg
+      passwordName: rconpassword
+      portName: rconport
+    source: [factorio-post, lgsm-config]
+  conan-exiles:
+    status: verified
+    protocol: source
+    repliesConfirmed: true
+    defaultPort: 25575
+    settings:
+      file: serverfiles/ConanSandbox/Saved/Config/LinuxServer/Game.ini
+      section: RconPlugin
+      enableName: RconEnabled
+      passwordName: RconPassword
+      portName: RconPort
+    source: [conan-wiki, lgsm-config]
+  insurgency-sandstorm:
+    status: verified
+    protocol: source
+    repliesConfirmed: true
+    settings:
+      file: serverfiles/Insurgency/Saved/Config/LinuxServer/Game.ini
+      section: Rcon
+      enableName: bEnabled
+      passwordName: Password
+      portName: ListenPort
+    source: [sandstorm-guide, lgsm-config]
+  squad:
+    status: verified
+    protocol: source
+    repliesConfirmed: true
+    defaultPort: 21114
+    settings:
+      file: serverfiles/SquadGame/ServerConfig/Rcon.cfg
+      passwordName: Password
+      portName: Port
+    source: [squad-client, squad-config, lgsm-config]
+  # BattlEye's own RCon, beside the game. The file is in BattlEye's working directory (`bepath` in
+  # LinuxGSM's config).
+  battleye:
+    status: verified
+    protocol: bercon
+    repliesConfirmed: true
+    settings:
+      file: beserver_x64.cfg
+      passwordName: RConPassword
+      portName: RConPort
+    source: [battleye-protocol, battleye-docs]
+  # The game's own RCON, not BattlEye's.
+  arma-reforger:
+    status: verified
+    protocol: bercon
+    dialect: arma-reforger
+    repliesConfirmed: false
+    defaultPort: 19999
+    settings:
+      file: serverfiles/armarserver_config.json
+      section: rcon
+      passwordName: password
+      portName: port
+    reason: >-
+      OpsCrew's support for this game's RCON is built from its documentation and has not
+      been checked on a live server yet.
+    source: [reforger-config, reforger-lgsm, battleye-protocol, core-reforger]
+  # Unsupported: a remote console OpsCrew's agent doesn't speak.
+  quake-udp:
+    status: unsupported
+    reason: >-
+      Its RCON is one UDP packet that carries the password with every command, which
+      OpsCrew's agent doesn't speak.
+  web-rcon:
+    status: unsupported
+    reason: >-
+      Its RCON runs over WebSocket, which OpsCrew's agent doesn't speak.
+    source: [webrcon]
+  zmq-rcon:
+    status: unsupported
+    reason: >-
+      Its RCON runs over ZeroMQ, which OpsCrew's agent doesn't speak.
+    source: [ql-config]
+  econ:
+    status: unsupported
+    reason: >-
+      Its remote console (econ) is a text console over TCP, which OpsCrew's agent doesn't
+      speak.
+    source: [teeworlds]
+  samp-query:
+    status: unsupported
+    reason: >-
+      Its RCON is part of the game's own query protocol over UDP, which OpsCrew's agent
+      doesn't speak.
+    source: [openmp]
+  fivem-udp:
+    status: unsupported
+    reason: >-
+      Its RCON runs over UDP, so it isn't Source RCON, and nothing says that it is
+      BattlEye's.
+    source: [cfx]
+  pavlov-text:
+    status: unsupported
+    reason: >-
+      Its RCON is the game's own text protocol, with a hashed password, which OpsCrew's
+      agent doesn't speak.
+    source: [pavlov-client]
+  chivalry-binary:
+    status: unsupported
+    reason: >-
+      Its RCON is the game's own protocol, which OpsCrew's agent doesn't speak.
+    source: [chivalry-rcon]
+  https-api:
+    status: unsupported
+    reason: >-
+      It is managed over its own HTTPS API, which OpsCrew's agent doesn't speak.
+    source: [satisfactory-api]
+  telnet:
+    status: unsupported
+    reason: >-
+      Its remote console is telnet, which OpsCrew's agent doesn't speak.
+    source: [sdtd-wiki]
+  server-query:
+    status: unsupported
+    reason: >-
+      It is managed over TeamSpeak's own query ports, which OpsCrew's agent doesn't speak.
+    source: [lgsm-messages]
+  web-admin:
+    status: unsupported
+    reason: >-
+      The remote administration LinuxGSM sets up for it is a web page, which OpsCrew's agent
+      doesn't use.
+    source: [lgsm-messages]
+  no-console:
+    status: none
+    reason: >-
+      The game's own server guide describes no remote console.
+  # Unknown: nothing official settles it.
+  goldsrc:
+    status: unknown
+    reason: >-
+      Games on Valve's older GoldSrc engine are reported to use an RCON of their own over
+      UDP, but no page of Valve's was found that documents it.
+    source: [lgsm-config]
+  rcon-unconfirmed:
+    status: unknown
+    reason: >-
+      The game has RCON settings, but no official page was found that says which protocol it
+      speaks.
+    source: [lgsm-info]
+  not-checked:
+    status: unknown
+    reason: >-
+      No official page has been found yet that says whether this game has a remote console.
+# Every game in LinuxGSM's list, by shortname. An entry may override its profile's `reason`,
+# `source`, `defaultPort` and settings `file`, only with evidence.
+games:
+  # Assetto Corsa
+  ac: { profile: not-checked }
+  # Action Half-Life
+  ahl: { profile: goldsrc }
+  # Action: Source
+  ahl2:
+    profile: source-engine
+    file: serverfiles/ahl2/cfg/ahl2server.cfg
+  # ARK: Survival Evolved
+  ark:
+    profile: rcon-unconfirmed
+    reason: >-
+      The official wiki documents RCON's settings, but not which protocol it speaks.
+    source: [ark-wiki]
+  # ARMA 3
+  arma3:
+    profile: battleye
+    source: [battleye-protocol, battleye-docs, bohemia-battleye]
+  # Arma Reforger
+  armar: { profile: arma-reforger }
+  # American Truck Simulator
+  ats: { profile: not-checked }
+  # Avorion
+  av: { profile: rcon-unconfirmed }
+  # BrainBread
+  bb: { profile: goldsrc }
+  # BrainBread 2
+  bb2:
+    profile: source-engine
+    file: serverfiles/brainbread2/cfg/bb2server.cfg
+  # Base Defense
+  bd: { profile: goldsrc }
+  # Battlefield 1942
+  bf1942: { profile: not-checked }
+  # Battlefront Eternal
+  bfe: { profile: not-checked }
+  # Battlefield: Vietnam
+  bfv: { profile: not-checked }
+  # Black Mesa: Deathmatch
+  bmdm:
+    profile: source-engine
+    file: serverfiles/bms/cfg/bmdmserver.cfg
+  # Ballistic Overkill
+  bo: { profile: not-checked }
+  # Blade Symphony
+  bs:
+    profile: source-engine
+    file: serverfiles/berimbau/cfg/bsserver.cfg
+  # Barotrauma
+  bt: { profile: not-checked }
+  # Codename CURE
+  cc:
+    profile: source-engine
+    file: serverfiles/cure/cfg/ccserver.cfg
+  # Conan Exiles
+  ce: { profile: conan-exiles }
+  # Core Keeper
+  ck: { profile: not-checked }
+  # Chivalry: Medieval Warfare
+  cmw: { profile: chivalry-binary }
+  # Call of Duty
+  cod: { profile: rcon-unconfirmed }
+  # Call of Duty 2
+  cod2: { profile: rcon-unconfirmed }
+  # Call of Duty 4
+  cod4: { profile: rcon-unconfirmed }
+  # Call of Duty: United Offensive
+  coduo: { profile: rcon-unconfirmed }
+  # Call of Duty: World at War
+  codwaw: { profile: rcon-unconfirmed }
+  # Colony Survival
+  col: { profile: rcon-unconfirmed }
+  # Counter-Strike 1.6
+  cs: { profile: goldsrc }
+  # Counter-Strike 2
+  cs2:
+    profile: rcon-unconfirmed
+    reason: >-
+      Valve lists a TCP port for remote console, but no Valve page read says that
+      Counter-Strike 2 still speaks Source RCON.
+    source: [valve-ports]
+  # Counter-Strike: Condition Zero
+  cscz: { profile: goldsrc }
+  # Counter-Strike: Global Offensive
+  csgo:
+    profile: source-engine
+    file: serverfiles/csgo/cfg/csgoserver.cfg
+  # Counter-Strike: Source
+  css:
+    profile: source-engine
+    file: serverfiles/cstrike/cfg/cssserver.cfg
+  # Counter-Strike: WON2
+  cswon: { profile: goldsrc }
+  # Craftopia
+  ct: { profile: not-checked }
+  # Double Action: Boogaloo
+  dab:
+    profile: rcon-unconfirmed
+    reason: >-
+      It runs on the Source engine, but starts with a script of its own, so it isn't confirmed to
+      be Valve's dedicated server.
+    source: [lgsm-config]
+  # DayZ
+  dayz:
+    profile: battleye
+    source: [battleye-protocol, battleye-docs, dayz-config]
+  # Deathmatch Classic
+  dmc: { profile: goldsrc }
+  # Day of Defeat
+  dod: { profile: goldsrc }
+  # Day of Dragons
+  dodr: { profile: not-checked }
+  # Day of Defeat: Source
+  dods:
+    profile: source-engine
+    file: serverfiles/dod/cfg/dodsserver.cfg
+  # Day of Infamy
+  doi:
+    profile: source-engine
+    file: serverfiles/doi/cfg/doiserver.cfg
+  # Don't Starve Together
+  dst: { profile: not-checked }
+  # Dystopia
+  dys:
+    profile: source-engine
+    file: serverfiles/dystopia/cfg/dysserver.cfg
+  # Eco
+  eco:
+    profile: rcon-unconfirmed
+    reason: >-
+      The game's own pages disagree: its API reference says that it follows Source RCON, its
+      wiki that it is only loosely based on it.
+    source: [eco-api, eco-wiki]
+  # Empires Mod
+  em:
+    profile: source-engine
+    file: serverfiles/empires/cfg/emserver.cfg
+  # ET: Legacy
+  etl:
+    profile: quake-udp
+    source: [etlegacy]
+  # Euro Truck Simulator 2
+  ets2: { profile: not-checked }
+  # Factorio
+  fctr: { profile: factorio }
+  # FiveM
+  fivem: { profile: fivem-udp }
+  # Fistful of Frags
+  fof:
+    profile: source-engine
+    file: serverfiles/fof/cfg/fofserver.cfg
+  # Garrys Mod
+  gmod:
+    profile: source-engine
+    file: serverfiles/garrysmod/cfg/gmodserver.cfg
+  # HYPERCHARGE: Unboxed
+  hcu: { profile: not-checked }
+  # Half-Life 2: Deathmatch
+  hl2dm:
+    profile: source-engine
+    file: serverfiles/hl2mp/cfg/hl2dmserver.cfg
+  # Half-Life: Deathmatch
+  hldm: { profile: goldsrc }
+  # Half-Life Deathmatch: Source
+  hldms:
+    profile: source-engine
+    file: serverfiles/hl1mp/cfg/hldmsserver.cfg
+  # Half-Life: WON2
+  hlwon: { profile: goldsrc }
+  # Hurtworld
+  hw: { profile: not-checked }
+  # Hytale
+  hyt: { profile: not-checked }
+  # Humanitz
+  hz: { profile: rcon-unconfirmed }
+  # Insurgency
+  ins:
+    profile: source-engine
+    file: serverfiles/insurgency/cfg/insserver.cfg
+  # Insurgency: Sandstorm
+  inss: { profile: insurgency-sandstorm }
+  # IOSoccer
+  ios:
+    profile: source-engine
+    file: serverfiles/iosoccer/cfg/iosserver.cfg
+  # Jabroni Brawl: Episode 3
+  jbep3:
+    profile: source-engine
+    file: serverfiles/jbep3/cfg/jbep3server.cfg
+  # Just Cause 2
+  jc2: { profile: not-checked }
+  # Just Cause 3
+  jc3: { profile: not-checked }
+  # Jedi Knight II: Jedi Outcast
+  jk2: { profile: rcon-unconfirmed }
+  # Jedi Knight: Jedi Academy
+  jk3: { profile: rcon-unconfirmed }
+  # Killing Floor
+  kf: { profile: web-admin }
+  # Killing Floor 2
+  kf2: { profile: web-admin }
+  # Left 4 Dead
+  l4d:
+    profile: source-engine
+    file: serverfiles/left4dead/cfg/server.cfg
+  # Left 4 Dead 2
+  l4d2:
+    profile: source-engine
+    file: serverfiles/left4dead2/cfg/l4d2server.cfg
+  # Luanti
+  luanti: { profile: not-checked }
+  # Minecraft
+  mc:
+    profile: minecraft
+    file: serverfiles/server.properties
+  # Minecraft Bedrock
+  mcb:
+    profile: no-console
+    reason: >-
+      Bedrock's server doesn't support a remote console.
+    source: [bedrock]
+  # Military Conflict: Vietnam
+  mcv:
+    profile: source-engine
+    file: serverfiles/vietnam/cfg/mcvserver.cfg
+  # MORDHAU
+  mh: { profile: rcon-unconfirmed }
+  # Medal of Honor: Allied Assault
+  mohaa: { profile: rcon-unconfirmed }
+  # Multi Theft Auto
+  mta: { profile: not-checked }
+  # Nuclear Dawn
+  nd:
+    profile: source-engine
+    file: serverfiles/nucleardawn/cfg/ndserver.cfg
+  # Necesse
+  nec: { profile: not-checked }
+  # No More Room in Hell
+  nmrih:
+    profile: source-engine
+    file: serverfiles/nmrih/cfg/nmrihserver.cfg
+  # Natural Selection
+  ns: { profile: goldsrc }
+  # Natural Selection 2
+  ns2: { profile: web-admin }
+  # NS2: Combat
+  ns2c: { profile: web-admin }
+  # Operation: Harsh Doorstop
+  ohd: { profile: rcon-unconfirmed }
+  # Opposing Force
+  opfor: { profile: goldsrc }
+  # OpenRA: Red Alert
+  orar: { profile: not-checked }
+  # Project Cars
+  pc: { profile: not-checked }
+  # Project Cars 2
+  pc2: { profile: not-checked }
+  # PaperMC
+  pmc:
+    profile: minecraft
+    file: serverfiles/server.properties
+  # Pirates Vikings & Knights II
+  pvkii:
+    profile: source-engine
+    file: serverfiles/pvkii/cfg/pvkiiserver.cfg
+  # Pavlov VR
+  pvr: { profile: pavlov-text }
+  # Palworld
+  pw:
+    profile: rcon-unconfirmed
+    reason: >-
+      The official guide documents RCON's settings, but not its protocol, and says that RCON
+      will stop working in a later update in favour of the REST API.
+    source: [palworld-rcon]
+  # Project Zomboid
+  pz:
+    profile: rcon-unconfirmed
+    reason: >-
+      The game's wiki documents RCON's settings and that it uses TCP, but not which protocol
+      it speaks.
+    source: [pz-wiki]
+  # Quake 2
+  q2:
+    profile: quake-udp
+    source: [id-quake2]
+  # Quake 3: Arena
+  q3:
+    profile: quake-udp
+    source: [id-quake3]
+  # Quake 4
+  q4: { profile: rcon-unconfirmed }
+  # Quake Live
+  ql: { profile: zmq-rcon }
+  # Quake World
+  qw:
+    profile: quake-udp
+    source: [id-quakeworld]
+  # Ricochet
+  ricochet: { profile: goldsrc }
+  # Red Orchestra: Ostfront 41-45
+  ro: { profile: web-admin }
+  # RuneScape: Dragonwilds
+  rsdw: { profile: not-checked }
+  # Return to Castle Wolfenstein
+  rtcw:
+    profile: quake-udp
+    source: [id-rtcw]
+  # Rust
+  rust: { profile: web-rcon }
+  # Rising World
+  rw: { profile: rcon-unconfirmed }
+  # Running With Rifles
+  rwr: { profile: not-checked }
+  # San Andreas Multiplayer
+  samp: { profile: samp-query }
+  # Starbound
+  sb: { profile: rcon-unconfirmed }
+  # StickyBots
+  sbots: { profile: not-checked }
+  # SCP: Secret Laboratory
+  scpsl: { profile: not-checked }
+  # 7 Days to Die
+  sdtd: { profile: telnet }
+  # Satisfactory
+  sf: { profile: https-api }
+  # SourceForts Classic
+  sfc:
+    profile: source-engine
+    file: serverfiles/sfclassic/cfg/sfcserver.cfg
+  # Soulmask
+  sm:
+    profile: rcon-unconfirmed
+    reason: >-
+      LinuxGSM turns on a telnet console. Hosting companies describe RCON as well, but no
+      page of the developer's was found that names its protocol.
+    source: [lgsm-messages]
+  # Soldier Of Fortune 2: Gold Edition
+  sof2: { profile: rcon-unconfirmed }
+  # Soldat
+  sol: { profile: not-checked }
+  # Squad
+  squad: { profile: squad }
+  # Squad 44
+  squad44: { profile: rcon-unconfirmed }
+  # Stationeers
+  st: { profile: not-checked }
+  # Survive the Nights
+  stn: { profile: not-checked }
+  # Sven Co-op
+  sven: { profile: goldsrc }
+  # Terraria
+  terraria:
+    profile: no-console
+    source: [terraria-wiki]
+  # The Front
+  tf: { profile: not-checked }
+  # Team Fortress 2
+  tf2:
+    profile: source-engine
+    file: serverfiles/tf/cfg/tf2server.cfg
+  # Team Fortress 2 Classified
+  tf2c:
+    profile: source-engine
+    file: serverfiles/tf2classified/cfg/tf2cserver.cfg
+  # Team Fortress Classic
+  tfc: { profile: goldsrc }
+  # The Isle
+  ti: { profile: rcon-unconfirmed }
+  # The Specialists
+  ts: { profile: goldsrc }
+  # Teamspeak 3
+  ts3: { profile: server-query }
+  # Tower Unite
+  tu: { profile: not-checked }
+  # Teeworlds
+  tw: { profile: econ }
+  # Unturned
+  unt: { profile: not-checked }
+  # Unreal Tournament
+  ut: { profile: not-checked }
+  # Unreal Tournament 2004
+  ut2k4: { profile: web-admin }
+  # Unreal Tournament 3
+  ut3: { profile: web-admin }
+  # Unreal Tournament 99
+  ut99: { profile: web-admin }
+  # Valheim
+  vh:
+    profile: no-console
+    source: [valheim-guide]
+  # Vintage Story
+  vints: { profile: not-checked }
+  # Velocity Proxy MC
+  vpmc: { profile: not-checked }
+  # Vampire Slayer
+  vs: { profile: goldsrc }
+  # Wolfenstein: Enemy Territory
+  wet:
+    profile: quake-udp
+    source: [id-et]
+  # Warfork
+  wf:
+    profile: quake-udp
+    source: [warfork]
+  # WaterfallMC
+  wmc: { profile: not-checked }
+  # Wurm Unlimited
+  wurm: { profile: not-checked }
+  # Xonotic
+  xnt:
+    profile: quake-udp
+    source: [darkplaces]
+  # Zombie Master: Reborn
+  zmr:
+    profile: source-engine
+    file: serverfiles/zombie_master_reborn/cfg/zmrserver.cfg
+  # Zombie Panic! Source
+  zps:
+    profile: source-engine
+    file: serverfiles/zps/cfg/zpsserver.cfg
+# The game templates whose id isn't `game-<shortname>`, by the game they run.
+templates:
+  example-game: fctr
+  game-minecraft-fabric: mc
+  game-minecraft-forge: mc
+  game-minecraft-modrinth: mc
+  game-minecraft-neoforge: mc
