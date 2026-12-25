@@ -153,18 +153,13 @@ resources:
   # The template's own judgement: PowerDNS's SQLite database holds a few zones.
   diskGb: 1
 settings:
-  # [agent]: the dashboard's https address, which the agent pulls the zones from.
+  # [agent]: the dashboard's https address, which the agent pulls the zones from. The dashboard
+  # fills it. DNSSRV_PULL_SECONDS stays unset: the agent's own default, 30 seconds, suits every node.
   - key: dashboard-url
     label: The OpsCrew dashboard's https address, which the node pulls its zones from
     env: DNSSRV_URL
     type: string
-    required: true
-  # [agent]: how often the agent pulls, 15 to 300 seconds; 30 is its own default.
-  - key: pull-seconds
-    label: How often the node pulls its zones, in seconds (15 to 300)
-    env: DNSSRV_PULL_SECONDS
-    type: number
-    default: 30
+    fill: dashboard
     required: true
 secrets:
   # [agent]: the node's token, which the member copies from the dashboard's "Your nameservers".
