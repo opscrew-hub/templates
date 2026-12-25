@@ -3,6 +3,14 @@
 # environment variables and execs `ak` (`server` or `worker`) without echoing any secret.
 set -eu
 
+# OpsCrew's one-off commands, such as opscrew-release.sh: by full path on a server, inside `sh -c` in
+# a Portainer stack.
+case "${1:-}" in
+  sh | /*) exec "$@" ;;
+esac
+
+# The app's own database login can't change the schema, so only opscrew-release.sh migrates.
+export AUTHENTIK_SKIP_MIGRATIONS="${AUTHENTIK_SKIP_MIGRATIONS:-true}"
 export AUTHENTIK_STORAGE__FILE__PATH=/data
 
 # Bridge OpsCrew's PostgreSQL variables (discrete DB_* take precedence over DATABASE_URL).
@@ -56,6 +64,11 @@ if [ -n "${AUTHENTIK_EMAIL__HOST:-}" ]; then
       export AUTHENTIK_EMAIL__USE_SSL=false
       ;;
   esac
+fi
+
+# Not `ak migrate`: that is only Django's own command, without the steps authentik takes before it.
+if [ "${1:-}" = migrate ]; then
+  exec python -m lifecycle.migrate
 fi
 
 exec ak "$@"

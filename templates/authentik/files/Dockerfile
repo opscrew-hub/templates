@@ -3,7 +3,7 @@ FROM {{image:app}}
 
 USER root
 RUN install -d -o 1000 -g 1000 -m 0750 /data
-COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh
+COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/
 USER 1000
 
 # OpsCrew keeps `/data` relative to `WORKDIR /`, never `WORKDIR` itself.

@@ -28,6 +28,9 @@
 #             (`server` web process and `worker` background process from the same image)
 # [reqs]      https://github.com/goauthentik/authentik/blob/version/2026.11.0/website/docs/install-config/install/docker-compose.mdx
 #             (at least 2 CPU cores and 2 GB of RAM for the host)
+# [migrate]   https://github.com/goauthentik/authentik/blob/version/2026.11.0/lifecycle/migrate.py
+#             (`python -m lifecycle.migrate`; `skip_migrations` turns it off at each start)
+# [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL) and
 #             packages/iac-templates/src/runtime/components.ts (plain-word worker command keeps
 #             the image's ENTRYPOINT)
@@ -73,6 +76,9 @@ workers:
   - name: worker
     command: worker
     memoryMb: 512
+# [logins], [migrate]: the app's own login can't create or change tables, so the migrations run here,
+# as the database's owner, and are skipped when the server and the worker start.
+releaseCommand: /usr/local/bin/opscrew-release.sh
 resources:
   memoryMb:
     # [reqs]: 2 GB total across server, worker and PostgreSQL; 768 MB minimum / 1024 MB recommended
@@ -123,6 +129,6 @@ smtp:
     implicit: implicit
     none: none
 targets: [server, portainer]
-# No `rollback`: authentik runs forward-only Django database migrations on startup; restore a
+# No `rollback`: authentik's Django database migrations only go forward; restore a
 # snapshot (`restore`) to roll back.
 actions: [deploy, upgrade, logs, restore, destroy]
