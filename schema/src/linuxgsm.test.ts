@@ -379,8 +379,9 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     );
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
-    expect(first.generation.files["README.md"]).toContain("/srv/gamesrv/armar-11111111");
-    expect(second.generation.files["README.md"]).toContain("/srv/gamesrv/armar-aaaaaaaa");
+    // The core names the folder after the app, not after the slug.
+    expect(first.generation.files["README.md"]).toContain("/srv/gamesrv/<app>");
+    expect(second.generation.files["README.md"]).toBe(first.generation.files["README.md"]);
   });
 
   it("honors template.game.console as default and rejects rconPort when console is linuxgsm", () => {

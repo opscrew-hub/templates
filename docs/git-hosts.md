@@ -33,7 +33,8 @@ credentials.
 | In Docker (`game-*`) | works | works | deploys, without the agent |
 | LinuxGSM on Linux itself | works | deploys, without the agent | deploys, without the agent |
 
-Read in OpsCrew's source on 2026-12-25, before 0.2.18. Off GitHub, a LinuxGSM game needs 0.2.18.
+Read in OpsCrew's source on 2026-12-25, before 0.2.18. A LinuxGSM game needs
+0.2.18, on every host.
 
 `gitHostLimits(template, gitHost)` returns these limits as sentences, so a dashboard can show them
 before it creates a repository. `generate` takes the same `gitHost` beside the catalog's commit.

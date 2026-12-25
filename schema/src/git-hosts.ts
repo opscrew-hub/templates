@@ -20,7 +20,7 @@ interface GitHostTemplate {
 /**
  * What of `template` doesn't work when its project is on `gitHost`, as plain sentences to show
  * before the repository is created: empty when all of it does. None is a blocker, since the app
- * itself deploys.
+ * itself deploys. True from OpsCrew 0.2.18 on, the first that deploys LinuxGSM games.
  *
  * Only a game's agent depends on the host, because the deploy workflow hands it its credentials.
  * Read in OpsCrew's source on 2026-12-25 (commit e39eda3b4, before 0.2.18): on bare metal

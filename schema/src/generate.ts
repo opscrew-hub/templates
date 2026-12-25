@@ -965,7 +965,7 @@ function generateLinuxGsm(
       `Bare-metal LinuxGSM dedicated server (\`./${serverScript}\`), managed by OpsCrew and GameSrv.`,
       "",
       `- **Runtime:** Bare metal (\`linuxgsm\`)`,
-      `- **Data directory:** \`${BARE_METAL_STORAGE_DIR}/${appSlug}\``,
+      `- **Data directory:** \`${BARE_METAL_STORAGE_DIR}/<app>\`, with the app's name in \`opscrew/plan.yaml\``,
       `- **Memory limit:** ${effectiveMemoryMb} MB`,
       "",
     ].join("\n");
