@@ -18,19 +18,22 @@ import { readTree } from "../../scripts/read-tree";
 const execFileAsync = promisify(execFile);
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
+const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.17" };
 const APP_IMAGE =
-  "ghcr.io/paperless-ngx/paperless-ngx@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9";
+  "ghcr.io/paperless-ngx/paperless-ngx@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517";
 const BROKER_IMAGE =
-  "docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66";
+  "docker.io/valkey/valkey@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c";
 
 let entry: CatalogEntry;
 let generation: Generation;
 
-function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
+function run(
+  change: (inputs: Record<string, unknown>) => void = () => {},
+  catalog: { commit: string; coreVersion?: string } = CATALOG,
+): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, catalog);
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -49,7 +52,7 @@ describe("the paperless-ngx template", () => {
     expect(entry.template.id).toBe("paperless-ngx");
     expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("files");
-    expect(entry.template.version).toBe("3.5.1");
+    expect(entry.template.version).toBe("3.6.3");
     expect(entry.template.smtp?.need).toBe("optional");
     expect(entry.template.upstream.licence).toBe("GPL-3.0-only");
     expect(entry.template.actions).toEqual(["deploy", "upgrade", "logs", "restore", "destroy"]);
@@ -75,31 +78,59 @@ describe("the paperless-ngx template", () => {
     expect(generation.pins).toEqual({
       app: {
         repository: "ghcr.io/paperless-ngx/paperless-ngx",
-        tag: "3.5.1",
+        tag: "3.6.3",
         digest: APP_IMAGE.split("@")[1],
       },
       broker: {
         repository: "docker.io/valkey/valkey",
-        tag: "9-alpine",
+        tag: "9.2.2-alpine",
         digest: BROKER_IMAGE.split("@")[1],
       },
     });
   });
 
-  it("serves port 8000 with /accounts/login/, keeps one consolidated storage folder, pairs with PostgreSQL, and reports only G6 for the Valkey broker", () => {
+  it("serves port 8000 with /accounts/login/ and pairs with PostgreSQL, migrated by the release command", () => {
     expect(generation.declared.app).toMatchObject({
       port: 8000,
       healthPath: "/accounts/login/",
+      releaseCommand: "release",
       maxBodyMb: 100,
       memoryMb: 2048,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "storage" } });
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G6"]);
-    const [g6] = generation.blockers;
-    expect(g6).toMatchObject({ code: "G6", images: ["broker"] });
+    expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
+    // The app's own login can't change the schema: only `release` may migrate before the start.
+    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    expect(entrypoint).toContain('if [ "${1:-}" = release ]; then');
+    expect(entrypoint).toContain("exec python3 manage.py migrate --skip-checks --no-input");
+  });
+
+  it("runs Valkey as a private companion and keeps its queue beside the documents", () => {
+    expect(generation.declared.storage).toMatchObject({
+      volumes: [
+        { name: "storage", dir: "storage" },
+        { name: "redis", dir: "redis" },
+      ],
+    });
+    const [broker, ...others] = generation.declared.companions ?? [];
+    expect(others).toEqual([]);
+    expect(broker).toMatchObject({
+      name: "broker",
+      volumes: [{ volume: "redis", target: "/usr/src/paperless/redis" }],
+    });
+    expect(broker?.publicPorts).toBeUndefined();
+    expect(broker?.command?.at(-1)).toContain("--dir /usr/src/paperless/redis ");
+    const dockerfile = generation.files.Dockerfile ?? "";
+    expect(dockerfile).toContain("PAPERLESS_REDIS=redis://broker:6379 ");
+    expect(dockerfile).toContain("install -d -o root -g root -m 0700 /usr/src/paperless/redis\n");
+  });
+
+  it("has no blocker on OpsCrew 0.2.17, and names the broker and its folder on one before 0.2.15", () => {
+    expect(generation.blockers).toEqual([]);
+    const older = run(undefined, { commit: CATALOG.commit });
+    expect(older.blockers.map((blocker) => blocker.code)).toEqual(["G4", "G6"]);
+    expect(coreCheck(older.declared)).toEqual({ ok: true });
   });
 
   it("fills PAPERLESS_URL from domain, generates both vault secrets, and supports optional SMTP", () => {

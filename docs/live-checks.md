@@ -10,3 +10,4 @@ OpsCrew release it needs, note the date and result here, and open an issue for w
 | A LinuxGSM game on Gitea and GitLab (#43) | OpsCrew 0.2.18, the same accounts and a server | The same, with the game's agent off. | Not run |
 | A Docker game's agent on GitLab (#43) | OpsCrew 0.2.18, a GitLab account and a server | Deploy with the agent on, then read its status and restart the game from the dashboard. | Not run |
 | Terraria with tModLoader (`game-tmodloader`) | An amd64 server | Deploy it and join with a tModLoader client; send a console command; change a setting; back up and restore; stop and start, and confirm the world is kept. Then add a mod by hand and join again. | Not run |
+| Paperless-ngx (`paperless-ngx`, #59) | A server and a domain name | Deploy it and sign in with the generated admin password; upload a scanned PDF of over 50 MB and find it by a word in it; take a snapshot, delete the document, restore, and find it again. | Not run |
