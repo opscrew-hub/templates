@@ -10,6 +10,7 @@ import { findSecretShapes } from "./secrets";
 import { PortSchema, plainTextProblem, SmtpSettingsSchema } from "./smtp";
 import {
   defaultLinuxGsmConsole,
+  filledFromDomain,
   SettingValueSchema,
   settingValueProblem,
   type Template,
@@ -294,7 +295,7 @@ const FqdnSchema = z
 
 /** The inputs of one generation, before they are checked against a template. */
 export const GenerationInputsSchema = z.strictObject({
-  /** The app's domain; settings with `fill` take their value from it. */
+  /** The app's domain; settings with `fill: url` or `fill: domain` take their value from it. */
   domain: FqdnSchema.optional(),
   /** Setting values by the template's setting keys. */
   settings: z.record(
@@ -341,14 +342,16 @@ export function inputsSchemaFor(template: Template) {
     for (const setting of settings.values()) {
       if (!setting.required || Object.hasOwn(inputs.settings, setting.key)) continue;
       if (setting.default !== undefined) continue;
-      if (setting.fill !== undefined && inputs.domain !== undefined) continue;
+      if (filledFromDomain(setting, inputs.domain) !== undefined) continue;
       ctx.addIssue({
         code: "custom",
         path: ["settings", setting.key],
         message:
           setting.fill === undefined
             ? "is required: give it a value"
-            : "is required: give it a value, or a domain to fill it from",
+            : setting.fill === "dashboard"
+              ? "is required: give it the OpsCrew dashboard's https address"
+              : "is required: give it a value, or a domain to fill it from",
       });
     }
     if (inputs.queryPort !== undefined && !gameQueryFor(template, inputs.linuxgsm?.shortname)) {

@@ -277,6 +277,24 @@ describe("generate: the variables", () => {
     expect(generation.variables.APP_HOST).toBe("localhost");
   });
 
+  it("never fills the dashboard's address from the domain: it is the value given", () => {
+    const t = changed((t) => {
+      t.settings?.push({
+        key: "dashboard-url",
+        label: "The dashboard's address",
+        env: "DASHBOARD_URL",
+        type: "string",
+        fill: "dashboard",
+        required: false,
+      });
+    });
+    expect(run(t).variables).not.toHaveProperty("DASHBOARD_URL");
+    const settings = { ...sampleInputs.settings, "dashboard-url": "https://dashboard.example.com" };
+    expect(run(t, { ...sampleInputs, settings }).variables.DASHBOARD_URL).toBe(
+      "https://dashboard.example.com",
+    );
+  });
+
   it("lists each secret's variable as a secret, with no value", () => {
     const generation = run();
     expect(envOf(generation, "APP_KEY")).toEqual({

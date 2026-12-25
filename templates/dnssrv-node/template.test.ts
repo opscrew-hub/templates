@@ -73,6 +73,17 @@ describe("the DNS node template", () => {
     expect(t.web).toBeUndefined();
   });
 
+  it("asks for nothing, and tells an existing node what became of its pull interval", () => {
+    const t = entry.template;
+    expect(t.settings?.filter(({ fill }) => fill !== "dashboard")).toEqual([]);
+    expect(t.upgradeNote).toBe(
+      "The node's pull interval is no longer a setting. A node made with it keeps its interval until you remove DNSSRV_PULL_SECONDS from its plan. It then pulls every 30 seconds.",
+    );
+    const agent = entry.files[AGENT] ?? "";
+    expect(agent).toContain('value("DNSSRV_PULL_SECONDS")');
+    expect(agent).toMatch(/DEFAULT_PULL_SECONDS = 30;/);
+  });
+
   it("pins dnsdist 2.0, the official Node image and PowerDNS 4.9 by their index digests", () => {
     expect(entry.template.images).toEqual(PINS);
   });
@@ -95,16 +106,11 @@ describe("the DNS node template", () => {
       expect(entry.template.companions?.map((companion) => companion.image)).toEqual(["pdns"]);
     });
 
-    it("reads every variable the template declares, and the PowerDNS address it leaves unset", () => {
+    it("reads every variable the template declares, and the two it leaves to the agent's defaults", () => {
       const text = bytes.toString("utf8");
       const declared = run(NEXT_CORE).declared.app.env.map((variable) => variable.name);
-      expect(declared).toEqual([
-        "DNSSRV_URL",
-        "DNSSRV_PULL_SECONDS",
-        "DNSSRV_NODE_TOKEN",
-        "PDNS_AUTH_API_KEY",
-      ]);
-      for (const name of [...declared, "PDNS_AUTH_API_URL"]) {
+      expect(declared).toEqual(["DNSSRV_URL", "DNSSRV_NODE_TOKEN", "PDNS_AUTH_API_KEY"]);
+      for (const name of [...declared, "PDNS_AUTH_API_URL", "DNSSRV_PULL_SECONDS"]) {
         expect(text).toContain(`value("${name}")`);
       }
     });
@@ -220,15 +226,17 @@ describe("the DNS node template", () => {
     it("declares the settings, the member's token and the generated PowerDNS key, never a value", () => {
       expect(generation.declared.app.env).toEqual([
         { name: "DNSSRV_URL", secret: false },
-        { name: "DNSSRV_PULL_SECONDS", secret: false },
         { name: "DNSSRV_NODE_TOKEN", secret: true },
         { name: "PDNS_AUTH_API_KEY", secret: true },
       ]);
-      expect(generation.variables).toEqual({
-        DNSSRV_URL: "https://dashboard.example.com",
-        DNSSRV_PULL_SECONDS: "30",
-      });
+      expect(generation.variables).toEqual({ DNSSRV_URL: "https://dashboard.example.com" });
       expect(generation.generatedSecrets).toEqual(["PDNS_AUTH_API_KEY"]);
+    });
+
+    it("asks the member for nothing: the dashboard fills its own address", () => {
+      expect(entry.template.settings?.map(({ key, fill }) => [key, fill])).toEqual([
+        ["dashboard-url", "dashboard"],
+      ]);
     });
 
     it("writes a declared app that fits the core's 0.2.15 schema", () => {

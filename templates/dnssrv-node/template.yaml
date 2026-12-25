@@ -82,6 +82,10 @@ upstream:
   licence: GPL-2.0-only AND MIT
 # dnsdist's version, the app's image; PowerDNS Authoritative is 4.9.20 (`images.pdns`).
 version: 2.0.12
+# For nodes made while the pull interval was a setting. An upgrade never removes a variable from an
+# environment's plan, and the agent still reads it there [agent].
+upgradeNote: The node's pull interval is no longer a setting. A node made with it keeps its interval
+  until you remove DNSSRV_PULL_SECONDS from its plan. It then pulls every 30 seconds.
 images:
   # [dnsdist-registry], [dnsdist-image]: dnsdist 2.0, the image the starter Dockerfile builds on.
   app:
@@ -153,18 +157,13 @@ resources:
   # The template's own judgement: PowerDNS's SQLite database holds a few zones.
   diskGb: 1
 settings:
-  # [agent]: the dashboard's https address, which the agent pulls the zones from.
+  # [agent]: the dashboard's https address, which the agent pulls the zones from. The dashboard
+  # fills it. DNSSRV_PULL_SECONDS stays unset: the agent's own default, 30 seconds, suits every node.
   - key: dashboard-url
     label: The OpsCrew dashboard's https address, which the node pulls its zones from
     env: DNSSRV_URL
     type: string
-    required: true
-  # [agent]: how often the agent pulls, 15 to 300 seconds; 30 is its own default.
-  - key: pull-seconds
-    label: How often the node pulls its zones, in seconds (15 to 300)
-    env: DNSSRV_PULL_SECONDS
-    type: number
-    default: 30
+    fill: dashboard
     required: true
 secrets:
   # [agent]: the node's token, which the member copies from the dashboard's "Your nameservers".

@@ -340,10 +340,20 @@ const EMAIL = z.email();
 const HOSTNAME = z.hostname();
 
 /** The setting types each `fill` suits. */
-const FILL_TYPES: Record<"url" | "domain", readonly z.infer<typeof SettingTypeSchema>[]> = {
+const FILL_TYPES = {
   url: ["string"],
   domain: ["string", "hostname"],
-};
+  dashboard: ["string"],
+} satisfies Record<string, z.infer<typeof SettingTypeSchema>[]>;
+
+/** What `domain` fills a setting with, or undefined when it doesn't fill it. */
+export function filledFromDomain(
+  { fill }: { fill?: keyof typeof FILL_TYPES | undefined },
+  domain: string | undefined,
+): string | undefined {
+  if (domain === undefined || fill === undefined || fill === "dashboard") return undefined;
+  return fill === "url" ? `https://${domain}` : domain;
+}
 
 /** Why `value` doesn't fit `setting`'s type, or undefined when it fits. */
 export function settingValueProblem(
@@ -390,9 +400,13 @@ const SettingSchema = z
     /**
      * Filled from the inputs' domain when the member gives no value: `url` as `https://<domain>`,
      * only on a `string` setting; `domain` as it is, on a `string` or `hostname` setting.
+     *
+     * `dashboard` says the value is the OpsCrew dashboard's own https address, such as
+     * `https://dashboard.example.com`, only on a `string` setting: the dashboard fills it and never
+     * asks for it. Without a dashboard, as in this repository's checks, the inputs give it.
      */
-    fill: z.enum(["url", "domain"]).optional(),
-    /** Whether generation needs a value: given, the default, or filled from the domain. */
+    fill: z.enum(["url", "domain", "dashboard"]).optional(),
+    /** Whether generation needs a value: given, the default, or filled. */
     required: z.boolean(),
   })
   .superRefine((setting, ctx) => {
@@ -417,10 +431,11 @@ const SettingSchema = z
       const problem = settingValueProblem(setting, setting.default);
       if (problem !== undefined) issue("default", problem);
     }
-    if (setting.fill !== undefined && !FILL_TYPES[setting.fill].includes(setting.type)) {
+    const fillTypes: readonly string[] = setting.fill ? FILL_TYPES[setting.fill] : [setting.type];
+    if (!fillTypes.includes(setting.type)) {
       issue(
         "fill",
-        `\`${setting.fill}\` fills only a ${FILL_TYPES[setting.fill].map((type) => `\`${type}\``).join(" or ")} setting`,
+        `\`${setting.fill}\` fills only a ${fillTypes.map((type) => `\`${type}\``).join(" or ")} setting`,
       );
     }
   });

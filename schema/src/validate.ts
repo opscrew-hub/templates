@@ -110,7 +110,8 @@ export interface ValidateCatalogOptions {
 /**
  * Checks a catalog: `catalog.yaml`, `catalog/game-controls.yaml`, `catalog/game-consoles.yaml`,
  * `catalog/game-settings.yaml`, and every folder under `templates/`. Other paths (the schema
- * package, scripts, documents) are left alone. Returns the templates when nothing is wrong, else every problem, in path order.
+ * package, scripts, documents) are left alone. Returns the templates when nothing is wrong, else
+ * every problem, in path order.
  */
 export function validateCatalog(
   files: ReadonlyMap<string, Uint8Array>,

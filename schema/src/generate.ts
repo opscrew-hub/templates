@@ -24,6 +24,7 @@ import {
 import { findSecretShapes, isCredentialName } from "./secrets";
 import {
   defaultLinuxGsmConsole,
+  filledFromDomain,
   IMAGE_PLACEHOLDERS,
   relativeToWorkdir,
   type Template,
@@ -526,11 +527,7 @@ function environment(
   for (const setting of template.settings ?? []) {
     const value = Object.hasOwn(inputs.settings, setting.key)
       ? inputs.settings[setting.key]
-      : setting.fill !== undefined && inputs.domain !== undefined
-        ? setting.fill === "url"
-          ? `https://${inputs.domain}`
-          : inputs.domain
-        : setting.default;
+      : (filledFromDomain(setting, inputs.domain) ?? setting.default);
     user(setting.env, value === undefined ? undefined : String(value));
   }
   for (const secret of template.secrets ?? []) {
