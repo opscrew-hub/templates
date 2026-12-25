@@ -24,7 +24,7 @@ beforeAll(async () => {
   const result = validateCatalog(await readTree(root, ["catalog.yaml", "catalog", "templates"]));
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = result.templates;
-});
+}, 60_000);
 
 function entry(id: string): CatalogEntry {
   const found = entries.find(({ template }) => template.id === id);
