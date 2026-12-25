@@ -13,12 +13,15 @@ RUN chown -R root:root /usr/src/paperless/src \
       /usr/src/paperless/storage/media \
       /usr/src/paperless/storage/consume \
  && install -d -o root -g root -m 0700 /usr/src/paperless/redis
+# The image compiles its Python files at each start, but skips it for a container that isn't root's,
+# which then takes much longer to answer. Run that same step once, here.
+RUN PAPERLESS_SRC_DIR=/usr/src/paperless/src bash /etc/s6-overlay/s6-rc.d/init-compile-bytecode/run
 COPY --chown=root:root --chmod=0755 opscrew-env.sh opscrew-entrypoint.sh /usr/local/bin/
 USER paperless
 
 # Consolidate persistent paths under `/usr/src/paperless/storage`, trust OpsCrew's HTTPS reverse
-# proxy headers, send cookies over HTTPS only, keep public signups closed, and turn off update checks so the pinned digest stays
-# authoritative.
+# proxy headers, send cookies over HTTPS only, keep public signups closed, and turn off update
+# checks so the pinned digest stays authoritative.
 ENV PAPERLESS_DATA_DIR=/usr/src/paperless/storage/data \
     PAPERLESS_MEDIA_ROOT=/usr/src/paperless/storage/media \
     PAPERLESS_CONSUMPTION_DIR=/usr/src/paperless/storage/consume \

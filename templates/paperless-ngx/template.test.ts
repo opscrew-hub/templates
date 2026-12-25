@@ -62,6 +62,8 @@ describe("the paperless-ngx template", () => {
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain(`FROM ${APP_IMAGE}`);
     expect(dockerfile).toContain("chown -R root:root /usr/src/paperless/src");
+    // The image skips this at start for a container that isn't root's; built in, it starts in time.
+    expect(dockerfile).toMatch(/init-compile-bytecode\/run\n[^]*USER paperless\n/);
     expect(dockerfile).toContain("USER paperless");
     expect(dockerfile).toContain("WORKDIR /usr/src/paperless");
     expect(dockerfile).toContain("PAPERLESS_DATA_DIR=/usr/src/paperless/storage/data");
