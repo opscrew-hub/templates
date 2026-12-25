@@ -71,6 +71,7 @@ const DOCKER_NATIVE_GAMES = [
   "game-minecraft-forge",
   "game-minecraft-modrinth",
   "game-minecraft-neoforge",
+  "game-tmodloader",
 ] as const;
 
 const gameFolders = readdirSync(`${ROOT}/templates`).filter((name) => name.startsWith("game-"));
@@ -268,6 +269,7 @@ const PUBLISHED_PORTS: Record<string, string[]> = {
   "game-rust": ["28015/udp", "28017/udp", "28082/tcp"],
   "game-sdtd": ["26900/tcp", "26900/udp", "26901/udp", "26902/udp"],
   "game-terraria": ["7777/tcp"],
+  "game-tmodloader": ["7777/tcp"],
   "game-vh": ["2456/udp", "2457/udp"],
 };
 
@@ -379,6 +381,7 @@ const CONSOLE_COMMANDS: Record<
   "game-rust": {},
   "game-sdtd": {},
   "game-terraria": { broadcastCommand: "say {message}" },
+  "game-tmodloader": { broadcastCommand: "say {message}" },
   "game-vh": {},
 };
 

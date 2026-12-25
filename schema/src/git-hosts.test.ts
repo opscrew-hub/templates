@@ -142,21 +142,23 @@ describe("a LinuxGSM game on another host", () => {
 });
 
 describe("a Docker game on another host", () => {
-  it("keeps its agent on Forgejo and Gitea, and says GitLab can't reach it", () => {
-    const { template } = entry("game-cs2");
-    expect(gitHostLimits(template, "github")).toEqual([]);
-    expect(gitHostLimits(template, "forgejo")).toEqual([]);
-    expect(gitHostLimits(template, "gitea")).toEqual([]);
-    expect(gitHostLimits(template, "gitlab")).toEqual([expect.stringMatching(/GitLab/)]);
-    expect(on(entry("game-cs2"), "gitea").gameAgent).toEqual(on(entry("game-cs2")).gameAgent);
-    expect(on(entry("game-cs2"), "gitlab")).not.toHaveProperty("gameAgent");
+  it.each(ELSEWHERE)("keeps its agent on %s", (host) => {
+    const one = entry("game-cs2");
+    // The agent answers a query only with `status` among its actions.
+    const template = structuredClone(one.template);
+    const game = template.extensions?.gamesrv as { allowedActions: string[] };
+    game.allowedActions = [...new Set([...game.allowedActions, "status"])];
+    const github = on(one, "github", {}, template);
+    expect(github.gameAgent).toEqual({ query: { protocol: "a2s", port: 27015 } });
+    expect(gitHostLimits(template, host)).toEqual([]);
+    expect(on(one, host, {}, template).gameAgent).toEqual(github.gameAgent);
   });
 
-  it("limits only the templates whose game has actions", () => {
+  it("limits only LinuxGSM games that have actions", () => {
     for (const { template } of entries) {
       const allowed = template.extensions?.gamesrv?.allowedActions;
       expect(gitHostLimits(template, "gitlab").length > 0, template.id).toBe(
-        Array.isArray(allowed) && allowed.length > 0,
+        templateRuntime(template) === "linuxgsm" && Array.isArray(allowed) && allowed.length > 0,
       );
     }
     expect(entries.some(({ template }) => templateRuntime(template) === "linuxgsm")).toBe(true);

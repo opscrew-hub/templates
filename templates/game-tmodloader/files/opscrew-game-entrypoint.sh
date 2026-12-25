@@ -1,0 +1,72 @@
+#!/bin/sh
+# OpsCrew's entrypoint for a native tModLoader server.
+#
+# Any arguments: a worker's own command (such as the game agent), handed straight to `exec "$@"`.
+# Only the exact game agent command keeps `GAMESRV_AGENT_TOKEN`; any other has it unset first.
+#
+# No arguments: the game. It starts as root only to leave root: the game runs as the user who owns
+# `/data`, so OpsCrew's config edits, made as the server's deploy user, and the game write the same
+# files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
+#
+# OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
+set -eu
+
+root=${OPSCREW_GAME_ROOT:-}
+agent_bin=$root/opt/opscrew-game-agent/node
+agent_script=$root/opt/opscrew-game-agent/opscrew-game-agent.mjs
+
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -ne 2 ] || [ "$1" != "$agent_bin" ] || [ "$2" != "$agent_script" ]; then
+    unset GAMESRV_AGENT_TOKEN
+  fi
+  exec "$@"
+fi
+
+unset GAMESRV_AGENT_TOKEN
+
+data=$root/data
+
+if [ "$(id -u)" -eq 0 ]; then
+  if [ "$(stat -c %u "$data")" -eq 0 ]; then
+    chown 1000:1000 "$data"
+  fi
+  # This same script again, now as the game's user.
+  exec setpriv --reuid="$(stat -c %u "$data")" --regid="$(stat -c %g "$data")" --clear-groups "$0"
+fi
+
+mkdir -p "$data/Worlds" "$data/Mods" "$data/tModLoader-Logs"
+
+# The first start writes the settings file; after that it is the server owner's and is never
+# written here. It can hold the server's password, so only the game's user and group read it.
+config=$data/serverconfig.txt
+if [ ! -e "$config" ] && [ ! -L "$config" ]; then
+  rm -f "$config.new"
+  (
+    umask 027
+    cat > "$config.new" << EOF
+world=$data/Worlds/world.wld
+worldname=world
+autocreate=${WORLD_SIZE:-2}
+difficulty=${WORLD_DIFFICULTY:-0}
+worldpath=$data/Worlds
+port=7777
+maxplayers=8
+password=
+motd=
+secure=1
+language=en-US
+upnp=0
+npcstream=60
+priority=1
+banlist=$data/banlist.txt
+EOF
+  )
+  mv "$config.new" "$config"
+fi
+
+# tModLoader finds its libraries through the folder it is started in. It reads its console from the
+# container's input, and saves the world before it ends when Docker stops the container (TERM).
+cd "$root/opt/tmodloader"
+export HOME="$data" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_EnableDiagnostics=0
+export LD_LIBRARY_PATH="$root/opt/tmodloader/Libraries/Native/Linux"
+exec dotnet tModLoader.dll -server -config "$config" -tmlsavedirectory "$data" -nosteam -noupnp

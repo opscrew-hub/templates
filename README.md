@@ -54,6 +54,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
 | [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | available |
+| [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
@@ -80,6 +81,7 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
   deploys the Panel only.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `docs/git-hosts.md` — using the templates on GitHub, GitLab, Forgejo or Gitea, and what differs.
+- `docs/live-checks.md` — what is built and tested, but not yet tried on real servers and accounts.
 - `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
   uses a byte-for-byte copy of it.
 - `scripts/` — `pnpm validate`, which CI runs over the whole catalog.
