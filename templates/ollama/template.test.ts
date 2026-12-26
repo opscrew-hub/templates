@@ -37,7 +37,8 @@ beforeAll(async () => {
 describe("the Ollama template", () => {
   it("validates as an available ai template under MIT", () => {
     expect(entry.template.id).toBe("ollama");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once its access is finished (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("ai");
     expect(entry.template.version).toBe("0.40.21");
     expect(entry.template.upstream.licence).toBe("MIT");
