@@ -234,8 +234,10 @@ while sleep 30 && kill -0 "$game_pid" 2>/dev/null; do
   fi
   log "$why, so this container ends and starts again" >&3
   printf '%s\n' "$began" >"$failed"
-  # A hang-up, which LinuxGSM's entrypoint doesn't handle: its own stop would end with 0. Sent as
-  # the game's user, because this one may not signal that user's processes.
+  # A hang-up, which LinuxGSM's entrypoint doesn't handle, so the container ends with 129. Its own
+  # stop would end with 0, and a kill with 137, which OpsCrew's snapshots read as a game Docker
+  # killed while it was writing. Sent as the game's user, because this one may not signal that
+  # user's processes.
   gosu "$game_user" sh -c 'kill -HUP "$1"' sh "$user_pid"
 done 3>&1 </dev/null >/dev/null 2>&1 &
 
