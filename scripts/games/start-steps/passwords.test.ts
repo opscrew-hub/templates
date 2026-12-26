@@ -106,6 +106,18 @@ describe("the start steps with a password", { timeout: 60_000 }, () => {
     expect(run(game, container(), ["update"], "").output).toBe("shared [update] token=[]\n");
   });
 
+  it.each(all)("stop the start when LinuxGSM's config replaces them (%s)", (game) => {
+    const root = container();
+    const { server } = GAMES[game];
+    write(root, `data/config-lgsm/${server}/${server}.cfg`, 'preexecutable="nice"\n');
+    const started = run(game, root, [], PASSWORD);
+    expect(started.status).toBe(1);
+    expect(started.output).toContain(
+      `/data/config-lgsm/${server}/${server}.cfg sets preexecutable`,
+    );
+    expect(started.output).not.toContain("shared");
+  });
+
   it.each(
     all.flatMap((game) =>
       [
@@ -129,7 +141,7 @@ describe("the start steps with a password", { timeout: 60_000 }, () => {
 });
 
 describe("Rust's RCON password", { timeout: 60_000 }, () => {
-  const FROM_LINUXGSM = "fixture-from-linuxgsm";
+  const SETTING = "fixture-other-password";
   const options = (password: string) => [
     "+server.hostname",
     "My server",
@@ -146,26 +158,49 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
 
   it("is the project's, in the option's place, and not a variable", () => {
     const root = container();
-    config(root, `rconpassword="${FROM_LINUXGSM}"`);
-    expect(launch("rust", root, options(FROM_LINUXGSM))).toEqual({
+    config(root, `rconpassword="${SETTING}"`);
+    expect(launch("rust", root, options(SETTING))).toEqual({
       status: 0,
       output: given(PASSWORD),
     });
-    expect(launch("rust", root, options("")).output).toBe(given(PASSWORD));
+    for (const none of ["", "NOT SET"]) {
+      expect(launch("rust", root, options(none)).output).toBe(given(PASSWORD));
+    }
     expect(launch("rust", root).output).toBe(`<+rcon.password>\n<${PASSWORD}>\n`);
   });
 
   it("is the owner's when LinuxGSM's config sets one", () => {
     const root = container();
-    config(root, `rconpassword="${FROM_LINUXGSM}" # a note`);
+    config(root, `rconpassword="${SETTING}" # a note`);
     const started = launch("rust", root, options("owners"));
     expect(started.output).toBe(
       `OpsCrew: the RCON password is the one set in LinuxGSM's config\n${given("owners")}`,
     );
   });
 
+  it("is random in LinuxGSM's own setting, which the owner's replaces", () => {
+    const root = container();
+    const common = join(root, "data/config-lgsm/rustserver/common.cfg");
+    for (const _start of [1, 2]) expect(run("rust", root, [], PASSWORD).status).toBe(0);
+    const written = readFileSync(common, "utf8");
+    expect(written.match(/^rconpassword=/gm)).toHaveLength(1);
+    // LinuxGSM's scripts read the file as shell code, each time they run.
+    const value = spawnSync(SH, ["-c", '. ./common.cfg; printf %s "$rconpassword"'], {
+      cwd: dirname(common),
+      encoding: "utf8",
+    }).stdout;
+    expect(value).toMatch(/^not-used-[0-9a-f]{32}$/);
+    config(root, `rconpassword="${SETTING}"`);
+    expect(launch("rust", root, options(value)).output).toBe(given(PASSWORD));
+
+    const owners = container();
+    write(owners, "data/config-lgsm/rustserver/rustserver.cfg", 'rconpassword="owners"\n');
+    expect(run("rust", owners, [], PASSWORD).status).toBe(0);
+    expect(existsSync(join(owners, "data/config-lgsm/rustserver/common.cfg"))).toBe(false);
+  });
+
   it("is the project's when _default.cfg can't tell", () => {
-    expect(launch("rust", container(), options(FROM_LINUXGSM)).output).toBe(given(PASSWORD));
+    expect(launch("rust", container(), options(SETTING)).output).toBe(given(PASSWORD));
   });
 });
 

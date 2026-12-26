@@ -14,9 +14,10 @@
 # game through this script (its `preexecutable` setting; the overlay's `launchThroughStep`), so
 # this script, run with `--launch-game` as the game's user, puts the vault's password in the
 # option's place and becomes the game. LinuxGSM's settings, its `details` and its logs never hold
-# it. A password the owner set in LinuxGSM's config stays: one that isn't empty and isn't what the
-# server's _default.cfg says. Project Zomboid's step, pz.sh, says more about how LinuxGSM starts a
-# game (v26.6.0, command_start.sh).
+# it. A password the owner set in LinuxGSM's config is used instead. For a start that goes around
+# this script, LinuxGSM's own setting gives a password made at random at that moment. Project
+# Zomboid's step, pz.sh, says more about both, and about how LinuxGSM starts a game (v26.6.0,
+# command_start.sh).
 #
 # Given arguments (one LinuxGSM command, such as `update`), it hands them over as they are.
 #
@@ -28,9 +29,12 @@ set -u
 
 root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
-default_cfg=$root/data/config-lgsm/${GAMESERVER:-rustserver}/_default.cfg
+server=${GAMESERVER:-rustserver}
+config=$root/data/config-lgsm/$server
 
 password=${RUST_RCON_PASSWORD:-}
+# What the random value of LinuxGSM's own setting begins with.
+unused=not-used-
 # The characters of a password, spelled out so no locale's ranges widen them (in three parts: one
 # run of all 62 would read as an opaque token to a secret scanner).
 upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
@@ -50,6 +54,43 @@ check_password() {
   esac
   printf 'OpsCrew: %s\n' "Rust doesn't start: its RCON password (RUST_RCON_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
   exit 1
+}
+
+# The files of LinuxGSM's config that are the owner's and set $1, one path a line.
+files_with() {
+  for file in "$config/common.cfg" "$config/secrets-common.cfg" "$config/$server.cfg" "$config/secrets-$server.cfg"; do
+    if grep -qs "^[[:blank:]]*$1=" "$file"; then printf '%s\n' "$file"; fi
+  done
+}
+
+# Ends the start when LinuxGSM's config has the game started without this script.
+check_launch() {
+  replaced=$(files_with preexecutable | head -n 1)
+  [ -n "$replaced" ] || return 0
+  printf 'OpsCrew: %s\n' "Rust doesn't start: ${replaced#"$root"} sets preexecutable, so the game would start without the project's RCON password. Remove that line, then start the app again." >&2
+  exit 1
+}
+
+# Has LinuxGSM's own setting be a new random value each time LinuxGSM reads it, in common.cfg, the
+# first of the owner's files it reads, unless one of them has the setting. No password is stored.
+# A copy with the file's other lines, owner and mode replaces it only when it is whole; a link in
+# its place is left alone. The game starts through this script whatever fails here.
+random_setting() {
+  setting=rconpassword
+  if [ -n "$(files_with "$setting")" ]; then return 0; fi
+  common=$config/common.cfg
+  new=$common.opscrew
+  if [ ! -L "$config" ] && [ ! -L "$common" ] && mkdir -p "$config" && rm -f "$new" &&
+    { [ ! -f "$common" ] || cp -p "$common" "$new"; } &&
+    cat >>"$new" <<LINES && mv -f "$new" "$common"; then
+
+# The RCON password is the project's secret RUST_RCON_PASSWORD. This one isn't used.
+$setting="$unused\$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+LINES
+    return 0
+  fi
+  rm -f "$new"
+  printf 'OpsCrew: %s\n' "couldn't write to ${common#"$root"}" >&2
 }
 
 if [ "${1:-}" = --launch-game ]; then
@@ -74,9 +115,10 @@ if [ "${1:-}" = --launch-game ]; then
     fi
   done
 
-  # Without a readable setting in _default.cfg, nothing tells the owner's own from LinuxGSM's.
+  # LinuxGSM's own setting isn't the owner's.
+  case $configured in "NOT SET" | "$unused"*) configured= ;; esac
   setting=rconpassword
-  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$default_cfg" 2>/dev/null)
+  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$config/_default.cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "$configured" != "$default" ]; then
     printf 'OpsCrew: %s\n' "the RCON password is the one set in LinuxGSM's config"
     password=$configured
@@ -88,7 +130,9 @@ unset GAMESRV_AGENT_TOKEN
 
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
-  printf 'OpsCrew: %s\n' "the RCON password is the project's secret RUST_RCON_PASSWORD, not the one LinuxGSM lists"
+  (check_launch) || exit 1
+  printf 'OpsCrew: %s\n' "the RCON password is the project's secret RUST_RCON_PASSWORD"
 fi
+random_setting
 
 exec "$next" "$@"

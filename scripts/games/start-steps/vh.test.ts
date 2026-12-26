@@ -327,7 +327,7 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
       expect(started.output).not.toContain(PASSWORD);
     });
 
-    it("is the owner's when LinuxGSM's config sets one, but not what _default.cfg says", () => {
+    it("is the owner's when LinuxGSM's config sets one", () => {
       const parameters = "-name x -password owners -port 2456 -world Dedicated";
       const config = "data/config-lgsm/vhserver/_default.cfg";
       const root = container(false);
@@ -342,6 +342,14 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
       rmSync(join(root, config));
       start(root, { parameters });
       expect(passwords(root)).toEqual([["owners"], [PASSWORD], [PASSWORD]]);
+    });
+
+    it("is the project's when LinuxGSM's settings have none", () => {
+      const root = container(false);
+      start(root, { parameters: "-name x -password NOT SET -port 2456 -world Dedicated" });
+      expect(lines(root, "calls.log")).toContain(
+        `game -name x -port 2456 -world Dedicated -password ${PASSWORD}`,
+      );
     });
 
     it.each([

@@ -12,8 +12,7 @@
 # `-password <password>` and doesn't start without one of at least 5 characters that isn't a part of
 # its world's name, so neither does this script, which also wants visible ASCII characters, no
 # space, and no `-` at the start. LinuxGSM's settings, its `details` and its logs never hold it. A
-# password the owner set in LinuxGSM's config stays: one that isn't empty and isn't what the
-# server's _default.cfg says.
+# password the owner set in LinuxGSM's config is used instead.
 #
 # BepInEx's variables, as BepInExPack_Valheim's start_server_bepinex.sh exports them (the pack:
 # https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/; read in its 5.4.2360 archive,
@@ -85,8 +84,8 @@ if [ "${1:-}" = --launch-game ]; then
   unset VH_SERVER_PASSWORD
 
   # The game's arguments without the option; `configured` is the password LinuxGSM's settings give,
-  # `world` the world's name. A word after `-password` that begins with `-` is the next option: the
-  # setting is empty.
+  # `world` the world's name. A word after `-password` that begins with `-` is the next option:
+  # there is no password.
   configured= world= before=
   left=$#
   while [ "$left" -gt 0 ]; do
@@ -106,11 +105,16 @@ if [ "${1:-}" = --launch-game ]; then
         configured=$1
         shift
         left=$((left - 1))
+        # LinuxGSM's settings have none.
+        if [ "$left" -gt 0 ] && [ "$configured $1" = "NOT SET" ]; then
+          configured=
+          shift
+          left=$((left - 1))
+        fi
         ;;
     esac
   done
 
-  # Without a readable setting in _default.cfg, nothing tells the owner's own from LinuxGSM's.
   setting=serverpassword
   default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/found \1/p" "$default_cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "found $configured" != "$default" ]; then

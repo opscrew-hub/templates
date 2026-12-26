@@ -41,6 +41,9 @@ node=$root/opt/opscrew-game-agent/node
 settings=$root${LGSM_SERVERFILES:-/data/serverfiles}/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
 written=$root/data/.opscrew-admin-password
 
+server=${GAMESERVER:-pwserver}
+config=$root/data/config-lgsm/$server
+
 password=${PW_ADMIN_PASSWORD:-}
 # The characters of a password, spelled out so no locale's ranges widen them (in three parts: one
 # run of all 62 would read as an opaque token to a secret scanner).
@@ -60,6 +63,21 @@ check_password() {
       ;;
   esac
   printf 'OpsCrew: %s\n' "Palworld doesn't start: its admin password (PW_ADMIN_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
+  exit 1
+}
+
+# The files of LinuxGSM's config that are the owner's and set $1, one path a line.
+files_with() {
+  for file in "$config/common.cfg" "$config/secrets-common.cfg" "$config/$server.cfg" "$config/secrets-$server.cfg"; do
+    if grep -qs "^[[:blank:]]*$1=" "$file"; then printf '%s\n' "$file"; fi
+  done
+}
+
+# Ends the start when LinuxGSM's config has the game started without this script.
+check_launch() {
+  replaced=$(files_with preexecutable | head -n 1)
+  [ -n "$replaced" ] || return 0
+  printf 'OpsCrew: %s\n' "Palworld doesn't start: ${replaced#"$root"} sets preexecutable, so the game would start without the project's admin password. Remove that line, then start the app again." >&2
   exit 1
 }
 
@@ -153,6 +171,7 @@ unset GAMESRV_AGENT_TOKEN
 
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
+  (check_launch) || exit 1
   printf 'OpsCrew: %s\n' "the admin password is the project's secret PW_ADMIN_PASSWORD, unless the server's settings have another"
 fi
 
