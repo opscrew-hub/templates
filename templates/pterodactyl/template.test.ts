@@ -138,7 +138,7 @@ describe("the Pterodactyl template", () => {
       script.indexOf("function administrator"),
     );
     // Each check comes before anything is removed.
-    const wipe = prepare.indexOf("'db:wipe'");
+    const wipe = prepare.indexOf("Schema::dropAllTables()");
     const checks = [
       "if ($tables === [])",
       "! in_array(MARK, $tables, true)",

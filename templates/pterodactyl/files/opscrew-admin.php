@@ -39,7 +39,7 @@ function onlyOurs(): bool
         && password_verify((string) getenv('PANEL_ADMIN_PASSWORD'), (string) $users[0]->password);
 }
 
-function prepare(Kernel $kernel): void
+function prepare(): void
 {
     $tables = Schema::getTableListing(DB::getDatabaseName(), false);
     if ($tables === []) {
@@ -64,9 +64,8 @@ function prepare(Kernel $kernel): void
         }
     }
     echo "The first install was stopped: it starts over.\n";
-    if ($kernel->call('db:wipe', ['--force' => true]) !== 0) {
-        throw new RuntimeException("The stopped install's tables can't be removed.");
-    }
+    // Not `db:wipe`: the Panel refuses it in production.
+    Schema::dropAllTables();
     DB::statement('CREATE TABLE '.MARK.' (id INT)');
 }
 
@@ -96,10 +95,9 @@ function administrator(CreatesUsers $users): void
 try {
     require __DIR__.'/vendor/autoload.php';
     $app = require __DIR__.'/bootstrap/app.php';
-    $kernel = $app->make(Kernel::class);
-    $kernel->bootstrap();
+    $app->make(Kernel::class)->bootstrap();
     match ($argv[1] ?? '') {
-        'prepare' => prepare($kernel),
+        'prepare' => prepare(),
         'administrator' => administrator($app->make(CreatesUsers::class)),
     };
 } catch (ValidationException $exception) {
