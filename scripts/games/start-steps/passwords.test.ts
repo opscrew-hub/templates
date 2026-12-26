@@ -402,8 +402,8 @@ describe("ARK's settings, as the game reads them", { timeout: 60_000 }, () => {
   };
   const mine = `ServerAdminPassword=${PASSWORD}\n`;
 
-  it("begin no section with text after its name", () => {
-    const text = `[ServerSettings] ; mine\nServerAdminPassword=owners\n${VERSION}`;
+  it.each(["[ServerSettings] ; mine", "  [ServerSettings]"])("begin no section with %j", (name) => {
+    const text = `${name}\nServerAdminPassword=owners\n${VERSION}`;
     expect(started(text)).toBe(`${text}\n[ServerSettings]\n${mine}`);
   });
 

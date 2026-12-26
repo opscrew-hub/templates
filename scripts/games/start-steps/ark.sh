@@ -131,9 +131,9 @@ function parse(text) {
   let last = "";
   let versioned = false;
   lines.forEach((line, index) => {
-    // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it. A name with
-    // text after it, such as a comment, begins no section for ARK.
-    const name = /^(?:\xEF\xBB\xBF)?\s*\[(.*)\]\s*$/.exec(line);
+    // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it. For ARK a name
+    // with blanks before it, or text after it such as a comment, begins no section.
+    const name = /^(?:\xEF\xBB\xBF|\uFEFF)?\[(.*)\]\s*$/.exec(line);
     if (name) section = name[1].toLowerCase();
     if (section === "serversettings") {
       if (name && start < 0) start = index + 1;
