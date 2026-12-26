@@ -33,3 +33,11 @@ OpsCrew release it needs, note the date and result here, and open an issue for w
 | BattlEye's RCon file for Arma 3 and DayZ (#42) | The same | Find where the running server reads `beserver_x64.cfg` from; `serverfiles/battleye` is only inferred. | Not run |
 | A new RCON password (#42) | The same, one game with RCON on | Change it with `opscrew rotate`, then confirm that the old one is refused and the new one works. | Not run |
 | Arma Reforger's moderation controls (#42) | The same, Arma Reforger and a second player | List, kick, ban for a time and for good, list the bans and lift one. | Not run |
+| Minecraft Java's controls over players | OpsCrew 0.2.18, a second player with a real account; LinuxGSM's Minecraft or PaperMC, and a Docker template | On both: list the players, kick, ban for good, list the bans and lift one; the player joins again after the kick and after the lift. Again with PaperMC's plugins and with an older game version than 1.13: it must say that it doesn't know, never that it worked. | Not run |
+| Call of Duty 4 (CoD4x)'s controls over players | OpsCrew 0.2.18, a server without Docker and a second player | List, kick, ban for a few minutes and for good. Keep the id each ban gives, lift both with it, and join again. | Not run |
+| Quake III Arena's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | List and kick. A name with colours and one with spaces must be right in the list. | Not run |
+| Return to Castle Wolfenstein's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | The same as Quake III Arena. | Not run |
+| Quake 2's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | The same as Quake III Arena. | Not run |
+| QuakeWorld's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | The same as Quake III Arena, with a spectator on the server too. | Not run |
+| Wolfenstein: Enemy Territory's and ET: Legacy's player list | OpsCrew 0.2.18, a server without Docker and a second player | List the players on each of the two servers. No other control may show. | Not run |
+| Rust's player list | OpsCrew 0.2.18, a server without Docker and a second player | List the players. No other control may show, and no player's address. | Not run |

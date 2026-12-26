@@ -5,7 +5,12 @@
  */
 import { z } from "zod";
 import { CORE_RCON_GAMES } from "./core-rcon-games";
-import { GAME_RCON_TRANSPORTS, type GameRconProtocol, nativeRconDialect } from "./game-consoles";
+import {
+  GAME_RCON_DIALECTS,
+  GAME_RCON_TRANSPORTS,
+  type GameRconProtocol,
+  nativeRconDialect,
+} from "./game-consoles";
 import { gameQueryFor } from "./game-query";
 import { findSecretShapes } from "./secrets";
 import { PortSchema, plainTextProblem, SmtpSettingsSchema } from "./smtp";
@@ -250,7 +255,7 @@ export const LinuxGsmInputSchema = z
     console: LinuxGsmConsoleModeSchema.optional(),
     /**
      * RCON's port, which only this server itself reaches: with `console: "rcon"`, or beside the
-     * tmux console for a game whose RCON serves approved controls alone (Arma Reforger). A game
+     * tmux console for a game whose RCON serves approved controls over its players. A game
      * whose RCON shares its own port number (`port: "game"` in the core's list) takes that number,
      * and lists it under `ports` for UDP alone.
      */
@@ -525,28 +530,26 @@ export function inputsSchemaFor(template: Template) {
         message:
           'Console mode "rcon" requires a loopback RCON port (1024–65535): provide `rconPort`, or set `console: "linuxgsm"`.',
       });
-    } else if (consoleMode === "rcon" && lgsm.rconPort === inputs.queryPort) {
-      // A TCP port may have the query's number: only RCON over UDP clashes with it.
-      // A console on the public port answers beside the query there.
+    } else if (lgsm.rconPort !== undefined) {
+      const dialect = nativeRconDialect(lgsm.shortname);
       const game = Object.hasOwn(CORE_RCON_GAMES, lgsm.shortname)
         ? CORE_RCON_GAMES[lgsm.shortname]
         : undefined;
-      if (
-        game?.port === "own" &&
-        GAME_RCON_TRANSPORTS[game.protocol as GameRconProtocol] === "udp"
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["linuxgsm", "rconPort"],
-          message: "is the query port too; give RCON a port of its own.",
-        });
-      }
-    } else if (consoleMode === "linuxgsm" && lgsm.rconPort !== undefined) {
-      // With this console, only a dialect's RCON uses the port, over UDP as the query does.
+      const protocol =
+        dialect !== undefined
+          ? GAME_RCON_DIALECTS[dialect].protocol
+          : (game?.protocol as GameRconProtocol | undefined);
+      // A TCP port may have the query's number: only RCON over UDP clashes with it. A console on the
+      // public port answers beside the query there.
+      const clashes =
+        lgsm.rconPort === inputs.queryPort &&
+        (game?.port ?? "own") === "own" &&
+        protocol !== undefined &&
+        GAME_RCON_TRANSPORTS[protocol] === "udp";
       const problem =
-        nativeRconDialect(lgsm.shortname) === undefined
-          ? "is only for Arma Reforger, whose RCON OpsCrew uses beside this console; remove `rconPort`."
-          : lgsm.rconPort === inputs.queryPort
+        consoleMode === "linuxgsm" && dialect === undefined
+          ? "is only for a game whose players OpsCrew has controls over: they use its RCON beside this console; remove `rconPort`."
+          : clashes
             ? "is the query port too; give RCON a port of its own."
             : undefined;
       if (problem !== undefined) {

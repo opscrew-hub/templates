@@ -223,7 +223,15 @@ export interface DeclaredLinuxGsm {
 
 /** Game server configuration emitted under `game` in `opscrew/declared.yaml`. */
 export type DeclaredGame =
-  | NonNullable<Template["game"]>
+  | (Omit<NonNullable<Template["game"]>, "rcon"> & {
+      rcon?: {
+        port: number;
+        passwordVar: string;
+        /** From core 0.2.18, with the game's own command set: it speaks this protocol. */
+        protocol?: GameRconProtocol;
+        dialect?: GameRconDialect;
+      };
+    })
   | {
       runtime: "linuxgsm";
       linuxgsm: DeclaredLinuxGsm;
@@ -468,7 +476,7 @@ export function generate(
     new Set(env.map((v) => v.name)),
     catalog.target,
   );
-  const app = declared(template, env, written);
+  const app = declared(template, env, written, catalog.coreVersion);
   // Variables are unique in a template, so no two compare equal.
   const agentSecrets = (template.secrets ?? [])
     .flatMap(({ source, env, module }) =>
@@ -535,15 +543,26 @@ function gitHostProblems(gitHost: string | undefined): { path: string; message: 
   return [{ path: "gitHost", message: `must be one of: ${hosts}` }];
 }
 
-/** {@link Generation.gameAgent}, only when there is something in it. */
+/** A Docker game's RCON as the core at `coreVersion` takes it: an older one knows no such dialect. */
+function dockerRcon(
+  { dialect, ...rcon }: NonNullable<NonNullable<Template["game"]>["rcon"]>,
+  coreVersion: string | undefined,
+): NonNullable<Extract<DeclaredGame, { console: "attach" | "linuxgsm" | "rcon" }>["rcon"]> {
+  if (dialect === undefined) return rcon;
+  const { protocol, since } = GAME_RCON_DIALECTS[dialect];
+  return coreAtLeast(coreVersion, since) ? { ...rcon, protocol, dialect } : rcon;
+}
+
+/** {@link Generation.gameAgent}, only when there is something in it. `overRcon`: commands too. */
 function gameAgent(
   query: Required<GameQuery> | undefined,
   rcon?: GameAgentRcon,
+  overRcon = false,
 ): Pick<Generation, "gameAgent"> {
   if (query === undefined && rcon === undefined) return {};
   return {
     gameAgent: {
-      ...(rcon !== undefined && rcon.dialect === undefined && { console: "rcon" as const }),
+      ...(rcon !== undefined && overRcon && { console: "rcon" as const }),
       ...(query !== undefined && { query }),
       ...(rcon !== undefined && { rcon }),
     },
@@ -677,7 +696,12 @@ function declaredHealthCheck(
 }
 
 /** The core's declared app for `template`, its keys in the order of the core's schema. */
-function declared(template: Template, env: DeclaredVariable[], written: Parts): DeclaredApp {
+function declared(
+  template: Template,
+  env: DeclaredVariable[],
+  written: Parts,
+  coreVersion: string | undefined,
+): DeclaredApp {
   return {
     schemaVersion: 1,
     app: {
@@ -717,7 +741,9 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
       template.game !== undefined && {
         game: {
           console: template.game.console,
-          ...(template.game.rcon !== undefined && { rcon: { ...template.game.rcon } }),
+          ...(template.game.rcon !== undefined && {
+            rcon: dockerRcon(template.game.rcon, coreVersion),
+          }),
         },
       }),
     ...(written.on.probeRule &&
@@ -1171,7 +1197,17 @@ function generateLinuxGsm(
     consoleMode === "rcon" && !agentConsole && lgsm.rconPort !== undefined
       ? { host: LOOPBACK_RCON_HOST, port: lgsm.rconPort, passwordVar: rconPasswordVar }
       : undefined;
-  const dialect = consoleMode === "linuxgsm" ? nativeRconDialect(lgsm.shortname) : undefined;
+  // With either console the plan may add controls over the game's players, which need the dialect.
+  const own = nativeRconDialect(lgsm.shortname);
+  const dialect =
+    own !== undefined && coreAtLeast(catalog.coreVersion, GAME_RCON_DIALECTS[own].since)
+      ? own
+      : undefined;
+  if (consoleMode === "linuxgsm" && dialect !== undefined && lgsm.rconPort !== undefined) {
+    const game = nativeRconGame(lgsm.shortname, catalog.coreVersion);
+    const problem = game && rconPortProblem(lgsm, game);
+    if (problem !== undefined) return { ok: false, problems: [problem] };
+  }
   const protocol =
     dialect !== undefined
       ? GAME_RCON_DIALECTS[dialect].protocol
@@ -1312,7 +1348,7 @@ function generateLinuxGsm(
     ...(agentSecrets.length > 0 && { agentSecrets }),
     ...(limits.length > 0
       ? { gitHostLimits: limits }
-      : gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon)),
+      : gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon, consoleMode === "rcon")),
     blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
     requirements: {
       ports: normalizedPorts,
@@ -1341,7 +1377,7 @@ function nativeConsoleProblem(
   game: CoreRconGame | undefined,
   limits: readonly string[],
 ): { path: string; message: string } | undefined {
-  const back = 'Set `console: "linuxgsm"`, and remove `rconPort` unless the game is Arma Reforger.';
+  const back = 'Set `console: "linuxgsm"`, and remove `rconPort` unless OpsCrew has controls over this game\'s players.';
   if (game === undefined) {
     return {
       path: "linuxgsm.console",
@@ -1354,6 +1390,14 @@ function nativeConsoleProblem(
       message: `is \`rcon\`, which goes through the game's agent, and OpsCrew can't reach that on this Git host. ${back}`,
     };
   }
+  return rconPortProblem(lgsm, game);
+}
+
+/** Why the server's RCON port isn't where `game` answers, if it isn't. */
+function rconPortProblem(
+  lgsm: NonNullable<GenerationInputs["linuxgsm"]>,
+  game: CoreRconGame,
+): { path: string; message: string } | undefined {
   if (game.port === "own") return undefined;
   // Players reach the game itself over UDP; a console on the public port has a protocol of its own.
   const played =

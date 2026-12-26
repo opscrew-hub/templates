@@ -109,14 +109,57 @@ Control prerequisites are checked against the template's declared `game` context
 - **On bare metal (`runtime: linuxgsm`) RCON is each server's own**, set by `linuxgsm.console` and
   `linuxgsm.rconPort` (see [game-consoles.md](game-consoles.md)). Pass that server as the second
   argument, `gameControlContextFor(template, inputs.linuxgsm)`. RCON then counts with
-  `console: "rcon"`, and for Arma Reforger beside its usual console. Without a server the template
+  `console: "rcon"`, and for a game with controls over its players beside its usual console. Without a server the template
   alone has `hasRcon: false`, so its own `gameControls` can't list an RCON control.
-- **Which moderation controls a game runs** is `controls` in `gameRconSupport()`'s answer, from
-  `GAME_RCON_DIALECTS`: all six shared descriptors for Arma Reforger, and none for other games.
+- **Which moderation controls a game runs** is `controls` in `gameRconSupport()`'s answer
+  ([below](#which-games-have-controls-over-players)).
 - **They require only `rcon`.** That is the one capability OpsCrew's agent announces for them; the
   controls it runs are in its own list, by id and version. A descriptor that also required `roster` or
   `moderation.kick` would be refused on every server. The minimum confirmation of `moderation.*`
   therefore doesn't apply by itself: each descriptor states its own, and a test keeps it as strict.
+
+## Which games have controls over players
+
+`schema/src/core-rcon-dialects.ts` is a copy of OpsCrew's own table: each game's command set (its
+`dialect`), the LinuxGSM games it is for, whether it works in Docker, and each control with exactly
+the inputs and limits OpsCrew takes. `pnpm rcon:sync <commit> <release>` writes it, and it is never
+edited by hand. Nothing else in the catalog's code names these games.
+
+| Dialect | List | Kick | Ban for a time | Ban for good | List bans | Lift a ban | In Docker |
+|---|---|---|---|---|---|---|---|
+| `arma-reforger` | yes | yes | yes, up to 365 days | yes | yes, by page | yes | yes |
+| `minecraft-java` | yes | yes | no | yes | yes, all at once | yes | yes |
+| `cod4x` | yes | yes | yes, up to 30 days | yes | no | yes, by the id the ban gave | yes |
+| `quake3`, `rtcw`, `quake2`, `quakeworld` | yes | yes | no | no | no | no | no |
+| `enemy-territory`, `rust` | yes | no | no | no | no | no | no |
+
+None of them has been tried with real players yet: see [live-checks.md](live-checks.md).
+
+A shared descriptor has the core's name for the control, such as `players.kick`. Where a game's inputs
+differ, a second descriptor adds what its ids look like after a hyphen: `players.kick-uuid`,
+`players.kick-slot`. A reader finds what a control does from the part before the hyphen. When OpsCrew
+adds a game:
+
+1. Run `pnpm rcon:sync` with the new commit.
+2. If it names a control whose inputs no descriptor has, add that descriptor to
+   `catalog/game-controls.yaml` with the inputs it prints, and run it again.
+3. Give the game its row in the table above and in [live-checks.md](live-checks.md).
+4. For a Docker template of the game with `game.console: rcon`, set `game.rcon.dialect` and list the
+   controls under `gameControls`. `pnpm test` says which ones are missing.
+
+A test compares each descriptor with the copy, so a missing or different one is noticed.
+
+### What an existing project approves
+
+- **A Minecraft project in Docker** gets `dialect: minecraft-java` and `protocol: source` under
+  `game.rcon` in `opscrew/declared.yaml` when it moves to the template's new version with OpsCrew 0.2.18.
+  That allows nothing by itself: its owner approves the changed plan as with any update.
+- **To allow controls over players**, its owner adds the ones they want to
+  `gameServer.agent.controls` in `opscrew/plan.yaml`, each with its `id`, `version` and `handler` (the
+  part of the id before the hyphen), approves that plan, and deploys. The deploy brings the agent's
+  new script.
+- **On bare metal** the agent also needs `world-backup` or `config-edit`, and the change needs a new
+  host plan approved by its hash.
 
 ## ReDoS-safe regex pattern subset (`string` inputs)
 

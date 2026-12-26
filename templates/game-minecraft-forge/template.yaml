@@ -345,3 +345,13 @@ game:
   rcon:
     port: 25575
     passwordVar: RCON_PASSWORD
+    # The list, kicks and bans of players below: a plan that allows them needs it (OpsCrew 0.2.18).
+    dialect: minecraft-java
+gameControls:
+  schemaVersion: 1
+  controls:
+    - { id: players.list, version: 1 }
+    - { id: players.kick-uuid, version: 1 }
+    - { id: players.ban-permanent-uuid, version: 1 }
+    - { id: bans.list-whole, version: 1 }
+    - { id: bans.remove-uuid, version: 1 }

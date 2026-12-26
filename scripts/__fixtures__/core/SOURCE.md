@@ -43,15 +43,16 @@ OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` w
 old version before the new one starts (`app.single`), and where the edge looks for the names bots
 probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
 app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
-and a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`). Its schema is copied
+a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
+RCON dialects of more games (`game.rcon.dialect`). Its schema is copied
 byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
-`035f63dfc1437bd6ff9a0040e1b7a07550650a64`, SHA-256
-`9ac4f402b9c48f7bc27321372503dafee0c8cb4f4630b546782e627badf76e35`); replace with the file at tag
+`d29a20533819cfcb22bf466ff8bd045b66ec6bf4`, SHA-256
+`bd0b873a14369fdc97b1432a82c56f9a177ade7d76dcdde7ed50fdf9d092ec24`); replace with the file at tag
 `v0.2.18` when it is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `6e6f5e108bebcb1141c0206ebcc61fda1646206d` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `5bd75b551096fe949502b8e64d28a9624dee07d9` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

@@ -5,7 +5,7 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
-import { nativeRconDialect } from "./game-consoles";
+import { GAME_RCON_DIALECT_IDS, nativeRconDialect } from "./game-consoles";
 import {
   checkControlPrerequisites,
   type ResolveGameControlsContext,
@@ -1050,6 +1050,11 @@ export const TemplateSchema = z
              * declared in `settings`, `secrets` or `smtp`.
              */
             passwordVar: EnvVarNameSchema,
+            /**
+             * The game's own command set, for a game whose players OpsCrew's agent can act on in
+             * Docker. Without it a plan can't allow controls over them. An older core gets none.
+             */
+            dialect: z.enum(GAME_RCON_DIALECT_IDS).optional(),
           })
           .optional(),
       })

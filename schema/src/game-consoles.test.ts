@@ -6,8 +6,10 @@ import { readTree } from "../../scripts/read-tree";
 import {
   CAPABILITY_MIN_CONFIRMATION,
   type CatalogEntry,
+  CORE_RCON_DIALECTS,
   CORE_RCON_GAMES,
   CORE_RCON_REFUSALS,
+  type CoreRconDialect,
   consoleGameOf,
   declaredApp,
   GAME_CONSOLES_CATALOG_FILE,
@@ -20,6 +22,7 @@ import {
   gameRconSupport,
   generate,
   inputsSchemaFor,
+  nativeRconDialect,
   resolveGameControls,
   validateCatalog,
 } from "./index";
@@ -192,18 +195,11 @@ describe("the consoles' schema", () => {
       /^games\.ql\.source: is needed/,
     ],
     [
-      "another game with Arma Reforger's dialect",
-      (raw) => {
-        raw.games.arma3.profile = "arma-reforger";
-      },
-      /^games\.arma3\.profile: has the dialect of `armar` alone/,
-    ],
-    [
-      "a dialect over the wrong protocol",
+      "a protocol other than the one the core's controls over the game speak",
       (raw) => {
         raw.profiles["arma-reforger"].protocol = "source";
       },
-      /^profiles\.arma-reforger\.dialect: speaks `bercon`, not `source`/,
+      /^games\.armar\.profile: speaks `source`, but OpsCrew's controls .* speak `bercon`/,
     ],
     [
       "a profile that isn't there",
@@ -301,6 +297,26 @@ describe("gameRconSupport", () => {
     expect(support(LGSM, "armar", "0.2.17")).toMatchObject({ use: "none", needsCore: "0.2.18" });
   });
 
+  it("names each game's own controls beside its console, and none for a game without them", () => {
+    for (const [id, { nativeGames, controls }] of Object.entries(GAME_RCON_DIALECTS)) {
+      expect(nativeGames.length, id).toBeGreaterThan(0);
+      for (const name of nativeGames) {
+        expect(support(LGSM, name).controls, name).toEqual(controls);
+        expect(support(LGSM, name, "0.2.17"), name).not.toHaveProperty("controls");
+      }
+    }
+    expect(support(LGSM, "css")).not.toHaveProperty("controls");
+    // In Docker only where the template sets RCON up, and from the release that has them.
+    const { controls } = GAME_RCON_DIALECTS["minecraft-java"];
+    expect(support("game-minecraft-fabric").controls).toEqual(controls);
+    expect(support("game-minecraft-fabric", undefined, "0.2.17")).toEqual({
+      use: "console",
+      recommended: true,
+      reason: expect.any(String),
+    });
+    expect(support("game-mc")).not.toHaveProperty("controls");
+  });
+
   it("recommends RCON where the template sets it up and replies are confirmed", () => {
     expect(support("game-minecraft-fabric")).toMatchObject({ use: "console", recommended: true });
     expect(support("game-minecraft-fabric", undefined, "0.2.14")).toMatchObject({
@@ -391,7 +407,8 @@ describe("a dialect's controls", () => {
   it("are shared descriptors that resolve for a server with its RCON port, and only there", () => {
     const { template } = entry(LGSM);
     const { descriptors } = parse(read("catalog/game-controls.yaml"));
-    for (const { nativeGame, controls } of Object.values(GAME_RCON_DIALECTS)) {
+    for (const { nativeGames, controls } of Object.values(GAME_RCON_DIALECTS)) {
+      const [nativeGame = ""] = nativeGames;
       const refs = controls.map((id) => ({ id, version: 1 }));
       const resolved = (server: Parameters<typeof gameControlContextFor>[1]) =>
         resolveGameControls(descriptors, refs, gameControlContextFor(template, server));
@@ -413,12 +430,40 @@ describe("a dialect's controls", () => {
       "bans.list": null,
       "bans.remove": CAPABILITY_MIN_CONFIRMATION["moderation.unban"],
     };
-    for (const { controls } of Object.values(GAME_RCON_DIALECTS)) {
-      for (const id of controls) {
+    for (const { controls } of Object.values<CoreRconDialect>(CORE_RCON_DIALECTS)) {
+      for (const { id, handler } of controls) {
         const own = descriptors.find((one) => one.id === id);
         expect(own?.requires.capabilities, id).toEqual(["rcon"]);
-        expect(own?.confirmation.required ? own.confirmation.kind : null, id).toBe(kinds[id]);
+        expect(Object.keys(kinds), id).toContain(handler);
+        expect(own?.confirmation.required ? own.confirmation.kind : null, id).toBe(
+          kinds[handler as keyof typeof kinds],
+        );
       }
+    }
+  });
+
+  it("are each Docker template's own list, whose game has them there", () => {
+    const own = [...entries.keys()].filter(
+      (id) => (support(id).controls ?? []).length > 0,
+    );
+    expect(own.length).toBeGreaterThan(0);
+    for (const id of own) {
+      const { template } = entry(id);
+      expect(template.gameControls?.controls?.map((one) => one.id), id).toEqual(
+        support(id).controls,
+      );
+      const game = (coreVersion: string) => {
+        const { sampleInputs, files: starter } = entry(id);
+        const made = generate(template, starter, sampleInputs, { commit: COMMIT, coreVersion });
+        if (!made.ok) throw new Error(JSON.stringify(made.problems));
+        return declaredApp(made.generation.declared).game;
+      };
+      const { port, passwordVar, dialect } = template.game?.rcon ?? {};
+      expect(game("0.2.17"), id).toEqual({ console: "rcon", rcon: { port, passwordVar } });
+      expect(game(NEXT), id).toEqual({
+        console: "rcon",
+        rcon: { port, passwordVar, dialect, protocol: "source" },
+      });
     }
   });
 
@@ -499,7 +544,12 @@ describe("the plan's agent RCON on bare metal", () => {
       const generation = run(inputs(name, { console: "rcon", rconPort, ports }));
       expect(generation.gameAgent, name).toEqual({
         console: "rcon",
-        rcon: { protocol: game.protocol, port: rconPort, passwordVar: "RCON_PASSWORD" },
+        rcon: {
+          protocol: game.protocol,
+          ...(nativeRconDialect(name) && { dialect: nativeRconDialect(name) }),
+          port: rconPort,
+          passwordVar: "RCON_PASSWORD",
+        },
       });
       // A declared console would replace the agent's; the password is the core's to make.
       expect(declaredApp(generation.declared).game, name).not.toHaveProperty("console");
@@ -507,6 +557,27 @@ describe("the plan's agent RCON on bare metal", () => {
       expect(generation.generatedSecrets, name).not.toContain("RCON_PASSWORD");
       expect(declaredApp(generation.declared).app.publicPorts, name).toEqual(ports);
     }
+  });
+
+  it("gives a game with controls its RCON beside the local console too", () => {
+    for (const [id, { nativeGames, protocol }] of Object.entries(GAME_RCON_DIALECTS)) {
+      for (const name of nativeGames) {
+        const at = CORE_RCON_GAMES[name]?.port ?? "own";
+        const rconPort = at === "own" ? 26000 : 2001;
+        expect(refusedAt(inputs(name, { rconPort })), name).toBeUndefined();
+        const rcon = run(inputs(name, { rconPort })).gameAgent;
+        expect(rcon, name).toEqual({
+          rcon: { protocol, dialect: id, port: rconPort, passwordVar: "RCON_PASSWORD" },
+        });
+        expect(run(inputs(name, { rconPort }), "0.2.17"), name).not.toHaveProperty("gameAgent");
+      }
+    }
+    // On the port the game answers at, as with the console over RCON.
+    const wrong = generate(entry(LGSM).template, entry(LGSM).files, inputs("q3", { rconPort: 2002 }), {
+      commit: COMMIT,
+      coreVersion: NEXT,
+    });
+    expect(wrong).toMatchObject({ ok: false, problems: [{ path: "linuxgsm.rconPort" }] });
   });
 
   it("holds RCON to the game's own port where it answers there, and off the public ones", () => {
@@ -573,7 +644,7 @@ describe("the plan's agent RCON on bare metal", () => {
         {
           path: "linuxgsm.console",
           message: expect.stringMatching(
-            /ZeroMQ.*Set `console: "linuxgsm"`.*remove `rconPort`.*Reforger/,
+            /ZeroMQ.*Set `console: "linuxgsm"`.*remove `rconPort`.*controls over/,
           ),
         },
       ],
