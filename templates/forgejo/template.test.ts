@@ -48,7 +48,7 @@ beforeAll(async () => {
 describe("the Forgejo template", () => {
   it("validates as an available git template with optional SMTP", () => {
     expect(entry.template.id).toBe("forgejo");
-    // Offered again once its first deploy works (opscrew-hub/templates#67).
+    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("git");
     expect(entry.template.smtp?.need).toBe("optional");
@@ -135,6 +135,8 @@ describe("the Forgejo template", () => {
     const secretValue = `pw-a\\b\t\n"${randomBytes(12).toString("hex")}`;
 
     const httpCalls: { method: string; url: string; auth?: string; body?: string }[] = [];
+    // The user's own token, and a stopped release's beside this one's.
+    const tokens = ["laptop", "opscrew-bootstrap-1700000001", "opscrew-bootstrap-1700000000"];
     let failPatch = false;
     let failDelete = false;
 
@@ -162,10 +164,12 @@ describe("the Forgejo template", () => {
           res.end('{"username":"forgejo-admin"}');
           return;
         }
-        if (
-          method === "DELETE" &&
-          url === "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap"
-        ) {
+        if (method === "GET" && url === "/api/v1/admin/users/forgejo-admin/tokens?limit=50") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(tokens.map((name) => ({ id: 1, name }))));
+          return;
+        }
+        if (method === "DELETE" && url.startsWith("/api/v1/admin/users/forgejo-admin/tokens/")) {
           if (failDelete) {
             res.writeHead(500);
             res.end("boom");
@@ -212,8 +216,8 @@ describe("the Forgejo template", () => {
         ].join("\n"),
         "utf8",
       );
-      // Stub Forgejo CLI: records every argv, returns a bootstrap token on create, supports
-      // delete on rollback, and keeps `web` alive until SIGTERM.
+      // Stub Forgejo CLI: records every argv, makes a bootstrap token,
+      // and keeps `web` alive until SIGTERM.
       writeFileSync(
         forgejoPath,
         [
@@ -237,12 +241,11 @@ describe("the Forgejo template", () => {
           '  printf "1\\tforgejo-admin\\tadmin@example.com\\ttrue\\ttrue\\tfalse\\n" > "$ADMINS_STATE"',
           '  printf "generated random password is \'%s\'\\n" "$FAKE_RANDOM_PW"',
           "  echo \"New user 'forgejo-admin' has been successfully created!\"",
-          '  printf "Access token was successfully created... %s\\n" "$FAKE_BOOTSTRAP_TOKEN"',
           "  exit 0",
           "fi",
-          'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "delete" ]; then',
-          '  echo "delete" >> "$CALLS_LOG"',
-          '  rm -f "$ADMINS_STATE"',
+          'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "generate-access-token" ]; then',
+          '  echo "token" >> "$CALLS_LOG"',
+          '  printf "%s\\n" "$FAKE_BOOTSTRAP_TOKEN"',
           "  exit 0",
           "fi",
           'if [ "$cmd" = "web" ]; then',
@@ -322,12 +325,12 @@ describe("the Forgejo template", () => {
         password: secretValue,
         must_change_password: false,
       });
-      const deleteCall = httpCalls.find(
-        (call) =>
-          call.method === "DELETE" &&
-          call.url === "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap",
-      );
-      expect(deleteCall?.auth).toBe(`token ${bootstrapToken}`);
+      const deleteCalls = httpCalls.filter((call) => call.method === "DELETE");
+      expect(deleteCalls.map((call) => call.url)).toEqual([
+        "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap-1700000000",
+        "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap-1700000001",
+      ]);
+      expect(deleteCalls[0]?.auth).toBe(`token ${bootstrapToken}`);
 
       // Second run is idempotent: skips user creation and temporary web server.
       const second = await execFileAsync(shBin, [releasePath], {
@@ -343,6 +346,7 @@ describe("the Forgejo template", () => {
         "migrate",
         "list",
         "create",
+        "token",
         "env-to-ini:127.0.0.1",
         "web",
         "setup",
@@ -350,29 +354,25 @@ describe("the Forgejo template", () => {
         "list",
       ]);
 
-      // Failure rollback: if setting the password fails, the partially-bootstrapped admin is deleted.
+      // A release that stops before the password is set: the next one sets it, for the same account.
+      const mark = join(dir, "opscrew-first-admin");
       rmSync(statePath, { force: true });
       failPatch = true;
       await expect(
         execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" }),
       ).rejects.toThrow();
-      expect(existsSync(statePath)).toBe(false);
-      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("delete");
-
-      // A release killed before the password was set: the next one makes the account again.
+      expect(existsSync(statePath)).toBe(true);
+      expect(existsSync(mark)).toBe(true);
       failPatch = false;
-      writeFileSync(join(dir, "opscrew-first-admin"), "", "utf8");
-      writeFileSync(statePath, "1\tforgejo-admin\tadmin@example.com\ttrue\ttrue\tfalse\n", "utf8");
       const third = await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
       expect(third.stdout).toContain("Created initial Forgejo admin user: forgejo-admin");
-      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).slice(-5)).toEqual([
-        "delete",
+      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).slice(-4)).toEqual([
         "list",
-        "create",
+        "token",
         "env-to-ini:127.0.0.1",
         "web",
       ]);
-      expect(existsSync(join(dir, "opscrew-first-admin"))).toBe(false);
+      expect(existsSync(mark)).toBe(false);
       rmSync(statePath, { force: true });
 
       // Token revocation failure: prints manual cleanup instructions and keeps the admin account.
@@ -386,6 +386,7 @@ describe("the Forgejo template", () => {
       expect(deleteErr).toBeDefined();
       expect(deleteErr?.stderr).toContain("opscrew-bootstrap");
       expect(deleteErr?.stderr).toMatch(/delete.*manually/i);
+      expect(existsSync(mark)).toBe(false);
       expect(existsSync(statePath)).toBe(true);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

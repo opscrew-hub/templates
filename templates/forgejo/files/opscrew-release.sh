@@ -5,13 +5,12 @@
 #
 # Official Forgejo v17.0.2 sources:
 # - cmd/admin_user_create.go & cmd/admin_user_change_password.go: neither CLI command accepts a
-#   password via stdin, file, or environment variable (`--password` is argv-only), while
-#   `admin user create --random-password --access-token` creates the user and returns a scoped
-#   bootstrap token on stdout.
+#   password via stdin, file, or environment variable (`--password` is argv-only).
+# - cmd/admin_user_generate_access_token.go: `--raw` writes only a scoped token to stdout.
 # - routers/api/v1/admin/user.go: `PATCH /api/v1/admin/users/{username}` sets the user's password
 #   from the JSON request body (never argv).
-# - routers/api/v1/admin/user_token.go: `DELETE /api/v1/admin/users/{username}/tokens/{token}`
-#   revokes the temporary bootstrap token by name without Basic auth.
+# - routers/api/v1/admin/user_token.go: `GET` and `DELETE /api/v1/admin/users/{username}/tokens`
+#   list the temporary tokens and revoke them by name without Basic auth.
 set -eu
 
 # Allow tests to point at stub binaries and a local copy of opscrew-env.sh.
@@ -34,15 +33,10 @@ fi
 "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" migrate
 
 # There while the first administrator is made: a release killed before their password was set would
-# otherwise leave an account nobody can sign in to. The site has not run yet, so they own nothing.
+# otherwise leave an account nobody can sign in to. The next release then goes on from here.
 mark="$(dirname "${GITEA_APP_INI}")/opscrew-first-admin"
-if [ -f "${mark}" ] && [ -n "${FORGEJO_ADMIN_USERNAME:-}" ]; then
-  "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user delete \
-    --username "${FORGEJO_ADMIN_USERNAME}" >/dev/null 2>&1 || true
-fi
-
 admins="$("${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user list --admin)"
-if printf '%s\n' "${admins}" | awk 'NR > 1 && NF > 0 { found = 1 } END { exit !found }'; then
+if [ ! -f "${mark}" ] && printf '%s\n' "${admins}" | awk 'NR > 1 && NF > 0 { found = 1 } END { exit !found }'; then
   exit 0
 fi
 
@@ -53,8 +47,6 @@ fi
 
 umask 077
 workdir="$(mktemp -d)"
-created_user=0
-password_set=0
 web_pid=""
 
 cleanup() {
@@ -64,10 +56,6 @@ cleanup() {
     kill "${web_pid}" 2>/dev/null || true
     wait "${web_pid}" 2>/dev/null || true
   fi
-  if [ "${created_user}" -eq 1 ] && [ "${password_set}" -ne 1 ]; then
-    "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user delete \
-      --username "${FORGEJO_ADMIN_USERNAME}" >/dev/null 2>&1 || true
-  fi
   rm -rf "${workdir}"
   exit "${status}"
 }
@@ -75,28 +63,30 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 
 : >"${mark}"
-# Create the initial admin with a discarded random password and a temporary admin token; stdout is
-# captured in a mode-0600 file and never printed.
-"${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user create \
-  --admin \
-  --username "${FORGEJO_ADMIN_USERNAME}" \
-  --email "${FORGEJO_ADMIN_EMAIL}" \
-  --random-password \
-  --must-change-password=false \
-  --access-token \
-  --access-token-name opscrew-bootstrap \
-  --access-token-scopes write:admin >"${workdir}/create.out"
-created_user=1
+# The account gets a random password that is thrown away: the real one is never in an argument.
+if ! printf '%s\n' "${admins}" | awk -v name="${FORGEJO_ADMIN_USERNAME}" 'NR > 1 && $2 == name { found = 1 } END { exit !found }'; then
+  "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user create \
+    --admin \
+    --username "${FORGEJO_ADMIN_USERNAME}" \
+    --email "${FORGEJO_ADMIN_EMAIL}" \
+    --random-password \
+    --must-change-password=false >/dev/null
+fi
 
-# Extract the bootstrap token into a mode-0600 curl config file without printing it or placing it
-# in any process's argv.
-if ! awk '/^Access token was successfully created\.\.\. / { printf "header = \"Authorization: token %s\"\n", $NF; found = 1 } END { exit !found }' \
-  "${workdir}/create.out" >"${workdir}/curl.cfg"; then
-  rm -f "${workdir}/create.out"
+# A temporary admin token, only ever in a mode-0600 curl config file. Forgejo takes each name once, and
+# a stopped release leaves its own.
+"${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user generate-access-token \
+  --username "${FORGEJO_ADMIN_USERNAME}" \
+  --token-name "opscrew-bootstrap-$(date +%s)" \
+  --scopes write:admin \
+  --raw >"${workdir}/token.out"
+if ! awk '/^[0-9A-Za-z_-]+$/ { line = $0 } END { if (line == "") exit 1; printf "header = \"Authorization: token %s\"\n", line }' \
+  "${workdir}/token.out" >"${workdir}/curl.cfg"; then
+  rm -f "${workdir}/token.out"
   echo "Forgejo initial admin bootstrap failed: no bootstrap access token was returned." >&2
   exit 1
 fi
-rm -f "${workdir}/create.out"
+rm -f "${workdir}/token.out"
 
 export FORGEJO_ADMIN_PASSWORD
 awk 'BEGIN {
@@ -155,17 +145,20 @@ fi
   --data-binary "@${workdir}/payload.json" \
   "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}" >/dev/null
 rm -f "${workdir}/payload.json"
-password_set=1
 
-revoked=0
-if "${CURL_BIN}" -fsS -X DELETE \
-  --config "${workdir}/curl.cfg" \
-  "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}/tokens/opscrew-bootstrap" >/dev/null; then
-  revoked=1
-fi
+# Every token of this script goes, a stopped release's too.
+account_url="${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}"
+revoked=1
+"${CURL_BIN}" -fsS --config "${workdir}/curl.cfg" "${account_url}/tokens?limit=50" >"${workdir}/tokens.json" || revoked=0
+# This release's own token last: it revokes the others.
+names="$(grep -o '"name":"opscrew-bootstrap-[0-9]*"' "${workdir}/tokens.json" | cut -d '"' -f 4 | sort -t - -k 3n)"
+[ -n "${names}" ] || revoked=0
+for name in ${names}; do
+  "${CURL_BIN}" -fsS -X DELETE --config "${workdir}/curl.cfg" "${account_url}/tokens/${name}" >/dev/null || revoked=0
+done
 rm -f "${mark}"
 if [ "${revoked}" -ne 1 ]; then
-  echo "Forgejo initial admin password was set, but revoking the temporary 'opscrew-bootstrap' access token failed. Sign in as ${FORGEJO_ADMIN_USERNAME} and delete the 'opscrew-bootstrap' access token manually in user settings." >&2
+  echo "Forgejo initial admin password was set, but revoking the temporary 'opscrew-bootstrap' access tokens failed. Sign in as ${FORGEJO_ADMIN_USERNAME} and delete them manually in user settings." >&2
   exit 1
 fi
 
