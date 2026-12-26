@@ -53,7 +53,8 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
 - **Running:** `workdir`, `web` (port, health route, and optionally `maxBodyMb`, `single: true` when
   two copies must never run at once, and `probeRule: root` when the app's own paths can hold a name
-  such as `.env`; the last two need OpsCrew 0.2.18), other public
+  such as `.env`, and `healthTimeoutSeconds` when a start can take over a minute; the last three
+  need OpsCrew 0.2.18), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
   memory, licence, `options`), `workers`, `resources` and an optional `releaseCommand`.
   - A service's `options`: `extensions` for PostgreSQL, and a `mode` (`cache` or `queue`), which
@@ -71,6 +72,11 @@ The fields and their rules are documented in the schema itself, as TSDoc in
 - **Other containers:** `companions` lists the images that run as containers of their own beside
   the app, each with its memory and the app's variables it is given (`envFrom`). A port or a
   folder that belongs to one names its image (`image:`); without it, it is the app's.
+  - **A companion that is a database** needs OpsCrew 0.2.18 for three things: `snapshot: stopped`
+    on its folder, so a snapshot copies its files whole; its image under the template's `dependsOn`,
+    so it is up before the release command; and `shmSizeMb` when it asks for more shared memory.
+    In a Portainer OpsCrew can't stop it for a copy and leaves the folder out of snapshots, so say
+    how to back it up. Never rename such an image in an update.
   - A companion runs its image, with the arguments `command` gives (exec form) if any, and no
     health check or extra capabilities of its own. If the product needs more, keep the image out
     of `companions`: it stays a blocker (G6).

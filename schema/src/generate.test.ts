@@ -1563,6 +1563,8 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         mailcow: "0.2.18",
         single: "0.2.18",
         probeRule: "0.2.18",
+        healthTimeout: "0.2.18",
+        ownDatabase: "0.2.18",
       });
     });
 
@@ -1611,6 +1613,53 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       });
       expect(declaredApp(declared).app).not.toHaveProperty("single");
       expect(declared).not.toHaveProperty("security");
+    });
+  });
+
+  describe("an app's own database and a slow start, from core 0.2.18", () => {
+    const own = (t: Template) => {
+      if (t.web !== undefined) t.web.healthTimeoutSeconds = 300;
+      t.dependsOn = ["broker"];
+      for (const c of t.companions ?? []) c.shmSizeMb = 128;
+      for (const f of t.storage ?? []) f.snapshot = f.image === "broker" ? "stopped" : "live";
+    };
+    const snapshots = (generation: Generation) => volumesOf(generation).map((v) => v.snapshot);
+
+    it("writes the core's fields", () => {
+      const generation = at("paperless-ngx", "0.2.18", own);
+      const { app, companions } = declaredApp(generation.declared);
+      expect(app).toMatchObject({ healthTimeoutSeconds: 300, dependsOn: ["broker"] });
+      expect(companions?.map((c) => c.shmSizeMb)).toEqual([128]);
+      expect(snapshots(generation)).toEqual(["live", "stopped"]);
+      expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
+    });
+
+    it("leaves them out for an older core, without a blocker", () => {
+      const older = at("paperless-ngx", "0.2.17", own);
+      expect(older.declared).toEqual(at("paperless-ngx", "0.2.17", (t) => {
+        if (t.web !== undefined) delete t.web.healthTimeoutSeconds;
+      }).declared);
+      expect(codes(older)).toEqual([]);
+    });
+
+    it("copies nothing that needs a stop on a Portainer, which the core refuses there", () => {
+      const entry = entryOf("paperless-ngx");
+      const t = structuredClone(entry.template);
+      own(t);
+      const on = (target: "server" | "portainer") =>
+        ok(
+          generate(t, entry.files, entry.sampleInputs, {
+            ...CATALOG,
+            coreVersion: "0.2.18",
+            target,
+          }),
+        );
+      expect(snapshots(on("portainer"))).toEqual(["live", "none"]);
+      expect(on("server").sha256).toBe(at("paperless-ngx", "0.2.18", own).sha256);
+      t.targets = ["server"];
+      expect(
+        generate(t, entry.files, entry.sampleInputs, { ...CATALOG, target: "portainer" }),
+      ).toEqual({ ok: false, problems: [{ path: "target", message: "must be one of: server" }] });
     });
   });
 

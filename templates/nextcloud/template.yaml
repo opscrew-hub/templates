@@ -74,6 +74,8 @@ web:
   maxBodyMb: 512
   # An upgrade changes the files and tables the old copy would still serve, so that one stops first.
   single: true
+  # The first start installs Nextcloud before it answers.
+  healthTimeoutSeconds: 300
   # A file's own name is part of its path in WebDAV and shares, such as `.env`.
   probeRule: root
 # [image]: holds Nextcloud's web root, `config/config.php`, installed apps and user data. [install]:

@@ -631,6 +631,32 @@ describe("TemplateSchema", () => {
     ]);
   });
 
+  it("takes what a companion's database needs, and only for companions it has", () => {
+    const t = fixtureTemplate();
+    t.web.healthTimeoutSeconds = 300;
+    t.images.pg = { ...t.images.app };
+    t.releaseCommand = "/bin/true";
+    t.dependsOn = ["pg"];
+    t.companions = [{ image: "pg", memoryMb: 512, shmSizeMb: 128 }];
+    const pg = { path: `${t.workdir}/pg`, purpose: "Database", image: "pg", snapshot: "stopped" };
+    t.storage = [pg];
+    expect(problems(t)).toEqual([]);
+
+    t.companions[0].shmSizeMb = 1024;
+    t.dependsOn = ["pg", "other"];
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^dependsOn\.1: names `other`/),
+      expect.stringMatching(/^companions\.0\.shmSizeMb: must be at most/),
+    ]);
+    t.companions[0].shmSizeMb = 128;
+    t.dependsOn = ["pg"];
+    delete t.releaseCommand;
+    expect(problems(t)).toEqual([expect.stringMatching(/^dependsOn: is what the release/)]);
+    delete t.dependsOn;
+    t.storage = [{ path: `${t.workdir}/files`, purpose: "Files", snapshot: "none" }];
+    expect(problems(t)).toEqual([expect.stringMatching(/^storage\.0\.snapshot: is only/)]);
+  });
+
   it.each(["/install.php?step=1", "/health#ready"])(
     "refuses the health route %s: the core's health check takes a path only",
     (path) => {

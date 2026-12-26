@@ -41,15 +41,16 @@ Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` with
 `runtime: "mailcow"`, `hostname`, `domain`, and `timezone`; core feature 103), an app that stops its
 old version before the new one starts (`app.single`), and where the edge looks for the names bots
-probe for (`security.probeRule`). Its schema is copied
+probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
+app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`). Its schema is copied
 byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
-`36ecd4d98510801eff5991ee107e4547d5cee3a7`, SHA-256
-`819761f1bf73ed76a6ffb1f0207b428b9d1f3117c65d5ab0c7bc9fbc9690fdc0`); replace with the file at tag
+`6c146c49d73ea9838096d44c741cdcf9c877ccf5`, SHA-256
+`055ac6cdb78ac21c3972f55606cdc61347f03f29a14c7fac91d6e00e0fc20279`); replace with the file at tag
 `v0.2.18` when it is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `9e41bbfd155242dfdedf0a12c94fecd5b3fdc8cb` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `abec3ba75605e22b3e0cf862d2b595aaa007292b` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

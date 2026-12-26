@@ -100,6 +100,7 @@ describe("the Nextcloud template", () => {
       maxBodyMb: 512,
       memoryMb: 1024,
       single: true,
+      healthTimeoutSeconds: 300,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "html" } });
