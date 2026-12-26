@@ -4,6 +4,7 @@ import { parse } from "yaml";
 import {
   type CatalogEntry,
   DECLARED_FILE,
+  declaredApp,
   generate,
   validateCatalog,
 } from "../../schema/src/index";
@@ -84,7 +85,7 @@ describe("the universal linuxgsm-game-server template", () => {
     expect(at0216.generation.blockers).toEqual([]);
     expect(at0216.generation.files.Dockerfile).toBeUndefined();
     expect(at0216.generation.files["README.md"]).toContain("armarserver");
-    expect(at0216.generation.declared.game).toEqual({
+    expect(declaredApp(at0216.generation.declared).game).toEqual({
       runtime: "linuxgsm",
       linuxgsm: {
         serverScript: "armarserver",

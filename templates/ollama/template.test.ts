@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -90,15 +91,15 @@ describe("the Ollama template", () => {
   });
 
   it("serves port 11434 with /, keeps /home/ollama/.ollama, needs no backing services, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 11434,
       healthPath: "/",
       maxBodyMb: 100,
       memoryMb: 4096,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: ".ollama" } });
-    expect(generation.declared.services).toEqual([]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: ".ollama" } });
+    expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });

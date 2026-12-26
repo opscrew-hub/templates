@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -132,7 +133,8 @@ describe("the Flarum template", () => {
   });
 
   it("serves port 80, installs Flarum in its release command and keeps one data folder", () => {
-    expect(generation.declared.app).toMatchObject({
+    const declared = declaredApp(generation.declared);
+    expect(declared.app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
       maxBodyMb: 8,
@@ -141,12 +143,12 @@ describe("the Flarum template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/www/flarum");
-    expect(generation.declared.app.releaseCommand).toBe(
+    expect(declared.app.releaseCommand).toBe(
       "/usr/local/bin/php /var/www/flarum/opscrew-install.php",
     );
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.processes.workers).toEqual([]);
-    expect(generation.declared.services).toEqual([
+    expect(declared.storage).toEqual({ files: { dir: "data" } });
+    expect(declared.processes.workers).toEqual([]);
+    expect(declared.services).toEqual([
       {
         kind: "mariadb",
         memoryMb: 384,

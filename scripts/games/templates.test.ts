@@ -4,7 +4,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { type CatalogEntry, generate, validateCatalog } from "../../schema/src/index";
+import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
 import { coreCheck, NEXT_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import {
@@ -218,7 +218,7 @@ describe("the generated game templates", () => {
             ? {}
             : { GAMESRV_QUERY_PORT: String(overlay.queryPort.port) }),
         });
-        expect(result.generation.declared.app.env).toContainEqual({
+        expect(declaredApp(result.generation.declared).app.env).toContainEqual({
           name: "GAMESRV_AGENT_TOKEN",
           secret: true,
         });
@@ -242,7 +242,7 @@ describe("the generated game templates", () => {
           coreVersion: NEXT_CORE,
         });
         if (!result.ok) throw new Error(JSON.stringify(result.problems));
-        expect(result.generation.declared.game).toEqual({ console: "linuxgsm" });
+        expect(declaredApp(result.generation.declared).game).toEqual({ console: "linuxgsm" });
         expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
       });
     });
