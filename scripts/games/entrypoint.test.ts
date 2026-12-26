@@ -940,9 +940,11 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
     const left = Number(/trying again in (\d+) seconds/.exec(next.output)?.[1]);
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThanOrEqual(60);
-    expect(lines(root, "loop.log").slice(0, 3)).toEqual([
+    // LinuxGSM's files, the wait, the installed build, then the mods.
+    expect(lines(root, "loop.log").slice(0, 4)).toEqual([
       "gosu linuxgsm sh",
       `sleep ${left}`,
+      "gosu linuxgsm sh",
       "gosu linuxgsm mods.sh",
     ]);
     expect(filesUnder(join(root, "app"))).toEqual(["entrypoint.sh", "lgsm/modules/core_dl.sh"]);

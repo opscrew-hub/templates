@@ -585,7 +585,7 @@ describe("the plan's agent RCON on bare metal", () => {
     expect(generated(byDefault, defaulted, NEXT)).toEqual(refused);
     // The message's fix works, on the same template.
     expect(generated(byDefault, inputs("ql", { console: "linuxgsm" }), NEXT).ok).toBe(true);
-    // The agent carries RCON, so a Git host it can't be reached on has none.
+    // The agent carries RCON, and every Git host's pipeline sets the agent up.
     const onGitea = generate(
       template,
       starter,
@@ -596,7 +596,10 @@ describe("the plan's agent RCON on bare metal", () => {
         gitHost: "gitea",
       },
     );
-    expect(onGitea).toMatchObject({ ok: false, problems: [{ path: "linuxgsm.console" }] });
+    expect(onGitea).toMatchObject({
+      ok: true,
+      generation: { gameAgent: { console: "rcon", rcon: { port: 25575 } } },
+    });
   });
 
   it("keeps old Source RCON inputs valid whose TCP port is the UDP query's number", () => {

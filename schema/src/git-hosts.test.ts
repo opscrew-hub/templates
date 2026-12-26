@@ -105,7 +105,8 @@ describe("a game's agent", () => {
   it.each(GIT_HOSTS)("gets the RCON of a LinuxGSM game on %s", (host) => {
     const generation = on(entry("linuxgsm-game-server"), host, RCON());
     expect(generation.gameAgent).toMatchObject({ rcon: { port: 19999 } });
-    expect(generation.generatedSecrets).toContain("RCON_PASSWORD");
+    // OpsCrew makes the password itself, on every host.
+    expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
     expect(generation).not.toHaveProperty("gitHostLimits");
   });
 
