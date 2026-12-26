@@ -22,7 +22,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 
 | Template | Product | Category | Stage |
 |---|---|---|---|
-| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server | mail | available |
+| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server | mail | not offered for now |
 | [`wordpress`](templates/wordpress) | WordPress, the content management system (new WordPress versions arrive through OpsCrew's upgrade, not from WordPress's dashboard) | cms | not offered for now |
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
 | [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
@@ -42,7 +42,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | not offered for now |
 | [`pterodactyl`](templates/pterodactyl) | Pterodactyl Panel, a web panel for game servers (Wings nodes are connected by hand: [docs/pterodactyl.md](docs/pterodactyl.md)) | automation | available |
 | [`dnssrv-node`](templates/dnssrv-node) | DNS node: PowerDNS Authoritative 4.9 behind dnsdist 2.0 on port 53, kept in sync by a pull agent | dns | available |
-| [`linuxgsm-game-server`](templates/linuxgsm-game-server) | LinuxGSM Game Server (148+ dedicated game servers on bare-metal Linux) | game | available |
+| [`linuxgsm-game-server`](templates/linuxgsm-game-server) | LinuxGSM Game Server (130 dedicated game servers on bare-metal Linux) | game | available |
 | [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
 | [`game-cs2`](templates/game-cs2) | Counter-Strike 2 dedicated server | game | available |
 | [`game-fivem`](templates/game-fivem) | FiveM (Grand Theft Auto V) dedicated server | game | available |
@@ -53,7 +53,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
 | [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
-| [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | available |
+| [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
 | [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
