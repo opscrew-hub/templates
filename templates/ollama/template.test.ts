@@ -41,6 +41,14 @@ describe("the Ollama template", () => {
     expect(entry.template.upstream.licence).toBe("MIT AND GPL-2.0-or-later");
   });
 
+  it("tells an existing project's owner about the API key and the origins setting", () => {
+    const { upgradeNote, settings, secrets } = entry.template;
+    expect(secrets?.map(({ env }) => env)).toEqual(["OLLAMA_PROXY_KEY"]);
+    expect(upgradeNote).toContain("in the project's secrets as OLLAMA_PROXY_KEY");
+    expect(settings?.map(({ key }) => key)).not.toContain("origins");
+    expect(upgradeNote).toContain("The origins setting is gone");
+  });
+
   it("generates a rootless Dockerfile pinned to the multi-arch Ollama image at WORKDIR /home/ollama", () => {
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain(`FROM ${IMAGE}`);
