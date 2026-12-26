@@ -234,13 +234,15 @@ const RESERVED_PORTS: ReadonlySet<string> = new Set(["22/tcp", "80/tcp", "443/tc
 const COMPANION_MOUNT = /^\/[A-Za-z0-9._/-]+$/;
 const MAX_MOUNT_LENGTH = 240;
 
+/** Kinds that run in a mode, which the core also names their container after. */
+const MODE_KINDS: ReadonlySet<string> = new Set(["valkey", "redis", "dragonfly"]);
+
 /**
- * The container name the core gives a backing service of `kind` (its `defaultServiceName`,
- * 0.2.15): `db` for Postgres, else the kind. Its other rule, a mode's name for Valkey, Redis and
- * Dragonfly, can't apply: a template's service has none of those kinds.
+ * The container name the core gives a backing service (its `defaultServiceName`, 0.2.17): `db` for
+ * Postgres, the mode for Valkey, Redis and Dragonfly, else the kind.
  */
-function serviceName(kind: string): string {
-  return kind === "postgres" ? "db" : kind;
+function serviceName(service: { kind: string; options?: { mode?: string } }): string {
+  return service.kind === "postgres" ? "db" : (service.options?.mode ?? service.kind);
 }
 
 const BLOCKED_MOUNTS = ["/proc", "/sys", "/dev", "/var/run", "/run/docker.sock"];
@@ -250,12 +252,7 @@ function nested(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
-/**
- * Backing services OpsCrew runs next to the app (the core's `SelfHostedServiceKindSchema`), less
- * `valkey`, `redis` and `dragonfly`: the core (0.2.13) needs `options.mode` (cache or queue) for
- * them, and a template's service has no `options` yet. They come back with an `options` field when
- * a template needs one of them.
- */
+/** Backing services OpsCrew runs next to the app (the core's `SelfHostedServiceKindSchema`). */
 const SelfHostedServiceKindSchema = z.enum([
   "postgres",
   "mysql",
@@ -272,7 +269,57 @@ const SelfHostedServiceKindSchema = z.enum([
   "typesense",
   "clickhouse",
   "neo4j",
+  "valkey",
+  "redis",
+  "dragonfly",
 ]);
+
+/**
+ * The PostgreSQL extensions the core installs before the release command (its `POSTGRES_EXTENSIONS`,
+ * 0.2.14): `vector` runs the pgvector image, the four of PostGIS its own, which is amd64 only.
+ */
+export const POSTGRES_EXTENSIONS = [
+  "vector",
+  "postgis",
+  "postgis_topology",
+  "postgis_raster",
+  "postgis_sfcgal",
+  "pgcrypto",
+  "uuid-ossp",
+  "pg_trgm",
+  "citext",
+  "hstore",
+  "unaccent",
+  "fuzzystrmatch",
+  "btree_gin",
+  "btree_gist",
+  "ltree",
+  "intarray",
+  "cube",
+  "earthdistance",
+  "tablefunc",
+  "isn",
+  "lo",
+  "bloom",
+] as const;
+
+const PostgresExtensionSchema = z.enum(POSTGRES_EXTENSIONS, {
+  error: `isn't an extension OpsCrew installs; use one of ${POSTGRES_EXTENSIONS.join(", ")}`,
+});
+
+/** The core's rules for a list of extensions, which only its zod checks. */
+const PostgresExtensionsSchema = z
+  .array(PostgresExtensionSchema)
+  .min(1, { message: "is empty: name at least one extension, or leave `options` out" })
+  .refine((names) => new Set(names).size === names.length, {
+    message: "names an extension twice; name each once",
+  })
+  .refine(
+    (names) => !(names.includes("vector") && names.some((name) => name.startsWith("postgis"))),
+    {
+      message: "has both `vector` and PostGIS, which no image of the core carries together",
+    },
+  );
 
 /**
  * The core's pattern for the app image's working folder (`app.build.workdir`, 0.2.13): absolute,
@@ -575,6 +622,20 @@ export const TemplateSchema = z
       })
       .optional(),
     /**
+     * How the core tells that an app without a `web` process is up, when the container running for
+     * 30 seconds isn't enough, as for a game that downloads its files first: `command` runs in the
+     * app's container, and exit code 0 means healthy; a deploy waits `startPeriodSeconds` (60 when
+     * absent) and 90 seconds more for that. Never put a secret in the command. Only for the target
+     * `server`. A start period needs core 0.2.15: before it such a check is left out, and the core
+     * checks that the container keeps running, as it does without this field.
+     */
+    healthCheck: z
+      .strictObject({
+        command: CommandLineSchema.max(500, { message: "must be at most 500 characters" }),
+        startPeriodSeconds: z.int().min(0).max(900).optional(),
+      })
+      .optional(),
+    /**
      * Public ports besides the web process's, such as a mail server's 25 and 587: at most 32, each
      * port and protocol once, never 22/tcp (SSH), 80/tcp or 443 (the edge) (the core's
      * `PublicPortsSchema`, 0.2.15).
@@ -657,21 +718,53 @@ export const TemplateSchema = z
     /** Backing services OpsCrew runs next to the app, from the core's service catalog. */
     services: z
       .array(
-        z.strictObject({
-          /** The service's kind (the core's self-hosted kinds), such as `mariadb`. */
-          kind: SelfHostedServiceKindSchema,
-          /** Refused: the core's service catalog chooses each service's version. */
-          version: z
-            .never({
-              error:
-                "isn't taken: the core's service catalog chooses each service's version; remove it",
-            })
-            .optional(),
-          /** Its memory in MB. */
-          memoryMb: MemoryMbSchema,
-          /** Its licence, as the core's service catalog names it. */
-          licence: z.string().min(1),
-        }),
+        z
+          .strictObject({
+            /** The service's kind (the core's self-hosted kinds), such as `mariadb`. */
+            kind: SelfHostedServiceKindSchema,
+            /** Refused: the core's service catalog chooses each service's version. */
+            version: z
+              .never({
+                error:
+                  "isn't taken: the core's service catalog chooses each service's version; remove it",
+              })
+              .optional(),
+            /** Its memory in MB. */
+            memoryMb: MemoryMbSchema,
+            /** Its licence, as the core's service catalog names it. */
+            licence: z.string().min(1),
+            /**
+             * What the core lets a template choose (from core 0.2.14): PostgreSQL's `extensions`,
+             * and for Valkey, Redis and Dragonfly the `mode`, which they need: a `cache` may drop
+             * entries when its memory is full, a `queue` never does.
+             */
+            options: z
+              .strictObject({
+                extensions: PostgresExtensionsSchema.optional(),
+                mode: z.enum(["cache", "queue"]).optional(),
+              })
+              .optional(),
+          })
+          .superRefine(({ kind, options }, ctx) => {
+            const issue = (path: string[], message: string) =>
+              ctx.addIssue({ code: "custom", path, message });
+            const withMode = MODE_KINDS.has(kind);
+            if (withMode && options?.mode === undefined) {
+              issue(["options", "mode"], `is missing: ${kind} runs as a \`cache\` or a \`queue\``);
+            }
+            if (!withMode && options?.mode !== undefined) {
+              issue(
+                ["options", "mode"],
+                `isn't for ${kind}: only valkey, redis and dragonfly have a mode`,
+              );
+            }
+            if (kind !== "postgres" && options?.extensions !== undefined) {
+              issue(["options", "extensions"], `isn't for ${kind}: only postgres has extensions`);
+            }
+            if (!withMode && options !== undefined && Object.keys(options).length === 0) {
+              issue(["options"], "is empty: remove it");
+            }
+          }),
       )
       .optional(),
     /** Processes that run from the `app` image beside the web process. */
@@ -846,7 +939,29 @@ export const TemplateSchema = z
           message: "is only for `runtime: linuxgsm`; remove it or set `runtime: linuxgsm`",
         });
       }
+      if (template.web !== undefined && template.healthCheck !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck"],
+          message:
+            "is for an app without `web`, whose `healthPath` is its check; remove `healthCheck`, or remove `web`",
+        });
+      } else if (template.healthCheck !== undefined && template.targets.includes("portainer")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck"],
+          message:
+            "is for an app on a server: OpsCrew runs no app without `web` in a Portainer; remove `portainer` from `targets`",
+        });
+      }
     } else if (runtime === "linuxgsm") {
+      if (template.healthCheck !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck"],
+          message: "bare-metal LinuxGSM runs no container to check; remove `healthCheck`",
+        });
+      }
       for (const [i, target] of template.targets.entries()) {
         if (target === "portainer") {
           ctx.addIssue({
@@ -990,6 +1105,13 @@ export const TemplateSchema = z
           code: "custom",
           path: ["app"],
           message: "mailcow runs its own containers; remove `app`",
+        });
+      }
+      if (template.healthCheck !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck"],
+          message: "mailcow's containers have their own checks; remove `healthCheck`",
         });
       }
       if (template.releaseCommand !== undefined) {
@@ -1269,7 +1391,22 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     ...Object.values(template.smtp?.env ?? {}),
   ]);
   const workers = new Set((template.workers ?? []).map((worker) => worker.name));
-  const services = new Set((template.services ?? []).map((service) => serviceName(service.kind)));
+  const services = new Set((template.services ?? []).map(serviceName));
+  unique(
+    ctx,
+    "container name",
+    [
+      ...(template.services ?? []).map((service, i) => ({
+        value: serviceName(service),
+        path: ["services", i],
+      })),
+      ...(template.workers ?? []).map((worker, i) => ({
+        value: worker.name,
+        path: ["workers", i, "name"],
+      })),
+    ],
+    "rename the worker or keep one of the two services: the core names a service's container after its mode, `db` for postgres, or its kind",
+  );
   for (const [i, companion] of companions.entries()) {
     const path = ["companions", i, "image"];
     if (companion.image === "app") {
