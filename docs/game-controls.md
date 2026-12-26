@@ -56,8 +56,8 @@ there):
 
 ## Using `gameControls` on templates (`template.yaml`)
 
-Only `category: game` templates may declare `gameControls` (illustrative example —
-`catalog/game-controls.yaml` is currently empty until shared controls are published):
+Only `category: game` templates may declare `gameControls` (an illustrative example; the catalog's
+own descriptors are the player moderation controls OpsCrew's agent runs over a game's RCON):
 
 ```yaml
 gameControls:
@@ -66,10 +66,6 @@ gameControls:
     - id: players.kick
       version: 1
       label: Kick player from Example Game
-      inputs:
-        - key: reasonCode
-          values: [afk, rules]
-          default: afk
 ```
 
 - **Shared references (`controls`):** reference descriptors from `catalog/game-controls.yaml`
@@ -110,12 +106,13 @@ Control prerequisites are checked against the template's declared `game` context
   templates emit `game: { console: "linuxgsm" }` without `game.rcon`. Because `game.rcon` is not
   declared, controls requiring `rcon`, `rcon.source`, or `rcon.bercon` are refused for those
   templates.
-- **Bare-metal LinuxGSM (`runtime: linuxgsm`) has no template that can offer RCON controls from
-  OpsCrew 0.2.18.** Generation refuses `console: "rcon"` there from that version. Below it, such a
-  template still needs `game: { console: "rcon", rcon: ... }`.
-- **Arma Reforger's RCON on bare metal isn't known to this check yet.** It is set per server, by
-  `linuxgsm.rconPort` beside `console: "linuxgsm"` (see [game-consoles.md](game-consoles.md)), so the
-  template still has `hasRcon: false` and its RCON controls are refused.
+- **On bare metal (`runtime: linuxgsm`) RCON is each server's own**, set by `linuxgsm.console` and
+  `linuxgsm.rconPort` (see [game-consoles.md](game-consoles.md)). Pass that server as the second
+  argument, `gameControlContextFor(template, inputs.linuxgsm)`. RCON then counts with
+  `console: "rcon"`, and for Arma Reforger beside its usual console. Without a server the template
+  alone has `hasRcon: false`, so its own `gameControls` can't list an RCON control.
+- **Which moderation controls a game runs** is `controls` in `gameRconSupport()`'s answer, from
+  `GAME_RCON_DIALECTS`: all six shared descriptors for Arma Reforger, and none for other games.
 
 ## ReDoS-safe regex pattern subset (`string` inputs)
 

@@ -2,6 +2,143 @@
 # Stability rule: any edit to an existing descriptor's inputs, bounds, requires, or confirmation
 # MUST bump its `version` so referencing templates/overlays review and update their version pin.
 # See docs/game-controls.md for schema rules, confirmation minimums, and ReDoS-safe regex limits.
-# No real game extensions are declared yet.
+# These are the moderation controls OpsCrew's agent runs over a game's RCON, with its own widest
+# limits (OpsCrew's `GAME_CONTROL_HANDLERS`). Which games run them: `controls` under
+# `GAME_RCON_DIALECTS` in schema/src/game-consoles.ts.
 schemaVersion: 1
-descriptors: []
+descriptors:
+  - id: players.list
+    version: 1
+    label: List players
+    description: Shows who is on the server, with each player's number.
+    requires:
+      capabilities: [rcon, roster]
+    confirmation: { required: false, kind: standard }
+  - id: players.kick
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 0
+        max: 2147483647
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number, so a number that changed hands is refused.
+        required: true
+        minLength: 1
+        maxLength: 64
+        pattern: "^\\P{Cc}+$"
+    requires:
+      capabilities: [rcon, moderation.kick]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.ban
+    version: 1
+    label: Ban player for a time
+    description: Removes a player and keeps them out until the ban ends.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 0
+        max: 2147483647
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number, so a number that changed hands is refused.
+        required: true
+        minLength: 1
+        maxLength: 64
+        pattern: "^\\P{Cc}+$"
+      - key: durationSeconds
+        type: integer
+        label: Length in seconds
+        description: From one minute to one year.
+        required: true
+        min: 60
+        max: 31536000
+    requires:
+      capabilities: [rcon, moderation.ban]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for the chosen time?
+  - id: players.ban-permanent
+    version: 1
+    label: Ban player for good
+    description: Removes a player and keeps them out until someone lifts the ban.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 0
+        max: 2147483647
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number, so a number that changed hands is refused.
+        required: true
+        minLength: 1
+        maxLength: 64
+        pattern: "^\\P{Cc}+$"
+    requires:
+      capabilities: [rcon, moderation.ban-permanent]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for good?
+  - id: bans.list
+    version: 1
+    label: List bans
+    description: Shows the server's bans, one page at a time.
+    inputs:
+      - key: page
+        type: integer
+        label: Page
+        description: Which page of the ban list, 25 bans to a page.
+        required: true
+        min: 1
+        max: 40
+        default: 1
+    requires:
+      capabilities: [rcon, roster]
+    confirmation: { required: false, kind: standard }
+  - id: bans.remove
+    version: 1
+    label: Lift a ban
+    description: Lets a banned player join again.
+    inputs:
+      - key: identityId
+        type: string
+        label: Player's account
+        description: The account's id in the ban list.
+        required: true
+        minLength: 36
+        maxLength: 36
+        pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+      - key: page
+        type: integer
+        label: Page
+        description: The page of the ban list the account is on.
+        required: true
+        min: 1
+        max: 40
+        default: 1
+    requires:
+      capabilities: [rcon, moderation.unban]
+    confirmation:
+      required: true
+      kind: standard
+      prompt: Lift this player's ban?

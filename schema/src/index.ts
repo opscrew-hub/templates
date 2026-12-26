@@ -2,6 +2,14 @@
 // same source. It does no I/O: it takes file contents and returns results.
 
 export {
+  CORE_RCON_COMMIT,
+  CORE_RCON_GAMES,
+  CORE_RCON_PROTOCOLS,
+  CORE_RCON_REFUSALS,
+} from "./core-rcon-games";
+export {
+  type CoreRconGame,
+  type CoreRconWrite,
   consoleGameOf,
   GAME_CONSOLES_CATALOG_FILE,
   GAME_RCON_DIALECTS,
@@ -16,6 +24,8 @@ export {
   gameConsoleOf,
   gameRconSupport,
   nativeRconDialect,
+  nativeRconGame,
+  nativeRconRefusal,
 } from "./game-consoles";
 export {
   CAPABILITY_MIN_CONFIRMATION,
