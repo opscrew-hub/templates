@@ -1,6 +1,12 @@
 # n8n, the workflow automation platform, on its official multi-arch image backed by PostgreSQL.
 # Every fact below names the official page it comes from, as read on 2026-12-06.
 #
+# n8n limits sign-ins and password resets by the visitor's address, which it reads behind OpsCrew's
+# proxies on a server and on a Portainer (`N8N_PROXY_HOPS`, files/Dockerfile).
+#
+# Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
+# count as one.
+#
 # Sources:
 # [release]   https://github.com/n8n-io/n8n/releases/tag/n8n%403.4.4 (2026-12-04, latest)
 # [licence]   https://github.com/n8n-io/n8n/blob/n8n%403.4.4/LICENSE.md (Sustainable Use License

@@ -6,9 +6,7 @@ import { parse } from "yaml";
 const TEMPLATES = fileURLToPath(new URL("../templates", import.meta.url));
 
 /** Templates that still lack the command, each with why that is known. An entry goes with its fix. */
-const NOT_FIXED_YET: Record<string, string> = {
-  nextcloud: "It can't start on a server; its own change fixes that.",
-};
+const NOT_FIXED_YET: Record<string, string> = {};
 
 interface Template {
   id: string;

@@ -1,0 +1,29 @@
+#!/usr/local/bin/php
+<?php
+// Reads on standard input what the image's rsync would delete from Nextcloud's folder (its
+// `*deleting` lines) and prints the first file that isn't Nextcloud's own, if there is one.
+//
+// Every version drops some files of the one before it, which is no reason to stop. The version in the
+// folder says itself which files it brought: `core/signature.json`, and one more in each app that
+// comes with it (`core/shipped.json`).
+$read = fn (string $file): array => is_file($file) ? (json_decode(file_get_contents($file), true) ?? []) : [];
+$folders = array_map(fn (string $app): string => "apps/$app/", $read('core/shipped.json')['shippedApps'] ?? []);
+$own = [];
+foreach (['', ...$folders] as $folder) {
+    $signature = $folder === '' ? 'core/signature.json' : "{$folder}appinfo/signature.json";
+    $own[$signature] = true;
+    foreach ($read($signature)['hashes'] ?? [] as $file => $hash) {
+        $own["$folder$file"] = true;
+    }
+}
+// rsync writes `name` as `.name.Ab12Cd` first. One that was killed leaves that file behind.
+$leftover = fn (string $file): bool => preg_match('~^(.*/)?\.([^/]+)\.\w{6}$~', $file, $part)
+    && is_file("/usr/src/nextcloud/$part[1]$part[2]");
+while (($line = fgets(STDIN)) !== false) {
+    // A line ending in `/` is a folder: what is in it has lines of its own.
+    if (preg_match('~^\*deleting +(.*[^/])$~', rtrim($line, "\n"), $match)
+        && !isset($own[$match[1]]) && !$leftover($match[1])) {
+        echo $match[1], "\n";
+        exit;
+    }
+}
