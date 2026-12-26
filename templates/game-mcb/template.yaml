@@ -88,6 +88,24 @@
 #   Mojang's Minecraft EULA: "This Minecraft EULA and the Microsoft Services Agreement, together,
 #   apply to all Minecraft services", and "If you buy, download, or use any of our Services, or
 #   if you click to accept this EULA, that means you agree to this Minecraft EULA."
+# [bds-guide] https://www.minecraft.net/en-us/download/server/bedrock
+#   Mojang's own guide and server.properties in the download (bedrock_server_how_to.html, Linux
+#   build 1.26.71.1, read on 2026-12-26). The server "listens on a single dual-stack TCP socket
+#   on server-port for an HTTP-based signaling handshake, then negotiates a UDP connection with
+#   each client". server-udp-ports: "If this property is missing or empty, it defaults to the
+#   same value as server-port", and one port is shared by all clients. server-public-ip, "IPv4,
+#   IPv6, or empty", no host name: "Must be set if the server is behind a NAT, firewall, or any
+#   other network configuration that requires port forwarding. Leave empty to advertise the
+#   host's own addresses." server-ip: "Leave empty to bind on all interfaces." "Servers sharing a
+#   host still need nonconflicting UDP ports even if their server-ip values differ."
+# [nethernet-guide] https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/
+#   Mojang's guide to NetherNet's signalling: the client asks `GET /v1/join` on the server's
+#   port, sends its offer to `POST /v1/join/{networkId}`, and then connects over UDP to an
+#   address the server's answer names. Read on 2026-12-26.
+# [lgsm-address] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_game.sh
+#   LinuxGSM asks ip-api.com, then myip.wtf, for the server's public address, and keeps the
+#   answer for 24 hours in lgsm/tmp/publicip.json. command_start.sh runs it before it starts the
+#   game.
 # [lgsm-ports] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
 #   fn_info_messages_mcb: with transport raknet, Game `port` udp and Game `portipv6` udp6; with
 #   any other transport, Signalling `port` tcp and Game `udpport` (server-udp-ports) udp.
@@ -143,11 +161,15 @@
 # beside UDP 19132. Under NetherNet the server opens a dual-stack socket on server-port and ignores
 # server-portv6 (props), so 19133 isn't published: it applies only to the old RakNet transport.
 
-# Note: The operator must set two keys in server.properties: transport=nethernet and
-# server-udp-ports=19132. LinuxGSM's server.properties sets neither (lgsm-game-config), and without
-# server-udp-ports the server takes its game traffic on random ports (props), which the published
-# UDP 19132 doesn't reach. The template's starter files don't write server.properties, and the file
-# isn't an editable config (next note), so both keys are set through GameSrv's settings editor.
+# Note: Players connect to the address in server-public-ip, an IP address and never a host name
+# (bds-guide). LinuxGSM's server.properties doesn't set it (lgsm-game-config), and in a container
+# the server would then name only its container's address. So Bedrock's start step
+# (scripts/games/start-steps/mcb.sh, copied into the starter files) writes the public address
+# LinuxGSM looked up (lgsm-address) each time the game starts. Each start of the container has
+# LinuxGSM look it up again, so when the server's address changed, a restart writes the new one. A
+# value the owner sets stays. On a server at home, or behind another NAT, that address is the
+# router's: forward TCP and UDP 19132 to the server there. Who plays only inside that network sets
+# server-public-ip to the server's own address in it.
 
 # Note: server.properties isn't an editable config: it can hold script-debugger-passcode (props),
 # and GameSrv's config editor shows and writes the whole file. Its other keys are edited through
@@ -205,14 +227,15 @@ workdir: /
 # No `web`: a game server serves no HTTP, so the app gets a process health check; generation
 # reports G3.
 ports:
-  # [bedrock-2650], [bedrock-2640], [props], [lgsm-ports], [lgsm-game-config].
+  # [bedrock-2650], [bedrock-2640], [bds-guide], [nethernet-guide], [lgsm-ports],
+  # [lgsm-game-config].
   - port: 19132
     protocol: tcp
     purpose: NetherNet signalling, the TCP probe players' clients send before they join.
-  # [bds], [bedrock-2650], [props], [lgsm-ports].
+  # [bds], [bedrock-2650], [bds-guide], [nethernet-guide], [lgsm-address], [lgsm-ports].
   - port: 19132
     protocol: udp
-    purpose: Game traffic from players (server-udp-ports under NetherNet).
+    purpose: Game traffic from players (server-udp-ports, server-port's number by default).
 # [image]: `/data`; [bds], [props], [lgsm-config], [lgsm-image]: the saves' folder.
 storage:
   - path: /data
@@ -299,7 +322,7 @@ settings:
 secrets:
   # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
   # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
-  # it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the game and its
+  # it too [core-env]. The start-up scripts unset it before LinuxGSM starts, so the game and its
   # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
