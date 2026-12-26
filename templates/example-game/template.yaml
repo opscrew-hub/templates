@@ -87,6 +87,7 @@ settings:
     required: true
 # No secrets: the image generates the RCON password into `rconpw` when it's missing [readme].
 # Mod updates take a factorio.com username and token [readme]; this example leaves them out.
+# Not on a Docker Swarm: OpsCrew opens no public port there, and players need the game's.
 targets: [server, portainer]
 actions: [deploy, upgrade, logs, restore, destroy, gamesrv.restart]
 extensions:

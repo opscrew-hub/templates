@@ -2,12 +2,11 @@
 # Every fact below names the official page it comes from, as read on 2026-12-04.
 #
 # Jellyfin reads the visitor's address behind OpsCrew's proxies, on a server and on a Portainer
-# ([proxies]). Before you update, check Jellyfin's remote-connection settings: they now apply by each
-# visitor's own address. Behind your own proxy, let it set `X-Forwarded-For` to the visitor's address
-# instead of adding to it (nginx: `proxy_set_header X-Forwarded-For $remote_addr`).
+# ([proxies]); `upgradeNote` says what that asks of an owner.
 #
 # Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
-# count as one.
+# count as one. The same on a Docker Swarm with OpsCrew's Caddy: Docker's routing mesh hides the
+# visitor's address (https://github.com/moby/moby/issues/25526).
 #
 # Sources:
 # [release]   https://github.com/jellyfin/jellyfin/releases/tag/v12.4 (2026-10-26, latest)
@@ -42,6 +41,9 @@ upstream:
   # [licence]: GNU General Public License v2.0 only.
   licence: GPL-2.0-only
 version: "12.4"
+upgradeNote: "Before you update, check Jellyfin's remote-connection settings: they now apply by each
+  visitor's own address. Behind your own proxy, let it set X-Forwarded-For to the visitor's address
+  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr)."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
@@ -106,5 +108,5 @@ targets: [server, portainer]
 # printing or passing the admin password in process arguments.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Jellyfin runs forward-only EF Core SQLite migrations on startup; restore a snapshot
-# (`restore`) to roll back.
+# (`restore`) to roll back. A Docker Swarm has no snapshots: back the folder up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]

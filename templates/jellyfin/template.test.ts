@@ -67,6 +67,12 @@ describe("the Jellyfin template", () => {
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only");
   });
 
+  it("tells an owner to check the remote-connection settings before an update", () => {
+    const { upgradeNote } = entry.template;
+    expect(upgradeNote).toContain("check Jellyfin's remote-connection settings");
+    expect(upgradeNote).toContain("proxy_set_header X-Forwarded-For $remote_addr");
+  });
+
   it("generates a rootless Dockerfile pinned to the multi-arch Jellyfin image at WORKDIR /srv/jellyfin", () => {
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain(`FROM ${IMAGE}`);

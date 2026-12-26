@@ -34,7 +34,7 @@ const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
  * The SHA-256 of the game agent's build, vendored byte for byte: a new build of the agent changes
  * this pin on purpose, in the same change as the file.
  */
-const AGENT_SHA256 = "92fa1666cc54a137b20461747ca81178e66136dba948048425dd9b3bf34ec10c";
+const AGENT_SHA256 = "e64987820fbd2e10490676e196b97106db0cdb130f585d97aa6f76a295530638";
 
 /**
  * The agent token's declaration, the same in every game template: a token of the project's agents

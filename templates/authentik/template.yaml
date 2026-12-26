@@ -131,5 +131,5 @@ smtp:
     none: none
 targets: [server, portainer]
 # No `rollback`: authentik's Django database migrations only go forward; restore a
-# snapshot (`restore`) to roll back.
+# snapshot (`restore`) to roll back. A Docker Swarm has no snapshots: back the data up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]

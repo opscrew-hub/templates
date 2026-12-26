@@ -45,6 +45,13 @@ upstream:
   # [licence]: MIT License; HAProxy in the image is GPL-2.0-or-later [haproxy-licence].
   licence: MIT AND GPL-2.0-or-later
 version: 0.40.21
+upgradeNote:
+  "Every call to the API now needs the project's API key; only the health check at / is open.
+  OpsCrew generates the key: find it in the project's secrets as OLLAMA_PROXY_KEY.
+  Clients send it in the Authorization header, after the word Bearer. OpenAI-compatible clients take
+  it as their API key, and Open WebUI as the key of its Ollama connection. Give it to each client
+  right after the deploy: calls without it are refused. The origins setting is gone, because web
+  pages can't call the server directly: let your site's own server make the calls and keep the key."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
@@ -129,5 +136,6 @@ secrets:
     source: generated
 targets: [server, portainer]
 # No `rollback`: newer Ollama releases can pull model formats or write `server.json` fields that
-# older releases may not read; restore a snapshot (`restore`) to roll back.
+# older releases may not read; restore a snapshot (`restore`) to roll back. A Docker Swarm has no
+# snapshots: back the folder up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]
