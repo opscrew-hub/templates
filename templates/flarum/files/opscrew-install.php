@@ -8,7 +8,8 @@
  * there. The install below runs that command's own steps, in the order of
  * https://github.com/flarum/framework/blob/v2.0.2/framework/core/src/Install/Installation.php,
  * without the one that writes config.php. The table `opscrew_install` is there while an install runs:
- * a release that finds it empties the database and starts over. Without it, nothing is ever removed.
+ * a release that finds it empties the database and starts over. Only a database without any table gets
+ * it, and nothing is ever removed without it or once the database holds a forum.
  */
 
 use Flarum\Foundation\Application;
@@ -54,8 +55,24 @@ try {
 	};
 
 	$schema  = $db->getSchemaBuilder();
+	$has     = static function ( string $table, string $column, string $operator, $value ) use ( $db, $schema ): bool {
+		return $schema->hasTable( $table ) && $db->table( $table )->where( $column, $operator, $value )->exists();
+	};
+	$users   = $has( 'users', 'id', '>', 0 );
 	$stopped = $schema->hasTable( 'opscrew_install' );
-	if ( ! $stopped && $schema->hasTable( 'users' ) && $db->table( 'users' )->exists() ) {
+	if ( $stopped && $has( 'settings', 'key', '=', 'opscrew_release' ) ) {
+		// That install was done, all but removing the mark.
+		$stopped = false;
+	}
+	// An install makes one user and no discussion.
+	if ( $stopped && ( $has( 'users', 'id', '>', 1 ) || $has( 'discussions', 'id', '>', 0 ) ) ) {
+		throw new RuntimeException( 'The database holds a forum beside a stopped install, so nothing was changed. To keep the forum, remove the table opscrew_install and deploy again.' );
+	}
+	if ( ! $stopped && ! $users && array() !== $db->select( 'SHOW TABLES' ) ) {
+		throw new RuntimeException( 'The database holds only part of a Flarum forum, so nothing was changed. Restore a snapshot.' );
+	}
+	if ( ! $stopped && $users ) {
+		$schema->dropIfExists( 'opscrew_install' );
 		$versions = $db->table( 'settings' )->whereIn( 'key', array( 'version', 'opscrew_release' ) )->pluck( 'value' )->all();
 		if ( array( Application::VERSION, Application::VERSION ) === $versions ) {
 			echo "Flarum is already installed.\n";
