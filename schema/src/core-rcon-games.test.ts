@@ -45,6 +45,12 @@ describe("the copy of the core's RCON list", () => {
 });
 
 describe("a game of the list", () => {
+  it("whose private port isn't the only way to its console says so: Call of Duty 4", () => {
+    expect(CORE_RCON_GAMES.cod4).toMatchObject({ port: "game", alsoPublic: true });
+    const both = Object.keys(CORE_RCON_GAMES).filter((name) => CORE_RCON_GAMES[name]?.alsoPublic);
+    expect(both).toEqual(["cod4"]);
+  });
+
   it("is never offered to an OpsCrew before the release that added it", () => {
     for (const [shortname, game] of Object.entries(CORE_RCON_GAMES)) {
       expect(nativeRconGame(shortname, "0.2.17"), shortname).toBeUndefined();

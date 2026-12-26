@@ -105,7 +105,8 @@ RCON, and why not more. It needs the protocol, the runtime and the agent to be v
 
 `recommended` is true only when the game's replies are confirmed too. On bare metal its password must
 also stay private: not when LinuxGSM passes it as a start parameter, when it is the game's admin
-password too, or when the console answers on the port players use. Nor is RCON recommended when the
+password too, or when the console answers on the port players use, as Call of Duty 4's does beside
+its private one. Nor is RCON recommended when the
 settings are `inferred`, when the game makes the token itself, or when its developer has deprecated
 it. This is for new projects only. An existing project keeps its console.
 

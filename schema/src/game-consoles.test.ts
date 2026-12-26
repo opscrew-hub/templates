@@ -369,8 +369,11 @@ describe("gameRconSupport on a server without Docker, for every game", () => {
       expect(recommended, name).not.toContain(name);
     }
     // Nor one whose console the internet reaches, or whose token only its owner can make.
-    for (const [name, { port, token }] of Object.entries(CORE_RCON_GAMES)) {
-      if (port === "public" || token) expect(recommended, name).not.toContain(name);
+    for (const [name, { port, alsoPublic, token }] of Object.entries(CORE_RCON_GAMES)) {
+      const reachable = port === "public" || alsoPublic === true;
+      if (reachable || token) expect(recommended, name).not.toContain(name);
+      const warned = /can't be private.*anyone on the internet/.test(support(LGSM, name).reason);
+      expect(warned, name).toBe(reachable);
     }
     for (const name of ["arma3", "dayz"]) {
       expect(support(LGSM, name).reason).toMatch(/reads its RCON settings has not been checked/);

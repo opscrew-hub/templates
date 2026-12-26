@@ -45,6 +45,11 @@ export interface CoreRconGame {
    * `public`: the console answers on the very port players reach.
    */
   readonly port: "game" | "own" | "public";
+  /**
+   * OpsCrew uses the private `port`, but the game takes the same password over UDP too, on the port
+   * players reach: its console is no more private than with `port: "public"`.
+   */
+  readonly alsoPublic?: true;
   readonly writes: readonly CoreRconWrite[];
   /** The settings are written only while the game is stopped. */
   readonly whenStopped?: true;
@@ -479,10 +484,15 @@ const INFERRED =
 const UNCONFIRMED =
   "Commands go over the game's private RCON. That it answers each one has not been checked on a live server yet.";
 
+/** Whether whoever has the RCON password of `game` can use it from the internet. */
+function isReachable(game: CoreRconGame): boolean {
+  return game.port === "public" || game.alsoPublic === true;
+}
+
 /** Whether nobody but OpsCrew can read or reuse the RCON password the core sets for `game`. */
 function isSecure(game: CoreRconGame): boolean {
   return (
-    game.port !== "public" &&
+    !isReachable(game) &&
     game.startParameter === undefined &&
     game.adminPassword === undefined &&
     game.logsPassword === undefined &&
@@ -497,7 +507,7 @@ function nativeWarnings(game: CoreRconGame): string[] {
     game.startParameter &&
       "LinuxGSM passes its RCON password as a start parameter, so every login on the server can read it.",
     game.logsPassword && "The game writes its RCON password to its own log.",
-    game.port === "public" &&
+    isReachable(game) &&
       "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.",
     game.token &&
       "The game makes the console's token itself: after the first deploy you make one in the game and give it to OpsCrew.",

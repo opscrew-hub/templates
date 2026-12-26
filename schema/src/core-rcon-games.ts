@@ -7,7 +7,7 @@
 import type { CoreRconGame } from "./game-consoles";
 
 /** The commit of opscrew-hub/opscrew it was copied from. */
-export const CORE_RCON_COMMIT = "39507e6b0f17356dc3b2c6b203a88ac41e3c687b";
+export const CORE_RCON_COMMIT = "d1248d353358738680e4728aaa7ed94949d11ed7";
 
 /** The RCON protocols OpsCrew's agent speaks, each with its transport. */
 export const CORE_RCON_PROTOCOLS = {
@@ -259,6 +259,7 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
         password: "/rcon_password",
       },
     ],
+    alsoPublic: true,
     emptyIsOff: true,
   },
   coduo: {
