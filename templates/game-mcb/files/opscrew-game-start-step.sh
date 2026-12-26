@@ -19,6 +19,8 @@
 # step wrote before (/data/.opscrew-public-ip), so it follows the server to a new address. Any
 # other value is the owner's and stays. The line takes an IP address only: with a host name in it,
 # the server doesn't start.
+# LinuxGSM uses its answer for 24 hours, so this step removes that file whenever the container
+# starts: a server whose address changed gets the new one at the next start.
 # Without an address the game starts anyway, and the log says which line to set.
 #
 # How it runs at that moment (LinuxGSM v26.6.0, lgsm/modules/command_start.sh): LinuxGSM starts the
@@ -88,5 +90,7 @@ unset GAMESRV_AGENT_TOKEN
 
 preexecutable="$self --launch-game"
 export preexecutable
+
+if [ "$#" -eq 0 ]; then rm -f -- "$lookup"; fi
 
 exec "$next" "$@"

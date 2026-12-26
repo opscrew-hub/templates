@@ -165,7 +165,8 @@
 # (bds-guide). LinuxGSM's server.properties doesn't set it (lgsm-game-config), and in a container
 # the server would then name only its container's address. So Bedrock's start step
 # (scripts/games/start-steps/mcb.sh, copied into the starter files) writes the public address
-# LinuxGSM looked up (lgsm-address) each time the game starts, and follows it when it changes. A
+# LinuxGSM looked up (lgsm-address) each time the game starts. Each start of the container has
+# LinuxGSM look it up again, so when the server's address changed, a restart writes the new one. A
 # value the owner sets stays. On a server at home, or behind another NAT, that address is the
 # router's: forward TCP and UDP 19132 to the server there. Who plays only inside that network sets
 # server-public-ip to the server's own address in it.

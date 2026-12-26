@@ -69,9 +69,20 @@ const properties = () => read(PROPERTIES);
 describe("Minecraft Bedrock's start step", () => {
   it("has LinuxGSM start the game through it, then hands over", () => {
     const self = `${root.replaceAll("\\", "/")}/usr/local/bin/opscrew-game-start-step.sh`;
-    expect(run()).toBe(`shared [] ${self} --launch-game token=unset\n`);
     expect(run("update")).toBe(`shared [update] ${self} --launch-game token=unset\n`);
+    expect(existsSync(join(root, LOOKUP))).toBe(true);
+    expect(run()).toBe(`shared [] ${self} --launch-game token=unset\n`);
     expect(properties()).toBe(INSTALLED);
+  });
+
+  it("has LinuxGSM look the address up again whenever the container starts", () => {
+    launch();
+    run();
+    expect(existsSync(join(root, LOOKUP))).toBe(false);
+    // LinuxGSM's new answer: the server got another address.
+    write(LOOKUP, found("198.51.100.4"));
+    launch();
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=198.51.100.4\n`);
   });
 
   it("writes the address LinuxGSM looked up, then starts the game", () => {
