@@ -5,6 +5,9 @@
 # These are the moderation controls OpsCrew's agent runs over a game's RCON, with its own widest
 # limits (OpsCrew's `GAME_CONTROL_HANDLERS`). Which games run them: `controls` under
 # `GAME_RCON_DIALECTS` in schema/src/game-consoles.ts.
+# They require only `rcon`: that is all the agent says it has. Whether it runs one of them is in the
+# list of controls it announces. So each one states its own confirmation, no weaker than the least
+# for `moderation.*` in schema/src/game-controls.ts, which no longer applies by itself.
 schemaVersion: 1
 descriptors:
   - id: players.list
@@ -12,7 +15,7 @@ descriptors:
     label: List players
     description: Shows who is on the server, with each player's number.
     requires:
-      capabilities: [rcon, roster]
+      capabilities: [rcon]
     confirmation: { required: false, kind: standard }
   - id: players.kick
     version: 1
@@ -29,13 +32,12 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that number, so a number that changed hands is refused.
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
         required: true
-        minLength: 1
         maxLength: 64
-        pattern: "^\\P{Cc}+$"
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
     requires:
-      capabilities: [rcon, moderation.kick]
+      capabilities: [rcon]
     confirmation:
       required: true
       kind: player-impact
@@ -55,11 +57,10 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that number, so a number that changed hands is refused.
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
         required: true
-        minLength: 1
         maxLength: 64
-        pattern: "^\\P{Cc}+$"
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
       - key: durationSeconds
         type: integer
         label: Length in seconds
@@ -68,7 +69,7 @@ descriptors:
         min: 60
         max: 31536000
     requires:
-      capabilities: [rcon, moderation.ban]
+      capabilities: [rcon]
     confirmation:
       required: true
       kind: destructive
@@ -88,13 +89,12 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that number, so a number that changed hands is refused.
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
         required: true
-        minLength: 1
         maxLength: 64
-        pattern: "^\\P{Cc}+$"
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
     requires:
-      capabilities: [rcon, moderation.ban-permanent]
+      capabilities: [rcon]
     confirmation:
       required: true
       kind: destructive
@@ -113,7 +113,7 @@ descriptors:
         max: 40
         default: 1
     requires:
-      capabilities: [rcon, roster]
+      capabilities: [rcon]
     confirmation: { required: false, kind: standard }
   - id: bans.remove
     version: 1
@@ -137,7 +137,7 @@ descriptors:
         max: 40
         default: 1
     requires:
-      capabilities: [rcon, moderation.unban]
+      capabilities: [rcon]
     confirmation:
       required: true
       kind: standard

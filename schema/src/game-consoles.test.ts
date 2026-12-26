@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { readTree } from "../../scripts/read-tree";
 import {
+  CAPABILITY_MIN_CONFIRMATION,
   type CatalogEntry,
   CORE_RCON_GAMES,
   CORE_RCON_REFUSALS,
@@ -12,6 +13,7 @@ import {
   GAME_RCON_DIALECTS,
   type GameConsoles,
   GameConsolesSchema,
+  GameControlCatalogSchema,
   gameConsoleOf,
   gameControlContextFor,
   gameRconSupport,
@@ -393,6 +395,26 @@ describe("a dialect's controls", () => {
       expect(resolved({ shortname: nativeGame }).ok).toBe(false);
       expect(resolved({ shortname: "css", rconPort: 27015 }).ok).toBe(false);
       expect(resolved(undefined).ok).toBe(false);
+    }
+  });
+
+  it("need only the RCON the agent announces, and keep moderation's confirmation", () => {
+    const catalog = parse(read("catalog/game-controls.yaml"));
+    const { descriptors } = GameControlCatalogSchema.parse(catalog);
+    const kinds = {
+      "players.list": null,
+      "players.kick": CAPABILITY_MIN_CONFIRMATION["moderation.kick"],
+      "players.ban": CAPABILITY_MIN_CONFIRMATION["moderation.ban"],
+      "players.ban-permanent": CAPABILITY_MIN_CONFIRMATION["moderation.ban-permanent"],
+      "bans.list": null,
+      "bans.remove": CAPABILITY_MIN_CONFIRMATION["moderation.unban"],
+    };
+    for (const { controls } of Object.values(GAME_RCON_DIALECTS)) {
+      for (const id of controls) {
+        const own = descriptors.find((one) => one.id === id);
+        expect(own?.requires.capabilities, id).toEqual(["rcon"]);
+        expect(own?.confirmation.required ? own.confirmation.kind : null, id).toBe(kinds[id]);
+      }
     }
   });
 

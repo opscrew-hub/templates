@@ -113,6 +113,10 @@ Control prerequisites are checked against the template's declared `game` context
   alone has `hasRcon: false`, so its own `gameControls` can't list an RCON control.
 - **Which moderation controls a game runs** is `controls` in `gameRconSupport()`'s answer, from
   `GAME_RCON_DIALECTS`: all six shared descriptors for Arma Reforger, and none for other games.
+- **They require only `rcon`.** That is the one capability OpsCrew's agent announces for them; the
+  controls it runs are in its own list, by id and version. A descriptor that also required `roster` or
+  `moderation.kick` would be refused on every server. The minimum confirmation of `moderation.*`
+  therefore doesn't apply by itself: each descriptor states its own, and a test keeps it as strict.
 
 ## ReDoS-safe regex pattern subset (`string` inputs)
 
