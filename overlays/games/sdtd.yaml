@@ -87,6 +87,11 @@ sources:
     says: >-
       Not published: the wiki names no DNS SRV lookup; players join by address and port, or
       through the server list. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://api.steamcmd.net/v1/info/294420
+    says: >-
+      Steam's own data on app 294420 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 13.89 GB in the public branch.
 ports:
   - port: 26900
     protocol: tcp
@@ -111,6 +116,9 @@ memoryMb:
 diskGb:
   value: 40
   source: [sizes]
+downloadGb:
+  value: 13.89
+  source: [download]
 saves:
   path: .local/share/7DaysToDie
   source: [saves, lgsm-image]

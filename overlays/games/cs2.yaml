@@ -115,6 +115,11 @@ sources:
     says: >-
       Valve Developer Community's developer console page: a value with spaces goes in quote marks,
       as in say "Hello everyone on the server". Read through a web search's extract on 2026-12-10.
+  download:
+    url: https://api.steamcmd.net/v1/info/730
+    says: >-
+      Steam's own data on app 730 (a public mirror of SteamCMD's app_info), read on 2026-12-26: its
+      Linux and shared depots download 60.39 GB in the public branch.
 ports:
   - port: 27015
     protocol: udp
@@ -127,6 +132,9 @@ memoryMb:
 diskGb:
   value: 85
   source: [valve, sizes]
+downloadGb:
+  value: 60.39
+  source: [download]
 saves:
   path: serverfiles/game/csgo/cfg
   source: [lgsm-config, lgsm-image]

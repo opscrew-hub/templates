@@ -665,7 +665,9 @@ describe("native Minecraft Modrinth modpack template", () => {
     if (!next.ok) throw new Error(JSON.stringify(next.problems));
     expect(next.generation.blockers).toEqual([]);
     // Before 0.2.15 (above) the core takes no start period, so it only checks that the game runs.
-    const { command = "", startPeriodSeconds } = template.healthCheck ?? {};
+    const check = template.healthCheck;
+    if (!check || check.kind === "linuxgsm") throw new Error("the template has no command check");
+    const { command, startPeriodSeconds } = check;
     expect(command).toBe("mc-monitor status --host 127.0.0.1 --port 25565");
     expect(declaredApp(next.generation.declared).app.healthCheck).toEqual({
       kind: "command",

@@ -79,6 +79,11 @@ sources:
     says: >-
       Not published: the wiki names no DNS SRV lookup; players join through Steam's server
       browser or by address. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://api.steamcmd.net/v1/info/376030
+    says: >-
+      Steam's own data on app 376030 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 9.95 GB in the public branch.
 ports:
   - port: 7777
     protocol: udp
@@ -99,6 +104,9 @@ memoryMb:
 diskGb:
   value: 30
   source: [wiki, sizes]
+downloadGb:
+  value: 9.95
+  source: [download]
 saves:
   path: serverfiles/ShooterGame/Saved
   source: [wiki, lgsm-config, lgsm-image]

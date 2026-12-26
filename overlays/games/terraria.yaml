@@ -70,6 +70,11 @@ sources:
       prefixed with <server> in the chat."; `exit`, "Shutdown the server and save." It documents
       no command or setting to pause autosave ("The server will auto-save the world now and then").
       Read on 2026-12-10.
+  download:
+    url: https://api.steamcmd.net/v1/info/105600
+    says: >-
+      Steam's own data on app 105600 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 0.61 GB in the public branch.
 ports:
   - port: 7777
     protocol: tcp
@@ -82,6 +87,9 @@ memoryMb:
 diskGb:
   value: 5
   source: [sizes]
+downloadGb:
+  value: 0.61
+  source: [download]
 saves:
   path: .local/share/Terraria/Worlds
   source: [wiki, lgsm-servercfg, lgsm-image]

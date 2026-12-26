@@ -113,8 +113,7 @@ sources:
   starbound-config:
     url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/sb/starbound_server.config
     says: >-
-      LinuxGSM's default config turns RCON on with one password shared by every install, which must
-      be replaced.
+      LinuxGSM's config for the game has its RCON settings. OpsCrew sets its own password for them.
   avorion-wiki:
     url: https://avorion.fandom.com/wiki/Server
     says: >-
@@ -160,8 +159,8 @@ sources:
   reforger-lgsm:
     url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/armar/server.json
     says: >-
-      LinuxGSM's default config turns RCON on, on UDP port 19999, with one password shared by every
-      install, which must be replaced.
+      LinuxGSM's config for the game has the `rcon` object, on UDP port 19999. OpsCrew sets its own
+      password for it.
   core-reforger:
     url: https://github.com/opscrew-hub/opscrew/blob/main/specs/091-game-rcon-controls/research.md
     says: >-
@@ -589,9 +588,8 @@ profiles:
       passwordName: rconServerPassword
       portName: rconServerPort
     reason: >-
-      LinuxGSM's default config turns RCON on with a password every install shares, which OpsCrew
-      replaces. A server built on the game's code shows the protocol; it has not been checked on a
-      live server yet.
+      OpsCrew sets its own password for this game's RCON. A server built on the game's code shows the
+      protocol; it has not been checked on a live server yet.
     source: [starbound-server, starbound-config]
   avorion:
     status: verified

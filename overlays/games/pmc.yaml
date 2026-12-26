@@ -125,6 +125,12 @@ sources:
     says: >-
       Java Edition's syntax is `say <message>`; it "Broadcasts message in the chat to all players
       on the server." Read on 2026-12-10.
+  download:
+    url: https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds/latest
+    says: >-
+      PaperMC's downloads API, read on 2026-12-26: Paper 26.4.1's jar is 56 MB. At its first start
+      it downloads Mojang's server.jar too, 64 MB
+      (https://piston-meta.mojang.com/mc/game/version_manifest_v2.json).
 ports:
   - port: 25565
     protocol: tcp
@@ -137,6 +143,9 @@ memoryMb:
 diskGb:
   value: 5
   source: [sizes]
+downloadGb:
+  value: 0.12
+  source: [download]
 saves:
   path: serverfiles/world
   source: [props, tutorial, paper-261, lgsm-config, lgsm-image]

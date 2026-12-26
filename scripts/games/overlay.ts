@@ -1,6 +1,6 @@
 /**
  * A game's curated overlay, `overlays/games/<shortname>.yaml`: what LinuxGSM doesn't publish for a
- * game (ports with their protocols and purposes, memory and disk, the saves folder, the editable
+ * game (ports with their protocols and purposes, memory, disk and download, the saves folder, the editable
  * configs, the mod folders, the secrets the member gives, GameSrv's flags and the console's save and
  * broadcast commands), each fact citing the sources it comes from. `pnpm games:generate` writes a game's template only when its overlay
  * exists, so it never guesses a port.
@@ -31,6 +31,7 @@ export const GENERATOR_LABELS: readonly string[] = [
   "core-mounts",
   "core-deploys",
   "core-console",
+  "core-health",
 ];
 
 /** The labels of the sources a fact comes from: at least one. */
@@ -186,6 +187,11 @@ export const OverlaySchema = z
       }),
     /** Disk space in GB: the game's files, its saves and LinuxGSM's backups. */
     diskGb: z.strictObject({ value: z.number().positive(), source: CitesSchema }),
+    /**
+     * What the game's first install downloads, in GB (10^9 bytes): the generator gives a deploy
+     * its time to wait from it (`installSecondsFor`).
+     */
+    downloadGb: z.strictObject({ value: z.number().positive(), source: CitesSchema }),
     /** The folder the game keeps its saves in, relative to `/data`. */
     saves: z.strictObject({ path: DataPathSchema, source: CitesSchema }),
     /**
@@ -359,6 +365,7 @@ export const OverlaySchema = z
     for (const [i, port] of overlay.ports.entries()) cites(["ports", i], port.source);
     cites(["memoryMb"], overlay.memoryMb.source);
     cites(["diskGb"], overlay.diskGb.source);
+    cites(["downloadGb"], overlay.downloadGb.source);
     cites(["saves"], overlay.saves.source);
     for (const [i, config] of overlay.editableConfigs.entries()) {
       cites(["editableConfigs", i], config.source);

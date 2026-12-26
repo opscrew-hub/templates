@@ -13,6 +13,7 @@ import {
   GAME_ACTIONS,
   generateGames,
   IMAGE_REPOSITORY,
+  installSecondsFor,
   NODE_IMAGE,
   parseServerList,
   queryFact,
@@ -119,6 +120,7 @@ function overlay(changes: Record<string, unknown> = {}): Record<string, unknown>
     ],
     memoryMb: { minimum: 1024, recommended: 2048, source: ["sizes"] },
     diskGb: { value: 5, source: ["sizes"] },
+    downloadGb: { value: 2, source: ["sizes"] },
     saves: { path: "serverfiles/saves", source: ["guide"] },
     editableConfigs: [{ path: "serverfiles/server.cfg", source: ["guide"] }],
     rconSupported: { value: false, source: ["guide"] },
@@ -780,6 +782,38 @@ describe("generateGames", () => {
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
     expect(declaredApp(result.generation.declared).game).toEqual({ console: "linuxgsm" });
     expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("has a deploy wait for the game, as long as its download needs, and says why", async () => {
+    const at = async (gb: number) => {
+      const text = stringify(overlay({ downloadGb: { value: gb, source: ["guide"] } }));
+      const files = await generateGames({
+        tag: TAG,
+        overlays: new Map([["overlays/games/tg.yaml", text]]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const [entry] = checked(files);
+      return {
+        check: entry?.template.healthCheck,
+        said: (files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*#\s+/g, " "),
+      };
+    };
+    const small = await at(2);
+    expect(small.check).toEqual({ kind: "linuxgsm", installSeconds: 1800 });
+    expect(small.said).toContain("The first install downloads 2 GB ([guide])");
+    expect(small.said).not.toContain("the download alone takes");
+    const large = await at(60);
+    expect(large.check).toEqual({ kind: "linuxgsm", installSeconds: 5400 });
+    expect(large.said).toContain("At that speed the download alone takes 80 minutes");
+  });
+
+  it("waits three times the download at 100 Mbit/s and 15 minutes, from 30 minutes to 90", () => {
+    expect([0.1, 3.75, 3.8, 10, 18.75, 60].map(installSecondsFor)).toEqual([
+      1800, 1800, 2100, 3300, 5400, 5400,
+    ]);
+    expect(OverlaySchema.safeParse(overlayWithout("downloadGb")).success).toBe(false);
   });
 
   it("refuses an overlay source labelled `core-console`: the generator's own", () => {

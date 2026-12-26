@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
-import { coreCheck, NEXT_CORE } from "../core-check";
+import { coreCheck, LATEST_CORE, NEXT_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import {
   AGENT_COMMAND,
@@ -13,6 +13,7 @@ import {
   ENTRYPOINT_FILE,
   GAME_ACTIONS,
   IMAGE_REPOSITORY,
+  installSecondsFor,
   LINUXGSM_CAPABILITIES,
   LINUXGSM_FILE,
   NODE_IMAGE,
@@ -252,6 +253,26 @@ describe("the generated game templates", () => {
         expect(declaredApp(current.generation.declared).app.capAdd).toEqual([
           ...LINUXGSM_CAPABILITIES,
         ]);
+      });
+
+      it("has a deploy wait until the game runs, from core 0.2.18", () => {
+        const { template, files, sampleInputs } = entry();
+        const check = {
+          kind: "linuxgsm",
+          installSeconds: installSecondsFor(overlay.downloadGb.value),
+        };
+        expect(template.healthCheck).toEqual(check);
+        for (const coreVersion of ["0.2.17", LATEST_CORE] as const) {
+          const result = generate(template, files, sampleInputs, {
+            commit: "0".repeat(40),
+            coreVersion,
+          });
+          if (!result.ok) throw new Error(JSON.stringify(result.problems));
+          expect(declaredApp(result.generation.declared).app.healthCheck).toEqual(
+            coreVersion === LATEST_CORE ? check : { kind: "process" },
+          );
+          expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+        }
       });
 
       it("names LinuxGSM's console, which its declared app carries from core 0.2.15", () => {

@@ -119,6 +119,12 @@ sources:
     says: >-
       Not published: neither LinuxGSM's FiveM page nor Cfx.re's server pages read here name a DNS
       SRV lookup. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://changelogs-live.fivem.net/api/changelog/versions/linux/server
+    says: >-
+      Cfx.re's list of server builds, read on 2026-12-26: the recommended build's fx.tar.xz is 71
+      MB (its Content-Length). The base resources come on top; 0.2 GB is the overlay's own
+      judgement for both.
 ports:
   - port: 30120
     protocol: tcp
@@ -135,6 +141,9 @@ memoryMb:
 diskGb:
   value: 10
   source: [sizes]
+downloadGb:
+  value: 0.2
+  source: [download]
 saves:
   path: serverfiles
   source: [lgsm-config, lgsm-docs, lgsm-image, cfx-vanilla]

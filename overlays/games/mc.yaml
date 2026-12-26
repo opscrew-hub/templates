@@ -108,6 +108,11 @@ sources:
     says: >-
       Java Edition's syntax is `say <message>`; it "Broadcasts message in the chat to all players
       on the server." Read on 2026-12-10.
+  download:
+    url: https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
+    says: >-
+      Mojang's version list, read on 2026-12-26: the server.jar of the latest release, 26.4.1, is
+      64 MB.
 ports:
   - port: 25565
     protocol: tcp
@@ -120,6 +125,9 @@ memoryMb:
 diskGb:
   value: 5
   source: [sizes]
+downloadGb:
+  value: 0.06
+  source: [download]
 saves:
   path: serverfiles/world
   source: [props, tutorial, lgsm-config, lgsm-image]
