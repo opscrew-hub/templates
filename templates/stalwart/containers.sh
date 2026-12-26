@@ -10,7 +10,7 @@ host=mail.example.com user=admin@example.com port=8080
 settings=(-e STALWART_HOSTNAME=$host -e OPSCREW_MAIL_DOMAIN=example.com -e STALWART_ADMIN_PASSWORD="$first"
   -e OPSCREW_MAIL_METRICS_USER=opscrew -e OPSCREW_MAIL_METRICS_PASS="$figures" -e OPSCREW_MAIL_AGENT_TOKEN="$agent")
 curl_image=docker.io/curlimages/curl:8.17.0
-new() { files "find $kept -mindepth 1 -delete"; }
+half() { files "test -e $kept/opscrew-setup"; }
 state() { echo "set up $(files "test -s $kept/config.json && test ! -e $kept/opscrew-setup && echo yes")"; }
 web() { docker rm -f -v $id-web > /dev/null 2>&1; app web -d > /dev/null; healthy web /healthz/live 60; }
 signs_in() { status web /jmap/session -u "$user:$1"; }
@@ -67,20 +67,21 @@ docker restart $id-web > /dev/null; want "$(healthy web /healthz/live 60), $(let
 
 echo "== a snapshot"
 docker rm -f -v $id-web > /dev/null
-files "tar -C $kept -cf - ." > "$work/snapshot.tar"; new
+files "tar -C $kept -cf - ." > "$work/snapshot.tar"; no_files
 app files --rm -i --entrypoint sh -- -c "tar -C $kept -xf -" < "$work/snapshot.tar"
 release a; want "exit $?, $(state), $(web), $(letters), $(signs_in "$first")" "$good, healthy, 1, 200" "restored"
 docker rm -f -v $id-web > /dev/null
 
 echo "== stopped, twice at once, refused"
 for s in 0.3 0.7 1 1.5 2 2.5 3 4 5 7; do
-  new; stopped $s; was="ended with $ended, $(state)"
+  no_files; stopped $s; was="ended with $ended, $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done
+hit
 want "$(web), $(signs_in "$first")" "healthy, 200" "the administrator signs in after a stopped setup"
 docker rm -f -v $id-web > /dev/null
-new; release b & p=$!; release a; second=$?; wait $p
+no_files; release b & p=$!; release a; second=$?; wait $p
 want "exits $? and $second, $(state)" "exits 0 and 0, set up yes" "two releases at the same time"
-new; release a -e STALWART_ADMIN_PASSWORD=; want "exit $?, $(said 'STALWART_ADMIN_PASSWORD is empty')" "exit 1, 1" "no password"
+no_files; release a -e STALWART_ADMIN_PASSWORD=; want "exit $?, $(said 'STALWART_ADMIN_PASSWORD is empty')" "exit 1, 1" "no password"
 files "echo x > $kept/theirs"; release a; want "exit $?, $(said 'nothing was changed'), $(files "cat $kept/theirs")" "exit 1, 1, x" "files without a config.json"
 finish

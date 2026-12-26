@@ -82,4 +82,17 @@ fi
 # The game and its mods never see the member's key.
 unset CURSEFORGE_API_KEY
 
+# Forge's and NeoForge's installer keeps a Minecraft server file it finds, so one whose download was cut
+# off (the server was stopped just then) would fail every later start. It's downloaded again instead.
+# `unzip` ends with 9 when a file has no end of an archive.
+for file in "$data"/libraries/net/minecraft/server/*/server-*.jar; do
+  [ -f "$file" ] || continue
+  code=0
+  unzip -l "$file" >/dev/null 2>&1 || code=$?
+  [ "$code" -ne 9 ] || {
+    echo "OpsCrew: a Minecraft server file wasn't downloaded completely; it's downloaded again." >&2
+    rm -f "$file"
+  }
+done
+
 exec "$root/opt/gamesrv/mods.sh" start

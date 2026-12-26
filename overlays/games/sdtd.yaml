@@ -2,6 +2,10 @@
 # scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-sdtd from it.
 shortname: sdtd
 summary: A dedicated server for 7 Days to Die, the open-world zombie survival and crafting game.
+# Its first start fails: the server signs in to Epic Online Services, and since late December 2026
+# Epic refuses servers it hasn't seen before ("Failed creating DeviceId", "NoLoginTicket"), seen here
+# on 2026-12-26 with nothing changed in the image. Offer it again once a first start works.
+offered: false
 homepage: https://7daystodie.com
 licence:
   id: LicenseRef-7-Days-to-Die-Terms

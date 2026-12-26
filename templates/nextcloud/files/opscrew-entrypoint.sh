@@ -39,13 +39,7 @@ elif [ -n "${DATABASE_URL:-}" ]; then
   export POSTGRES_PASSWORD="${dbpass}"
 fi
 
-# OpsCrew's one-off commands, such as opscrew-database: by full path on a server, inside `sh -c`
-# in a Portainer stack.
-case "${1:-}" in
-  sh | /*) exec "$@" ;;
-esac
-
-# Bridge optional Valkey/Redis connection URL from REDIS_URL into Nextcloud's variables.
+# Bridge the cache's address (REDIS_URL) into Nextcloud's variables.
 if [ -n "${REDIS_URL:-}" ] && [ -z "${REDIS_HOST:-}" ]; then
   r_rest="${REDIS_URL#*://}"
   r_hostpath="${r_rest}"
@@ -82,6 +76,12 @@ if [ -n "${REDIS_URL:-}" ] && [ -z "${REDIS_HOST:-}" ]; then
       ;;
   esac
 fi
+
+# OpsCrew's one-off commands, such as opscrew-database: by full path on a server, inside `sh -c`
+# in a Portainer stack.
+case "${1:-}" in
+  sh | /*) exec "$@" ;;
+esac
 
 # Bridge optional SMTP settings into Nextcloud's smtp.config.php variables.
 if [ -n "${SMTP_HOST:-}" ]; then
@@ -258,6 +258,12 @@ if [ -f version.php ] && upgrades; then
   wait "$waiting" ||
     echo "OpsCrew: background jobs still run after 2 minutes; upgrading anyway." >&2
   trap - TERM INT WINCH
+fi
+
+# The image brings its files for `config` only while that folder is empty.
+if [ -n "$(ls -A config 2> /dev/null)" ]; then
+  cp /usr/src/nextcloud/config/zz-opscrew.config.php config/.opscrew-new
+  mv config/.opscrew-new config/zz-opscrew.config.php
 fi
 
 exec /entrypoint.sh "$@"
