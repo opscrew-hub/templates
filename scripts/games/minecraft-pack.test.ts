@@ -414,7 +414,7 @@ describe("a start that was stopped or failed", () => {
   });
 
   it("keeps no download of a pack that isn't wanted any more", async () => {
-    releases = { AAAAAAAA: { dependencies: { minecraft: "1.20.1" } }, BBBBBBBB: {} };
+    releases = { AAAAAAAA: { dependencies: { ...FABRIC, minecraft: "1.20.1" } }, BBBBBBBB: {} };
     await expect(start()).rejects.toThrow(/is for Minecraft 1\.20\.1/);
     asked = [];
     await expect(start()).rejects.toThrow(/is for Minecraft 1\.20\.1/);
