@@ -233,7 +233,9 @@ describe("the generated game templates", () => {
         expect(result.generation.agentSecrets).toEqual([
           { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
         ]);
-        expect(result.generation.generatedSecrets).toEqual([]);
+        expect(result.generation.generatedSecrets).toEqual(
+          overlay.secrets.filter(({ generated }) => generated).map(({ env }) => env),
+        );
         if (overlay.eula !== undefined) {
           const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
           expect(silent.ok).toBe(false);

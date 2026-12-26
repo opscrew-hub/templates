@@ -15,24 +15,28 @@
 # that option it creates the `admin` account at the first start, and gives the account that password
 # at every later start, so a password changed here counts from the next start on.
 #
-# How the password reaches the game, and only the game (LinuxGSM v26.6.0, commit 9ca2e951c6e1,
-# lgsm/modules/ in
+# How the password reaches the game (LinuxGSM v26.6.0, commit 9ca2e951c6e1, lgsm/modules/ in
 # https://github.com/GameServerManagers/LinuxGSM/tree/9ca2e951c6e15d4db7184a60e1fd8a831b2cdb0f):
 # - command_start.sh starts the game in tmux with the line
-#   "${preexecutable} ${executable} ${startparameters}", which tmux runs through the shell, and
-#   the server's _default.cfg puts "-adminpassword ${adminpassword}" into `startparameters`.
+#   "${preexecutable} ${executable} ${startparameters}", which tmux runs through the shell.
 # - The image sets `preexecutable` to this script with `--launch-game` (the overlay's
 #   `launchThroughStep`; it is the Dockerfile's ENV, so a LinuxGSM command run with `docker exec`
-#   has it too). Project Zomboid's _default.cfg doesn't set
-#   it; one set in LinuxGSM's own config replaces it, and with it this step.
-# - Run so, as the game's user, this script puts the vault's password in the option's place and
-#   starts the game. LinuxGSM's settings, its `details` and its logs never hold it.
-# - A password the owner set in LinuxGSM's config stays: one that isn't empty and isn't what
-#   _default.cfg says.
+#   has it too). Run so, as the game's user, this script puts the vault's password in the option's
+#   place and starts the game. LinuxGSM's settings, its `details` and its logs never hold it.
+# - LinuxGSM's scripts and the mod install script have the variable in their environment too, and
+#   `ps` in the container shows the game's arguments. The game doesn't get the variable.
+# - A password the owner set in LinuxGSM's config is used instead.
+# - A LinuxGSM command run without the image's environment starts the game without this script. The
+#   server then gets a password made at random at that moment: when the container starts, this
+#   script puts that into LinuxGSM's own setting, unless the owner set one. The setting can't be
+#   empty, because LinuxGSM passes words of its own for an empty one (info_game.sh).
+# - A `preexecutable` in LinuxGSM's config would replace this script, so with one the container ends
+#   and the log says which line to remove.
 # - The game's launcher, ProjectZomboid64, prints each of its arguments (`pzexe: arg: …`), and
 #   LinuxGSM keeps the game's output as its console log. So the output goes through sed, line by
 #   line, which puts `[admin password]` in the password's place. Only the output does: the game
-#   reads its console commands from the terminal as before.
+#   reads its console commands from the terminal as before. The exit code is then sed's, not the
+#   game's; LinuxGSM doesn't read it.
 #
 # Given arguments (one LinuxGSM command, such as `update`), it hands them over as they are.
 #
@@ -44,9 +48,12 @@ set -u
 
 root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
-default_cfg=$root/data/config-lgsm/${GAMESERVER:-pzserver}/_default.cfg
+server=${GAMESERVER:-pzserver}
+config=$root/data/config-lgsm/$server
 
 password=${PZ_ADMIN_PASSWORD:-}
+# What the random value of LinuxGSM's own setting begins with.
+unused=not-used-
 
 # Ends the start unless the password is one the server can use. It never prints the password.
 check_password() {
@@ -63,13 +70,50 @@ check_password() {
   exit 1
 }
 
+# The files of LinuxGSM's config that are the owner's and set $1, one path a line.
+files_with() {
+  for file in "$config/common.cfg" "$config/secrets-common.cfg" "$config/$server.cfg" "$config/secrets-$server.cfg"; do
+    if grep -qs "^[[:blank:]]*$1=" "$file"; then printf '%s\n' "$file"; fi
+  done
+}
+
+# Ends the start when LinuxGSM's config has the game started without this script.
+check_launch() {
+  replaced=$(files_with preexecutable | head -n 1)
+  [ -n "$replaced" ] || return 0
+  printf 'OpsCrew: %s\n' "Project Zomboid doesn't start: ${replaced#"$root"} sets preexecutable, so the game would start without the project's admin password. Remove that line, then start the app again." >&2
+  exit 1
+}
+
+# Has LinuxGSM's own setting be a new random value each time LinuxGSM reads it, in common.cfg, the
+# first of the owner's files it reads, unless one of them has the setting. No password is stored.
+# A copy with the file's other lines, owner and mode replaces it only when it is whole; a link in
+# its place is left alone. The game starts through this script whatever fails here.
+random_setting() {
+  setting=adminpassword
+  if [ -n "$(files_with "$setting")" ]; then return 0; fi
+  common=$config/common.cfg
+  new=$common.opscrew
+  if [ ! -L "$config" ] && [ ! -L "$common" ] && mkdir -p "$config" && rm -f "$new" &&
+    { [ ! -f "$common" ] || cp -p "$common" "$new"; } &&
+    cat >>"$new" <<LINES && mv -f "$new" "$common"; then
+
+# The admin password is the project's secret PZ_ADMIN_PASSWORD. This one isn't used.
+$setting="$unused\$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+LINES
+    return 0
+  fi
+  rm -f "$new"
+  printf 'OpsCrew: %s\n' "couldn't write to ${common#"$root"}" >&2
+}
+
 if [ "${1:-}" = --launch-game ]; then
   shift
   (check_password) || exit 1
   unset PZ_ADMIN_PASSWORD
 
   # The game's arguments without the option; `configured` is the password LinuxGSM's settings give.
-  # A word after the option that begins with `-` is the next option: the setting is empty.
+  # A word after the option that begins with `-` is the next option: there is no password.
   configured=
   hidden_in=
   left=$#
@@ -88,13 +132,19 @@ if [ "${1:-}" = --launch-game ]; then
         configured=$1
         shift
         left=$((left - 1))
+        # LinuxGSM's words for an empty setting.
+        if [ "$left" -gt 0 ] && [ "$configured $1" = "NOT SET" ]; then
+          configured=
+          shift
+          left=$((left - 1))
+        fi
         ;;
     esac
   done
+  case $configured in "$unused"*) configured= ;; esac
 
-  # Without a readable setting in _default.cfg, nothing tells the owner's own from LinuxGSM's.
   setting=adminpassword
-  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$default_cfg" 2>/dev/null)
+  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$config/_default.cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "$configured" != "$default" ]; then
     printf 'OpsCrew: %s\n' "the admin password is the one set in LinuxGSM's config"
     password=$configured
@@ -118,7 +168,9 @@ unset GAMESRV_AGENT_TOKEN
 
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
-  printf 'OpsCrew: %s\n' "the admin password is the project's secret PZ_ADMIN_PASSWORD, not the one LinuxGSM lists"
+  (check_launch) || exit 1
+  printf 'OpsCrew: %s\n' "the admin password is the project's secret PZ_ADMIN_PASSWORD"
 fi
+random_setting
 
 exec "$next" "$@"

@@ -125,8 +125,7 @@ secrets:
 launchThroughStep: true
 upgradeNote: >-
   The admin password is now a setting of the project, and the server gets it at every start: change
-  it in the project's secrets, not in the game. After the upgrade, look at the game's list of admins
-  and remove anyone you don't know.
+  it in the project's secrets. A change made in the game is lost at its next start.
 rconSupported:
   value: true
   source: [settings]
