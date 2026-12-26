@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -76,7 +77,7 @@ describe("the mailcow template", () => {
   });
 
   it("serves nginx's HTTP port behind the edge with mailcow's body limit and memory", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 80,
       healthPath: "/",
       maxBodyMb: 128,
@@ -85,7 +86,9 @@ describe("the mailcow template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /");
-    expect(generation.declared.app.env).toEqual([{ name: "MAILCOW_HOSTNAME", secret: false }]);
+    expect(declaredApp(generation.declared).app.env).toEqual([
+      { name: "MAILCOW_HOSTNAME", secret: false },
+    ]);
     expect(generation.variables).toEqual({ MAILCOW_HOSTNAME: "mail.example.com" });
   });
 

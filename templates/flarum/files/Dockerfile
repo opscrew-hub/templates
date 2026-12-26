@@ -96,6 +96,8 @@ WORKDIR /var/www/flarum
 # installed and never serves its web installer
 # (https://github.com/flarum/framework/blob/v2.0.2/framework/core/src/Foundation/Site.php).
 COPY config.php ./
+# The release command, which installs Flarum, outside the served folder.
+COPY opscrew-install.php ./
 # The health route, in the served folder.
 COPY opscrew-health.php public/
 # Apache's workers capped for the app's memory.
@@ -104,3 +106,6 @@ COPY apache-workers.conf /etc/apache2/conf-available/opscrew-workers.conf
 RUN set -eux; \
 	a2enconf opscrew-workers; \
 	chown -R www-data:www-data data
+# OpsCrew starts containers without Linux capabilities: a root Apache could neither become www-data nor
+# write www-data's folder. As www-data from the start, it can.
+USER www-data

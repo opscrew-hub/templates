@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -88,7 +89,7 @@ describe("the Uptime Kuma template", () => {
   });
 
   it("serves port 3001 with /api/entry-page, keeps /app/data, pairs with MariaDB, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 3001,
       healthPath: "/api/entry-page",
       maxBodyMb: 20,
@@ -96,8 +97,8 @@ describe("the Uptime Kuma template", () => {
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.services).toEqual([{ kind: "mariadb", memoryMb: 384 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).services).toEqual([{ kind: "mariadb", memoryMb: 384 }]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });

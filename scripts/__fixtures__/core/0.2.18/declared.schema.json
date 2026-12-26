@@ -1,0 +1,2905 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OpsCrew declared app (opscrew/declared.yaml)",
+  "description": "Schema v1 of opscrew/declared.yaml. Generated from @opscrew/plan-schema; do not edit.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1,
+      "description": "The format's version: 1."
+    },
+    "app": {
+      "description": "The web process and its image.",
+      "type": "object",
+      "properties": {
+        "port": {
+          "description": "The port the app listens on in its container.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "healthPath": {
+          "description": "The route that answers when the app is healthy.",
+          "type": "string",
+          "pattern": "^\\/\\S*$"
+        },
+        "healthCheck": {
+          "description": "Health check for an app without a web process (process or command); never with port, healthPath or maxBodyMb.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "process",
+                  "description": "Checks that the app container keeps running without restarting."
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "command",
+                  "description": "Runs a command inside the app container to decide whether it is healthy."
+                },
+                "command": {
+                  "type": "string",
+                  "pattern": "^[^\\r\\n\\0]*\\S[^\\r\\n\\0]*$",
+                  "description": "One-line command run inside the app container (exit 0 is healthy); never put a secret in it."
+                },
+                "startPeriodSeconds": {
+                  "description": "Seconds Docker allows the container to start before failed checks count toward retries (0–900; default 60 when omitted).",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 900
+                }
+              },
+              "required": ["kind", "command"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "publicPorts": {
+          "description": "Extra public TCP/UDP ports exposed on the server outside the web edge (such as mail or game ports).",
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535,
+                "description": "Public port number on the server (1–65535)."
+              },
+              "protocol": {
+                "type": "string",
+                "enum": ["tcp", "udp"],
+                "description": "Transport protocol (\"tcp\" or \"udp\")."
+              },
+              "containerPort": {
+                "description": "Container port to forward to when different from the public port (defaults to port).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "purpose": {
+                "description": "Short plain-text description of what the port serves (for plans and reports).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[^\\r\\n\\0]+$"
+              }
+            },
+            "required": ["port", "protocol"],
+            "additionalProperties": false
+          }
+        },
+        "buildContext": {
+          "description": "The folder the image is built from, relative to the repository.",
+          "type": "string",
+          "pattern": "^(?!\\/)(?![A-Za-z]:)(?!.*\\\\)(?!(?:.*\\/)?\\.\\.(?:\\/|$)).+$"
+        },
+        "dockerfile": {
+          "description": "The app's own Dockerfile, relative to the repository.",
+          "type": "string",
+          "pattern": "^(?!\\/)(?![A-Za-z]:)(?!.*\\\\)(?!(?:.*\\/)?\\.\\.(?:\\/|$)).+$"
+        },
+        "releaseCommand": {
+          "description": "Runs before each new version takes traffic, such as the database migrations.",
+          "type": "string",
+          "pattern": "^[^\\r\\n\\0]*\\S[^\\r\\n\\0]*$"
+        },
+        "memoryMb": {
+          "description": "The web process's memory limit, in MB.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxBodyMb": {
+          "description": "The largest request body the proxy accepts, in MB, such as the upload limit.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2048
+        },
+        "capAdd": {
+          "description": "Allowlisted Linux capabilities added back to the app's container after cap_drop: [ALL] (never SYS_ADMIN, NET_ADMIN, or ALL).",
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CHOWN",
+              "SETUID",
+              "SETGID",
+              "DAC_OVERRIDE",
+              "NET_BIND_SERVICE",
+              "FOWNER",
+              "FSETID",
+              "KILL"
+            ]
+          }
+        },
+        "env": {
+          "description": "The app's variables, merged by name with the ones detection finds.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "description": "The variable's name, never its value."
+              },
+              "secret": {
+                "description": "True keeps it secret. A variable detection finds secret stays secret: false cannot unmark it.",
+                "type": "boolean"
+              },
+              "optional": {
+                "description": "True when the code has a default for it, so it may be left unset.",
+                "type": "boolean"
+              },
+              "buildArg": {
+                "description": "True when the image's build reads it; never with secret: true.",
+                "type": "boolean"
+              },
+              "buildSecret": {
+                "description": "True when the image's build reads it as a BuildKit secret of its name (a PHP app's COMPOSER_AUTH, a Ruby or JavaScript app's NPM_TOKEN); only with secret: true.",
+                "type": "boolean"
+              },
+              "source": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        },
+        "build": {
+          "description": "How the app's image is built.",
+          "type": "object",
+          "properties": {
+            "builder": {
+              "description": "The builder that builds the app's image.",
+              "type": "string",
+              "enum": ["generated-dockerfile", "own-dockerfile", "buildpacks", "railpack"]
+            },
+            "runtime": {
+              "description": "The language and its version the builder is given.",
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "enum": [
+                    "node",
+                    "python",
+                    "ruby",
+                    "go",
+                    "java",
+                    "dotnet",
+                    "php",
+                    "rust",
+                    "elixir",
+                    "other"
+                  ]
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^\\d+(?:\\.\\d+){0,2}$"
+                }
+              },
+              "required": ["language"],
+              "additionalProperties": false
+            },
+            "probe": {
+              "description": "The tool in the image the health check probes the health route with.",
+              "type": "string",
+              "enum": ["node", "bun", "deno", "python", "ruby", "php", "wget", "bash", "none"]
+            },
+            "chosen": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "reason": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "automatic": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "workdir": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "webRoot": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "githubToken": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "phpExtensions": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "phpRuntime": {
+              "description": "The runtime that serves the PHP app; left out, \"frankenphp\".",
+              "type": "string",
+              "enum": ["frankenphp", "frankenphp-octane", "php-fpm", "swoole", "roadrunner"]
+            },
+            "phpSwooleExtension": {
+              "description": "With phpRuntime \"swoole\": \"swoole\" or \"openswoole\".",
+              "type": "string",
+              "enum": ["swoole", "openswoole"]
+            },
+            "phpVersion": {
+              "description": "The PHP minor version of the image, 8.2 to 8.5.",
+              "type": "string",
+              "enum": ["8.2", "8.3", "8.4", "8.5"]
+            },
+            "phpWorkers": {
+              "description": "Web workers; left out, they are sized from the container's CPU and memory.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            },
+            "phpTaskWorkers": {
+              "description": "With phpRuntime \"swoole\": Octane's task workers; left out, 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 256
+            },
+            "phpMaxRequests": {
+              "description": "Requests a worker serves before it is replaced.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "phpWorkerMemoryMb": {
+              "description": "The memory, in MB, the worker sizing budgets per worker.",
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 16384
+            },
+            "phpMemoryLimitMb": {
+              "description": "PHP's memory_limit, in MB; left out, 256.",
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 16384
+            },
+            "phpRequestTimeoutSeconds": {
+              "description": "The longest a request may run, in seconds; left out, 60.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "phpConfigCache": {
+              "description": "false skips Laravel's config, route and event caches at boot.",
+              "type": "boolean"
+            },
+            "phpSkipPostAutoloadScripts": {
+              "description": "true skips the app's post-autoload-dump Composer scripts.",
+              "type": "boolean"
+            },
+            "phpAuthoritativeAutoload": {
+              "description": "true dumps Composer's autoloader with --classmap-authoritative.",
+              "type": "boolean"
+            },
+            "phpSymfonyBuildWarmup": {
+              "description": "true warms Symfony's cache in the build as well as at boot.",
+              "type": "boolean"
+            },
+            "pythonRuntime": {
+              "description": "The server that runs the Python app; left out, the one OpsCrew starts for its framework.",
+              "type": "string",
+              "enum": ["gunicorn", "gunicorn-uvicorn", "uvicorn", "granian", "hypercorn", "daphne"]
+            },
+            "pythonInterface": {
+              "description": "How the server calls the app: \"wsgi\", \"asgi\", or \"rsgi\" with \"granian\".",
+              "type": "string",
+              "enum": ["wsgi", "asgi", "rsgi"]
+            },
+            "pythonWorkers": {
+              "description": "Worker processes, 1 to 64; \"auto\" or left out, sized from the container's CPU and memory. Never with \"daphne\".",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                {
+                  "type": "string",
+                  "const": "auto"
+                }
+              ]
+            },
+            "pythonWorkerMemoryMb": {
+              "description": "The memory, in MB, the worker sizing budgets per worker.",
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 16384
+            },
+            "pythonMaxRequests": {
+              "description": "Requests a worker serves before it is replaced; 0 or left out, never.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "rubyRuntime": {
+              "description": "The server that runs the Ruby app; left out, the app builds as it did before.",
+              "type": "string",
+              "enum": ["puma", "puma-thruster", "falcon"]
+            },
+            "rubyVersion": {
+              "description": "The Ruby minor version of the image, 3.3, 3.4 or 4.0.",
+              "type": "string",
+              "enum": ["3.3", "3.4", "4.0"]
+            },
+            "rubyWorkers": {
+              "description": "Worker processes, 1 to 32; \"auto\" or left out, sized from the container's CPU and memory.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 32
+                },
+                {
+                  "type": "string",
+                  "const": "auto"
+                }
+              ]
+            },
+            "rubyThreads": {
+              "description": "Puma's threads per worker, 1 to 16. Never with \"falcon\".",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "rubyYjit": {
+              "description": "false turns YJIT off; left out, it is on with Ruby 3.3 and later.",
+              "type": "boolean"
+            },
+            "rubyJemalloc": {
+              "description": "false keeps Ruby's own memory allocator instead of jemalloc.",
+              "type": "boolean"
+            },
+            "jvmMaxRamPercentage": {
+              "description": "JVM -XX:MaxRAMPercentage (10 to 95); left out, 75.0 in the hardened Java/Kotlin image.",
+              "type": "number",
+              "minimum": 10,
+              "maximum": 95
+            },
+            "javaNativeImage": {
+              "description": "true builds a GraalVM Native Image instead of a JVM JAR.",
+              "type": "boolean"
+            },
+            "goCgoEnabled": {
+              "description": "true enables CGO (CGO_ENABLED=1) for Go builds that link C libraries.",
+              "type": "boolean"
+            },
+            "dotnetNativeAot": {
+              "description": "true publishes a .NET Native AOT binary on the chiseled runtime-deps image.",
+              "type": "boolean"
+            },
+            "elixirVersion": {
+              "description": "The Elixir minor version of the Mix Release builder image, 1.17 to 1.19.",
+              "type": "string",
+              "enum": ["1.17", "1.18", "1.19"]
+            },
+            "otpVersion": {
+              "description": "The Erlang/OTP major version of the Mix Release builder image, 26 to 28.",
+              "type": "string",
+              "enum": ["26", "27", "28"]
+            },
+            "jsRuntime": {
+              "description": "The runtime of the JavaScript app's image; left out, the app builds as it did before.",
+              "type": "string",
+              "enum": ["node", "bun", "deno"]
+            },
+            "denoPermissions": {
+              "description": "What Deno allows the app: \"net\", \"env\", \"read\" or \"write\", each alone or with a list, such as \"net=0.0.0.0:3000\". Only with jsRuntime \"deno\".",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(net|env|read|write)(=[A-Za-z0-9_.:/-]+(?:,[A-Za-z0-9_.:/-]+)*)?$"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "name": {
+          "description": "Set by design, not declared.",
+          "not": {}
+        },
+        "key": {
+          "description": "Set by design, not declared.",
+          "not": {}
+        },
+        "sharedPaths": {
+          "description": "Set by design, not declared.",
+          "not": {}
+        },
+        "migrations": {
+          "description": "Set by design, not declared.",
+          "not": {}
+        },
+        "servers": {
+          "description": "Set by design, not declared.",
+          "not": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "processes": {
+      "description": "Workers and cron jobs, merged by name with the ones detection finds.",
+      "type": "object",
+      "properties": {
+        "workers": {
+          "description": "Processes that run from the app's image beside the web process.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "Its Compose service name; a detected worker of the same name is replaced."
+              },
+              "command": {
+                "type": "string",
+                "pattern": "^[^\\r\\n\\0]*\\S[^\\r\\n\\0]*$",
+                "description": "The command it runs, from the app's image."
+              },
+              "count": {
+                "description": "Copies that run; 1 for a single worker.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10
+              },
+              "single": {
+                "description": "True for a scheduler that must run exactly once.",
+                "type": "boolean"
+              },
+              "stopGraceSeconds": {
+                "description": "Seconds a stopping copy gets to finish its job.",
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 600
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "enabled": {
+                "description": "false turns off a worker detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "servers": {
+                "description": "Extra servers that also run copies of it beside the app's server.",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,14}$"
+                }
+              },
+              "source": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["name", "command"],
+            "additionalProperties": false
+          }
+        },
+        "cron": {
+          "description": "Scheduled jobs: a command in the app's image, or a GET on one of its routes.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "The job's name; a detected job of the same name is replaced."
+              },
+              "schedule": {
+                "type": "string",
+                "pattern": "^(?:@[a-z]+|\\S+(?: +\\S+){4,6})$",
+                "description": "A cron schedule in UTC, such as `*/15 * * * *` or `@daily`."
+              },
+              "command": {
+                "description": "The command it runs, from the app's image; or give route.",
+                "type": "string",
+                "pattern": "^[^\\r\\n\\0]*\\S[^\\r\\n\\0]*$"
+              },
+              "route": {
+                "description": "The app's route it calls with a GET; or give command.",
+                "type": "string",
+                "pattern": "^\\/\\S*$"
+              },
+              "enabled": {
+                "description": "false turns off a job detection finds, keeping its entry.",
+                "type": "boolean"
+              }
+            },
+            "required": ["name", "schedule"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "services": {
+      "description": "Backing services OpsCrew runs, merged by name with the ones detection finds.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["valkey", "redis"],
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["cache", "queue"]
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "dragonfly",
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["cache", "queue"]
+                  },
+                  "lockOnHashtags": {
+                    "type": "boolean"
+                  },
+                  "threads": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 256
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "postgres",
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {
+                  "logins": {
+                    "type": "string",
+                    "const": "separate"
+                  },
+                  "extensions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "vector",
+                        "postgis",
+                        "postgis_topology",
+                        "postgis_raster",
+                        "postgis_sfcgal",
+                        "pgcrypto",
+                        "uuid-ossp",
+                        "pg_trgm",
+                        "citext",
+                        "hstore",
+                        "unaccent",
+                        "fuzzystrmatch",
+                        "btree_gin",
+                        "btree_gist",
+                        "ltree",
+                        "intarray",
+                        "cube",
+                        "earthdistance",
+                        "tablefunc",
+                        "isn",
+                        "lo",
+                        "bloom"
+                      ]
+                    }
+                  },
+                  "pooler": {
+                    "type": "string",
+                    "const": "pgbouncer"
+                  },
+                  "poolSize": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "maxClients": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 900
+                  }
+                },
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "mongodb",
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {
+                  "replicaSet": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "kafka",
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {
+                  "retentionHours": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "retentionGb": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "login": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "redpanda",
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {
+                  "login": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "mysql",
+                  "mariadb",
+                  "rabbitmq",
+                  "nats",
+                  "garage",
+                  "opensearch",
+                  "elasticsearch",
+                  "meilisearch",
+                  "typesense",
+                  "clickhouse",
+                  "neo4j"
+                ],
+                "description": "The service's kind in OpsCrew's catalog."
+              },
+              "name": {
+                "description": "Its Compose service and data folder name; absent: the kind's default.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "options": {
+                "description": "The kind's settings.",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              "enabled": {
+                "description": "false turns off a service detection finds, keeping its entry.",
+                "type": "boolean"
+              },
+              "memoryMb": {
+                "description": "Its memory limit, in MB; absent: the catalog's.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "server": {
+                "description": "The extra server it runs on; absent: the app's server.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,14}$"
+              },
+              "variables": {
+                "description": "App-specific environment variable names mapped from this service's connection settings (url, host, port, database, user, password, replicaUrl, replicaHost, replicaPort).",
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Variable name receiving the service's full connection URL (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "host": {
+                    "description": "Variable name receiving the service's host (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "port": {
+                    "description": "Variable name receiving the service's port (SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "database": {
+                    "description": "Variable name receiving the SQL database name (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "user": {
+                    "description": "Variable name receiving the SQL database username (postgres, mysql, mariadb).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "password": {
+                    "description": "Variable name receiving the service's password (secret; SQL and Redis-protocol services).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaUrl": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's connection URL (secret; postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaHost": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's host (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "replicaPort": {
+                    "description": "Variable name receiving a PostgreSQL standby replica's port (postgres only).",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "version": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "replica": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "variable": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "reason": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              },
+              "licence": {
+                "description": "Set by design, not declared.",
+                "not": {}
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "storage": {
+      "description": "Persistent folders.",
+      "type": "object",
+      "properties": {
+        "sqlite": {
+          "description": "SQLite's database folder, relative to the app or (with own-dockerfile) an absolute folder in the image.",
+          "type": "object",
+          "properties": {
+            "dir": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?!\\/)(?![A-Za-z]:)(?!.*\\\\)(?!(?:.*\\/)?\\.\\.(?:\\/|$)).+$"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\/[A-Za-z0-9._/-]*$"
+                }
+              ]
+            }
+          },
+          "required": ["dir"],
+          "additionalProperties": false
+        },
+        "files": {
+          "description": "A folder kept across deploys, relative to the app or (with own-dockerfile) an absolute folder in the image.",
+          "type": "object",
+          "properties": {
+            "dir": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?!\\/)(?![A-Za-z]:)(?!.*\\\\)(?!(?:.*\\/)?\\.\\.(?:\\/|$)).+$"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\/[A-Za-z0-9._/-]*$"
+                }
+              ]
+            }
+          },
+          "required": ["dir"],
+          "additionalProperties": false
+        },
+        "volumes": {
+          "description": "Named persistent storage volumes kept across deploys (1–16 entries), relative to the app or (with own-dockerfile) an absolute folder in the image.",
+          "minItems": 1,
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "description": "Unique volume slug (1–31 lower-case letters, digits or hyphens, starting with a letter; not `sqlite` or `files`)."
+              },
+              "dir": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?!\\/)(?![A-Za-z]:)(?!.*\\\\)(?!(?:.*\\/)?\\.\\.(?:\\/|$)).+$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\/[A-Za-z0-9._/-]*$"
+                  }
+                ],
+                "description": "Folder kept across deploys, relative to the app or (with own-dockerfile) an absolute folder in the image."
+              },
+              "purpose": {
+                "description": "Short plain-text description of what the volume stores (for plans, status and snapshots).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "pattern": "^[^\\r\\n\\0]*$"
+              }
+            },
+            "required": ["name", "dir"],
+            "additionalProperties": false
+          }
+        },
+        "objectStorage": {
+          "description": "Set by design, not declared.",
+          "not": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "companions": {
+      "description": "Additional digest-pinned container services running beside the app (1–24 entries).",
+      "minItems": 1,
+      "maxItems": 24,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Unique Compose service slug (unique across app, workers, services, and companions)."
+          },
+          "image": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?(?:\\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)*$",
+                "description": "OCI image repository (without tag or @sha256 digest)."
+              },
+              "tag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$",
+                "description": "Human-readable OCI tag pinned alongside the SHA-256 digest."
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Immutable SHA-256 content digest (sha256:<64 hex digits>)."
+              }
+            },
+            "required": ["repository", "tag", "digest"],
+            "additionalProperties": false,
+            "description": "Digest-pinned OCI image reference for a companion service."
+          },
+          "memoryMb": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Explicit memory limit in MB (summed into host sizing and OOM checks)."
+          },
+          "enabled": {
+            "default": true,
+            "description": "false keeps the entry in the plan without running the container.",
+            "type": "boolean"
+          },
+          "user": {
+            "type": "string",
+            "pattern": "^\\d+(?::\\d+)?$",
+            "description": "Optional numeric container user or user:group override (for example '1000:1000')."
+          },
+          "command": {
+            "description": "Optional exec-form command override (argv array).",
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\0]*$"
+            }
+          },
+          "entrypoint": {
+            "description": "Optional exec-form entrypoint override (argv array).",
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\0]*$"
+            }
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^[^\\r\\n\\0]*$"
+            },
+            "description": "Non-secret literal configuration variables only (never secrets, passwords, tokens, or keys; pass secrets via envFrom)."
+          },
+          "envFrom": {
+            "description": "Names of declared app.env variables whose values (including secrets) are passed from the environment's .env file.",
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            }
+          },
+          "volumes": {
+            "description": "Shared or private mounts referencing storage.volumes entries.",
+            "minItems": 1,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "volume": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                  "description": "Name of a persistent volume declared in storage.volumes."
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 240,
+                  "pattern": "^\\/[A-Za-z0-9._/-]+$",
+                  "description": "Absolute container mount path inside the companion."
+                },
+                "readOnly": {
+                  "default": false,
+                  "description": "Mount the volume read-only inside this companion container.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["volume", "target"],
+              "additionalProperties": false,
+              "description": "Mount of a declared storage.volumes entry inside a companion container."
+            }
+          },
+          "dependsOn": {
+            "description": "Names of backing services or other companions that must start before this one.",
+            "minItems": 1,
+            "maxItems": 24,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$"
+            }
+          },
+          "healthCheck": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "minItems": 1,
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[^\\0]*$"
+                },
+                "description": "Exec-form probe command argv (for example ['CMD', 'curl', '-f', 'http://127.0.0.1:3000/health'] or ['pg_isready'])."
+              },
+              "intervalSeconds": {
+                "default": 30,
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 300
+              },
+              "timeoutSeconds": {
+                "default": 5,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 60
+              },
+              "retries": {
+                "default": 3,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              },
+              "startPeriodSeconds": {
+                "default": 15,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 600
+              }
+            },
+            "required": ["command"],
+            "additionalProperties": false,
+            "description": "Container health check for a companion service."
+          },
+          "publicPorts": {
+            "description": "Optional public TCP/UDP ports exposed directly by this companion outside the web edge.",
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "description": "Public port number on the server (1–65535)."
+                },
+                "protocol": {
+                  "type": "string",
+                  "enum": ["tcp", "udp"],
+                  "description": "Transport protocol (\"tcp\" or \"udp\")."
+                },
+                "containerPort": {
+                  "description": "Container port to forward to when different from the public port (defaults to port).",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "purpose": {
+                  "description": "Short plain-text description of what the port serves (for plans and reports).",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[^\\r\\n\\0]+$"
+                }
+              },
+              "required": ["port", "protocol"],
+              "additionalProperties": false
+            }
+          },
+          "readOnlyRoot": {
+            "default": false,
+            "description": "Run with a read-only root filesystem (Compose read_only: true).",
+            "type": "boolean"
+          },
+          "tmpfs": {
+            "description": "Optional writable in-memory tmpfs paths (useful with readOnlyRoot: true).",
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 240,
+              "pattern": "^\\/[A-Za-z0-9._/-]+$"
+            }
+          },
+          "capAdd": {
+            "description": "Strictly allowlisted Linux capabilities added back after cap_drop: [ALL] (never SYS_ADMIN, NET_ADMIN, or ALL).",
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CHOWN",
+                "SETUID",
+                "SETGID",
+                "DAC_OVERRIDE",
+                "NET_BIND_SERVICE",
+                "FOWNER",
+                "FSETID",
+                "KILL"
+              ]
+            }
+          }
+        },
+        "required": ["name", "image", "memoryMb"],
+        "additionalProperties": false
+      }
+    },
+    "game": {
+      "description": "The game server's runtime, native action agent and console settings, copied into opscrew/plan.yaml's gameServer during design.",
+      "type": "object",
+      "properties": {
+        "runtime": {
+          "description": "How the game server runs: \"linuxgsm\" (bare metal on Linux via pinned LinuxGSM, first choice for game servers) or \"docker\" (opt-in container runtime; default when omitted for backwards compatibility).",
+          "type": "string",
+          "enum": ["docker", "linuxgsm"]
+        },
+        "linuxgsm": {
+          "description": "With runtime: \"linuxgsm\" only: LinuxGSM server script name (for example armarserver), optional allowlisted Debian/Ubuntu apt packages, and optional systemd memory/CPU caps.",
+          "type": "object",
+          "properties": {
+            "serverScript": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]{1,31}$"
+            },
+            "aptPackages": {
+              "maxItems": 24,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "cpio",
+                  "dos2unix",
+                  "dotnet-runtime-10.0",
+                  "dotnet-runtime-8.0",
+                  "lib32tinfo6",
+                  "lib32z1",
+                  "libatomic1",
+                  "libc++1",
+                  "libc6-dev",
+                  "libc6:i386",
+                  "libcurl4",
+                  "libcurl4-gnutls-dev:i386",
+                  "libcurl4:i386",
+                  "libcurl4t64",
+                  "libcurl4t64:i386",
+                  "libgcc-s1:i386",
+                  "libgdiplus",
+                  "libgpg-error0:i386",
+                  "libicu74",
+                  "libidn2-0:i386",
+                  "libncurses6:i386",
+                  "libncursesw6",
+                  "libpulse-dev",
+                  "libpulse0",
+                  "libsdl2-2.0-0",
+                  "libsdl2-2.0-0:i386",
+                  "libsqlite3-0",
+                  "libssl3",
+                  "libssl3:i386",
+                  "libssl3t64",
+                  "libssl3t64:i386",
+                  "libstdc++5:i386",
+                  "libstdc++6",
+                  "libstdc++6:i386",
+                  "libtinfo6",
+                  "libx11-6:i386",
+                  "libxext6:i386",
+                  "libxi6",
+                  "libxml2-utils",
+                  "libzstd1",
+                  "mono-complete",
+                  "openjdk-17-jre-headless",
+                  "openjdk-21-jre-headless",
+                  "openjdk-25-jre",
+                  "p7zip-full",
+                  "rng-tools5",
+                  "speex",
+                  "speex:i386",
+                  "unzip",
+                  "wine64",
+                  "xvfb",
+                  "xz-utils",
+                  "zlib1g",
+                  "zlib1g:i386"
+                ]
+              }
+            },
+            "memoryMb": {
+              "type": "integer",
+              "minimum": 256,
+              "maximum": 262144
+            },
+            "cpuQuotaPercent": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 6400
+            },
+            "diskGb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "ports": {
+              "minItems": 1,
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "protocol": {
+                    "type": "string",
+                    "enum": ["tcp", "udp"]
+                  },
+                  "default": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "public": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "set": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["derived", "agent"]
+                      },
+                      {
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "lgsm": {
+                                  "type": "string",
+                                  "pattern": "^(?:[a-z][a-z0-9]{0,30})?port$"
+                                }
+                              },
+                              "required": ["lgsm"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "file": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "format": {
+                                  "type": "string",
+                                  "enum": ["json", "ini", "properties", "keyvalue"]
+                                },
+                                "pointer": {
+                                  "type": "string",
+                                  "maxLength": 256,
+                                  "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                                }
+                              },
+                              "required": ["file", "format", "pointer"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": ["name", "protocol", "default", "set"],
+                "additionalProperties": false
+              }
+            },
+            "portOffset": {
+              "description": "Set by design, not declared.",
+              "not": {}
+            },
+            "startScript": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "files": {
+                  "maxItems": 16,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": ["path"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["serverScript"],
+          "additionalProperties": false
+        },
+        "agent": {
+          "description": "Native LinuxGSM only. Declare the complete action agent bounds, set { enabled: false } to remove the agent, or omit to keep the plan’s choice.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "dataDir": {
+                  "default": "data",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "appDataPath": {
+                  "default": "/game-data",
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 240,
+                  "pattern": "^\\/[A-Za-z0-9._/-]+$"
+                },
+                "console": {
+                  "type": "string",
+                  "enum": ["attach", "linuxgsm", "rcon"]
+                },
+                "rcon": {
+                  "type": "object",
+                  "properties": {
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "passwordVar": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "protocol": {
+                      "type": "string",
+                      "enum": [
+                        "source",
+                        "bercon",
+                        "goldsrc",
+                        "quake",
+                        "quakeworld",
+                        "darkplaces",
+                        "webrcon",
+                        "telnet",
+                        "satisfactory"
+                      ]
+                    },
+                    "dialect": {
+                      "type": "string",
+                      "enum": ["arma-reforger"]
+                    }
+                  },
+                  "required": ["port", "passwordVar"],
+                  "additionalProperties": false
+                },
+                "worldDir": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "allowedActions": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "stop",
+                      "restart",
+                      "status",
+                      "console-stream",
+                      "console-command",
+                      "config-edit",
+                      "game-update",
+                      "world-backup"
+                    ]
+                  }
+                },
+                "writableConfigs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "allowedKeys": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^\\S(?:[^\\r\\n\\0]*\\S)?$"
+                            }
+                          }
+                        },
+                        "required": ["path", "allowedKeys"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "root": {
+                            "type": "string",
+                            "enum": ["data", "home"]
+                          },
+                          "format": {
+                            "type": "string",
+                            "enum": [
+                              "json",
+                              "ini",
+                              "properties",
+                              "keyvalue",
+                              "cvars",
+                              "xml",
+                              "yaml",
+                              "armacfg",
+                              "sii",
+                              "toml",
+                              "lua",
+                              "unturned",
+                              "miniyaml"
+                            ]
+                          },
+                          "fields": {
+                            "minItems": 1,
+                            "maxItems": 200,
+                            "type": "array",
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "pointer": {
+                                      "type": "string",
+                                      "maxLength": 256,
+                                      "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                                    },
+                                    "access": {
+                                      "default": "read-write",
+                                      "type": "string",
+                                      "enum": ["read", "read-write"]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "const": "string"
+                                    },
+                                    "maxLength": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 256
+                                    },
+                                    "enum": {
+                                      "minItems": 1,
+                                      "maxItems": 32,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                                      }
+                                    }
+                                  },
+                                  "required": ["pointer", "type", "maxLength"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "pointer": {
+                                      "type": "string",
+                                      "maxLength": 256,
+                                      "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                                    },
+                                    "access": {
+                                      "default": "read-write",
+                                      "type": "string",
+                                      "enum": ["read", "read-write"]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "const": "integer"
+                                    },
+                                    "min": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "max": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["pointer", "type", "min", "max"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "pointer": {
+                                      "type": "string",
+                                      "maxLength": 256,
+                                      "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                                    },
+                                    "access": {
+                                      "default": "read-write",
+                                      "type": "string",
+                                      "enum": ["read", "read-write"]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "const": "number"
+                                    },
+                                    "min": {
+                                      "type": "number"
+                                    },
+                                    "max": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["pointer", "type", "min", "max"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "pointer": {
+                                      "type": "string",
+                                      "maxLength": 256,
+                                      "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                                    },
+                                    "access": {
+                                      "default": "read-write",
+                                      "type": "string",
+                                      "enum": ["read", "read-write"]
+                                    },
+                                    "type": {
+                                      "type": "string",
+                                      "const": "boolean"
+                                    },
+                                    "text": {
+                                      "type": "array",
+                                      "items": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_.-]{1,32}$"
+                                        },
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_.-]{1,32}$"
+                                        }
+                                      ],
+                                      "additionalItems": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "required": ["pointer", "type"],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "requireStopped": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["path", "format", "fields"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "query": {
+                  "type": "object",
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "enum": ["a2s"]
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": ["protocol", "port"],
+                  "additionalProperties": false
+                },
+                "controls": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}\\.[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 999
+                      },
+                      "handler": {
+                        "type": "string",
+                        "enum": [
+                          "start",
+                          "stop",
+                          "restart",
+                          "status",
+                          "console-stream",
+                          "world-backup",
+                          "game-update",
+                          "test.ping",
+                          "players.list",
+                          "players.kick",
+                          "players.ban",
+                          "players.ban-permanent",
+                          "bans.list",
+                          "bans.remove"
+                        ]
+                      },
+                      "requires": {
+                        "type": "object",
+                        "properties": {
+                          "runtime": {
+                            "type": "string",
+                            "enum": ["docker", "linuxgsm"]
+                          },
+                          "console": {
+                            "type": "string",
+                            "enum": ["attach", "linuxgsm", "rcon"]
+                          },
+                          "dialect": {
+                            "type": "string",
+                            "enum": ["arma-reforger"]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "params": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$"
+                        },
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "string"
+                                },
+                                "pattern": {
+                                  "type": "string"
+                                },
+                                "maxLength": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 128
+                                }
+                              },
+                              "required": ["type", "pattern", "maxLength"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "integer"
+                                },
+                                "min": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "max": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["type", "min", "max"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "boolean"
+                                }
+                              },
+                              "required": ["type"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "enum"
+                                },
+                                "values": {
+                                  "minItems": 1,
+                                  "maxItems": 32,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64,
+                                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                                  }
+                                }
+                              },
+                              "required": ["type", "values"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "required": ["id", "version", "handler"],
+                    "additionalProperties": false
+                  }
+                },
+                "updateLimits": {
+                  "type": "object",
+                  "properties": {
+                    "requireBackupFirst": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "minIntervalSeconds": {
+                      "default": 300,
+                      "type": "integer",
+                      "minimum": 60,
+                      "maximum": 9007199254740991
+                    },
+                    "minFreeDiskMb": {
+                      "default": 1024,
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 9007199254740991
+                    },
+                    "buildMarkerPath": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["requireBackupFirst"],
+                  "additionalProperties": false
+                },
+                "backupLimits": {
+                  "type": "object",
+                  "properties": {
+                    "dir": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "maxCount": {
+                      "default": 10,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "minFreeDiskMb": {
+                      "default": 1024,
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["dir"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["enabled", "allowedActions"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "const": false
+                }
+              },
+              "required": ["enabled"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "writableConfigs": {
+          "description": "Native LinuxGSM only, and never beside game.agent. The config files and fields the action agent may change, replacing the plan's list and keeping its other bounds: a non-empty list allows config-edit (creating an agent with status and config-edit when the plan has none), [] takes the grants away, and leaving it out keeps the plan's.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "allowedKeys": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\S(?:[^\\r\\n\\0]*\\S)?$"
+                    }
+                  }
+                },
+                "required": ["path", "allowedKeys"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "root": {
+                    "type": "string",
+                    "enum": ["data", "home"]
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "ini",
+                      "properties",
+                      "keyvalue",
+                      "cvars",
+                      "xml",
+                      "yaml",
+                      "armacfg",
+                      "sii",
+                      "toml",
+                      "lua",
+                      "unturned",
+                      "miniyaml"
+                    ]
+                  },
+                  "fields": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "pointer": {
+                              "type": "string",
+                              "maxLength": 256,
+                              "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                            },
+                            "access": {
+                              "default": "read-write",
+                              "type": "string",
+                              "enum": ["read", "read-write"]
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "string"
+                            },
+                            "maxLength": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 256
+                            },
+                            "enum": {
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                              }
+                            }
+                          },
+                          "required": ["pointer", "type", "maxLength"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "pointer": {
+                              "type": "string",
+                              "maxLength": 256,
+                              "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                            },
+                            "access": {
+                              "default": "read-write",
+                              "type": "string",
+                              "enum": ["read", "read-write"]
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "integer"
+                            },
+                            "min": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "max": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": ["pointer", "type", "min", "max"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "pointer": {
+                              "type": "string",
+                              "maxLength": 256,
+                              "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                            },
+                            "access": {
+                              "default": "read-write",
+                              "type": "string",
+                              "enum": ["read", "read-write"]
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "number"
+                            },
+                            "min": {
+                              "type": "number"
+                            },
+                            "max": {
+                              "type": "number"
+                            }
+                          },
+                          "required": ["pointer", "type", "min", "max"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "pointer": {
+                              "type": "string",
+                              "maxLength": 256,
+                              "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*$"
+                            },
+                            "access": {
+                              "default": "read-write",
+                              "type": "string",
+                              "enum": ["read", "read-write"]
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "boolean"
+                            },
+                            "text": {
+                              "type": "array",
+                              "items": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_.-]{1,32}$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_.-]{1,32}$"
+                                }
+                              ],
+                              "additionalItems": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          },
+                          "required": ["pointer", "type"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "requireStopped": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["path", "format", "fields"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "console": {
+          "description": "How console-command reaches the game: \"linuxgsm\" (tmux session; default on bare-metal LinuxGSM), \"rcon\" (the game's RCON; on bare metal only for the games OpsCrew sets RCON up for, in game.agent), or \"attach\" (Docker container stdin, Docker runtime only).",
+          "type": "string",
+          "enum": ["attach", "linuxgsm", "rcon"]
+        },
+        "rcon": {
+          "description": "RCON's settings in Docker: the port the game listens on for RCON (TCP for source, UDP for bercon) and the variable it reads RCON's password from, which OpsCrew generates (never declare that variable in app.env), with the protocol and the dialect when the game needs them. It serves console-command with console: rcon, and controls under any console with a dialect. Natively, set game.agent.rcon instead.",
+          "type": "object",
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "passwordVar": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "protocol": {
+              "type": "string",
+              "enum": [
+                "source",
+                "bercon",
+                "goldsrc",
+                "quake",
+                "quakeworld",
+                "darkplaces",
+                "webrcon",
+                "telnet",
+                "satisfactory"
+              ]
+            },
+            "dialect": {
+              "type": "string",
+              "enum": ["arma-reforger"]
+            }
+          },
+          "required": ["port", "passwordVar"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "mailServer": {
+      "description": "The app is a mail server (mailcow) on a server of its own; nothing else is declared beside it.",
+      "type": "object",
+      "properties": {
+        "runtime": {
+          "type": "string",
+          "const": "mailcow",
+          "description": "The mail server: mailcow, on a server of its own."
+        },
+        "hostname": {
+          "type": "string",
+          "pattern": "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$",
+          "description": "The mail server's own name, under the mail domain, such as mail.example.com: its web page, its certificate and its MX record."
+        },
+        "domain": {
+          "type": "string",
+          "pattern": "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$",
+          "description": "The first mail domain, the part after @ in its addresses, such as example.com; others are added on mailcow's own web page."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "The server's time zone, such as Europe/Berlin."
+        }
+      },
+      "required": ["runtime", "hostname", "domain", "timezone"],
+      "additionalProperties": false
+    },
+    "createdAt": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "updatedAt": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "environment": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "target": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "designOption": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "servers": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "scaling": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "deploy": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "snapshots": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "externalServices": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "cost": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "codeChanges": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "infra": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "dns": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "cicd": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "security": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "network": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "supplyChain": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "portainer": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "gitea": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "headscale": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "gameServer": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "observability": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "credentials": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "approvals": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "deployment": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "retarget": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "cloudflareMove": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "move": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "dataEncryption": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    },
+    "tuning": {
+      "description": "Set by design, not declared.",
+      "not": {}
+    }
+  },
+  "required": ["schemaVersion"],
+  "additionalProperties": false
+}

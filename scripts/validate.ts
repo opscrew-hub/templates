@@ -20,7 +20,14 @@ import {
   templateRuntime,
   validateCatalog,
 } from "../schema/src/index";
-import { CORE_TAG, type CoreSchema, coreCheck, LINUXGSM_CORE, NEXT_CORE } from "./core-check";
+import {
+  CORE_TAG,
+  type CoreSchema,
+  coreCheck,
+  LINUXGSM_CORE,
+  MAILCOW_CORE,
+  NEXT_CORE,
+} from "./core-check";
 
 /** The core check's shape, so a test can stand in for it. */
 type CoreCheck = (
@@ -68,10 +75,13 @@ export function validateTree(
     const base = `templates/${template.id}`;
     let first: Generation | undefined;
     let fits = true;
+    const runtime = templateRuntime(template);
     const checks: { coreVersion: string | undefined; core: CoreSchema }[] =
-      templateRuntime(template) === "linuxgsm"
+      runtime === "linuxgsm"
         ? [...CHECKS, { coreVersion: LINUXGSM_CORE, core: LINUXGSM_CORE }]
-        : CHECKS;
+        : runtime === "mailcow"
+          ? [...CHECKS, { coreVersion: MAILCOW_CORE, core: MAILCOW_CORE }]
+          : CHECKS;
     for (const { coreVersion, core } of checks) {
       const result = generate(template, starter, sampleInputs, { commit, coreVersion });
       if (!result.ok) {
@@ -85,9 +95,16 @@ export function validateTree(
         break;
       }
       first ??= result.generation;
-      // A core release below 0.2.16 cannot deploy a bare-metal LinuxGSM template (blocker G9),
-      // so skip running that older core's JSON Schema against it; 0.2.16 clears G9 and checks it.
-      if (result.generation.blockers.some((blocker) => blocker.code === "G9")) continue;
+      // Older core releases cannot deploy bare-metal LinuxGSM (G9, needs 0.2.16) or dedicated
+      // mailcow (G10, needs 0.2.18), so skip running older schemas against them; the target
+      // release clears the blocker and checks the generated declared app.
+      if (
+        result.generation.blockers.some(
+          (blocker) => blocker.code === "G9" || blocker.code === "G10",
+        )
+      ) {
+        continue;
+      }
       const checked = check(parse(result.generation.files[DECLARED_FILE] ?? ""), core);
       if (checked.ok) continue;
       fits = false;
