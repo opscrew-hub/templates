@@ -3,6 +3,7 @@ FROM {{image:app}}
 
 COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh
 COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database
+COPY --chown=root:root --chmod=0755 opscrew-foreign /usr/local/bin/opscrew-foreign
 COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/
 
 # OpsCrew starts containers without Linux capabilities, so the image's root can't give files to

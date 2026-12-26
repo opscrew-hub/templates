@@ -57,9 +57,8 @@ upstream:
 version: 35.0.4
 upgradeNote:
   Nextcloud upgrades one major version at a time, so a site on 33 goes to 34 first and then
-  to 35. A larger jump is refused, and the version that runs stays. An upgrade deletes files that
-  aren't Nextcloud's own from its folder, except in config, data, custom_apps and themes, so keep
-  your own files in data, never beside it.
+  to 35. A larger jump is refused, and the version that runs stays. Keep your own files in
+  Nextcloud's data folder, never beside it: an upgrade doesn't start while it would delete one.
 images:
   app:
     # [image], [release], [registry]: official multi-arch Nextcloud Apache image (amd64 + arm64).
@@ -79,7 +78,7 @@ web:
   maxBodyMb: 512
 # [image]: holds Nextcloud's web root, `config/config.php`, installed apps and user data. [install]:
 # each upgrade deletes what isn't Nextcloud's own, except in `config`, `data`, `custom_apps` and
-# `themes`, so own files belong in `data`, never beside it.
+# `themes`, so own files belong in `data`, never beside it. The start stops before that happens.
 storage:
   - path: /var/www/html
     purpose: Nextcloud files, configuration, installed apps and user data.

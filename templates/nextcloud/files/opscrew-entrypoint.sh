@@ -118,7 +118,7 @@ if [ "${1:-}" = jobs ]; then
   trap 'stopping=1; [ -z "$pause" ] || kill "$pause" 2> /dev/null || :' TERM INT WINCH
   while [ -z "$stopping" ]; do
     if configured; then
-      flock config/opscrew-jobs.lock sh -c '[ -e config/opscrew-upgrading ] || exec php -f cron.php' &
+      flock -n -E 0 config/opscrew-jobs.lock sh -c '[ -e config/opscrew-upgrading ] || exec php -f cron.php' &
       run=$!
       code=0
       wait "$run" || code=$?
@@ -147,21 +147,24 @@ if [ -n "$(find . -maxdepth 1 ! -user www-data -print -quit)" ]; then
   exit 1
 fi
 
-# What the kept folder holds when Nextcloud isn't installed: `empty`, `partial` for only what an
-# install that was stopped leaves, or `used` for anything else, such as someone's own files. The
-# image's first install deletes everything it doesn't bring itself, except in `config`, `data`,
-# `custom_apps` and `themes`, and this script empties `data` after a stopped one.
+# The image's install and upgrade delete everything in this folder that the image doesn't bring,
+# except in `config`, `data`, `custom_apps` and `themes`. Its own command says what that would be; if
+# a file there isn't Nextcloud's own (opscrew-foreign), nothing starts.
+keep_foreign_files() {
+  rsync -rlDn --delete --itemize-changes --8-bit-output --exclude-from=/upgrade.exclude \
+    /usr/src/nextcloud/ ./ > /tmp/opscrew-rsync
+  file="$(/usr/local/bin/opscrew-foreign < /tmp/opscrew-rsync)"
+  rm /tmp/opscrew-rsync
+  if [ -n "$file" ]; then
+    echo "OpsCrew: installing or upgrading Nextcloud would delete a file that isn't its own: $file" >&2
+    echo "Nothing was changed. If this Nextcloud is in use, move the file into the data folder, or an app into custom_apps, correct config.php if it names the old place, and start the app again. If nobody has used it yet, move the file out of its storage, or remove the project with its data and create it again." >&2
+    exit 1
+  fi
+}
+
+# What `config` and `data` hold when Nextcloud isn't installed: `empty`, `partial` for only what an
+# install that was stopped leaves, or `used` for anything else, such as someone's own files.
 kept() {
-  for path in * .[!.]* ..?* apps/*; do
-    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
-      continue
-    fi
-    if [ ! -e "/usr/src/nextcloud/$path" ] && [ "$path" != nextcloud-init-sync.lock ]; then
-      echo "OpsCrew: not Nextcloud's own: $path" >&2
-      echo used
-      return
-    fi
-  done
   found=empty
   if [ -e config/config.php ]; then
     found=partial
@@ -201,6 +204,7 @@ if [ "$state" = 0 ] && [ ! -f version.php ]; then
   exit 1
 fi
 if [ "$state" != 0 ]; then
+  keep_foreign_files
   folder=used
   if [ "$state" = 3 ]; then
     folder="$(kept)"
@@ -233,8 +237,14 @@ upgrades() {
     require "/usr/src/nextcloud/version.php"; $new = $OC_Version;
     exit(version_compare(implode(".", $new), implode(".", $kept), ">") && $new[0] <= $kept[0] + 1 ? 0 : 1);'
 }
-if [ -f version.php ] && [ ! -e config/opscrew-upgrading ] && upgrades; then
-  touch config/opscrew-upgrading
+if [ -f version.php ] && upgrades; then
+  # With the mark there, an upgrade has begun and the folder holds files of both versions. If this
+  # copy is removed before the image changes anything, the mark stays, and the version that runs
+  # starts no background jobs until the next deploy.
+  if [ ! -e config/opscrew-upgrading ]; then
+    keep_foreign_files
+    touch config/opscrew-upgrading
+  fi
   # No new background jobs start now; the ones that run get two minutes.
   flock --timeout 120 config/opscrew-jobs.lock true ||
     echo "OpsCrew: background jobs still run after 2 minutes; upgrading anyway." >&2

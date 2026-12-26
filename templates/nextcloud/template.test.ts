@@ -62,6 +62,7 @@ describe("the Nextcloud template", () => {
       `FROM ${IMAGE}`,
       "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
       "COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database",
+      "COPY --chown=root:root --chmod=0755 opscrew-foreign /usr/local/bin/opscrew-foreign",
       "COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/",
       "USER www-data",
       "WORKDIR /var/www",
@@ -73,6 +74,7 @@ describe("the Nextcloud template", () => {
       "before-starting.sh",
       "opscrew-database",
       "opscrew-entrypoint.sh",
+      "opscrew-foreign",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -169,18 +171,18 @@ describe("the Nextcloud template", () => {
       "keeps a folder beside `data`, which the image's install would delete",
       { "data-old/x": "mine" },
       1,
-      [`${START} used`],
+      [],
       [],
     ],
     [
       "keeps a folder beside `data` after a stopped install",
       { "data-old/x": "mine", "config/config.php": "<?php", "data/admin": null },
       1,
-      [`${START} used`],
+      [],
       [],
     ],
-    ["keeps a hidden file beside `data`", { ".own": "mine" }, 1, [`${START} used`], []],
-    ["keeps an app beside the image's", { "apps/own/x": "mine" }, 1, [`${START} used`], []],
+    ["keeps a hidden file beside `data`", { ".own": "mine" }, 1, [], []],
+    ["keeps a file inside an app of the image", { "apps/files/x": "mine" }, 1, [], []],
     [
       "stops when a complete configuration has no version.php, which the image takes for a new site",
       { "config/config.php": COMPLETE, "data/ana/files/x": "mine" },
@@ -268,6 +270,18 @@ esac
 `,
         { mode: 0o755 },
       );
+      // What the image's rsync would delete: here, every file the image doesn't bring.
+      writeFileSync(
+        `${dir}/bin/rsync`,
+        `#!/bin/sh
+find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|themes\\)/' |
+  while read -r file; do [ -e "${dir}/image/$file" ] || echo "*deleting   $file"; done
+`,
+        { mode: 0o755 },
+      );
+      writeFileSync(`${dir}/bin/opscrew-foreign`, "#!/bin/sh\nsed -n '1s/^.deleting *//p'\n", {
+        mode: 0o755,
+      });
       writeFileSync(
         `${dir}/bin/opscrew-database`,
         `#!/bin/sh\necho "opscrew-database $*" >> ${dir}/ran\nexit ${databaseExit}\n`,
@@ -281,7 +295,8 @@ esac
       const script = (generation.files["opscrew-entrypoint.sh"] ?? "")
         .replaceAll("/var/www/html", site)
         .replaceAll("/usr/src/nextcloud", `${dir}/image`)
-        .replaceAll("/usr/local/bin/opscrew-database", "opscrew-database")
+        .replaceAll("/usr/local/bin/", "")
+        .replaceAll("/tmp/", `${dir}/`)
         .replaceAll("exec /entrypoint.sh", "exec entrypoint")
         .replaceAll("-user www-data", '-user "$(id -un)"');
       // Twice: a container that stops is started again.
@@ -320,8 +335,10 @@ esac
     mkdirSync(`${dir}/bin`);
     const fakes = {
       php,
-      // `flock <file> <command>` and `flock --timeout <seconds> <file> <command>`.
-      flock: `[ "$1" != --timeout ] || shift 2\necho "lock $1" >> ${dir}/ran\nshift\nexec "$@"`,
+      rsync: "",
+      "opscrew-foreign": "",
+      // `flock -n -E 0 <file> <command>` and `flock --timeout <seconds> <file> <command>`.
+      flock: `[ "$1" != -n ] || shift\nshift 2\necho "lock $1" >> ${dir}/ran\nshift\nexec "$@"`,
       entrypoint: `[ ! -e config/opscrew-upgrading ] || echo marked >> ${dir}/ran\necho entrypoint >> ${dir}/ran`,
     };
     for (const [name, body] of Object.entries(fakes)) {
@@ -332,6 +349,8 @@ esac
       script,
       (generation.files["opscrew-entrypoint.sh"] ?? "")
         .replaceAll("/var/www/html", `${dir}/site`)
+        .replaceAll("/usr/local/bin/", "")
+        .replaceAll("/tmp/", `${dir}/`)
         .replaceAll("exec /entrypoint.sh", "exec entrypoint")
         .replaceAll("-user www-data", '-user "$(id -un)"'),
     );
@@ -341,17 +360,87 @@ esac
   it.each([
     [
       "marks an upgrade before the image starts it, and waits for the background jobs",
+      false,
       0,
       ["lock config/opscrew-jobs.lock", "marked", "entrypoint"],
     ],
-    ["leaves no mark for an upgrade the image refuses, or for none", 1, ["entrypoint"]],
-  ])("%s", (_case, upgrades, expected) => {
+    [
+      "waits for the background jobs also when an upgrade goes on",
+      true,
+      0,
+      ["lock config/opscrew-jobs.lock", "marked", "entrypoint"],
+    ],
+    ["leaves no mark for an upgrade the image refuses, or for none", false, 1, ["entrypoint"]],
+  ])("%s", (_case, marked, upgrades, expected) => {
     const { dir, script, path } = finishedSite(
       `case "$2" in *version_compare*) exit ${upgrades} ;; esac`,
     );
+    if (marked) writeFileSync(`${dir}/site/config/opscrew-upgrading`, "");
     try {
       spawnSync(SH, ["-c", `${path}\nsh ${script} apache2-foreground`]);
       expect(readFileSync(`${dir}/ran`, "utf8").trim().split("\n")).toEqual(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // With the real php, rsync and flock, as the image has them; Windows doesn't.
+  it.skipIf(process.platform === "win32").each([
+    ["upgrades a site whose old files the new version dropped", {}, undefined],
+    [
+      "keeps a data folder beside `data` that config.php names",
+      { "files/ana/x": "mine" },
+      "files/ana/x",
+    ],
+    ["keeps a hidden file at an upgrade", { ".own": "mine" }, ".own"],
+    ["keeps a file inside an app at an upgrade", { "apps/old/own": "mine" }, "apps/old/own"],
+    ["keeps an app beside the image's at an upgrade", { "apps/own/x": "mine" }, "apps/own/x"],
+    ["ignores what a killed rsync left", { "core/.new.php.Ab12Cd": "half" }, undefined],
+  ])("%s", (_case, own: Record<string, string>, named) => {
+    const dir = mkdtempSync(join(tmpdir(), "nextcloud-foreign-"));
+    const write = (files: Record<string, string>) => {
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(`${dir}/${path}`), { recursive: true });
+        writeFileSync(`${dir}/${path}`, content);
+      }
+    };
+    try {
+      write({
+        "image/version.php": "<?php $OC_Version = [35, 0, 4, 1];",
+        "image/core/new.php": "",
+        "image/apps/files/x.php": "",
+        exclude: "/config/\n/data/\n/custom_apps/\n/themes/\n/version.php\n",
+        "site/version.php": "<?php $OC_Version = [34, 0, 0, 1];",
+        "site/config/config.php": `${COMPLETE} $CONFIG["datadirectory"] = "${dir}/site/files";`,
+        "site/data/x": "mine",
+        "site/core/shipped.json": '{"shippedApps":["old"]}',
+        "site/core/signature.json": '{"hashes":{"core/shipped.json":"","core/dropped.php":""}}',
+        "site/core/dropped.php": "",
+        "site/apps/old/appinfo/signature.json": '{"hashes":{"lib/old.php":""}}',
+        "site/apps/old/lib/old.php": "",
+        "opscrew-foreign": (generation.files["opscrew-foreign"] ?? "").replaceAll(
+          "/usr/src/nextcloud",
+          `${dir}/image`,
+        ),
+        ...Object.fromEntries(Object.entries(own).map(([path, text]) => [`site/${path}`, text])),
+      });
+      const script = (generation.files["opscrew-entrypoint.sh"] ?? "")
+        .replaceAll("/var/www/html", `${dir}/site`)
+        .replaceAll("/usr/src/nextcloud", `${dir}/image`)
+        .replaceAll("/upgrade.exclude", `${dir}/exclude`)
+        .replaceAll("/usr/local/bin/opscrew-foreign", `php ${dir}/opscrew-foreign`)
+        .replaceAll("/tmp/", `${dir}/`)
+        .replaceAll("exec /entrypoint.sh", "exec echo started")
+        .replaceAll("-user www-data", '-user "$(id -un)"');
+      const ran = spawnSync(SH, ["-c", script, "sh", "apache2-foreground"], { encoding: "utf8" });
+      if (named === undefined) {
+        expect([ran.stdout, ran.stderr]).toEqual(["started apache2-foreground\n", ""]);
+      } else {
+        expect([ran.stdout, ran.status]).toEqual(["", 1]);
+        expect(ran.stderr).toContain(`a file that isn't its own: ${named}\n`);
+      }
+      expect(existsSync(`${dir}/site/config/opscrew-upgrading`)).toBe(named === undefined);
+      for (const path of Object.keys(own)) expect(existsSync(`${dir}/site/${path}`)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
