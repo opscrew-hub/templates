@@ -79,7 +79,10 @@ id: paperless-ngx
 name: Paperless-ngx
 summary: Self-hosted document management system with OCR, full-text search and automated classification, backed by PostgreSQL and Valkey. Needs a server with 2 CPUs.
 category: files
-stage: available
+# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): a version with a new search index format
+# rebuilds the index as it starts, so the old copy has to stop before the new one starts
+# (opscrew-hub/opscrew#623).
+stage: example
 upstream:
   homepage: https://docs.paperless-ngx.com
   source: https://github.com/paperless-ngx/paperless-ngx

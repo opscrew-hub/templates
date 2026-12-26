@@ -51,9 +51,10 @@ beforeAll(async () => {
 });
 
 describe("the paperless-ngx template", () => {
-  it("validates as an available files template with optional SMTP and GPL-3.0-only licence", () => {
+  it("validates as a files template with optional SMTP and GPL-3.0-only licence", () => {
     expect(entry.template.id).toBe("paperless-ngx");
-    expect(entry.template.stage).toBe("available");
+    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("files");
     expect(entry.template.version).toBe("3.6.3");
     expect(entry.template.smtp?.need).toBe("optional");
