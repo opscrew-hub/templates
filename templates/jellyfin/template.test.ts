@@ -259,6 +259,7 @@ describe("the Jellyfin template", () => {
 
       // A server that never gets ready and ignores the request to stop: the release still ends.
       rmSync(join(configDir, "system.xml"));
+      rmSync(networkXml);
       starting = 1000;
       writeFileSync(fakeBin, "#!/bin/sh\ntrap '' TERM INT\nwhile :; do sleep 1; done\n", "utf8");
       await expect(
