@@ -42,7 +42,7 @@ release() { # name, then more `docker run` options
 }
 count() { sq "select count(*) from information_schema.tables where table_schema = 'app' $1"; }
 state() { echo "mark $(count "and table_name = 'opscrew_install'"), users $(sq 'select count(*) from users')"; }
-last() { grep . "$work/a.log" | tail -1 | cut -c1-300; }
+last() { echo "the release's last lines:"; grep . "$work/a.log" | tail -10 | cut -c1-300 | sed 's/^/     /'; }
 failed=0
 want() { # got, wanted, what
   if [ "$1" = "$2" ]; then echo "ok   $3: $1"; else echo "FAIL $3: got $1, wanted $2; $(last)"; failed=1; fi

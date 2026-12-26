@@ -36,7 +36,8 @@ SQL
   for _ in $(seq 30); do [ "$(sq "select count(*) from information_schema.processlist where user = 'app'")" = 0 ] && break; sleep 1; done
 }
 starts_over() { # what
-  want "ended with $ended, mark $(count "and table_name = 'wp_opscrew_install'")" "ended with 137, mark 1" "stopped $1, at $(count '') tables"
+  local at="$(count '') tables, users $(sq 'select count(*) from wp_users'), posts $(sq 'select count(*) from wp_posts')"
+  want "ended with $ended, mark $(count "and table_name = 'wp_opscrew_install'")" "ended with 137, mark 1" "stopped $1, at $at"
   release a; want "exit $?, $(state), $(said 'starting over')" "$good, 1" "the release after it"
 }
 empty; stopped_at 1 true; starts_over "at the mark"

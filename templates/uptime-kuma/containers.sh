@@ -14,7 +14,7 @@ release a; want "exit $?, $(state)" "$good" "a new database"
 release a; want "exit $?, $(state)" "$good" "a second release"
 dump > "$work/site.sql"
 half() { [ "$(count "and table_name = 'opscrew_install'")" = 1 ]; }
-for s in 0.5 1 1.5 2 2.5 3 4 5 7; do
+for s in 0.5 0.7 1 1.2 1.5 2 2.5 3 4 5 7; do
   empty; stopped $s; was="ended with $ended, tables $(count ''), $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done

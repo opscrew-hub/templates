@@ -51,15 +51,16 @@ app() { # name, `docker run` options, `--`, then a command (none: the image's ow
   local name=$1 options=(); shift
   while [ $# -gt 0 ] && [ "$1" != -- ]; do options+=("$1"); shift; done
   [ $# -eq 0 ] || shift
-  # Ends with 124 after five minutes: no release here takes that long.
-  timeout -k 10 300 docker run --name $id-$name --network $id --cap-drop ALL --security-opt no-new-privileges \
+  # Ends with 124 after five minutes: no release here takes that long. In the foreground, so that
+  # Ctrl-C reaches it.
+  timeout --foreground -k 10 300 docker run --name $id-$name --network $id --cap-drop ALL --security-opt no-new-privileges \
     -v $id:$kept "${settings[@]}" ${options[@]+"${options[@]}"} $id "$@"
 }
 release() { # name, then more `docker run` options; the output is in $work/<name>.log
   local name=$1; shift
   app $name --rm "$@" -- $command > "$work/$name.log" 2>&1
 }
-last() { [ ! -f "$work/a.log" ] || grep . "$work/a.log" | tail -1 | cut -c1-300; }
+last() { [ ! -f "$work/a.log" ] || { echo "the release's last lines:"; grep . "$work/a.log" | tail -10 | cut -c1-300 | sed 's/^/     /'; }; }
 want() { # got, wanted, what
   if [ "$1" = "$2" ]; then echo "ok   $3: $1"; else echo "FAIL $3: got $1, wanted $2; $(last)"; failed=1; fi
 }
