@@ -166,27 +166,33 @@ describe("the paperless-ngx template", () => {
     );
   });
 
-  // Paperless's own checks come first: one refuses a skipped version.
+  // Paperless's own checks come before its migrations: one refuses a skipped version. Before them, an
+  // install that stopped before its end is cleared away.
   it.each([
-    ["nothing fails", "", "a password", ["check", "migrate", "shell"], true],
-    ["the checks fail", "check", "a password", ["check"], false],
-    ["a migration fails", "migrate", "a password", ["check", "migrate"], false],
-    ["no administrator exists", "shell", "a password", ["check", "migrate", "shell"], false],
-    ["the admin password is empty", "", "", [], false],
+    ["nothing fails", 0, "a password", ["shell", "check", "migrate", "shell"], true],
+    ["the database doesn't answer", 1, "a password", ["shell"], false],
+    ["the checks fail", 2, "a password", ["shell", "check"], false],
+    ["a migration fails", 3, "a password", ["shell", "check", "migrate"], false],
+    ["no administrator exists", 4, "a password", ["shell", "check", "migrate", "shell"], false],
+    ["the admin password is empty", 0, "", [], false],
   ])("the release command, when %s", (_case, failing, password, steps, passes) => {
     const dir = mkdtempSync(join(tmpdir(), "paperless-release-")).replaceAll("\\", "/");
     try {
       writeFileSync(`${dir}/opscrew-env.sh`, "");
-      writeFileSync(`${dir}/python3`, '#!/bin/sh\necho "$2" >> steps\n[ "$2" != "$FAILING" ]\n', {
-        mode: 0o755,
-      });
+      writeFileSync(
+        `${dir}/python3`,
+        '#!/bin/sh\necho "$2" >> steps\n[ $(wc -l < steps) != "$FAILING" ]\n',
+        {
+          mode: 0o755,
+        },
+      );
       const script = (generation.files["opscrew-release.sh"] ?? "").replace("/usr/local/bin", dir);
       const ran = spawnSync(SH, ["-c", `PATH="$PWD:$PATH"\n${script}`], {
         cwd: dir,
         encoding: "utf8",
         env: {
           ...process.env,
-          FAILING: failing,
+          FAILING: String(failing),
           PAPERLESS_ADMIN_PASSWORD: password,
           PAPERLESS_SRC_DIR: dir,
         },
