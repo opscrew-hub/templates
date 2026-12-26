@@ -56,7 +56,14 @@ describe(ID, () => {
     expect(template.images.node).toEqual(NODE_IMAGE);
     expect(template.workers).toEqual([{ name: "agent", command: AGENT_COMMAND, memoryMb: 128 }]);
     expect(template.upgradeNote).toContain("Steam");
+    expect(template.upgradeNote).toContain("join password");
     expect(template.upgradeNote).toContain("refuses to start");
+    expect(template.storage?.[0]?.purpose).toContain("Worlds/world.wld");
+    const script = entry.files["opscrew-game-entrypoint.sh"] ?? "";
+    expect(script.indexOf("trap stop_server TERM INT")).toBeGreaterThan(-1);
+    expect(script.indexOf("trap stop_server TERM INT")).toBeLessThan(
+      script.indexOf("./TerrariaServer.bin.x86_64"),
+    );
   });
 
   it("downloads the official zip from terraria.org and checks its SHA-256 before unpacking", () => {
@@ -159,10 +166,12 @@ describe(ID, () => {
 });
 
 // Run as a normal user: these cover what comes after the script has left root.
-describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
-  let root: string;
-  let posix: string;
-  let config: string;
+describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, { timeout: 15_000 }, () => {
+  const root = join(tmp, "root");
+  const posix = root
+    .replaceAll("\\", "/")
+    .replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
+  const config = join(root, "data/serverconfig.txt");
   const token =
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion
     'echo "token ${GAMESRV_AGENT_TOKEN-UNSET}${TERRARIA_SERVER_PASSWORD+ and password}"';
@@ -181,13 +190,7 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
       encoding: "utf8",
     });
 
-  beforeEach(() => {
-    root = mkdtempSync(join(tmp, "case-"));
-    posix = root
-      .replaceAll("\\", "/")
-      .replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
-    config = join(root, "data/serverconfig.txt");
-
+  beforeAll(() => {
     for (const dir of ["tmp", "data", "opt/terraria", "opt/opscrew-game-agent"]) {
       mkdirSync(join(root, dir), { recursive: true });
     }
@@ -210,6 +213,13 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
       ].join("\n"),
     );
     script("opt/opscrew-game-agent/node", `${token}\necho "args $*"`);
+  });
+
+  beforeEach(() => {
+    rmSync(join(root, "data"), { recursive: true, force: true });
+    rmSync(join(root, "tmp"), { recursive: true, force: true });
+    mkdirSync(join(root, "data"), { recursive: true });
+    mkdirSync(join(root, "tmp"), { recursive: true });
   });
 
   it("gives the agent's token to the agent's own command only, and the password to none", () => {
@@ -309,6 +319,8 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     [{ WORLD_DIFFICULTY: "9" }, "WORLD_DIFFICULTY"],
     [{ MAX_PLAYERS: "0" }, "MAX_PLAYERS"],
     [{ MAX_PLAYERS: "256" }, "MAX_PLAYERS"],
+    [{ MAX_PLAYERS: "1000" }, "MAX_PLAYERS"],
+    [{ MAX_PLAYERS: "99999999999999999999" }, "MAX_PLAYERS"],
     [{ MAX_PLAYERS: "abc" }, "MAX_PLAYERS"],
     [{ WORLD_NAME: "bad\npassword=oops" }, "WORLD_NAME"],
     [{ MOTD: "bad\r\npassword=oops" }, "MOTD"],

@@ -47,15 +47,18 @@
 #   the container's stdin reached the server console, and `TerrariaServer.bin.x86_64` terminated
 #   without saving on raw SIGTERM so the entrypoint traps TERM/INT and writes `exit` to the
 #   server's console, which prints "Saving before exit...", writes `world.wld` and `world.wld.bak`,
-#   and exits with code 0.
+#   and exits with code 0 (measured at ~6.5 s on `docker stop` for a large world).
 
 # Note: Who runs the game. The entrypoint starts as root only to give a fresh `/data` to user 1000,
 # then drops to the user who owns `/data` with no capabilities left. On an OpsCrew server that is
 # the deploy user, so GameSrv's settings edits keep working [core-mounts].
 
 # Note: Stop. Re-Logic's Linux binary exits immediately on SIGTERM without saving [measured]. The
-# entrypoint therefore traps TERM and INT, writes `exit` to the server's console FIFO, and waits
-# for the server to save the world and exit cleanly before Docker's 35 s grace period [core-drain].
+# entrypoint therefore traps TERM and INT before starting the server, writes `exit` to the server's
+# console FIFO, and waits for it to save and exit (measured at ~6.5 s for a large world). A stop
+# that takes longer than Docker waits [core-drain] — such as during the first world's creation,
+# before the console is up — leaves the last saved world on disk (or lets the next start create the
+# world again).
 
 # Note: Only TCP 7777 is published, the port [wiki] and [serverconfig] name for player connections.
 # The wiki's remark to open UDP 7777 on cloud hosts has no documented online UDP gameplay protocol,
@@ -70,8 +73,9 @@
 
 # Note: Join password. Players need a password to join: `TERRARIA_SERVER_PASSWORD`, or a `password`
 # the owner sets in `serverconfig.txt`. The entrypoint gives it to the server in a `0600` copy of
-# the settings file outside `/data` and unsets the variable before launching the server, so it
-# never appears in any log, command line, or generated file.
+# the settings file outside `/data` and unsets the variable before launching the server, so OpsCrew
+# never writes it to a log, a command line, or a generated file (Terraria's own console command can
+# still print it if run).
 
 # Note: No editable configs. `serverconfig.txt` can hold the server's password, so its settings that
 # aren't secret are edited one by one, through `catalog/game-settings.yaml`.
@@ -95,9 +99,10 @@ version: 1.4.6.2
 releaseNotes: https://terraria.wiki.gg/wiki/1.4.6.2
 upgradeNote: >-
   This template replaces the earlier LinuxGSM image, which needed a Steam account to install so no
-  project made from it should have finished installing. If an older project already has a world
-  under `/data/.local/share/Terraria/Worlds` or `/data/serverfiles`, the server refuses to start
-  instead of creating a new world; move the `.wld` file to `/data/Worlds/world.wld` (or point
+  project made from it should have finished installing. Set the new join password in the project's
+  secrets first. If an older project already has a world under
+  `/data/.local/share/Terraria/Worlds` or `/data/serverfiles`, the server refuses to start instead
+  of creating a new world; move the `.wld` file to `/data/Worlds/world.wld` (or point
   `/data/serverconfig.txt` at it) and remove the old `serverfiles` folder first.
 images:
   # [registry]: Debian Trixie slim; the Dockerfile downloads and verifies Re-Logic's official zip.
@@ -120,7 +125,8 @@ ports:
     purpose: Game traffic from players.
 storage:
   - path: /data
-    purpose: "Worlds (`Worlds`), settings (`serverconfig.txt`) and ban list (`banlist.txt`)."
+    purpose: "Worlds (`Worlds`), settings (`serverconfig.txt`) and ban list (`banlist.txt`). To use
+      your own world, stop the server and replace `Worlds/world.wld`."
 workers:
   - name: agent
     command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs

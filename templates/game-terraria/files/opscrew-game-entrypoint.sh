@@ -11,7 +11,8 @@
 #
 # Players need a password to join: TERRARIA_SERVER_PASSWORD, or the one the owner set as `password`
 # in serverconfig.txt. The server doesn't start without one. The game gets it in a `0600` copy of
-# the settings file outside `/data`, so it never appears in logs, process lists, or generated files.
+# the settings file outside `/data`, so OpsCrew never writes it to a log, a command line, or a
+# generated file.
 #
 # Stopping: Re-Logic's Linux binary terminates without saving on SIGTERM, so this script forwards
 # container stdin (for OpsCrew's `attach` console) into a FIFO and traps TERM/INT to send `exit`,
@@ -101,7 +102,7 @@ if [ ! -e "$config" ] && [ ! -L "$config" ]; then
     *) fail "WORLD_DIFFICULTY must be 0 (classic), 1 (expert), 2 (master), or 3 (journey)." ;;
   esac
   case $max_players in
-    "" | *[!0-9]*) fail "MAX_PLAYERS must be a whole number from 1 to 255." ;;
+    "" | *[!0-9]* | ????*) fail "MAX_PLAYERS must be a whole number from 1 to 255." ;;
   esac
   if [ "$max_players" -lt 1 ] || [ "$max_players" -gt 255 ]; then
     fail "MAX_PLAYERS must be a whole number from 1 to 255."
@@ -183,11 +184,6 @@ cat <&4 >&3 &
 fwd=$!
 exec 4<&-
 
-cd "$root/opt/terraria"
-export HOME="$data" MONO_IOMAP=all
-./TerrariaServer.bin.x86_64 -config "$settings" -noupnp <&3 &
-server=$!
-
 stopping=0
 stop_server() {
   if [ "$stopping" -eq 0 ]; then
@@ -196,6 +192,11 @@ stop_server() {
   fi
 }
 trap stop_server TERM INT
+
+cd "$root/opt/terraria"
+export HOME="$data" MONO_IOMAP=all
+./TerrariaServer.bin.x86_64 -config "$settings" -noupnp <&3 &
+server=$!
 
 rc=0
 while true; do

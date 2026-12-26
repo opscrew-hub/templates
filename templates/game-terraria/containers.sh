@@ -1,10 +1,25 @@
 #!/bin/bash
-# Terraria (docker-native): first start, restart, stop with a saved world, a new version over an
-# old world, and a wrong checksum refused.
+# Terraria (docker-native): first start, restart, stop with a saved world, a real 1.4.4.9 -> 1.4.6.2
+# upgrade over an old world, legacy layout refusal, and a wrong checksum refused.
 kept=/data
 command=
 settings=()
 . "$(dirname "$0")/../../scripts/containers.sh"
+
+clean_all() {
+  local extra left
+  left=$(docker ps -aq --filter "name=^$id-")
+  [ -z "$left" ] || docker rm -f -v $left > /dev/null 2>&1
+  docker volume rm "$id-old" "$id-legacy" > /dev/null 2>&1
+  docker rmi "$id-old" "$id-bad" > /dev/null 2>&1
+  clean
+  extra=$(
+    docker volume ls --format 'volume {{.Name}}' | grep -x -e "volume $id-old" -e "volume $id-legacy"
+    docker image ls --format 'image {{.Repository}}' | grep -x -e "image $id-old" -e "image $id-bad"
+  )
+  [ -z "$extra" ] || { printf 'Could not remove:\n%s\n' "$extra"; exit 1; }
+}
+trap clean_all EXIT
 
 join=$(made)
 caps=(--cap-add CHOWN --cap-add SETUID --cap-add SETGID)
@@ -70,20 +85,36 @@ docker stop -t 30 "$id-second" > /dev/null
 want "$(docker inspect -f '{{.State.ExitCode}}' "$id-second")" 0 "restart stop exits cleanly with code 0"
 docker rm -f "$id-second" > /dev/null
 
-# 4. New version over an old world: build a second image (simulating an upgraded server pin, with a
-#    marker in /opt/terraria) and start it over the existing volume; the world and banlist stay.
-mkdir -p "$work/upgraded"
-printf 'FROM %s\nRUN echo "1.4.6.2-next" > /opt/terraria/opscrew-upgrade-marker\n' "$id" > "$work/upgraded/Dockerfile"
-docker build -q -t "$id-next" "$work/upgraded" > /dev/null || { echo "FAIL upgraded image build"; failed=1; }
+# 4. New version over an old world: create a world with Re-Logic's earlier 1.4.4.9 release
+#    (terraria-server-1449.zip), then start this 1.4.6.2 image over that volume.
+mkdir -p "$work/old"
+cp "$work/Dockerfile" "$work/opscrew-game-agent.mjs" "$work/opscrew-game-entrypoint.sh" "$work/old/"
+sed -i \
+  -e 's/terraria-server-1462\.zip/terraria-server-1449.zip/g' \
+  -e 's/51a1f96c9f2c781cfaa28bd2467d4d11427fad3da90c3e6d21984ba6278deb80/324fb9b3d3a59324cb5d96154f4fbc41c8f2d926f9bb2da1702f0230bd1b88d6/g' \
+  -e 's|1462/Linux|1449/Linux|g' \
+  "$work/old/Dockerfile"
+docker build -q -t "$id-old" "$work/old" > /dev/null || { echo "FAIL 1.4.4.9 image build"; failed=1; }
+docker volume create "$id-old" > /dev/null
+docker run -d -i --name "$id-v1449" --network "$id" --cap-drop ALL --security-opt no-new-privileges \
+  "${caps[@]}" -v "$id-old:$kept" "${settings[@]}" "$id-old" > /dev/null
+want "$(wait_started v1449 120)" started "1.4.4.9 creates an older world"
+want "$(docker logs "$id-v1449" 2>&1 | grep -qF 'Terraria Server v1.4.4.9' && echo yes || echo no)" yes "older server reports v1.4.4.9"
+docker stop -t 30 "$id-v1449" > /dev/null
+want "$(docker inspect -f '{{.State.ExitCode}}' "$id-v1449")" 0 "1.4.4.9 stops cleanly saving world"
+docker rm -f "$id-v1449" > /dev/null
+
 docker run -d -i --name "$id-upgraded" --network "$id" --cap-drop ALL --security-opt no-new-privileges \
-  "${caps[@]}" -v "$id:$kept" "${settings[@]}" "$id-next" > /dev/null
-want "$(wait_started upgraded 60)" started "new version starts cleanly over old world"
-want "$(docker exec "$id-upgraded" cat /opt/terraria/opscrew-upgrade-marker)" "1.4.6.2-next" "running upgraded image"
-want "$(docker logs "$id-upgraded" 2>&1 | grep -cF 'Creating world' || true)" 0 "new version keeps existing world"
+  "${caps[@]}" -v "$id-old:$kept" "${settings[@]}" "$id" > /dev/null
+want "$(wait_started upgraded 60)" started "1.4.6.2 starts cleanly over the 1.4.4.9 world"
+want "$(docker logs "$id-upgraded" 2>&1 | grep -qF 'Terraria Server v1.4.6.2' && echo yes || echo no)" yes "upgraded server reports v1.4.6.2"
+want "$(docker logs "$id-upgraded" 2>&1 | grep -cF 'Creating world' || true)" 0 "upgraded server keeps the 1.4.4.9 world"
 docker stop -t 30 "$id-upgraded" > /dev/null
-want "$(docker inspect -f '{{.State.ExitCode}}' "$id-upgraded")" 0 "upgraded container stops cleanly"
+want "$(docker inspect -f '{{.State.ExitCode}}' "$id-upgraded")" 0 "upgraded container stops cleanly saving world"
+want "$(docker logs "$id-upgraded" 2>&1 | grep -cF 'Saving before exit...' || true)" 1 "upgraded container saves world before exit"
 docker rm -f "$id-upgraded" > /dev/null
-docker rmi "$id-next" > /dev/null 2>&1 || true
+docker volume rm "$id-old" > /dev/null 2>&1 || true
+docker rmi "$id-old" > /dev/null 2>&1 || true
 
 # 5. Legacy upgrade guard: an older LinuxGSM world in `/data/.local/share/Terraria/Worlds` without
 #    `serverconfig.txt` is refused so the world cannot be hidden or lost.
