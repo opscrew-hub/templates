@@ -17,13 +17,16 @@ release a; want "exit $?, $(state)" "$good" "a new database"
 hash=$(sq "select password from auth_user where username = 'owner'")
 release a; want "exit $?, $(state)" "$good" "a second release"
 want "$([ "$hash" = "$(sq "select password from auth_user where username = 'owner'")" ] && echo same)" same "its password"
+# Some of its tables, or all of them and no administrator yet.
+half() { [ "$(count '')" -gt 0 ] && [ "$(sq 'select count(*) from auth_user where is_superuser')" != 1 ]; }
 for s in 3 6 9 12 16; do
   empty; stopped $s; was="ended with $ended, tables $(count '')"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done
+hit
 sq 'update auth_user set is_superuser = false'; release a
 want "exit $?, $(said 'has no administrator')" "exit 1, 1" "a user who isn't an administrator has the name"
-empty; release a -e PAPERLESS_ADMIN_PASSWORD=; want "exit $?, tables $(count '')" "exit 2, tables 0" "no password"
+empty; release a -e PAPERLESS_ADMIN_PASSWORD=; want "exit $?, tables $(count ''), $(said 'PAPERLESS_ADMIN_PASSWORD: is empty')" "exit 2, tables 0, 1" "no password"
 no_database
 release a; want "exit $?, $(state)" "$good" "then a good release"
 

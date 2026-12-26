@@ -20,5 +20,5 @@ encoder() { # a password: Icecast's first answer to an encoder, which asks befor
 want "$(encoder wrong)" 401 "a source with another password"
 want "$(encoder "$source")" 100 "a source with its password"
 docker restart $id-web > /dev/null; want "$(healthy web /status-json.xsl 60)" healthy "after a restart"
-app b --rm -e ICECAST_SOURCE_PASSWORD= > /dev/null 2>&1; want "exit $?" "exit 1" "no source password"
+release a -e ICECAST_SOURCE_PASSWORD=; want "exit $?, $(said 'ICECAST_SOURCE_PASSWORD must be set')" "exit 1, 1" "no source password"
 finish

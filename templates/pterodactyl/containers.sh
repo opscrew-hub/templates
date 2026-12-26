@@ -47,7 +47,7 @@ failed=0
 want() { # got, wanted, what
   if [ "$1" = "$2" ]; then echo "ok   $3: $1"; else echo "FAIL $3: got $1, wanted $2; $(last)"; failed=1; fi
 }
-empty() { sq 'drop database app; create database app'; }
+empty() { sq 'drop database app; create database app'; [ "$(count '')" = 0 ] || { echo "FAIL emptying the database"; exit 1; }; }
 mark() { sq 'create table opscrew_install (id int)'; }
 dump() { my mysqldump -h db -u root --skip-dump-date --no-tablespaces app; }
 refuse() { # what, the message's part, then more options
@@ -66,11 +66,15 @@ want "$(dump | grep -c opscrew_install)" 0 "lines naming the mark in the dump"
 dump > "$work/dump.sql"; empty; my mysql -h db -u root app < "$work/dump.sql"
 release a; want "exit $?, $(state)" "$good" "after the dump's restore"
 
+# A kill can come before the install did anything or after its end, so those in between are counted.
+halves=0
 for s in 0.4 0.6 0.8 1 1.2 1.4 1.6 2 3 4 5 6; do
-  empty; release b & p=$!; sleep $s; docker kill $id-b > /dev/null 2>&1; wait $p
-  was="ended with $?, tables $(count ''), $(state)"
+  empty; release b & p=$!; sleep $s; docker kill $id-b > /dev/null 2>&1; wait $p; ended=$?
+  [ $ended != 137 ] || [ "$(count "and table_name = 'opscrew_install'")" != 1 ] || halves=$((halves + 1))
+  was="ended with $ended, tables $(count ''), $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done
+want "$([ $halves -gt 0 ] && echo yes)" yes "stops that left a half-made install, $halves"
 empty; mark; release a; want "exit $?, $(state)" "$good" "stopped between the mark and the first migration"
 kept=$(sq 'select password from users'); mark
 release a; want "exit $?, $(state)" "$good" "stopped right before the mark is removed"

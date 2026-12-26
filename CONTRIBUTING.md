@@ -176,14 +176,15 @@ variables the app reads, the blockers it reports. `templates/wordpress/template.
 ### containers.sh
 
 Optional, for a release command or first start that only real containers can prove: stopped halfway,
-run twice, beside other data. It needs Docker only, and nothing runs it by itself. Run it when you
-change the image or those files:
+run twice, beside other data. It needs Docker and bash on Linux, and nothing runs it by itself. Run
+it when you change the image or those files:
 
 ```bash
 bash templates/wordpress/containers.sh
 ```
 
-`scripts/containers.sh` holds what these scripts share.
+`scripts/containers.sh` holds what these scripts share. At its end a script removes the containers,
+networks, volume and image it made. The images it pulled and Docker's build cache stay.
 
 ## Pinning an image by its index digest
 

@@ -12,7 +12,8 @@ port=3000
 conf=$kept/custom/conf
 state() { echo "mark $(files "ls $conf" | grep -c opscrew-first-admin), users $(sq 'select count(*) from "user"'), tokens $(sq 'select count(*) from access_token')"; }
 good="exit 0, mark 0, users 1, tokens 0"
-new() { empty; files "rm -rf $kept/custom"; }
+new() { empty; no_files; }
+half() { files "test -e $conf/opscrew-first-admin"; }
 signs_in() { # the administrator's password works
   app web -d > /dev/null; [ "$(healthy web /api/healthz 60)" = healthy ] && status web /api/v1/user -u "owner:$first"
   docker rm -f -v $id-web > /dev/null
@@ -25,6 +26,7 @@ for s in 1 2 3 4 5 6 8; do
   new; stopped $s; was="ended with $ended, $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done
+hit
 want "$(signs_in)" 200 "the administrator signs in after a stopped install"
 files ": > $conf/opscrew-first-admin"; sq 'update "user" set last_login_unix = 1700000000'
 account() { sq 'select passwd, salt, lower_name from "user"' | sha256sum; }
@@ -34,7 +36,7 @@ kept_account() { # what
 }
 kept_account "the mark beside an administrator who signed in"
 sq "update \"user\" set name = 'someone', lower_name = 'someone'"; kept_account "the mark beside another administrator"
-new; release a -e FORGEJO_ADMIN_PASSWORD=; want "exit $?" "exit 1" "no password"
+new; release a -e FORGEJO_ADMIN_PASSWORD=; want "exit $?, $(said 'FORGEJO_ADMIN_PASSWORD are required')" "exit 1, 1" "no password"
 no_database
 release a; want "exit $?, $(state)" "$good" "then a good release"
 finish
