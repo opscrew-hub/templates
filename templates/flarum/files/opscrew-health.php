@@ -1,15 +1,12 @@
 <?php
 /**
- * OpsCrew's health route for Flarum: 200 once Flarum's code is in place and the database in
- * config.php answers, before Flarum's install has filled the database and after. It reads no
+ * OpsCrew's health route for Flarum: 200 once the database in config.php answers and holds an
+ * installed forum of this version, and Flarum can write its folders; 503 otherwise. It reads no
  * request value and writes only `ok` or `unavailable`.
  *
- * Flarum has no health route of its own, and until it is installed every page fails: it boots as
- * installed whenever config.php exists and reads its settings table first
- * (https://github.com/flarum/framework/blob/v2.0.2/framework/core/src/Foundation/InstalledApp.php,
- * needsUpdate()). So this route doesn't boot Flarum: it loads Composer's autoloader, checks that
- * Flarum's application class is there, and asks the database for `SELECT 1`. It answers 503 while
- * the database is down.
+ * Flarum has no health route of its own. With another version in its database, Flarum answers every
+ * page with its update page. The release command (opscrew-install.php) keeps the table
+ * `opscrew_install` while an install runs.
  */
 
 $config = require dirname( __DIR__ ) . '/config.php';
@@ -32,7 +29,21 @@ try {
 			PDO::ATTR_TIMEOUT => 3,
 		)
 	);
-	$pdo->query( 'SELECT 1' );
+	if ( false === $pdo->query( 'SELECT 1 FROM users LIMIT 1' )->fetchColumn() ) {
+		throw new RuntimeException( 'Flarum is not installed.' );
+	}
+	if ( false !== $pdo->query( "SHOW TABLES LIKE 'opscrew_install'" )->fetchColumn() ) {
+		throw new RuntimeException( 'An install stopped before its end.' );
+	}
+	$version = $pdo->query( "SELECT value FROM settings WHERE `key` = 'version'" )->fetchColumn();
+	if ( Flarum\Foundation\Application::VERSION !== $version ) {
+		throw new RuntimeException( 'The database is of another Flarum version.' );
+	}
+	foreach ( array( 'assets', 'storage/cache', 'storage/logs', 'storage/sessions' ) as $folder ) {
+		if ( ! is_writable( dirname( __DIR__ ) . '/data/' . $folder ) ) {
+			throw new RuntimeException( 'Flarum cannot write its files.' );
+		}
+	}
 } catch ( Throwable $error ) {
 	http_response_code( 503 );
 	echo 'unavailable';

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -51,7 +52,7 @@ describe("the game server example (Factorio)", () => {
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(from[0]).toBe(`FROM ${IMAGE}`);
-    expect(generation.declared.storage).toEqual({ files: { dir: "factorio" } });
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "factorio" } });
     expect(generation.variables).toEqual({
       SAVE_NAME: "world",
       GENERATE_NEW_SAVE: "true",

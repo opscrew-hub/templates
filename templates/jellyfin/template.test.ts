@@ -13,6 +13,7 @@ const execFileAsync = promisify(execFile);
 
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -80,7 +81,7 @@ describe("the Jellyfin template", () => {
   });
 
   it("serves port 8096 with /health, keeps /srv/jellyfin/data, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8096,
       healthPath: "/health",
       maxBodyMb: 100,
@@ -88,8 +89,8 @@ describe("the Jellyfin template", () => {
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.services).toEqual([]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });

@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -87,15 +88,17 @@ describe("the paperless-ngx template", () => {
   });
 
   it("serves port 8000 with /accounts/login/, keeps one consolidated storage folder, pairs with PostgreSQL, and reports only G6 for the Valkey broker", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8000,
       healthPath: "/accounts/login/",
       maxBodyMb: 100,
       memoryMb: 2048,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "storage" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "storage" } });
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G6"]);
     const [g6] = generation.blockers;
@@ -107,7 +110,11 @@ describe("the paperless-ngx template", () => {
       "PAPERLESS_ADMIN_PASSWORD",
       "PAPERLESS_SECRET_KEY",
     ]);
-    expect(generation.declared.app.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
+    expect(
+      declaredApp(generation.declared)
+        .app.env.filter((v) => v.secret)
+        .map((v) => v.name),
+    ).toEqual([
       "PAPERLESS_SECRET_KEY",
       "PAPERLESS_ADMIN_PASSWORD",
       "PAPERLESS_EMAIL_HOST_USER",

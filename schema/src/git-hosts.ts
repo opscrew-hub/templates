@@ -13,7 +13,7 @@ const NAMES: Record<GitHost, string> = {
 
 /** The part of a template the limits are read from. */
 interface GitHostTemplate {
-  readonly runtime?: "docker" | "linuxgsm" | undefined;
+  readonly runtime?: "docker" | "linuxgsm" | "mailcow" | undefined;
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
 }
 

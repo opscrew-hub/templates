@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -84,7 +85,7 @@ describe("the Forgejo template", () => {
   });
 
   it("serves port 3000 with /api/healthz, persists /var/lib/gitea, sets releaseCommand, and pairs with PostgreSQL", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 3000,
       healthPath: "/api/healthz",
       maxBodyMb: 100,
@@ -92,8 +93,10 @@ describe("the Forgejo template", () => {
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "gitea" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "gitea" } });
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
   });
 
   it("locks the installer, disables public registration, generates admin password and bridges PostgreSQL and SMTP", () => {

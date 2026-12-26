@@ -27,11 +27,18 @@ export const NEXT_CORE = "0.2.15";
  */
 export const LINUXGSM_CORE = "0.2.17";
 
+/**
+ * The core release whose `declared.schema.json` takes dedicated mailcow mail servers
+ * (`mailServer` with `runtime: "mailcow"`; core feature 103).
+ */
+export const MAILCOW_CORE = "0.2.18";
+
 /** Each copied schema, by the core release it comes from. */
 const SCHEMAS = {
   [CORE_TAG]: new URL("./__fixtures__/core/declared.schema.json", import.meta.url),
   [NEXT_CORE]: new URL("./__fixtures__/core/0.2.15/declared.schema.json", import.meta.url),
   [LINUXGSM_CORE]: new URL("./__fixtures__/core/0.2.17/declared.schema.json", import.meta.url),
+  [MAILCOW_CORE]: new URL("./__fixtures__/core/0.2.18/declared.schema.json", import.meta.url),
 } as const;
 
 /** A core release the core check has a schema for. */

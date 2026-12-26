@@ -202,6 +202,7 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
 | G8 | Give the app's container back a Linux capability | The template has `app.capAdd` |
 | G9 | Run a bare-metal LinuxGSM game server on Linux (needs OpsCrew 0.2.16) | The template has `runtime: linuxgsm` |
+| G10 | Run mailcow on a server of its own (needs OpsCrew 0.2.18) | The template has `runtime: mailcow` |
 
 (`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
 
@@ -293,8 +294,9 @@ questions:
 - **Secrets.** Are secrets only references, under `secrets`? Is no credential a setting? Is no
   value or default secret-shaped?
 - **Health route.** Is it a plain path, with no query? Does it answer 200 before the product's
-  install has run and after it? Does it fail while the database is down? A route that always
-  answers 200 hides a broken app. A route that redirects to an install page fails the first deploy.
+  install has run and after it? When a release command installs the product, it may answer 200 only
+  after it. Does it fail while the database is down? A route that always answers 200 hides a broken
+  app. A route that redirects to an install page fails the first deploy.
 - **No self-update drift.** The pin is the version that runs. The product's own updater is off,
   or it updates only what OpsCrew keeps. New versions come through a new pin, never through an
   update the product makes to itself.
