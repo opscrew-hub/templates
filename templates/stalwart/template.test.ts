@@ -105,7 +105,8 @@ beforeAll(async () => {
 describe("the Stalwart template", () => {
   it("validates as the catalog's only template here", () => {
     expect(entry.template.id).toBe("stalwart");
-    expect(entry.template.stage).toBe("available");
+    // Offered again with OpsCrew 0.2.18 (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("mail");
   });
 
@@ -164,7 +165,7 @@ describe("the Stalwart template", () => {
       );
     });
 
-    // containers.sh proves both with OpsCrew's proxies in front.
+    // containers.sh, run by hand, proves both with OpsCrew's proxies in front.
     it("listens on 127.0.0.1 and takes the visitor's address behind two proxies", () => {
       expect(setup).toContain('STALWART_RECOVERY_MODE_BIND: "127.0.0.1"');
       expect(setup).toContain("const PROXIES = 2;");

@@ -58,15 +58,17 @@
 #               What a member sets in the WebUI (Settings > Telemetry > Tracers) is that stored
 #               object, so nothing in this template's files or image competes with it.
 #             - On a fresh deploy the setup writes the tracer (Screen 4 of Stalwart's wizard, which
-#               the release command takes the place of, [setup]). Its default is a Log file in `/var/log/stalwart/` with ANSI colours on:
+#               the release command takes the place of, [setup]). Its default is a Log file in
+#               `/var/log/stalwart/` with ANSI colours on:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/jmap/src/registry/mapping/bootstrap.rs#L740-L761
 #               A normal start adds the same Log tracer only when the store holds none, as in a
 #               declarative deployment:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/manager/defaults.rs#L540-L552
 #             - For `logs` to show it, Stalwart's Docker page says to pick Console with "Use ANSI
 #               colors" off (https://stalw.art/docs/install/platform/docker/). The release command
-#               sets it: the Console tracer {"@type":"Stdout","level":"info","ansi":false,"multiline":false}: one line
-#               per event, no colour.
+#               sets it: the Console tracer
+#               {"@type":"Stdout","level":"info","ansi":false,"multiline":false}: one line per event,
+#               no colour.
 #             - The default Log tracer writes nothing in this image. It creates only its file,
 #               never its folder, and the image has no `/var/log/stalwart`, which the `stalwart`
 #               user can't create. It isn't pointed into the data folder: rotation starts new
@@ -181,7 +183,8 @@ id: stalwart
 name: Stalwart
 summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail. Its DNS records and mail certificate need a few steps.
 category: mail
-stage: available
+# Offered again with OpsCrew 0.2.18 (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://stalw.art
   source: https://github.com/stalwartlabs/stalwart
@@ -200,12 +203,12 @@ upstream:
 version: 1.2.4
 releaseNotes: https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4
 # [release], [roles].
-upgradeNote: Stalwart 1.2.4 needs WebUI 2.2.0, which the server fetches itself. Default roles made
-  by an earlier release lack its new branding and messaging gateway permissions (sysBrandingGet,
-  sysBrandingUpdate and sysMessagingGateway*). Add them to the administrator role in the WebUI or
-  with the recovery administrator, or start the server once with
-  STALWART_UPDATE_ROLE_PERMISSIONS=true and then remove it. Plans or API calls that use
-  archiveDeletedItemsFor or emailAlert need their new names, archiveDeletedEmailsFor and channel.
+upgradeNote: Default roles made by a release before 1.2.4 lack its branding and messaging gateway
+  permissions (sysBrandingGet, sysBrandingUpdate, sysMessagingGateway*). Add them to the administrator
+  role, or start the server once with STALWART_UPDATE_ROLE_PERMISSIONS=true and then remove it. API
+  calls must use archiveDeletedEmailsFor and channel, not archiveDeletedItemsFor and emailAlert. A
+  server already set up keeps its settings. In /admin, check that the client IP source is
+  X-Forwarded-For with 2 forwarded hops, and that the Prometheus exporter has a password.
 images:
   app:
     # [docker]: the official image, `stalwartlabs/stalwart`; [release]: v1.2.4; [registry]: digest.
@@ -328,7 +331,8 @@ secrets:
     source: agent
     module: mailsrv
   # [metrics]: the exporter's password, which OpsCrew generates and the vault fills in the app.
-  # Stalwart reads it by its name [setup], and the worker gets it too [core-env]; the Dockerfile's command keeps it for Stalwart.
+  # Stalwart reads it by its name [setup], and the worker gets it too [core-env]; the Dockerfile's
+  # command keeps it for Stalwart.
   - key: metrics-password
     label: The password of Stalwart's Prometheus exporter, which the mail agent reads Stalwart's
       figures with

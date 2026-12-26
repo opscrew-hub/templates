@@ -7,11 +7,11 @@
 // 2. in recovery mode: how to read a visitor's address behind OpsCrew's proxies, the
 //    administrator's password from OpsCrew's vault, and the password of the figures' exporter.
 //
-// The file `opscrew-setup` is there while the setup runs, and set only in an empty data folder: a
-// release that finds it moves what a stopped one left aside and starts over.
+// The file `opscrew-setup` is there while the setup runs, and set only in an empty data folder. A
+// release that finds it moves the files of a stopped setup aside and starts over.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const DATA = "/var/lib/stalwart";
@@ -47,10 +47,14 @@ async function start(mode) {
     env: settings,
     stdio: ["ignore", "inherit", "inherit"],
   });
-  server.ended = new Promise((done) => server.once("close", done).once("error", done));
-  for (let second = 0; second < 120; second++) {
-    if (server.exitCode !== null || server.signalCode !== null) break;
-    const answer = await fetch(`${URL}/healthz/live`).catch(() => undefined);
+  const started = server;
+  server.ended = new Promise((done) => server.once("close", done).once("error", done)).then(() => {
+    started.gone = true;
+  });
+  for (let second = 0; second < 120 && !server.gone; second++) {
+    const answer = await fetch(`${URL}/healthz/live`, { signal: AbortSignal.timeout(5000) }).catch(
+      () => undefined,
+    );
     if (answer?.ok) return;
     await sleep(1000);
   }
@@ -75,6 +79,9 @@ async function call(what, method, args) {
       using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
       methodCalls: [[method, { accountId: "singleton", ...args }, "0"]],
     }),
+    signal: AbortSignal.timeout(60_000),
+  }).catch((error) => {
+    throw new Refused(`Stalwart gave no answer for ${what} (${error.name}). Deploy again.`);
   });
   const [name, result] = (await answer.json().catch(() => ({}))).methodResponses?.[0] ?? [];
   const problem = result?.notUpdated && Object.values(result.notUpdated)[0];
@@ -91,14 +98,19 @@ const fromEnvironment = (variableName) => ({ "@type": "EnvironmentVariable", var
 const change = (what, type, value) => call(what, `x:${type}/set`, { update: { singleton: value } });
 
 async function setUp() {
+  mkdirSync(DATA, { recursive: true });
+  const found = readdirSync(DATA).filter((name) => name !== LOCK);
+  if (!found.includes(MARK) && found.includes("config.json")) {
+    console.log("Stalwart is already set up.");
+    return;
+  }
+
   const hostname = need("STALWART_HOSTNAME").toLowerCase();
   const domain = need("OPSCREW_MAIL_DOMAIN").toLowerCase();
   const password = need("STALWART_ADMIN_PASSWORD");
   const exporterUser = need("OPSCREW_MAIL_METRICS_USER");
   need("OPSCREW_MAIL_METRICS_PASS");
 
-  mkdirSync(DATA, { recursive: true });
-  const found = readdirSync(DATA).filter((name) => name !== LOCK);
   if (found.includes(MARK)) {
     const left = found.filter((name) => name !== MARK && !name.startsWith("stopped-setup-"));
     if (left.length > 0) {
@@ -107,9 +119,6 @@ async function setUp() {
       for (const name of left) renameSync(`${DATA}/${name}`, `${aside}/${name}`);
       console.log(`A setup stopped before its end; starting over. Its files are in ${aside}.`);
     }
-  } else if (existsSync(`${DATA}/config.json`)) {
-    console.log("Stalwart is already set up.");
-    return;
   } else if (found.length > 0) {
     throw new Refused(
       `${DATA} holds files but no config.json, so nothing was changed. Restore a snapshot, or empty the folder for a new server.`,

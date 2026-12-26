@@ -11,10 +11,12 @@ steps are left for you.
    password `STALWART_ADMIN_PASSWORD` from your project's secrets. Change it there and turn on
    two-factor authentication. Only the first deploy reads that secret; a later change of it does
    nothing.
-2. **Add the DNS records** of your domain that Stalwart shows for it: MX, SPF, DKIM and DMARC. Point
-   MX at the app's address.
-3. **Reverse DNS:** at your server's provider, set the PTR record of the server's address to the
-   app's address.
+2. **Add the DNS records** of your domain that Stalwart shows for it: MX, SPF, DKIM and DMARC. MX,
+   the reverse DNS and your mail apps all use the app's address as the mail server's name. If the
+   domain is at Cloudflare, set that name's record to "DNS only": Cloudflare's web proxy doesn't
+   forward the mail ports.
+3. **Reverse DNS:** at your server's provider, set the PTR record of the server's address to the mail
+   server's name.
 4. **Port 25** must be open both ways. Many providers block it until you ask. Without it no mail
    comes in from other servers, or none goes out.
 5. **A certificate for the mail ports.** OpsCrew's proxy has one for the web address only, and
@@ -30,12 +32,22 @@ both set: with neither, anyone could read the figures.
 ## When an address is banned
 
 Stalwart bans an address that fails to sign in too often or looks for weaknesses. The visitor's own
-address is banned, not the proxy's. To lift a ban, delete the address under the blocked addresses in
-`/admin`. If it is yours, sign in from another network.
+address is banned, not the proxy's; this is checked for IPv4 addresses, not for IPv6 yet. To lift a
+ban:
 
-Stalwart reads the visitor's address behind exactly two proxies, OpsCrew's. Put another one in
-front only if OpsCrew sets it up, as it does with Cloudflare. Don't change "Client IP source" or
-"Forwarded hops" in `/admin`.
+1. Delete the address from the blocked addresses in `/admin`. If it is yours, sign in from another
+   network.
+2. Run the action that reloads the blocked addresses, `ReloadBlockedIps`, or restart the app. Until
+   then Stalwart goes on refusing the address.
+
+Stalwart reads the visitor's address behind exactly two proxies, OpsCrew's. Put no other one in
+front, and don't change "Client IP source" or "Forwarded hops" in `/admin`.
+
+## When you update a server that is already set up
+
+It keeps its own settings; the release changes none of them. Check in `/admin` that the client IP
+source is `X-Forwarded-For` with 2 forwarded hops, and that the Prometheus exporter has a user name
+and a password.
 
 ## If the first deploy stops halfway
 

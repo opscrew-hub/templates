@@ -22,7 +22,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 
 | Template | Product | Category | Stage |
 |---|---|---|---|
-| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server (first sign-in, DNS and certificate: [docs/stalwart.md](docs/stalwart.md)) | mail | available |
+| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server (first sign-in, DNS and certificate: [docs/stalwart.md](docs/stalwart.md)) | mail | not offered for now |
 | [`wordpress`](templates/wordpress) | WordPress, the content management system (new WordPress versions arrive through OpsCrew's upgrade, not from WordPress's dashboard) | cms | not offered for now |
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
 | [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
