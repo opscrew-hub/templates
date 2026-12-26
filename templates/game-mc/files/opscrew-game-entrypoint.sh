@@ -33,9 +33,15 @@
 # - First, when serverfiles is empty, LinuxGSM's `auto-install` runs, as FiveM's start step runs
 #   it. A mod folder made before the install (serverfiles/plugins) would leave serverfiles
 #   non-empty, and LinuxGSM's entrypoint installs the game only while it is empty. When the
-#   install fails, the start stops (exit 1) and the script doesn't run: an empty serverfiles must
-#   stay empty, so the next start (Compose restarts the container) installs again. On FiveM, whose
-#   start step goes on after a failed install, this is one more try before the start stops.
+#   install fails, the start stops (exit 1) and the script doesn't run; the next start (Compose
+#   restarts the container) installs again. On FiveM, whose start step goes on after a failed
+#   install, this is one more try before the start stops.
+# - A mark, the folder /data/.opscrew-installing, is made before that install and removed once it
+#   succeeded, with exit status 0 or with 3, LinuxGSM's "completed with warnings". A start that finds it runs the install again, whatever serverfiles holds: the last
+#   one was cut off (a restart of the server, a full disk) or failed halfway. LinuxGSM's install then
+#   completes what is there: it copies a game's config only where there is none, and Steam and the
+#   other downloads write only the game's own files, so a file of the owner's stays. A game installed
+#   before this mark existed has none, and is left as it is.
 # - Then the script runs as the game's user, through the image's gosu, as LinuxGSM's own commands
 #   run (LinuxGSM refuses root). It has ended before LinuxGSM's entrypoint changes that user.
 # - When it fails, the start stops (exit 1): the game never starts without its pinned mods. The
@@ -96,9 +102,10 @@
 #
 # The next try: the container keeps its files, so nothing installed is installed again. LinuxGSM
 # takes a file it finds for a whole one, also when its download broke off, so after a failed start
-# the files it downloads for itself are removed first and downloaded again. Tries start at least a
-# minute apart, also after a failed install or mod install: a start that fails at once would
-# otherwise run again every few seconds for as long as a download site is away.
+# or an install that was cut off the files it downloads for itself are removed first and downloaded
+# again. Tries start at least a minute apart, also after a failed install or mod install: a start
+# that fails at once would otherwise run again every few seconds for as long as a download site is
+# away.
 #
 # The game agent's token: the app's variables reach this container too, GAMESRV_AGENT_TOKEN
 # among them, but the token is the agent worker's alone. It leaves the environment as this script
@@ -117,6 +124,8 @@ alive=$root/data/.opscrew-alive
 build_file=$root/data/opscrew-build.txt
 serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
 mods=$root/opt/gamesrv/mods.sh
+# There from before LinuxGSM's first install until it succeeded. FiveM's start step has the same.
+installing=$root/data/.opscrew-installing
 # Written when a start failed: when that try began, in seconds. It goes with the container, and
 # only this script's user can write in its folder.
 failed=$root/var/opscrew-start-failed
@@ -177,11 +186,15 @@ start_failed() {
   exit 1
 }
 
-# After a failed start: removes the files LinuxGSM downloads for itself, as the game's user (they
-# are that user's), and waits until a minute after that try began.
-if [ "$#" -eq 0 ] && [ -f "$failed" ]; then
+# After a failed start or an install that was cut off: removes the files LinuxGSM downloads for
+# itself, as the game's user (they are that user's).
+if [ "$#" -eq 0 ] && { [ -f "$failed" ] || [ -e "$installing" ]; }; then
   gosu "$game_user" sh -c 'rm -rf -- "$1/tmp/"* "$1/config-default/config-lgsm/$2/_default.cfg"' \
     sh "$root/app/lgsm" "$session"
+fi
+
+# After a failed start: waits until a minute after that try began.
+if [ "$#" -eq 0 ] && [ -f "$failed" ]; then
   left=$(($(read_short "$failed") + 60 - $(date +%s)))
   rm -f -- "$failed"
   if [ "$left" -gt 0 ] && [ "$left" -le 60 ]; then
@@ -256,14 +269,24 @@ if [ -f "$request" ]; then
 fi
 
 if [ "$#" -eq 0 ]; then
-  if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
-    log "installing the game before its first start, so its mods go in after LinuxGSM's install"
+  again=
+  if [ -e "$installing" ]; then again=1; fi
+  if [ -n "$again" ] || [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
+    if [ -n "$again" ]; then
+      log "the game's first install didn't finish, so LinuxGSM installs it again; your own files stay"
+    else
+      log "installing the game before its first start, so its mods go in after LinuxGSM's install"
+      # A folder, because mkdir never follows a link that something in /data left there.
+      mkdir -- "$installing" ||
+        log "couldn't mark the install as started, so one that is cut off isn't run again"
+    fi
     /bin/bash "$linuxgsm" auto-install
     status=$?
-    if [ "$status" -ne 0 ]; then
+    if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
       log "LinuxGSM's install failed (exit status $status), so the game didn't start; the next start installs it again"
       start_failed
     fi
+    rm -rf -- "$installing"
   fi
   note_build
   if ! gosu "$game_user" "$mods"; then

@@ -147,8 +147,8 @@
 # The starter entrypoint runs it at each start of the game, as the game's user. At the first start,
 # while `serverfiles` is empty, it runs LinuxGSM's `auto-install` first, because LinuxGSM installs
 # the game only while `serverfiles` is empty and a mod folder made before the install would stop it
-# [base-user]. A failed install or a failed script stops the start, so the game never runs without
-# its pinned mods.
+# [base-user]. An install that was cut off runs again at the next start. A failed install or a
+# failed script stops the start, so the game never runs without its pinned mods.
 
 # Note: No editable configs. The server's config, serverfiles/game/csgo/cfg/cs2server.cfg
 # (lgsm-config), starts from LinuxGSM's default

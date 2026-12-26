@@ -10,7 +10,7 @@ import { fieldName } from "../schema/src/index";
 
 /**
  * The core's release tag the copied `declared.schema.json` comes from (matches the CLI version the
- * control plane's workflow pins).
+ * workflow of OpsCrew's dashboard pins).
  */
 export const CORE_TAG = "v0.2.14" as const;
 

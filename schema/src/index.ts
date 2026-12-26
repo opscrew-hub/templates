@@ -1,5 +1,5 @@
-// The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
-// same source. It does no I/O: it takes file contents and returns results.
+// The shared template schema (@opscrew/templates): the catalog's CI and OpsCrew's dashboard run
+// the same source. It does no I/O: it takes file contents and returns results.
 
 export {
   CORE_RCON_COMMIT,

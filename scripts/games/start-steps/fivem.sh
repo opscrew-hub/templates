@@ -13,7 +13,8 @@
 #
 # At each start, before the game starts:
 # - a first start installs the game first (LinuxGSM's `auto-install`, as the image's own first start
-#   would), so its server.cfg exists;
+#   would), so its server.cfg exists. The mark /data/.opscrew-installing is there from before that
+#   install until it succeeded, as in the shared entrypoint: a start that finds it installs again;
 # - server.cfg gets, once, at its end, a comment and two fixed lines that name no key:
 #   `sv_licenseKey "from-vault"`, which passes LinuxGSM's check, then
 #   `exec /run/opscrew-fivem/license.cfg`, which FXServer runs after it, so the key there wins
@@ -49,6 +50,7 @@ serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
 server_cfg=$serverfiles/server.cfg
 linuxgsm=$root/app/entrypoint.sh
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
+installing=$root/data/.opscrew-installing
 
 # The key's file as FXServer names it, and where this script writes it.
 key_path=/run/opscrew-fivem/license.cfg
@@ -78,13 +80,27 @@ if [ "$#" -gt 0 ]; then
   exec "$next" "$@"
 fi
 
-# A first start: nothing is installed yet, so install it now.
-if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
-  log "installing FiveM before its first start, so its server.cfg can take the license key's lines"
+# A first start, or one after an install that didn't finish: install it now. As in the shared
+# entrypoint, the files LinuxGSM downloaded for itself go first then: it takes any for a whole one.
+again=
+if [ -e "$installing" ]; then again=1; fi
+if [ -n "$again" ] || [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
+  if [ -n "$again" ]; then
+    log "FiveM's first install didn't finish, so LinuxGSM installs it again; your own files stay"
+    gosu "${USER:-linuxgsm}" sh -c 'rm -rf -- "$1/tmp/"* "$1/config-default/config-lgsm/$2/_default.cfg"' \
+      sh "$root/app/lgsm" "${GAMESERVER:-fivemserver}"
+  else
+    log "installing FiveM before its first start, so its server.cfg can take the license key's lines"
+    mkdir -- "$installing" ||
+      log "couldn't mark the install as started, so one that is cut off isn't run again"
+  fi
   /bin/bash "$linuxgsm" auto-install
   status=$?
-  if [ "$status" -ne 0 ]; then
+  # 3 is LinuxGSM's "completed with warnings".
+  if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
     log "LinuxGSM's install failed (exit status $status); the start goes on and LinuxGSM says what is missing"
+  else
+    rm -rf -- "$installing"
   fi
 fi
 

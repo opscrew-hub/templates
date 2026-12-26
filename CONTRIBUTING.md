@@ -362,5 +362,5 @@ A maintainer may ask for changes. Answer each comment with a commit or a reply.
 
 ## After the merge
 
-The OpsCrew control plane reads the catalog's `main` regularly. A merged template appears in the
-dashboard after its next refresh. A template with `stage: example` is checked but never offered.
+OpsCrew's dashboard reads the catalog's `main` regularly. A merged template appears in it after its
+next refresh. A template with `stage: example` is checked but never offered.

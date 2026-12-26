@@ -25,7 +25,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server (first sign-in, DNS and certificate: [docs/stalwart.md](docs/stalwart.md)) | mail | not offered for now |
 | [`wordpress`](templates/wordpress) | WordPress, the content management system (new WordPress versions arrive through OpsCrew's upgrade, not from WordPress's dashboard) | cms | available |
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
-| [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
+| [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | available |
 | [`vaultwarden`](templates/vaultwarden) | Vaultwarden, a Bitwarden-compatible password manager | identity | available |
 | [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | available |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
@@ -96,8 +96,8 @@ SteamCMD [can't reach the network](https://github.com/moby/moby/issues/52506): u
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `docs/git-hosts.md` — using the templates on GitHub, GitLab, Forgejo or Gitea, and what differs.
 - `docs/live-checks.md` — what is built and tested, but not yet tried on real servers and accounts.
-- `schema/src/` — the shared schema, the validation and the generator. The OpsCrew control plane
-  uses a byte-for-byte copy of it.
+- `schema/src/` — the shared schema, the validation and the generator. OpsCrew's dashboard uses
+  a byte-for-byte copy of it.
 - `scripts/` — `pnpm validate`, which CI runs over the whole catalog.
 - `catalog.yaml` — the schema version the catalog is written for.
 

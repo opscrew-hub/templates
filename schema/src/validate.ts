@@ -1,6 +1,6 @@
 /**
  * The catalog's checks: the whole tree, as a map of paths to bytes, into its templates or every
- * problem found. The catalog's CI and the control plane's loader run the same checks.
+ * problem found. The catalog's CI and the loader of OpsCrew's dashboard run the same checks.
  */
 import { parseDocument } from "yaml";
 import type { z } from "zod";

@@ -183,7 +183,8 @@ id: stalwart
 name: Stalwart
 summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail. Its DNS records and mail certificate need a few steps.
 category: mail
-# Offered again with OpsCrew 0.2.18 (opscrew-hub/templates#67).
+# Offered once bans are checked with two IPv6 visitors, on 443 and on 993: banning one must leave the
+# other's access as it was (opscrew-hub/templates#67).
 stage: example
 upstream:
   homepage: https://stalw.art

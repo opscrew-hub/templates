@@ -28,7 +28,9 @@ const SH =
  * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call (`start` when it has
  * no arguments) with the id applied at that moment, and ends an `update` with
  * `FAKE_UPDATE_STATUS`. Its `auto-install` ends with `FAKE_INSTALL_STATUS`, and installs the game
- * (a server.cfg in serverfiles) only when that is 0. With `FAKE_RUNS` set, a start keeps running
+ * (a server.cfg in serverfiles, unless there is one, as LinuxGSM does) only when that is 0. With
+ * `FAKE_INSTALL_CUT` set, it leaves half a game and kills the script that called it, as a server
+ * that restarts does. With `FAKE_RUNS` set, a start keeps running
  * until the file `stop` exists, in a process of its own as LinuxGSM's entrypoint-user.sh is, whose
  * id it writes to `user.pid`; its exit status is that process's. It also logs to `token.log` whether
  * it got the game agent's token, GAMESRV_AGENT_TOKEN. An `update` installs what the folder `next`
@@ -48,9 +50,17 @@ const FAKE_LINUXGSM = [
   '  exit "$FAKE_UPDATE_STATUS"',
   "fi",
   'if [ "$call" = auto-install ]; then',
+  'if [ -n "$FAKE_INSTALL_CUT" ]; then',
+  '  mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
+  "  printf 'half' > \"$OPSCREW_GAME_ROOT/data/serverfiles/game.pak\"",
+  '  kill -9 "$PPID"',
+  "  exit 137",
+  "fi",
   '  if [ "$FAKE_INSTALL_STATUS" = 0 ]; then',
   '    mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
-  "    printf '# installed by LinuxGSM\\n' > \"$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg\"",
+  '    cfg="$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg"',
+  "    [ -e \"$cfg\" ] || printf '# installed by LinuxGSM\\n' > \"$cfg\"",
+  "    printf 'whole' > \"$OPSCREW_GAME_ROOT/data/serverfiles/game.pak\"",
   "  fi",
   '  exit "$FAKE_INSTALL_STATUS"',
   "fi",
@@ -503,7 +513,6 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
     expect(failed.output).toContain(
       "OpsCrew: LinuxGSM's install failed (exit status 5), so the game didn't start",
     );
-    // serverfiles stays empty, so the next start installs again.
     expect(lines(root, "loop.log")).toEqual([]);
     expect(start(root).calls).toEqual([
       "auto-install [applied: ]",
@@ -511,6 +520,80 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       MODS,
       "start [applied: ]",
     ]);
+  });
+
+  describe("when LinuxGSM's first install is cut off", () => {
+    const MARK = ".opscrew-installing";
+    const game = (root: string, name: string) => join(root, "data", "serverfiles", name);
+
+    it("installs again at the next start, then starts the game, and never installs after that", () => {
+      const root = container({ installed: false });
+      start(root, { env: { FAKE_INSTALL_CUT: "1" } });
+      expect(lines(root, "calls.log")).toEqual(["auto-install [applied: ]"]);
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("half");
+      expect(existsSync(join(root, "data", MARK))).toBe(true);
+      // Half a download in LinuxGSM's own folder, which it would take for a whole one.
+      mkdirSync(join(root, "app", "lgsm", "tmp"), { recursive: true });
+      writeFileSync(join(root, "app", "lgsm", "tmp", "game.tar.xz"), "half");
+
+      const next = start(root);
+      expect(next).toMatchObject({
+        status: 0,
+        calls: [
+          "auto-install [applied: ]",
+          "auto-install [applied: ]",
+          MODS,
+          "start [applied: ]",
+        ],
+      });
+      expect(next.output).toContain("OpsCrew: the game's first install didn't finish");
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
+      expect(existsSync(join(root, "app", "lgsm", "tmp", "game.tar.xz"))).toBe(false);
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+
+      expect(start(root).calls.slice(4)).toEqual([MODS, "start [applied: ]"]);
+    });
+
+    it("keeps an owner's files when it runs again", () => {
+      const root = container({ installed: false });
+      start(root, { env: { FAKE_INSTALL_CUT: "1" } });
+      mkdirSync(game(root, "saves"));
+      writeFileSync(game(root, "saves/world.db"), "the owner's world");
+      writeFileSync(game(root, "server.cfg"), "# the owner's\n");
+
+      expect(start(root).status).toBe(0);
+      expect(readFileSync(game(root, "saves/world.db"), "utf8")).toBe("the owner's world");
+      expect(readFileSync(game(root, "server.cfg"), "utf8")).toBe("# the owner's\n");
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
+    });
+
+    it("installs again after an install that failed halfway", () => {
+      const root = container({ installed: false });
+      expect(start(root, { installStatus: 5 }).status).toBe(1);
+      mkdirSync(join(root, "data", "serverfiles"));
+      writeFileSync(game(root, "game.pak"), "half");
+      expect(start(root).status).toBe(0);
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
+
+    it("counts an install that LinuxGSM completed with warnings as finished", () => {
+      const root = container({ installed: false });
+      expect(start(root, { installStatus: 3 }).calls.at(-1)).toBe("start [applied: ]");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
+
+    it("leaves a game without the mark as it is, however little of it there is", () => {
+      const root = container({ installed: false });
+      mkdirSync(join(root, "data", "serverfiles"));
+      writeFileSync(game(root, "game.pak"), "half");
+      expect(start(root).calls).toEqual([
+        "mods [as: linuxgsm] [installed: no]",
+        "start [applied: ]",
+      ]);
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("half");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
   });
 
   it("runs neither the install nor the script for a command with arguments", () => {
@@ -572,7 +655,27 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       expect(failed.output).toContain(
         "OpsCrew: LinuxGSM's install failed (exit status 5), so the game didn't start",
       );
-      expect(lines(root, "loop.log")).toEqual([]);
+      // The second try starts without the files LinuxGSM downloaded for itself in the first.
+      expect(lines(root, "loop.log")).toEqual(["gosu linuxgsm sh"]);
+    });
+
+    it("installs again after an install that was cut off, and adds the license lines then", () => {
+      const root = fivem();
+      start(root, { script: FIVEM_STEP, env: { ...env, FAKE_INSTALL_CUT: "1" } });
+      expect(lines(root, "calls.log")).toEqual(["auto-install [applied: ]"]);
+
+      const next = start(root, { script: FIVEM_STEP, env });
+      expect(next).toMatchObject({
+        status: 0,
+        calls: [
+          "auto-install [applied: ]",
+          "auto-install [applied: ]",
+          MODS,
+          "start [applied: ]",
+        ],
+      });
+      expect(readFileSync(join(root, "seen.cfg"), "utf8")).toContain('sv_licenseKey "from-vault"');
+      expect(existsSync(join(root, "data", ".opscrew-installing"))).toBe(false);
     });
   });
 });
