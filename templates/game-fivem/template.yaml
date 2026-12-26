@@ -66,6 +66,14 @@
 #   game's user" types the command into the game's tmux session; for `attach` "the reply carries
 #   `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set
 #   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
+# [core-health] https://github.com/opscrew-hub/opscrew/blob/035f63dfc1437bd6ff9a0040e1b7a07550650a64/docs/guide/apps-without-web.md
+#   OpsCrew's guide, from 0.2.18: "LinuxGSM's container stays up when its game never starts", so
+#   `kind: linuxgsm` "looks for the game's session instead": "A deploy succeeds once the game has
+#   run for 30 seconds without a break." `installSeconds`, 300 to 5400, "is the longest a deploy
+#   waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts
+#   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
+#   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
+#   deploy goes on from there.
 # [fivem] https://fivem.net/
 #   FiveM's home page: "FiveM is a multiplayer modification framework for GTA V, allowing you to
 #   play on customized dedicated servers." Its two clients: FiveM Legacy, "Requires Grand Theft
@@ -147,6 +155,10 @@
 # [no-srv] https://docs.linuxgsm.com/game-servers/fivem
 #   Not published: neither LinuxGSM's FiveM page nor Cfx.re's server pages read here name a DNS
 #   SRV lookup. False, so GameSrv publishes no SRV record.
+# [download] https://changelogs-live.fivem.net/api/changelog/versions/linux/server
+#   Cfx.re's list of server builds, read on 2026-12-26: the recommended build's fx.tar.xz is 71
+#   MB (its Content-Length). The base resources come on top; 0.2 GB is the overlay's own
+#   judgement for both.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -256,8 +268,14 @@ images:
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
-# reports G3.
+# [core-health]: a deploy waits until the game itself runs. The first install downloads 0.2 GB
+# ([download]); `installSeconds` is three times what that takes at 100 Mbit/s and 15 minutes more,
+# from the core's default of 30 minutes to its most, 90. An update of a server that has its files
+# installs nothing. Before core 0.2.18 a deploy only checks that the container keeps running.
+healthCheck:
+  kind: linuxgsm
+  installSeconds: 1800
+# No `web`: a game server serves no HTTP; generation reports G3.
 ports:
   # [lgsm-docs], [lgsm-ports], [lgsm-game-config], [cfx-commands], [cfx-vanilla].
   - port: 30120

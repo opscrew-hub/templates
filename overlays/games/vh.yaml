@@ -69,6 +69,11 @@ sources:
     says: >-
       Not published: the guide names no DNS SRV lookup; players join by address and port, or
       through the server list. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://api.steamcmd.net/v1/info/896660
+    says: >-
+      Steam's own data on app 896660 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 1.91 GB in the public branch.
 ports:
   - port: 2456
     protocol: udp
@@ -85,6 +90,9 @@ memoryMb:
 diskGb:
   value: 10
   source: [sizes]
+downloadGb:
+  value: 1.91
+  source: [download]
 saves:
   path: .config/unity3d/IronGate/Valheim
   source: [guide, lgsm-config, lgsm-image]

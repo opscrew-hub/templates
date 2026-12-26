@@ -80,6 +80,8 @@ export const CORE_DEPLOYS = {
   capAdd: "0.2.15",
   /** `app.healthCheck.startPeriodSeconds`. Below it, a template's check with one is `process`. */
   healthStart: "0.2.15",
+  /** `app.healthCheck.kind: "linuxgsm"`. Below it, a template's check of that kind is `process`. */
+  gameHealth: "0.2.18",
   /** `game`: how the game agent reaches the game's console. Below it, the core's default. */
   game: "0.2.15",
   /** `game.runtime: "linuxgsm"`: bare-metal LinuxGSM game server runtime (G9). */
@@ -257,7 +259,9 @@ export interface DeclaredApp {
     healthPath?: string;
     healthCheck?:
       | { kind: "process" }
-      | { kind: "command"; command: string; startPeriodSeconds?: number };
+      | { kind: "command"; command: string; startPeriodSeconds?: number }
+      /** From core 0.2.18. */
+      | { kind: "linuxgsm"; installSeconds?: number };
     /** From core 0.2.18: the template's `web.single`. */
     single?: true;
     /** From core 0.2.18: the template's `web.healthTimeoutSeconds`. */
@@ -658,6 +662,20 @@ function environment(
   return { env, variables: Object.fromEntries(variables) };
 }
 
+/** The check of an app without `web`: the template's, or `process` when the core lacks its kind. */
+function declaredHealthCheck(
+  check: Template["healthCheck"],
+  on: Parts["on"],
+): NonNullable<NonNullable<DeclaredApp["app"]>["healthCheck"]> {
+  if (check?.kind === "linuxgsm") return on.gameHealth ? { ...check } : { kind: "process" };
+  if (check === undefined || (check.startPeriodSeconds !== undefined && !on.healthStart)) {
+    return { kind: "process" };
+  }
+  // `kind` first, as always: the file's bytes are hashed.
+  const { kind: _, ...command } = check;
+  return { kind: "command", ...command };
+}
+
 /** The core's declared app for `template`, its keys in the order of the core's schema. */
 function declared(template: Template, env: DeclaredVariable[], written: Parts): DeclaredApp {
   return {
@@ -665,13 +683,7 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
     app: {
       ...(template.web
         ? { port: template.web.port, healthPath: template.web.healthPath }
-        : {
-            healthCheck:
-              template.healthCheck !== undefined &&
-              (written.on.healthStart || template.healthCheck.startPeriodSeconds === undefined)
-                ? { kind: "command" as const, ...template.healthCheck }
-                : { kind: "process" as const },
-          }),
+        : { healthCheck: declaredHealthCheck(template.healthCheck, written.on) }),
       ...(written.on.single && template.web?.single && { single: template.web.single }),
       ...(written.on.healthTimeout &&
         template.web?.healthTimeoutSeconds !== undefined && {
@@ -776,6 +788,7 @@ function parts(
     companions: coreDeploys("companions", coreVersion),
     capAdd: coreDeploys("capAdd", coreVersion),
     healthStart: coreDeploys("healthStart", coreVersion),
+    gameHealth: coreDeploys("gameHealth", coreVersion),
     game: coreDeploys("game", coreVersion),
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),

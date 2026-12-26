@@ -66,6 +66,14 @@
 #   game's user" types the command into the game's tmux session; for `attach` "the reply carries
 #   `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set
 #   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
+# [core-health] https://github.com/opscrew-hub/opscrew/blob/035f63dfc1437bd6ff9a0040e1b7a07550650a64/docs/guide/apps-without-web.md
+#   OpsCrew's guide, from 0.2.18: "LinuxGSM's container stays up when its game never starts", so
+#   `kind: linuxgsm` "looks for the game's session instead": "A deploy succeeds once the game has
+#   run for 30 seconds without a break." `installSeconds`, 300 to 5400, "is the longest a deploy
+#   waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts
+#   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
+#   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
+#   deploy goes on from there.
 # [wiki] https://ark.wiki.gg/wiki/Dedicated_server_setup
 #   The official ARK wiki's server setup: UDP 7777 the game port; UDP 7778 the "Peer port (always
 #   Game port +1)"; UDP 27015 the query port, for Steam's server browser only; TCP 27020 "RCON
@@ -118,6 +126,9 @@
 # [no-srv] https://ark.wiki.gg/wiki/Dedicated_server_setup
 #   Not published: the wiki names no DNS SRV lookup; players join through Steam's server browser
 #   or by address. False, so GameSrv publishes no SRV record.
+# [download] https://api.steamcmd.net/v1/info/376030
+#   Steam's own data on app 376030 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+#   its Linux and shared depots download 9.95 GB in the public branch.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -188,8 +199,14 @@ images:
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
-# reports G3.
+# [core-health]: a deploy waits until the game itself runs. The first install downloads 9.95 GB
+# ([download]); `installSeconds` is three times what that takes at 100 Mbit/s and 15 minutes more,
+# from the core's default of 30 minutes to its most, 90. An update of a server that has its files
+# installs nothing. Before core 0.2.18 a deploy only checks that the container keeps running.
+healthCheck:
+  kind: linuxgsm
+  installSeconds: 3300
+# No `web`: a game server serves no HTTP; generation reports G3.
 ports:
   # [wiki], [lgsm-ports], [lgsm-config].
   - port: 7777

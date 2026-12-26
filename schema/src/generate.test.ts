@@ -814,6 +814,10 @@ describe("generate: blockers", () => {
       return file.app.healthCheck;
     };
     const check = { command: "check --port 25565", startPeriodSeconds: 600 };
+    const keys = ["kind", "command", "startPeriodSeconds"];
+    for (const given of [check, { kind: "command" as const, ...check }]) {
+      expect(Object.keys(at("0.2.17", given))).toEqual(keys);
+    }
     expect(at("0.2.14", check)).toEqual({ kind: "process" });
     expect(at("0.2.14", { command: "check" })).toEqual({ kind: "command", command: "check" });
     for (const core of ["0.2.15", "0.2.17"]) {
@@ -821,6 +825,34 @@ describe("generate: blockers", () => {
       expect(at(core, { command: "check" })).toEqual({ kind: "command", command: "check" });
       expect(at(core, undefined)).toEqual({ kind: "process" });
     }
+  });
+
+  it("writes LinuxGSM's check from core 0.2.18, and `process` before it as without one", () => {
+    const at = (coreVersion: string, healthCheck: Template["healthCheck"]) => {
+      const t = changed((t) => {
+        delete t.web;
+        t.targets = ["server"];
+        t.game = { console: "linuxgsm" };
+        t.healthCheck = healthCheck;
+      });
+      return ok(
+        generate(TemplateSchema.parse(t), files, sampleInputs, { ...CATALOG, coreVersion }),
+      );
+    };
+    const check = { kind: "linuxgsm" as const, installSeconds: 5400 };
+    for (const core of ["0.2.14", "0.2.15", "0.2.17"]) {
+      const generation = at(core, check);
+      const without = at(core, undefined);
+      expect(generation.files["opscrew/declared.yaml"]).toBe(
+        without.files["opscrew/declared.yaml"],
+      );
+      expect(declaredApp(generation.declared).app.healthCheck).toEqual({ kind: "process" });
+      expect(generation.blockers).toEqual(without.blockers);
+    }
+    const { declared } = at("0.2.18", check);
+    expect(declaredApp(declared).app.healthCheck).toEqual(check);
+    expect(coreCheck(declared, "0.2.18")).toEqual({ ok: true });
+    expect(coreCheck(declared, "0.2.17").ok).toBe(false);
   });
 
   it("emits a process health check without `web`, and omits healthCheck when `web` is present", () => {
@@ -1556,6 +1588,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         companions: "0.2.15",
         capAdd: "0.2.15",
         healthStart: "0.2.15",
+        gameHealth: "0.2.18",
         game: "0.2.15",
         linuxgsm: "0.2.16",
         gameQuery: "0.2.18",

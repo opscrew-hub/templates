@@ -65,6 +65,10 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   - An app without `web` passes when its container keeps running. When that isn't enough, give a
     `healthCheck`: a `command` that ends with 0 once the app is ready, and `startPeriodSeconds`
     when it needs longer than a minute. Only for the target `server`.
+    - A game on LinuxGSM's image takes `kind: linuxgsm` instead, from OpsCrew 0.2.18: a deploy then
+      waits until the game itself runs, for up to `installSeconds` while LinuxGSM installs it. An
+      older OpsCrew checks only that the container keeps running. `pnpm games:generate` works out
+      `installSeconds` from the overlay's `downloadGb`, what the first install downloads.
   - With PostgreSQL, the running app's login can't create or change a table, not even with
     `CREATE TABLE IF NOT EXISTS`. Migrate in a `releaseCommand`, which gets a login that can, and
     turn migrations at start off. Grant there whatever else the app needs.

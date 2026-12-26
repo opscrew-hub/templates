@@ -111,6 +111,11 @@ sources:
     says: >-
       Bedrock Edition's syntax is `say <message: message>`; it "Broadcasts message in the chat to
       all players on the server." Read on 2026-12-10.
+  download:
+    url: https://net-secondary.web.minecraft-services.net/api/v1.0/download/links
+    says: >-
+      Mojang's download links, read on 2026-12-26: the Linux server's zip, 1.26.71.1, is 102 MB
+      (its Content-Length).
 ports:
   - port: 19132
     protocol: tcp
@@ -127,6 +132,9 @@ memoryMb:
 diskGb:
   value: 5
   source: [bds, sizes]
+downloadGb:
+  value: 0.1
+  source: [download]
 saves:
   path: serverfiles/worlds
   source: [bds, props, lgsm-config, lgsm-image]

@@ -743,12 +743,23 @@ export const TemplateSchema = z
      * absent) and 90 seconds more for that. Never put a secret in the command. Only for the target
      * `server`. A start period needs core 0.2.15: before it such a check is left out, and the core
      * checks that the container keeps running, as it does without this field.
+     *
+     * `kind: linuxgsm` is for a game on LinuxGSM's image (core 0.2.18): a deploy waits until the
+     * game itself runs, for up to `installSeconds` (1800 when absent) while LinuxGSM installs or
+     * updates it. Before 0.2.18 it is left out like a start period.
      */
     healthCheck: z
-      .strictObject({
-        command: CommandLineSchema.max(500, { message: "must be at most 500 characters" }),
-        startPeriodSeconds: z.int().min(0).max(900).optional(),
-      })
+      .discriminatedUnion("kind", [
+        z.strictObject({
+          kind: z.literal("command").optional(),
+          command: CommandLineSchema.max(500, { message: "must be at most 500 characters" }),
+          startPeriodSeconds: z.int().min(0).max(900).optional(),
+        }),
+        z.strictObject({
+          kind: z.literal("linuxgsm"),
+          installSeconds: z.int().min(300).max(5400).optional(),
+        }),
+      ])
       .optional(),
     /**
      * Public ports besides the web process's, such as a mail server's 25 and 587: at most 32, each
@@ -1086,6 +1097,14 @@ export const TemplateSchema = z
           path: ["healthCheck"],
           message:
             "is for an app on a server: OpsCrew runs no app without `web` in a Portainer; remove `portainer` from `targets`",
+        });
+      }
+      if (template.healthCheck?.kind === "linuxgsm" && template.game?.console !== "linuxgsm") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck", "kind"],
+          message:
+            "is for a game on LinuxGSM's image: set `game.console` to `linuxgsm`, or give a `command`",
         });
       }
     } else if (runtime === "linuxgsm") {

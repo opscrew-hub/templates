@@ -63,6 +63,11 @@ sources:
     says: >-
       Not published: Pocketpair's server pages name no DNS SRV lookup; players join by address and
       port, or through the community server list. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://api.steamcmd.net/v1/info/2394010
+    says: >-
+      Steam's own data on app 2394010 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 4.52 GB in the public branch.
 ports:
   - port: 8211
     protocol: udp
@@ -75,6 +80,9 @@ memoryMb:
 diskGb:
   value: 20
   source: [sizes]
+downloadGb:
+  value: 4.52
+  source: [download]
 saves:
   path: serverfiles/Pal/Saved
   source: [configuration, lgsm-config, lgsm-image]

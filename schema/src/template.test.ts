@@ -1158,9 +1158,25 @@ describe("TemplateSchema: the health check of an app without `web`", () => {
     [{ command: "a".repeat(501) }, /^healthCheck\.command: must be at most 500 characters/],
     [{ command: "a", startPeriodSeconds: 901 }, /^healthCheck\.startPeriodSeconds: /],
     [{ command: "a", startPeriodSeconds: 1.5 }, /^healthCheck\.startPeriodSeconds: /],
-    [{ command: "a", kind: "command" }, /^healthCheck: .*kind/],
+    [{ command: "a", kind: "process" }, /^healthCheck\.kind: /],
+    [{ kind: "linuxgsm", installSeconds: 299 }, /^healthCheck\.installSeconds: /],
+    [{ kind: "linuxgsm", installSeconds: 5401 }, /^healthCheck\.installSeconds: /],
+    [{ kind: "linuxgsm", command: "a" }, /^healthCheck: .*command/],
+    [{ command: "a", installSeconds: 1800 }, /^healthCheck: .*installSeconds/],
   ])("refuses %j", (healthCheck, why) => {
     expect(problems(withCheck(healthCheck))).toEqual([expect.stringMatching(why)]);
+  });
+
+  it("takes LinuxGSM's own check for a game whose console is LinuxGSM's, and no other", () => {
+    for (const check of [{ kind: "linuxgsm" }, { kind: "linuxgsm", installSeconds: 5400 }]) {
+      expect(problems({ ...withCheck(check), game: { console: "linuxgsm" } })).toEqual([]);
+      for (const game of [undefined, { console: "attach" }]) {
+        expect(problems({ ...withCheck(check), game })).toEqual([
+          expect.stringMatching(/^healthCheck\.kind: is for a game on LinuxGSM's image/),
+        ]);
+      }
+    }
+    expect(problems(withCheck({ kind: "command", command: "check" }))).toEqual([]);
   });
 
   it("refuses it beside `web`, whose `healthPath` is the check", () => {
