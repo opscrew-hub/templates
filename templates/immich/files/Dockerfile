@@ -9,8 +9,14 @@ FROM {{image:app}}
 USER root
 RUN install -d -o 1000 -g 1000 -m 0750 /data /cache /model-cache \
  && install -d -o 999 -g 999 -m 0700 /var/lib/postgresql/data
+COPY --chmod=0755 opscrew-start.sh /usr/local/bin/opscrew-start.sh
+COPY --chmod=0644 first-admin.mjs /usr/local/lib/opscrew-first-admin.mjs
 USER 1000:1000
 
 # The kept folders are relative to the last stage's WORKDIR; `start.sh` finds the server from its
 # own place on `PATH`.
 WORKDIR /
+
+# The image's own entrypoint (`tini -- /bin/bash -c`) runs this instead of `start.sh`: the
+# administrator is registered first, so nobody else can be.
+CMD ["opscrew-start.sh"]

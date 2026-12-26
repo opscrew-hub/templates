@@ -115,12 +115,34 @@ describe("the immich template", () => {
     expect(companions + recommended).toBe(8192);
   });
 
+  it("registers the administrator before the site opens, then closes Immich's setup", () => {
+    // Otherwise the first visitor becomes the administrator, or restores a backup of their own.
+    const { Dockerfile = "", "opscrew-start.sh": start = "" } = generation.files;
+    const first = generation.files["first-admin.mjs"] ?? "";
+    expect(Dockerfile.trimEnd().split("\n").at(-1)).toBe('CMD ["opscrew-start.sh"]');
+    expect(start.match(/^[^#\n].*$/gm)).toEqual([
+      "set -eu",
+      "node /usr/local/lib/opscrew-first-admin.mjs",
+      "unset IMMICH_ADMIN_EMAIL IMMICH_ADMIN_PASSWORD",
+      "export IMMICH_ALLOW_SETUP=false",
+      "exec start.sh",
+    ]);
+    expect(first).toContain('IMMICH_HOST: "127.0.0.1"');
+    // Another port than the health check's, which must not pass while only setup runs.
+    expect(first).toContain('IMMICH_PORT: "2284"');
+    // The password isn't in what Immich is started with, nor on a command line.
+    expect(first).toContain("IMMICH_ADMIN_PASSWORD: password, ...env } = process.env");
+    expect(first).toContain('spawn("start.sh", [], {');
+  });
+
   it("gives the database password to the server and the database only, as a reference", () => {
-    expect(generation.generatedSecrets).toEqual(["DB_PASSWORD"]);
+    expect(generation.generatedSecrets).toEqual(["DB_PASSWORD", "IMMICH_ADMIN_PASSWORD"]);
     expect(generation.declared.app.env).toEqual([
       { name: "TZ", secret: false },
       { name: "DB_USERNAME", secret: false },
       { name: "DB_DATABASE_NAME", secret: false },
+      { name: "IMMICH_ADMIN_EMAIL", secret: false },
+      { name: "IMMICH_ADMIN_PASSWORD", secret: true },
       { name: "DB_PASSWORD", secret: true },
     ]);
     expect(companion("database")?.envFrom).toEqual([

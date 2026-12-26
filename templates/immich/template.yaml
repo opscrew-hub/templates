@@ -12,8 +12,9 @@
 # database from Immich's own nightly dump, which lies in the uploads folder and so is in every
 # snapshot: docs/immich.md has the steps.
 #
-# The first person to open the new site and register becomes its administrator ([install]): do it
-# right after the first deploy.
+# Immich lets the first person who opens a new site become its administrator ([install]), or restore a
+# backup of their own there. Neither is ever open here: `opscrew-start.sh` registers the administrator
+# while Immich listens on 127.0.0.1 only, then starts it with `IMMICH_ALLOW_SETUP=false` ([env]).
 #
 # Sources:
 # [release]   https://github.com/immich-app/immich/releases/tag/v4.0.1 (2026-12-21, latest)
@@ -26,7 +27,9 @@
 #             (every container under a user of its own, with `no-new-privileges`)
 # [env]       https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/install/environment-variables.md
 #             (`TZ`, `DB_USERNAME`, `DB_DATABASE_NAME`, `DB_PASSWORD`, `DB_HOSTNAME` default
-#             `database`, `REDIS_HOSTNAME` default `redis`, `MACHINE_LEARNING_CACHE_FOLDER`) and
+#             `database`, `REDIS_HOSTNAME` default `redis`, `MACHINE_LEARNING_CACHE_FOLDER`,
+#             `IMMICH_HOST`, `IMMICH_PORT`, `IMMICH_WORKERS_INCLUDE`; `IMMICH_ALLOW_SETUP`: "When `false`
+#             disables the `/auth/admin-sign-up` and `/admin/database-backups/start-restore` endpoints") and
 #             docker/example.env ("Please use only the characters `A-Za-z0-9`" for the password)
 # [reqs]      https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/install/requirements.md
 #             ("RAM: Minimum 6GB, recommended 8GB", "if Docker resource limits are used, the Postgres
@@ -35,10 +38,11 @@
 # [cache]     https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/install/docker-compose.mdx
 #             ("Cache directory": the server's `/cache` "stores downloaded data that needs to persist")
 # [install]   https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/partials/_register-admin.md
-#             ("The first user to register will be the admin user")
+#             ("The first user to register will be the admin user") and server/src/services/base.service.ts
+#             (the account is made first and "setup complete" noted after it)
 # [backup]    https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/administration/backup-and-restore.md
 #             (a dump each night at 02:00, 14 kept, in the uploads folder's `backups`; restored under
-#             Administration > Maintenance, or at the first start)
+#             Administration > Maintenance)
 # [proxy]     https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/administration/reverse-proxy.md
 #             (large uploads and long timeouts; the site can't live under a path)
 # [health]    https://github.com/immich-app/immich/blob/v4.0.1/server/src/controllers/server.controller.ts
@@ -87,6 +91,8 @@ images:
     tag: 9.2.2-alpine
     digest: sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
   # Immich's PostgreSQL 19 with VectorChord and pgvector, which OpsCrew's own PostgreSQL lacks.
+  # A new major version (20) isn't a plain change of this pin: the image refuses to start over the
+  # data of an older one and asks for the image whose tag ends in `-upgrade` first ([db-image]).
   database:
     repository: ghcr.io/immich-app/postgres
     tag: 19-vectorchord1.5.0
@@ -152,9 +158,10 @@ resources:
     # [reqs]: 6 GB in all, 8 GB recommended. The three companions above take 4352 MB of it.
     minimum: 2048
     recommended: 3840
-  # This template's judgement: the images (5 GB), the models (3 GB, and again in each of the 4
-  # scheduled snapshots OpsCrew keeps), the database (1-3 GB, [reqs]) and a first library. Plan for
-  # your own library plus 20%, and for its copy in each snapshot kept on the server.
+  # This template's judgement: the images (5 GB), the models (3 GB, and again in each snapshot), the
+  # database (1-3 GB, [reqs]) and a first library. Plan for your own library plus 20%, and for its
+  # copy in each snapshot on the server: up to 7, the 4 scheduled ones and those before the last 3
+  # releases ([core]).
   diskGb: 60
 settings:
   # [env]: for photos without a time zone, and for the hours of nightly jobs.
@@ -177,7 +184,18 @@ settings:
     type: string
     default: immich
     required: true
+  # The administrator's address and name to sign in with, read once: at the first start.
+  - key: admin-email
+    label: Administrator email
+    env: IMMICH_ADMIN_EMAIL
+    type: email
+    required: true
 secrets:
+  # The administrator's first password, read once: at the first start.
+  - key: admin-password
+    label: Administrator password
+    env: IMMICH_ADMIN_PASSWORD
+    source: generated
   # [env]: kept in the project's vault and given to the server and the database.
   - key: db-password
     label: Database password
