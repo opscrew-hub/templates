@@ -29,17 +29,22 @@ done
 hit
 # Between two records of its migrations, which are too close for a time: the database itself picks the
 # moment. Once the condition on a table is true, it takes no write to one until the release is killed.
-stopped_at() { # a condition, its table, the table to hold; both are the migrations' records if not given
-  local on=${2:-django_migrations} hold=${3:-django_migrations}
+# It looks without keeping a lock, which would stop the migrations.
+stopped_at() { # a condition, its table, the table to hold (not given: the migrations' records), what to wait for then
+  local on=${2:-django_migrations} hold=${3:-django_migrations} then=${4:-true}
   my psql -h 127.0.0.1 -U app -d app -qAt > "$work/held" << SQL &
-begin;
 do \$\$
 declare ends timestamptz := clock_timestamp() + interval '60 seconds';
 begin
-  while not exists (select from pg_tables where tablename = '$on') and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
-  while not ($1) and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
+  while not exists (select from pg_tables where tablename = '$on') and clock_timestamp() < ends loop commit; perform pg_sleep(0.002); end loop;
+  while not ($1) and clock_timestamp() < ends loop commit; perform pg_sleep(0.002); end loop;
 end \$\$;
+begin;
 lock table $hold in exclusive mode;
+do \$\$
+begin
+  for i in 1..5000 loop exit when $then; perform pg_sleep(0.002); end loop;
+end \$\$;
 select 'held';
 select pg_sleep(5);
 commit;
@@ -61,11 +66,11 @@ empty; stopped_at "$(recorded 1074_)"; starts_over "after the first migration"
 empty; stopped_at "$(recorded 1075_)"; starts_over "after the second migration"
 
 goes_on() { # what
-  want "ended with $ended, mark $(mark)" "ended with 137, mark 1" "stopped $1, with $(sq 'select count(*) from auth_user') users"
+  want "ended with $ended, mark $(mark)" "ended with 137, mark 1" "stopped $1, users $(sq "select string_agg(username, ' ' order by id) from auth_user")"
   release a; want "exit $?, $(state), $(said 'starting over')" "$good, 0" "the release after it"
 }
 empty; stopped_at "exists (select from auth_user)" auth_user auth_user; goes_on "between the last migration and the administrator"
-empty; stopped_at "exists (select from auth_user where is_superuser)" auth_user opscrew_install; goes_on "between the administrator and the mark's removal"
+empty; stopped_at "exists (select from auth_user)" auth_user opscrew_install "exists (select from auth_user where is_superuser)"; goes_on "between the administrator and the mark's removal"
 
 no_user() { sq "set session_replication_role = replica; delete from auth_user"; }
 half_made() { no_user; sq 'create table opscrew_install (id integer)'; } # a finished site, made to look so
