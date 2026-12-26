@@ -15,7 +15,22 @@ as_root() { docker run --rm --user 0 --entrypoint sh -v $id:$kept $id -c "$1"; }
 release a; want "exit $?, $(state)" "$good" "a new folder"
 release a; want "exit $?, $(state)" "$good" "a second release"
 app web -d > /dev/null; want "$(healthy web /health 60)" healthy "the app"
-want "$(status web /Startup/FirstUser)" 401 "its setup is closed"; docker rm -f -v $id-web > /dev/null
+want "$(status web /Startup/FirstUser)" 401 "its setup is closed"
+proxies media.example.com /health
+seen() { # visitor's number, then curl options: the address Jellyfin sees, and whether it's at home
+  local from=$1 answer session who; shift
+  who="Authorization: MediaBrowser Client=\"test\", Device=\"test\", DeviceId=\"$from$RANDOM\", Version=\"1\""
+  answer=$(page $from /Users/AuthenticateByName -H "$who" -H 'Content-Type: application/json' -d "{\"Username\":\"owner\",\"Pw\":\"$first\"}" "$@")
+  session=$(tr ',{}' '\n' <<< "$answer" | awk -F'"' '$2 == "AccessToken" { print $4 }')
+  echo "$(tr ',{}' '\n' <<< "$answer" | awk -F'"' '$2 == "RemoteEndPoint" { print $4 }')" \
+    "$(page $from /System/Endpoint -H "$who, Token=\"$session\"" "$@" | tr ',{}' '\n' | grep '"IsInNetwork"')"
+}
+for at in $host $direct; do
+  want "$(seen 10)" '203.0.113.10 "IsInNetwork":false' "$at: a visitor"
+  want "$(seen 20)" '203.0.113.20 "IsInNetwork":false' "$at: another one"
+  want "$(seen 10 -H 'X-Forwarded-For: 192.168.1.5')" '203.0.113.10 "IsInNetwork":false' "$at: one that names a home address"
+done
+docker rm -f -v $id-web > /dev/null
 for s in 1 2 3 5 7 9; do
   new; stopped $s; was="ended with $ended, $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"

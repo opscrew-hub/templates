@@ -97,6 +97,35 @@ unchanged() { # what, the message's part, then `docker run` options: the release
 stopped() { # seconds: runs a release and kills it after that time
   release b & local p=$!; sleep "$1"; docker kill $id-b > /dev/null 2>&1; wait $p; ended=$?
 }
+# OpsCrew's proxies in front of the container `web`, as OpsCrew 0.2.17 runs them: Caddy with HTTPS,
+# then kamal-proxy. Under the name in `direct` there is Caddy only, as on a Portainer. `visit` asks
+# from an address of its own, so 203.0.113.<n> stands for a visitor on the internet.
+direct=portainer.example.com
+proxies() { # host name, health path
+  host=$1
+  docker network create --subnet 203.0.113.0/24 $id-edge > /dev/null || exit 1
+  local site to
+  for site in "$host kamal-proxy:80" "$direct $id-web:$port"; do
+    to=${site#* }
+    printf '%s {\n\ttls internal\n\tencode zstd gzip\n\treverse_proxy %s {\n\t\tflush_interval -1\n\t}\n\theader {\n\t\t-Server\n\t}\n}\n' "${site%% *}" "$to"
+  done > "$work/Caddyfile"
+  docker run -d --name $id-kamal --network $id --network-alias kamal-proxy docker.io/basecamp/kamal-proxy:v0.10.4 > /dev/null || exit 1
+  docker create --name $id-caddy --network $id-edge --ip 203.0.113.2 docker.io/library/caddy:2.11.7-alpine > /dev/null || exit 1
+  docker network connect $id $id-caddy
+  docker cp -q "$work/Caddyfile" $id-caddy:/etc/caddy/Caddyfile && docker start $id-caddy > /dev/null
+  sleep 3
+  docker exec $id-kamal kamal-proxy deploy app --target $id-web:$port --host $host --health-check-path "$2" \
+    --deploy-timeout 60s --drain-timeout 30s --target-timeout 300s || failed=1
+  for _ in $(seq 20); do [ "$(visit 250 "$2")" = 200 ] && return; sleep 1; done
+  echo "FAIL the proxies: $(visit 250 "$2")"; failed=1
+}
+page() { # visitor's number, path, then curl options: the answer; `at` is the host name, if another
+  local from=203.0.113.$1 path=$2 name=${at:-$host}; shift 2
+  docker run --rm --network $id-edge --ip $from docker.io/curlimages/curl:8.17.0 -s -k -m 20 \
+    --resolve $name:443:203.0.113.2 "$@" "https://$name$path"
+}
+visit() { local n=$1 path=$2; shift 2; page $n "$path" -o /dev/null -w '%{http_code}' "$@"; } # the status
+
 no_database() {
   docker stop $id-db > /dev/null; release a; want "exit $?" "exit 1" "no database"
   docker start $id-db > /dev/null; answers

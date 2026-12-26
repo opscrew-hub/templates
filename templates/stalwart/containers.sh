@@ -27,43 +27,16 @@ want "$(status web /metrics/prometheus) $(status web /metrics/prometheus -u "ops
 want "$(docker exec $id-web cat /proc/1/environ | tr '\0' '\n' | grep -c 'AGENT_TOKEN\|ADMIN_PASSWORD')" 0 "secrets of others in Stalwart's environment"
 
 echo "== behind the proxies"
-docker network create --subnet 10.213.77.0/24 $id-edge > /dev/null || exit 1
-cat > "$work/Caddyfile" <<C
-$host {
-	tls internal
-	encode zstd gzip
-	reverse_proxy kamal-proxy:80 {
-		flush_interval -1
-	}
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		-Server
-		-X-Powered-By
-	}
-}
-C
-docker run -d --name $id-kamal --network $id --network-alias kamal-proxy docker.io/basecamp/kamal-proxy:v0.10.4 > /dev/null
-docker create --name $id-caddy --network $id-edge --ip 10.213.77.2 docker.io/library/caddy:2.11.7-alpine > /dev/null
-docker network connect $id $id-caddy
-docker cp -q "$work/Caddyfile" $id-caddy:/etc/caddy/Caddyfile && docker start $id-caddy > /dev/null
-sleep 3
-docker exec $id-kamal kamal-proxy deploy app --target $id-web:$port --host $host --health-check-path /healthz/live \
-  --deploy-timeout 60s --drain-timeout 30s --target-timeout 300s || failed=1
-visit() { # a visitor's address, path, then curl options: the HTTP status
-  local from=$1 path=$2; shift 2
-  docker run --rm --network $id-edge --ip $from $curl_image -s -k -m 15 -o /dev/null -w '%{http_code}' \
-    --resolve $host:443:10.213.77.2 "$@" "https://$host$path"
-}
-for _ in $(seq 20); do [ "$(visit 10.213.77.20 /healthz/live)" = 200 ] && break; sleep 1; done
-want "$(visit 10.213.77.20 /jmap/session -u "$user:$first")" 200 "the administrator signs in at the https address"
-want "$(visit 10.213.77.20 /admin/ -L)" 200 "the admin page"
-visit 10.213.77.10 /wp-login.php > /dev/null # Stalwart bans this visitor's address.
-want "$(visit 10.213.77.10 /healthz/live)" 403 "a banned address"
-want "$(visit 10.213.77.20 /healthz/live)" 200 "another address"
-want "$(visit 10.213.77.10 /healthz/live -H 'X-Forwarded-For: 10.213.77.20')" 403 "a banned address that names another"
-want "$(visit 10.213.77.20 /healthz/live -H 'X-Forwarded-For: 10.213.77.10')" 200 "another address that names the banned one"
-want "$(visit 10.213.77.10 /healthz/live -H 'X-Forwarded-For: 10.213.77.20, 10.213.77.20, 10.213.77.20')" 403 "a banned address that names several"
-want "$(visit 10.213.77.10 /healthz/live -H 'Forwarded: for=10.213.77.20')" 403 "a banned address with another header"
+proxies $host /healthz/live
+want "$(visit 20 /jmap/session -u "$user:$first")" 200 "the administrator signs in at the https address"
+want "$(visit 20 /admin/ -L)" 200 "the admin page"
+visit 10 /wp-login.php > /dev/null # Stalwart bans this visitor's address.
+want "$(visit 10 /healthz/live)" 403 "a banned address"
+want "$(visit 20 /healthz/live)" 200 "another address"
+want "$(visit 10 /healthz/live -H 'X-Forwarded-For: 203.0.113.20')" 403 "a banned address that names another"
+want "$(visit 20 /healthz/live -H 'X-Forwarded-For: 203.0.113.10')" 200 "another address that names the banned one"
+want "$(visit 10 /healthz/live -H 'X-Forwarded-For: 203.0.113.20, 203.0.113.20, 203.0.113.20')" 403 "a banned address that names several"
+want "$(visit 10 /healthz/live -H 'Forwarded: for=203.0.113.20')" 403 "a banned address with another header"
 want "$(status web /healthz/live)" 200 "the health check"
 
 echo "== mail"
