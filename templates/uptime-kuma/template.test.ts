@@ -127,9 +127,14 @@ describe("the Uptime Kuma template", () => {
       const appDir = join(dir, "app");
       mkdirSync(join(appDir, "server"), { recursive: true });
       mkdirSync(join(appDir, "node_modules", "redbean-node"), { recursive: true });
+      mkdirSync(join(appDir, "node_modules", "mysql2"), { recursive: true });
 
       const statePath = join(dir, "state.json");
-      writeFileSync(statePath, JSON.stringify({ users: [], settings: {}, dbCalls: [] }), "utf8");
+      writeFileSync(
+        statePath,
+        JSON.stringify({ tables: [], users: [], settings: {}, dbCalls: [] }),
+        "utf8",
+      );
 
       const stateHelper = `
 const fs = require("node:fs");
@@ -162,7 +167,12 @@ exports.SetupDatabase = class {
         `const st = require("./_state");
 module.exports = {
   initDataDir() { const s = st.read(); s.dbCalls.push("initDataDir"); st.write(s); },
-  async connect() { const s = st.read(); s.dbCalls.push("connect"); st.write(s); },
+  async connect() {
+    const s = st.read();
+    s.dbCalls.push("connect");
+    if (!s.tables.includes("user")) s.tables.push("heartbeat", "user");
+    st.write(s);
+  },
   async patch() { const s = st.read(); s.dbCalls.push("patch"); st.write(s); },
   async close() { const s = st.read(); s.dbCalls.push("close"); st.write(s); },
 };`,
@@ -194,7 +204,30 @@ exports.R = {
   knex() { return { count() { return { async first() { return { count: st.read().users.length }; } }; } }; },
   dispense() { return {}; },
   async store(u) { const s = st.read(); s.users.push(u); st.write(s); },
+  async exec(sql) {
+    const s = st.read();
+    s.tables = s.tables.filter((table) => sql !== "DROP TABLE " + table);
+    st.write(s);
+  },
 };`,
+        "utf8",
+      );
+      writeFileSync(
+        join(appDir, "node_modules", "mysql2", "promise.js"),
+        `const st = require("../../server/_state");
+exports.createConnection = async () => ({
+  async query(sql, [table] = []) {
+    const s = st.read();
+    if (sql.startsWith("CREATE")) s.tables.push(table);
+    if (sql.startsWith("DROP")) {
+      s.tables = s.tables.filter((name) => name !== table);
+      if (table === "user") s.users = [];
+    }
+    st.write(s);
+    return [s.tables.map((name) => ({ Tables_in_kuma: name }))];
+  },
+  async end() {},
+});`,
         "utf8",
       );
 
@@ -244,6 +277,7 @@ exports.R = {
       expect(secondOut).not.toContain(secretValue);
 
       const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+        tables: string[];
         users: { username: string; password: string }[];
         settings: Record<string, unknown>;
         dbEnv: Record<string, unknown>;
@@ -253,6 +287,7 @@ exports.R = {
         { username: "admin", password: `hashed:${secretValue.length}` },
       ]);
       expect(state.settings).toEqual({ trustProxy: true });
+      expect(state.tables).toEqual(["heartbeat", "user"]);
       expect(state.dbEnv).toEqual({
         type: "mariadb",
         host: "db",
@@ -271,8 +306,26 @@ exports.R = {
         "patch",
         "close",
       ]);
+
+      // A first install that stopped halfway starts over.
+      const stopped = {
+        ...state,
+        tables: ["opscrew_install", "user"],
+        users: [{ username: "half" }],
+      };
+      writeFileSync(statePath, JSON.stringify(stopped), "utf8");
+      const thirdOut = execFileSync(shBin, [releasePath], {
+        env: runEnv,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 20_000,
+      });
+      expect(thirdOut).toContain("starting over");
+      const after = JSON.parse(readFileSync(statePath, "utf8")) as typeof state;
+      expect(after.users).toEqual(state.users);
+      expect(after.tables).toEqual(["heartbeat", "user"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 45_000);
 });
