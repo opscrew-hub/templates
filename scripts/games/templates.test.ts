@@ -13,6 +13,7 @@ import {
   ENTRYPOINT_FILE,
   GAME_ACTIONS,
   IMAGE_REPOSITORY,
+  LINUXGSM_CAPABILITIES,
   LINUXGSM_FILE,
   NODE_IMAGE,
   OVERLAY_DIR,
@@ -120,6 +121,7 @@ describe("the generated game templates", () => {
         const { template } = entry();
         expect(template.images.app).toMatchObject({ repository: IMAGE_REPOSITORY, tag: shortname });
         expect(template.targets).toEqual(["server"]);
+        expect(template.app).toEqual({ capAdd: [...LINUXGSM_CAPABILITIES] });
         expect(template.ports).toEqual(
           overlay.ports.map(({ port, protocol, purpose }) => ({ port, protocol, purpose })),
         );
@@ -231,7 +233,17 @@ describe("the generated game templates", () => {
           expect(silent.ok).toBe(false);
         }
         expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
-        expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
+        expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G8"]);
+        // From core 0.2.15 the declared app carries both.
+        const current = generate(template, files, sampleInputs, {
+          commit: "0".repeat(40),
+          coreVersion: "0.2.17",
+        });
+        if (!current.ok) throw new Error(JSON.stringify(current.problems));
+        expect(current.generation.blockers).toEqual([]);
+        expect(declaredApp(current.generation.declared).app.capAdd).toEqual([
+          ...LINUXGSM_CAPABILITIES,
+        ]);
       });
 
       it("names LinuxGSM's console, which its declared app carries from core 0.2.15", () => {
