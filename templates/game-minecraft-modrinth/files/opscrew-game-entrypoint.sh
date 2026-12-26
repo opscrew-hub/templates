@@ -1,26 +1,13 @@
 #!/bin/sh
 # OpsCrew's entrypoint for a native Minecraft server on `itzg/minecraft-server`.
 #
-# Worker commands (any arguments):
-# - OpsCrew's workers (such as the game agent) run from this same image with their own command
-#   arguments and receive no `capAdd` (`docs/guide/game-server-agent.md`).
-# - Hand them straight to `exec "$@"` with no `chown` and no `gosu`.
-# - Only the exact game agent worker invocation (`/opt/opscrew-game-agent/node`
-#   `/opt/opscrew-game-agent/opscrew-game-agent.mjs`, argc 2) keeps `GAMESRV_AGENT_TOKEN`; any
-#   other command override (including `node -e ...`) has `GAMESRV_AGENT_TOKEN` unset before
-#   `exec "$@"`.
+# Any arguments: a worker's own command (such as the game agent), handed straight to `exec "$@"`.
+# Only the exact game agent command keeps `GAMESRV_AGENT_TOKEN`; any other has it unset first.
 #
-# Game start (no arguments):
-# - Unsets `GAMESRV_AGENT_TOKEN` so `mods.sh`, the loader installer, the server, and any mod never
-#   inherit the agent's token.
-# - Runs `/opt/gamesrv/mods.sh start` as the container's user (`root`) without dropping to
-#   `minecraft` (`1000:1000`) via `gosu`, because `mods.sh start` ends by `exec`ing
-#   `itzg/minecraft-server`'s `/image/scripts/start`, which expects to start as `root`, prepare
-#   the environment, and drop to `minecraft` (`1000:1000`) via `gosu` (using `app.capAdd:
-#   [SETUID, SETGID]`) before running `PRE_START_SCRIPT` (`/opt/gamesrv/mods.sh` with no arguments)
-#   and launching the JVM. Dropping to `minecraft` here would bypass the image's root startup path
-#   (unconfirmed in `research.md` section 18.7). `/opt/gamesrv/mods.sh` is owned by `root:root`
-#   outside `/data`, so neither the game nor any mod can alter it.
+# No arguments: the game. It starts as root only to leave root: the start scripts and the game run
+# as the user who owns `/data`, so OpsCrew's config edits, made as the server's deploy user, and the
+# game write the same files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
+# The image's own start script then finds that it isn't root and changes no user or owner itself.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
@@ -38,6 +25,27 @@ fi
 
 unset GAMESRV_AGENT_TOKEN
 
-mods=$root/opt/gamesrv/mods.sh
+data=$root/data
 
-exec "$mods" start
+if [ "$(id -u)" -eq 0 ]; then
+  if [ "$(stat -c %u "$data")" -eq 0 ]; then
+    chown 1000:1000 "$data"
+  fi
+  # This same script again, now as the game's user.
+  exec setpriv --reuid="$(stat -c %u "$data")" --regid="$(stat -c %g "$data")" --clear-groups "$0"
+fi
+
+# Where the image keeps its RCON settings for the `rcon-cli` command.
+export HOME="$data"
+
+# Only the modpack template has this script. It installs the pack, and prints the variables that
+# tell the image which mod loader the pack needs. When it refuses the pack, the start ends here.
+pack=$root/opt/opscrew-minecraft/opscrew-minecraft-pack.mjs
+if [ -f "$pack" ]; then
+  loader=$("$agent_bin" "$pack")
+  for line in $loader; do
+    export "$line"
+  done
+fi
+
+exec "$root/opt/gamesrv/mods.sh" start

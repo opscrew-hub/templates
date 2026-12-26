@@ -1,5 +1,5 @@
 # Native Minecraft Java Edition (Modrinth Modpack) image on `itzg/minecraft-server`, pinned by its
-# multi-arch OCI index digest, with OpsCrew's game agent and GameSrv's modpack/loader start step.
+# multi-arch OCI index digest, with OpsCrew's game agent and the modpack's install step.
 FROM {{image:app}}
 
 # The game agent's folder, readable by every user, and `libatomic1`, which the official Node binary
@@ -16,14 +16,14 @@ COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-age
 
 COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/
 
-# GameSrv's modpack, mod, and loader install script: `opscrew-game-entrypoint.sh` runs it with
-# `start` before `/image/scripts/start`, and `itzg/minecraft-server` runs it again with no
-# arguments as `PRE_START_SCRIPT` after dropping to `minecraft`. Owned by root and outside `/data`,
-# so neither the game nor a mod can change it.
+# What installs the modpack, and GameSrv's script for further mods: `opscrew-game-entrypoint.sh` runs
+# the first, then the second with `start`, which starts the image. Both are owned by root and outside
+# `/data`, so neither the game nor a mod can change them.
+COPY --chown=root:root --chmod=0644 opscrew-minecraft-pack.mjs /opt/opscrew-minecraft/opscrew-minecraft-pack.mjs
 COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh
 
 # Workers pass their own command arguments, which `opscrew-game-entrypoint.sh` hands straight to
-# `exec "$@"` with no `chown` or `gosu` ([core-mounts]). With no arguments, it starts the game.
+# `exec "$@"` ([core-mounts]). With no arguments, it starts the game.
 ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]
 CMD []
 # OpsCrew keeps `storage` (`/data`) relative to the last stage's `WORKDIR` (`data` under `/`).

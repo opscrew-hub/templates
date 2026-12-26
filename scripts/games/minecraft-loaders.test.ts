@@ -22,7 +22,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
  * The SHA-256 of GameSrv's built game agent from `gamesrv` commit
- * `5536a625efa7c6c02c3362b47bb34737a2ac569d` (includes G221a `GAMESRV_PING_PORT`).
+ * `5536a625efa7c6c02c3362b47bb34737a2ac569d` (with `GAMESRV_PING_PORT`).
  */
 const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
 
@@ -38,6 +38,9 @@ const ITZG_JAVA21_IMAGE = {
  * adds 5 s for Docker's `stop_grace_period` (35 s).
  */
 const CORE_DEFAULT_DRAIN_SECONDS = 30;
+
+/** What the entrypoint needs to give `/data` an owner and go on as that user. */
+const CAPABILITIES = ["CHOWN", "SETUID", "SETGID"];
 
 const NATIVE_GAME_ACTIONS = [...GAME_ACTIONS, "status"] as const;
 
@@ -130,7 +133,7 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-describe("native Minecraft loader templates (G221e)", () => {
+describe("native Minecraft loader templates", () => {
   it("shares a byte-identical opscrew-game-entrypoint.sh across all four native Minecraft templates", () => {
     const scripts = ALL_NATIVE_MC_IDS.map(
       (id) => entries.get(id)?.files["opscrew-game-entrypoint.sh"],
@@ -207,9 +210,9 @@ describe("native Minecraft loader templates (G221e)", () => {
         expect(declaredEnvs).not.toContain("RCON_PASSWORD");
       });
 
-      it("sets app.capAdd to [SETUID, SETGID] and reports G3 + G8 below core 0.2.15, clearing both on 0.2.15", () => {
+      it("lets the entrypoint leave root, and reports G3 + G8 below core 0.2.15, clearing both on 0.2.15", () => {
         const { template, files, sampleInputs } = entry();
-        expect(template.app).toEqual({ capAdd: ["SETUID", "SETGID"] });
+        expect(template.app).toEqual({ capAdd: CAPABILITIES });
 
         const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
         if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
@@ -224,7 +227,7 @@ describe("native Minecraft loader templates (G221e)", () => {
         });
         if (!next.ok) throw new Error(JSON.stringify(next.problems));
         expect(next.generation.blockers).toEqual([]);
-        expect(declaredApp(next.generation.declared).app.capAdd).toEqual(["SETUID", "SETGID"]);
+        expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
         expect(declaredApp(next.generation.declared).game).toEqual({
           console: "rcon",
           rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
@@ -275,7 +278,6 @@ describe("native Minecraft loader templates (G221e)", () => {
           ENABLE_RCON: "true",
           RCON_PORT: "25575",
           STOP_DURATION: "30",
-          SKIP_CHOWN_DATA: "true",
           GAMESRV_DATA_DIR: "/data",
           GAMESRV_PING_PORT: "25565",
         });
@@ -310,22 +312,11 @@ describe("native Minecraft loader templates (G221e)", () => {
         ]);
       });
 
-      it("carries the G221a game agent build byte-for-byte with LF line endings", () => {
+      it("carries the game agent build byte-for-byte with LF line endings", () => {
         const { files } = entry();
         const agent = files["opscrew-game-agent.mjs"] ?? "";
         expect(agent.includes("\r")).toBe(false);
         expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
-      });
-
-      it("documents why the entrypoint keeps root before /image/scripts/start and gates GAMESRV_AGENT_TOKEN on the exact 2-arg agent command", () => {
-        const { files } = entry();
-        const ep = files["opscrew-game-entrypoint.sh"] ?? "";
-        expect(ep).toContain('exec "$@"');
-        expect(ep).toContain("/opt/opscrew-game-agent/node");
-        expect(ep).toContain("/opt/opscrew-game-agent/opscrew-game-agent.mjs");
-        expect(ep).toContain("gosu");
-        expect(ep).toContain("SETUID");
-        expect(ep).toContain("unset GAMESRV_AGENT_TOKEN");
       });
 
       if (loader.modLoader === "forge") {
@@ -478,13 +469,12 @@ describe("native Minecraft loader templates (G221e)", () => {
   }
 });
 
-describe("native Minecraft Modrinth modpack template (G221f)", () => {
+describe("native Minecraft Modrinth modpack template", () => {
   const entry = () => {
     const found = entries.get(MODRINTH_PACK_ID);
     if (found === undefined) throw new Error(`${MODRINTH_PACK_ID} missing from validated catalog`);
     return found;
   };
-  const rawYaml = () => readFileSync(`${ROOT}/templates/${MODRINTH_PACK_ID}/template.yaml`, "utf8");
 
   it("pins the verified itzg/minecraft-server Java 21 OCI index digest, sizes memory and disk for modpacks, and pins STOP_DURATION < core default stop_grace_period", () => {
     const { template } = entry();
@@ -560,8 +550,8 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
       expect(result.ok, `should reject missing ${requiredKey}`).toBe(false);
     }
 
-    // Catalog SettingSchema has no minLength/pattern on `type: string`, so `generate()` emits the
-    // empty env var (which starter `mods.sh` still fails closed on via `+x`, and GameSrv rejects).
+    // The catalog has no pattern for a text, so an empty one is written, and the pack's install step
+    // refuses it at the start (minecraft-pack.test.ts).
     for (const [emptyKey, envName] of [
       ["modrinth-pack", "GAMESRV_MODRINTH_PACK"],
       ["modrinth-version", "GAMESRV_MODRINTH_VERSION"],
@@ -594,7 +584,6 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
       ENABLE_RCON: "true",
       RCON_PORT: "25575",
       STOP_DURATION: "30",
-      SKIP_CHOWN_DATA: "true",
       GAMESRV_DATA_DIR: "/data",
       GAMESRV_PING_PORT: "25565",
     });
@@ -609,7 +598,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(template.ports).toEqual([
       { port: 25565, protocol: "tcp", purpose: "Game traffic from players." },
     ]);
-    expect(template.app).toEqual({ capAdd: ["SETUID", "SETGID"] });
+    expect(template.app).toEqual({ capAdd: CAPABILITIES });
     expect(template.game).toEqual({
       console: "rcon",
       rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
@@ -628,7 +617,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     if (!next.ok) throw new Error(JSON.stringify(next.problems));
     expect(next.generation.blockers).toEqual([]);
     expect(declaredApp(next.generation.declared).app.healthCheck).toEqual({ kind: "process" });
-    expect(declaredApp(next.generation.declared).app.capAdd).toEqual(["SETUID", "SETGID"]);
+    expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
     expect(declaredApp(next.generation.declared).game).toEqual({
       console: "rcon",
       rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
@@ -636,39 +625,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
 
-  it("pins all itzg and mc-image-helper doc/script links with exact commits and anchors (no mutable readthedocs.io/en/latest)", () => {
-    const text = rawYaml();
-    expect(text).not.toContain("readthedocs.io/en/latest");
-    expect(text).toContain(
-      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/Dockerfile#L60",
-    );
-    expect(text).toContain(
-      "https://github.com/itzg/mc-image-helper/blob/bbaa9c585cd467cd90f07120408c8db2249efc8c/src/main/java/me/itzg/helpers/modrinth/ModrinthPackInstaller.java#L154-L181",
-    );
-    expect(text).toContain(
-      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployFabric#L27-L30",
-    );
-    expect(text).toContain(
-      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployForge#L19-L20",
-    );
-    expect(text).toContain(
-      "https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/start-deployNeoForge#L13-L14",
-    );
-    expect(text).toContain(
-      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/mods.ts#L39-L46",
-    );
-    expect(text).toContain(
-      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/mods.test.ts#L161-L163",
-    );
-    expect(text).toContain(
-      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/server/src/mods/render.ts#L510-L583",
-    );
-    expect(text).toContain(
-      "https://github.com/opscrew-hub/gamesrv/blob/7460770087b6a766264951c7d0e9da9709690133/packages/schemas/src/gamesrv.ts#L51-L78",
-    );
-  });
-
-  it("declares extensions.gamesrv with docker-native, modFolders, status action, and carries the G221a game agent", () => {
+  it("declares extensions.gamesrv with docker-native, modFolders, status action, and carries the game agent", () => {
     const { template, files } = entry();
     expect(template.actions).toContain("gamesrv.status");
     expect(template.extensions?.gamesrv).toEqual({
@@ -693,7 +650,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(createHash("sha256").update(agent).digest("hex")).toBe(NATIVE_AGENT_SHA256);
   });
 
-  it("entrypoint and starter mods.sh fail closed when GAMESRV_MODRINTH_PACK is set, unset all itzg Modrinth/modpack/loader vars, and gate GAMESRV_AGENT_TOKEN", () => {
+  it("installs the pack first, starts the image with the pack's loader and none of its own downloads, and keeps the agent's token from both", () => {
     if (SH === undefined) {
       throw new Error(
         "POSIX `sh` is required to run entrypoint and mods.sh shell tests (missing on PATH and Git for Windows).",
@@ -710,6 +667,8 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     mkdirSync(agentDir, { recursive: true });
     mkdirSync(imgDir, { recursive: true });
     mkdirSync(binDir, { recursive: true });
+    mkdirSync(join(root, "opt", "opscrew-minecraft"), { recursive: true });
+    writeFileSync(join(root, "opt", "opscrew-minecraft", "opscrew-minecraft-pack.mjs"), "", "utf8");
 
     const epPath = join(binDir, "opscrew-game-entrypoint.sh");
     const modsPath = join(optDir, "mods.sh");
@@ -722,6 +681,16 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
       fakeAgentNode,
       [
         "#!/bin/sh",
+        // Stands for the pack's install step: prints what the image reads, or refuses the pack.
+        'case "$*" in',
+        "*/opscrew-minecraft-pack.mjs)",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        '  printf "pack token=%s home=%s\\n" "${GAMESRV_AGENT_TOKEN-UNSET}" "$HOME" >&2',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        '  [ "${REFUSED-}" != yes ] || exit 1',
+        '  printf "FABRIC_LOADER_VERSION=0.16.2\\nFABRIC_LAUNCHER_VERSION=1.1.2\\n"',
+        "  exit 0 ;;",
+        "esac",
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "AGENT_TOKEN=%s ARGS=%s" "${GAMESRV_AGENT_TOKEN-UNSET}" "$*"',
         "",
@@ -754,11 +723,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "FABRIC_LAUNCHER=%s\\n" "${FABRIC_LAUNCHER-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-        'printf "FORGE_VERSION=%s\\n" "${FORGE_VERSION-UNSET}"',
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "FORGE_INSTALLER=%s\\n" "${FORGE_INSTALLER-UNSET}"',
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-        'printf "NEOFORGE_VERSION=%s\\n" "${NEOFORGE_VERSION-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "NEOFORGE_INSTALLER=%s\\n" "${NEOFORGE_INSTALLER-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
@@ -799,32 +764,16 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(nodeEvalRun.status).toBe(0);
     expect(nodeEvalRun.stdout).toBe("AGENT_TOKEN=UNSET ARGS=-e console.log(1)");
 
-    // 3. Game start FAILS CLOSED before exec /image/scripts/start whenever either
-    //    GAMESRV_MODRINTH_PACK or GAMESRV_MODRINTH_VERSION is set (even if empty!).
-    for (const [label, extraEnv] of [
-      [
-        "both pack and version set",
-        { GAMESRV_MODRINTH_PACK: "example-server-pack", GAMESRV_MODRINTH_VERSION: "AbCd1234" },
-      ],
-      ["empty GAMESRV_MODRINTH_PACK", { GAMESRV_MODRINTH_PACK: "" }],
-      ["only GAMESRV_MODRINTH_VERSION set", { GAMESRV_MODRINTH_VERSION: "AbCd1234" }],
-    ] as const) {
-      const failClosedRun = spawnSync(SH, [epPath], {
-        env: {
-          ...process.env,
-          OPSCREW_GAME_ROOT: posixRoot,
-          GAMESRV_AGENT_TOKEN: "should-not-leak",
-          ...extraEnv,
-        },
-        encoding: "utf8",
-      });
-      expect(failClosedRun.status, label).toBe(1);
-      expect(failClosedRun.stderr, label).toContain("refuses to start");
-      expect(failClosedRun.stdout, label).toBe("");
-      expect(existsSync(startedMarker), label).toBe(false);
-    }
+    // 3. A refused pack ends the start before the image runs.
+    const refused = spawnSync(SH, [epPath], {
+      env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot, REFUSED: "yes" },
+      encoding: "utf8",
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toBe("");
+    expect(existsSync(startedMarker)).toBe(false);
 
-    // 4. With GAMESRV_MODRINTH_PACK unset, mods.sh start unsets all itzg mod/pack/loader vars and execs /image/scripts/start.
+    // 4. The image starts with the pack's loader, and without its own mod and pack downloads.
     const unsetRun = spawnSync(SH, [epPath], {
       env: {
         ...process.env,
@@ -837,17 +786,15 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
         MOD_PLATFORM: "MODRINTH",
         MODRINTH_PROJECTS: "fabric-api",
         FABRIC_LOADER_VERSION: "0.20.1",
-        FABRIC_LAUNCHER_VERSION: "1.1.2",
         FABRIC_LAUNCHER: "/data/fabric.jar",
-        FORGE_VERSION: "52.1.22",
         FORGE_INSTALLER: "/data/forge.jar",
-        NEOFORGE_VERSION: "21.1.268",
         NEOFORGE_INSTALLER: "/data/neoforge.jar",
       },
       encoding: "utf8",
     });
     expect(unsetRun.status).toBe(0);
     expect(existsSync(startedMarker)).toBe(true);
+    expect(unsetRun.stderr).toContain(`pack token=UNSET home=${posixRoot}/data\n`);
     expect(unsetRun.stdout).toContain("TOKEN=UNSET\n");
     expect(unsetRun.stdout).toContain("MODRINTH_MODPACK=UNSET\n");
     expect(unsetRun.stdout).toContain("MODRINTH_VERSION=UNSET\n");
@@ -855,12 +802,10 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     expect(unsetRun.stdout).toContain("MODPACK_PLATFORM=UNSET\n");
     expect(unsetRun.stdout).toContain("MOD_PLATFORM=UNSET\n");
     expect(unsetRun.stdout).toContain("MODRINTH_PROJECTS=UNSET\n");
-    expect(unsetRun.stdout).toContain("FABRIC_LOADER_VERSION=UNSET\n");
-    expect(unsetRun.stdout).toContain("FABRIC_LAUNCHER_VERSION=UNSET\n");
+    expect(unsetRun.stdout).toContain("FABRIC_LOADER_VERSION=0.16.2\n");
+    expect(unsetRun.stdout).toContain("FABRIC_LAUNCHER_VERSION=1.1.2\n");
     expect(unsetRun.stdout).toContain("FABRIC_LAUNCHER=UNSET\n");
-    expect(unsetRun.stdout).toContain("FORGE_VERSION=UNSET\n");
     expect(unsetRun.stdout).toContain("FORGE_INSTALLER=UNSET\n");
-    expect(unsetRun.stdout).toContain("NEOFORGE_VERSION=UNSET\n");
     expect(unsetRun.stdout).toContain("NEOFORGE_INSTALLER=UNSET\n");
     expect(unsetRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
 

@@ -18,12 +18,12 @@ COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/
 
 # GameSrv's mod and loader install script: `opscrew-game-entrypoint.sh` runs it with `start` before
 # `/image/scripts/start`, and `itzg/minecraft-server` runs it again with no arguments as
-# `PRE_START_SCRIPT` after dropping to `minecraft`. Owned by root and outside `/data`, so neither
+# `PRE_START_SCRIPT`. Both runs are the game's user's. Owned by root and outside `/data`, so neither
 # the game nor a mod can change it.
 COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh
 
 # Workers pass their own command arguments, which `opscrew-game-entrypoint.sh` hands straight to
-# `exec "$@"` with no `chown` or `gosu` ([core-mounts]). With no arguments, it starts the game.
+# `exec "$@"` ([core-mounts]). With no arguments, it starts the game.
 ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]
 CMD []
 # OpsCrew keeps `storage` (`/data`) relative to the last stage's `WORKDIR` (`data` under `/`).
