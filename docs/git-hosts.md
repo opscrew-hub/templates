@@ -25,21 +25,14 @@ deploy there, also on a runner of your own.
 
 ## What depends on the host
 
-Only a LinuxGSM game's agent, which the dashboard's controls use: the deploy workflow gives it its
-credentials.
+Nothing in a template does. The deploy workflow gives a game's agent, which the dashboard's controls
+use, its address and token on every host, for a game in Docker (`game-*`) and for a LinuxGSM game on
+Linux itself. Read in OpsCrew's source on 2026-12-26, before 0.2.18. A LinuxGSM game needs 0.2.18,
+on every host.
 
-| Game | GitHub | Forgejo, Gitea | GitLab |
-|---|---|---|---|
-| In Docker (`game-*`) | works | works | works |
-| LinuxGSM on Linux itself | works | deploys, without the agent | deploys, without the agent |
-
-Read in OpsCrew's source on 2026-12-25, before 0.2.18. A LinuxGSM game needs
-0.2.18, on every host.
-
-`gitHostLimits(template, gitHost)` returns these limits as sentences, so a dashboard can show them
-before it creates a repository. `generate` takes the same `gitHost` beside the catalog's commit.
-Where there is a limit, its output lists it in `gitHostLimits` and leaves out `gameAgent`. For
-GitHub, or without a `gitHost`, the output is as it always was.
+`gitHostLimits(template, gitHost)` returns what doesn't work on a host as sentences, so a dashboard
+can show them before it creates a repository: none today. `generate` takes the same `gitHost` beside
+the catalog's commit, and its output is the same for each.
 
 ## Secrets
 

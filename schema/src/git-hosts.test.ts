@@ -9,13 +9,11 @@ import {
   GIT_HOSTS,
   generate,
   gitHostLimits,
-  templateRuntime,
   validateCatalog,
 } from "./index";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const CORE = "0.2.18";
-const ELSEWHERE = GIT_HOSTS.filter((host) => host !== "github");
 
 let entries: CatalogEntry[];
 
@@ -58,20 +56,11 @@ const RCON = () => ({
 });
 
 describe("generation for the project's Git host", () => {
-  it("gives GitHub exactly what it gives without a host, for every template", () => {
-    for (const one of entries) expect(on(one, "github"), one.template.id).toEqual(on(one));
-  });
-
-  it("gives every host the same starter files, declared app and secrets", () => {
+  it("gives every host exactly what it gives without one, for every template", () => {
     for (const one of entries) {
-      const github = on(one, "github");
-      for (const host of ELSEWHERE) {
-        const there = on(one, host);
-        const label = `${one.template.id} on ${host}`;
-        expect(there.files, label).toEqual(github.files);
-        expect(there.declared, label).toEqual(github.declared);
-        expect(there.variables, label).toEqual(github.variables);
-        expect(there.blockers, label).toEqual(github.blockers);
+      for (const host of GIT_HOSTS) {
+        expect(on(one, host), `${one.template.id} on ${host}`).toEqual(on(one));
+        expect(gitHostLimits(one.template, host)).toEqual([]);
       }
     }
   });
@@ -107,61 +96,23 @@ describe("generation for the project's Git host", () => {
   });
 });
 
-describe("a web app on another host", () => {
-  it.each(["gitea", "gitlab"])("has no limits on %s, new or upgraded", (host) => {
-    const one = entry("n8n");
-    const created = on(one, host);
-    expect(created).not.toHaveProperty("gitHostLimits");
-    const upgraded = on(one, host, {}, { ...one.template, version: "99.0.0" });
-    expect(upgraded.source.version).toBe("99.0.0");
-    expect(upgraded).not.toHaveProperty("gitHostLimits");
-    expect(upgraded.generatedSecrets).toEqual(created.generatedSecrets);
-    expect(upgraded.files).toEqual(created.files);
-  });
-});
-
-describe("a LinuxGSM game on another host", () => {
-  it("offers the agent's RCON on GitHub", () => {
-    const generation = on(entry("linuxgsm-game-server"), "github", RCON());
+describe("a game's agent", () => {
+  it.each(GIT_HOSTS)("gets the RCON of a LinuxGSM game on %s", (host) => {
+    const generation = on(entry("linuxgsm-game-server"), host, RCON());
     expect(generation.gameAgent).toMatchObject({ rcon: { port: 19999 } });
+    expect(generation.generatedSecrets).toContain("RCON_PASSWORD");
     expect(generation).not.toHaveProperty("gitHostLimits");
   });
 
-  it.each(ELSEWHERE)("deploys on %s, says its agent can't, and offers it nothing", (host) => {
-    const one = entry("linuxgsm-game-server");
-    const generation = on(one, host, RCON());
-    expect(generation.blockers).toEqual([]);
-    expect(generation.gitHostLimits).toEqual(gitHostLimits(one.template, host));
-    expect(generation.gitHostLimits).toEqual([expect.stringMatching(/only with GitHub Actions/)]);
-    expect(generation).not.toHaveProperty("gameAgent");
-    expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
-    const upgraded = on(one, host, RCON(), { ...one.template, version: "v99.0.0" });
-    expect(upgraded.gitHostLimits).toEqual(generation.gitHostLimits);
-    expect(upgraded.files).toEqual(generation.files);
-  });
-});
-
-describe("a Docker game on another host", () => {
-  it.each(ELSEWHERE)("keeps its agent on %s", (host) => {
+  it.each(GIT_HOSTS)("gets the query of a Docker game on %s", (host) => {
     const one = entry("game-cs2");
     // The agent answers a query only with `status` among its actions.
     const template = structuredClone(one.template);
     const game = template.extensions?.gamesrv as { allowedActions: string[] };
     game.allowedActions = [...new Set([...game.allowedActions, "status"])];
-    const github = on(one, "github", {}, template);
-    expect(github.gameAgent).toEqual({ query: { protocol: "a2s", port: 27015 } });
-    expect(gitHostLimits(template, host)).toEqual([]);
-    expect(on(one, host, {}, template).gameAgent).toEqual(github.gameAgent);
-  });
-
-  it("limits only LinuxGSM games that have actions", () => {
-    for (const { template } of entries) {
-      const allowed = template.extensions?.gamesrv?.allowedActions;
-      expect(gitHostLimits(template, "gitlab").length > 0, template.id).toBe(
-        templateRuntime(template) === "linuxgsm" && Array.isArray(allowed) && allowed.length > 0,
-      );
-    }
-    expect(entries.some(({ template }) => templateRuntime(template) === "linuxgsm")).toBe(true);
+    expect(on(one, host, {}, template).gameAgent).toEqual({
+      query: { protocol: "a2s", port: 27015 },
+    });
   });
 });
 
