@@ -130,12 +130,14 @@ settings:
     env: APP_TIMEZONE
     type: string
     default: UTC
+    fill: timezone
     required: true
   # [users]: the first administrator, created once by the release command.
   - key: admin-email
     label: Admin email
     env: PANEL_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
   - key: admin-username
     label: Admin username
@@ -157,6 +159,7 @@ settings:
     env: PTERODACTYL_TELEMETRY_ENABLED
     type: boolean
     default: false
+    advanced: true
     required: true
 secrets:
   # [docker]: encrypts node tokens, database passwords and two-factor secrets in the database. The
@@ -195,4 +198,5 @@ smtp:
     none: none
 targets: [server, portainer]
 # No `rollback`: migrations change the database one way; restore a snapshot (`restore`) instead.
+# The same goes for an upgrade that was stopped in the middle: MySQL keeps half of its migration.
 actions: [deploy, upgrade, logs, restore, destroy]

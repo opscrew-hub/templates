@@ -7,10 +7,12 @@ USER node
 
 # Run behind OpsCrew's HTTPS reverse proxy with secure cookies, strict settings file permissions,
 # and in-app version checks and telemetry disabled so the pinned digest stays authoritative.
+# Two proxies: OpsCrew's edge sets X-Forwarded-For to the visitor's address, and kamal-proxy adds the
+# edge's. On a Portainer there is only the edge, and n8n then takes the one address there is.
 # Data tables are off: n8n creates a database table for each one while it runs, which the running
 # app's PostgreSQL login may not do.
 ENV N8N_PROTOCOL=https \
-    N8N_PROXY_HOPS=1 \
+    N8N_PROXY_HOPS=2 \
     N8N_SECURE_COOKIE=true \
     N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true \
     N8N_VERSION_NOTIFICATIONS_ENABLED=false \

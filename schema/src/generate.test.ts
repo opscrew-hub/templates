@@ -284,6 +284,46 @@ describe("generate: the variables", () => {
     expect(generation.variables.APP_HOST).toBe("localhost");
   });
 
+  it("fills a `mail-domain` setting from a mail server's name, and asks for it from another", () => {
+    const t = changed((t) => {
+      t.settings?.push({
+        key: "mail-domain",
+        label: "Mail domain",
+        env: "MAIL_DOMAIN",
+        type: "hostname",
+        fill: "mail-domain",
+        required: true,
+      });
+    });
+    for (const [domain, mailDomain] of [
+      ["mail.example.com", "example.com"],
+      ["mx.example.co.uk", "example.co.uk"],
+      ["smtp.eu.example.com", "eu.example.com"],
+    ]) {
+      expect(run(t, { ...sampleInputs, domain }).variables.MAIL_DOMAIN).toBe(mailDomain);
+    }
+    for (const domain of ["box.example.com", "mail.com"]) {
+      const result = generate(t, files, { ...sampleInputs, domain }, CATALOG);
+      expect(result).toMatchObject({
+        ok: false,
+        problems: [
+          { path: "settings.mail-domain", message: expect.stringMatching(/^is required/) },
+        ],
+      });
+    }
+  });
+
+  it("never fills what the dashboard knows of the member: its default stands, or it is asked", () => {
+    const t = changed((t) => {
+      const setting = { label: "x", type: "string", required: true } as const;
+      t.settings?.push(
+        { ...setting, key: "owner", env: "APP_OWNER", fill: "name", default: "Admin" },
+        { ...setting, key: "zone", env: "APP_ZONE", fill: "timezone", default: "UTC" },
+      );
+    });
+    expect(run(t).variables).toMatchObject({ APP_OWNER: "Admin", APP_ZONE: "UTC" });
+  });
+
   it("never fills the dashboard's address from the domain: it is the value given", () => {
     const t = changed((t) => {
       t.settings?.push({
@@ -1136,7 +1176,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("stay a G3 blocker below 0.2.15", () => {
       const generation = at("game-mcb", "0.2.14");
-      expect(codes(generation)).toEqual(["G3"]);
+      expect(codes(generation)).toEqual(["G3", "G8"]);
       expect(declaredApp(generation.declared).app).not.toHaveProperty("publicPorts");
     });
   });
@@ -1477,7 +1517,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     );
 
     it("reports today's blockers without a version", () => {
-      expect(codes(at("game-mcb", undefined))).toEqual(["G3"]);
+      expect(codes(at("game-mcb", undefined))).toEqual(["G3", "G8"]);
       expect(codes(at("immich", undefined))).toEqual(["G4", "G6"]);
       expect(codes(at("mail-stack", undefined, mailcow("all")))).toEqual(["G3", "G4", "G6"]);
     });
