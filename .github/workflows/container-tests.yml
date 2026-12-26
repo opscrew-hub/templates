@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-20
+  group: container-tests-minecraft-21
   cancel-in-progress: true
 
 jobs:
@@ -22,9 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "fabric, with mods", script: minecraft, template: fabric, ref: claude/offer-loader-templates, os: ubuntu-24.04 }
-          - { name: "tmodloader, password, restart, second release, snapshot", script: tmod, template: game-tmodloader, ref: claude/offer-loader-templates, os: ubuntu-24.04 }
-          - { name: "modrinth, with an older version", script: minecraft, template: modrinth, ref: claude/offer-loader-templates, os: ubuntu-24.04 }
+          - { name: "game-sdtd, who can join", script: sdtd, template: game-sdtd, ref: claude/sdtd-who-can-join, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog

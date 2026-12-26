@@ -17,14 +17,17 @@ f() {
   sh companions.sh; build /data / > /dev/null || { bad "no image"; return; }
   docker compose up -d --no-deps app > /dev/null 2>&1
   for i in $(seq 1 240); do docker exec $C grep -aqE "StartGame done|NoLoginTicket" $CON 2>/dev/null && break; sleep 10; done
-  say "as the template starts it"; seen 60; docker exec $C sh -c 'cat /data/serverfiles/platform.cfg; md5sum /data/serverfiles/platform.cfg; grep -nE "EACEnabled|ServerAllowCrossplay|ServerVisibility|EOS|TelnetEnabled" /data/serverfiles/sdtdserver.xml'
-  say "Steam only"; O='-crossplatform=None -serverplatforms=Steam,LAN -EACEnabled=false -ServerAllowCrossplay=false'
-  docker exec -i -u 1000 $C sh -c "cat >> $CFG" <<< "startparameters=\"-quit -batchmode -nographics -configfile=\${servercfgfullpath} $O -dedicated\""
-  begin "Steam only" || return; sleep 60; echo "after a minute: $(state)"
+  say "the first start, as the template starts it: Steam players"; seen; query steam 26900; docker compose logs app 2>&1 | grep "OpsCrew:" | cut -c1-200
+  before=$(docker exec $C md5sum /data/serverfiles/platform.cfg /data/serverfiles/sdtdserver.xml); docker exec $C cat /data/serverfiles/platform.cfg; sleep 60; echo "after a minute: $(state)"
   say "a restart"; begin "a restart"
-  say "Steam's check of the files"; docker exec $C sh -c 'echo "# changed" >> /data/serverfiles/platform.cfg'; docker compose stop -t 120 app > /dev/null 2>&1; docker compose run --rm --no-deps -T app validate 2>&1 | grep -aiE "valid|success|error|fail|update" | cut -c1-160 | tail -5; docker compose start app > /dev/null 2>&1; docker exec $C md5sum /data/serverfiles/platform.cfg; begin "after the check"
-  say "what it keeps"; docker exec $C sh -c 'find /data/.local /data/.config -maxdepth 4 2>/dev/null | head -40; find / -name ".eos_sdk*" -not -path "/proc/*" 2>/dev/null; docker 2>/dev/null; du -sh /data/.local/share/* /data/.local/share/.[a-z]* 2>/dev/null'
-  S=$(date +%s); docker compose stop -t 120 app > /dev/null 2>&1; echo "stopped in $(($(date +%s)-S)) s: $(state)"
+  say "LinuxGSM's own check of the files, which puts the game's platform.cfg back"
+  docker exec $C sh -c 'echo "# changed" >> /data/serverfiles/platform.cfg'; docker exec $C sh -c "cd /app; gosu linuxgsm ./sdtdserver validate" 2>&1 | tr '\r' '\n' | grep -aiE "valid|success|error|fail|start" | cut -c1-160 | tail -6
+  after=$(docker exec $C md5sum /data/serverfiles/platform.cfg /data/serverfiles/sdtdserver.xml); [ "$before" = "$after" ] && ok "both files are the game's again" || { bad "files changed"; echo "$before"; echo "$after"; }
+  begin "after the check"
+  say "an update"; docker exec $C sh -c "cd /app; gosu linuxgsm ./sdtdserver force-update" 2>&1 | tr '\r' '\n' | grep -aiE "success|error|fail|start|update" | cut -c1-160 | tail -6; sleep 90; seen; query steam 26900; state
+  say "crossplay"; docker exec $C sh -c ": > $CON"; sed -i 's/^SDTD_PLAYERS=.*/SDTD_PLAYERS=crossplay/' app.env; grep SDTD_PLAYERS app.env; docker compose up -d --no-deps app > /dev/null 2>&1; sleep 90; seen; docker compose logs app 2>&1 | grep "OpsCrew:" | tail -2 | cut -c1-200; state
+  say "Steam players again"; sed -i 's/^SDTD_PLAYERS=.*/SDTD_PLAYERS=steam/' app.env; docker compose up -d --no-deps app > /dev/null 2>&1; begin "Steam players again"
+  say "with an extra option of the owner's"; docker exec -i -u 1000 $C sh -c "cat >> $CFG" <<< "startparameters=\"-quit -batchmode -nographics -configfile=\${servercfgfullpath} -EACEnabled=true -dedicated\""; docker exec $C sh -c ": > $CON"; docker compose restart app > /dev/null 2>&1; sleep 90; seen 6; state
   say "$t end"
 }
 f 2>&1 | tee "$LOG"; if grep -E '^FAIL|Error response from daemon' "$LOG"; then exit 1; fi; grep -q "$t end$" "$LOG"
