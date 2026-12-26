@@ -179,6 +179,7 @@ settings:
       "no": nb
       zh-CN: zh-Hans
       zh-TW: zh-Hant
+      zh-HK: zh-Hant
     required: true
 secrets:
   # [onboard]: initial administrator password sealed in the member's vault and applied once on
