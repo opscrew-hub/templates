@@ -121,8 +121,8 @@ const CORE_DEPLOYS_COMMIT = "ebe17a77346e02369fd2e4e83410f421d8f58a83";
 /** The core's v0.2.15 release commit recording the console decision, its relay and declared precedence (ADR 0043). */
 const CORE_CONSOLE_COMMIT = "97485c95077af6b3e2b9d81dc89bce53358b1fe7";
 
-/** The core's change that deploys `healthCheck.kind: linuxgsm` (0.2.18). */
-const CORE_HEALTH_COMMIT = "035f63dfc1437bd6ff9a0040e1b7a07550650a64";
+/** The core's guide on `healthCheck.kind: linuxgsm` (0.2.18), with its limit of two hours. */
+const CORE_HEALTH_COMMIT = "c556bf7d7d9814b89fd616deb0367fbf95dc3865";
 
 /** LinuxGSM's base image's scripts, at the commit they were read. */
 const LINUXGSM_BASE =
@@ -355,7 +355,7 @@ export function capabilitiesFor(overlay: Pick<Overlay, "fownerFor">) {
 }
 
 /** The core's own `installSeconds`, and the most it takes. */
-const INSTALL_SECONDS = { default: 1800, max: 5400 } as const;
+const INSTALL_SECONDS = { default: 1800, max: 7200 } as const;
 
 /**
  * The longest a deploy waits for the first install of a game that downloads `gb` GB, in seconds:
@@ -513,7 +513,7 @@ export function renderGame(input: {
     [
       "core-health",
       `${CORE}/blob/${CORE_HEALTH_COMMIT}/docs/guide/apps-without-web.md`,
-      'OpsCrew\'s guide, from 0.2.18: "LinuxGSM\'s container stays up when its game never starts", so `kind: linuxgsm` "looks for the game\'s session instead": "A deploy succeeds once the game has run for 30 seconds without a break." `installSeconds`, 300 to 5400, "is the longest a deploy waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts the game". It needs an image that sets `GAMESERVER`, as LinuxGSM\'s do, and is refused on a Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next deploy goes on from there.',
+      'OpsCrew\'s guide, from 0.2.18: "LinuxGSM\'s container stays up when its game never starts", so `kind: linuxgsm` "looks for the game\'s session instead": "A deploy succeeds once the game has run for 30 seconds without a break." `installSeconds`, 300 to 7200, "is the longest a deploy waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts the game". It needs an image that sets `GAMESERVER`, as LinuxGSM\'s do, and is refused on a Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next deploy goes on from there.',
     ],
     ...Object.entries(overlay.sources).map(
       ([label, source]) => [label, source.url, source.says] as [string, string, string],
@@ -744,7 +744,7 @@ export function renderGame(input: {
   );
   note(
     ["healthCheck"],
-    `[core-health]: a deploy waits until the game itself runs. The first install downloads ${overlay.downloadGb.value} GB (${cite(overlay.downloadGb.source)}); \`installSeconds\` is three times what that takes at 100 Mbit/s and 15 minutes more, from the core's default of 30 minutes to its most, 90.${
+    `[core-health]: a deploy waits until the game itself runs. The first install downloads ${overlay.downloadGb.value} GB (${cite(overlay.downloadGb.source)}); \`installSeconds\` is three times what that takes at 100 Mbit/s and 15 minutes more, from the core's default of 30 minutes to its most, 120.${
       installSeconds === INSTALL_SECONDS.max
         ? ` At that speed the download alone takes ${Math.round(downloadSeconds(overlay.downloadGb.value) / 60)} minutes: on a slower server a first deploy may end before LinuxGSM is done. LinuxGSM then goes on, and the next deploy waits for the rest [core-health].`
         : ""

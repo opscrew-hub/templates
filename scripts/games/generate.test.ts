@@ -812,13 +812,13 @@ describe("generateGames", () => {
     expect(small.said).toContain("The first install downloads 2 GB ([guide])");
     expect(small.said).not.toContain("the download alone takes");
     const large = await at(60);
-    expect(large.check).toEqual({ kind: "linuxgsm", installSeconds: 5400 });
+    expect(large.check).toEqual({ kind: "linuxgsm", installSeconds: 7200 });
     expect(large.said).toContain("At that speed the download alone takes 80 minutes");
   });
 
-  it("waits three times the download at 100 Mbit/s and 15 minutes, from 30 minutes to 90", () => {
-    expect([0.1, 3.75, 3.8, 10, 18.75, 60].map(installSecondsFor)).toEqual([
-      1800, 1800, 2100, 3300, 5400, 5400,
+  it("waits three times the download at 100 Mbit/s and 15 minutes, from 30 minutes to 120", () => {
+    expect([0.1, 3.75, 3.8, 10, 18.75, 26.25, 60].map(installSecondsFor)).toEqual([
+      1800, 1800, 2100, 3300, 5400, 7200, 7200,
     ]);
     expect(OverlaySchema.safeParse(overlayWithout("downloadGb")).success).toBe(false);
   });

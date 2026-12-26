@@ -45,13 +45,13 @@ probe for (`security.probeRule`), a longer wait for a new version (`app.healthTi
 app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
 and a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`). Its schema is copied
 byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
-`035f63dfc1437bd6ff9a0040e1b7a07550650a64`, SHA-256
-`9ac4f402b9c48f7bc27321372503dafee0c8cb4f4630b546782e627badf76e35`); replace with the file at tag
+`c556bf7d7d9814b89fd616deb0367fbf95dc3865`, SHA-256
+`0e9ec6fa2fbdeea7ba0948b6f8a71e98f59d74c760b0da44e4b568fc96e65e95`); replace with the file at tag
 `v0.2.18` when it is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `6e6f5e108bebcb1141c0206ebcc61fda1646206d` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `1a12c731cf3e20a10c41e2165e9c05ab1af415a0` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

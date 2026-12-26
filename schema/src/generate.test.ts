@@ -850,7 +850,7 @@ describe("generate: blockers", () => {
         generate(TemplateSchema.parse(t), files, sampleInputs, { ...CATALOG, coreVersion }),
       );
     };
-    const check = { kind: "linuxgsm" as const, installSeconds: 5400 };
+    const check = { kind: "linuxgsm" as const, installSeconds: 7200 };
     for (const core of ["0.2.14", "0.2.15", "0.2.17"]) {
       const generation = at(core, check);
       const without = at(core, undefined);

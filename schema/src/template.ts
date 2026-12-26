@@ -757,7 +757,7 @@ export const TemplateSchema = z
         }),
         z.strictObject({
           kind: z.literal("linuxgsm"),
-          installSeconds: z.int().min(300).max(5400).optional(),
+          installSeconds: z.int().min(300).max(7200).optional(),
         }),
       ])
       .optional(),
