@@ -218,6 +218,7 @@ exports.R = {
 exports.createConnection = async () => ({
   async query(sql, [table] = []) {
     const s = st.read();
+    if (sql.startsWith("SELECT")) return [table === "user" ? (s.moreUsers ?? []) : []];
     if (sql.startsWith("CREATE")) s.tables.push(table);
     if (sql.startsWith("DROP")) {
       s.tables = s.tables.filter((name) => name !== table);
@@ -324,6 +325,19 @@ exports.createConnection = async () => ({
       const after = JSON.parse(readFileSync(statePath, "utf8")) as typeof state;
       expect(after.users).toEqual(state.users);
       expect(after.tables).toEqual(["heartbeat", "user"]);
+
+      // A site imported over a stopped install stays.
+      const imported = { ...stopped, moreUsers: [{ id: 2 }] };
+      writeFileSync(statePath, JSON.stringify(imported), "utf8");
+      expect(() =>
+        execFileSync(shBin, [releasePath], {
+          env: runEnv,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          timeout: 20_000,
+        }),
+      ).toThrow("beside a stopped install");
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(imported);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

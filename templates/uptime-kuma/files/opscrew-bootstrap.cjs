@@ -35,6 +35,22 @@ async function startsInstall() {
       return true;
     }
     if (!tables.includes(MARK)) return false;
+    // An install makes one user and no monitor: more is a site imported over a stopped install.
+    for (const [table, made] of [
+      ["user", 1],
+      ["monitor", 0],
+    ]) {
+      if (!tables.includes(table)) continue;
+      const [more] = await connection.query("SELECT id FROM ?? WHERE id > ? LIMIT 1", [
+        table,
+        made,
+      ]);
+      if (more.length > 0) {
+        throw new Error(
+          `error: The database holds a site beside a stopped install, so nothing was changed. To keep the site, remove the table ${MARK} and deploy again.`,
+        );
+      }
+    }
     console.log("An install stopped before its end; starting over.");
     await connection.query("SET FOREIGN_KEY_CHECKS = 0");
     for (const table of tables) {
@@ -60,7 +76,14 @@ async function main() {
   new SetupDatabase({}, null);
   await Database.connect(false, false, true);
   try {
-    await Database.patch();
+    try {
+      await Database.patch();
+    } catch (error) {
+      if (!/already locked/.test(error.message)) throw error;
+      throw new Error(
+        "error: An update of the database stopped before its end. Restore the snapshot taken before that release, then deploy again.",
+      );
+    }
     if ((await Settings.get("trustProxy")) === null) {
       await Settings.set("trustProxy", true, "general");
     }
