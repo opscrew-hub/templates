@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Writable } from "node:stream";
 import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -24,6 +26,8 @@ interface Options {
   fetch: (url: string) => Promise<Response>;
   log: (line: string) => void;
   pause: () => Promise<void>;
+  /** Opens a file to write a download to. */
+  open?: (path: string) => Writable;
 }
 const { install } = (await import(SCRIPT)) as { install: (o: Options) => Promise<string[]> };
 
@@ -405,6 +409,26 @@ describe("a start that was stopped or failed", () => {
     expect(existsSync(join(data, ".opscrew-pack", "left"))).toBe(false);
     await start({ version: "BBBBBBBB" });
     expect(files()).toEqual(INSTALLED);
+  });
+
+  it.each(["ENOSPC", "EDQUOT"])("gives the space back on a full disk (%s)", async (code) => {
+    const MB = 1024 ** 2;
+    const mods = [1, 2, 3].map((n) => ({ path: `mods/${n}.jar`, body: String(n).repeat(MB) }));
+    releases = { AAAAAAAA: { mods } };
+    // The pack and the first mod fit.
+    let opened = 0;
+    const open = (path: string) =>
+      ++opened <= 2
+        ? createWriteStream(path)
+        : new Writable({
+            write: (_chunk, _encoding, done) =>
+              done(Object.assign(new Error(`${code}: no space left on device, write`), { code })),
+          });
+    await expect(start({ open })).rejects.toThrow(
+      /the server's disk is full.* needs about 4 MB of free space/,
+    );
+    expect(opened).toBe(3);
+    expect(readdirSync(data)).toEqual([]);
   });
 
   it("starts over when its record is cut off", async () => {

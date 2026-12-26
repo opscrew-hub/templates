@@ -14,6 +14,7 @@
 // start that was stopped halfway begins again, and a finished one needs no network. Every download
 // is checked before the first file is placed, so a refused pack changes nothing. Until the pack is
 // installed, what was downloaded stays in `.opscrew-pack`, so the next start fetches only the rest.
+// On a full disk it goes: the server's other apps use the same disk.
 import { createHash } from "node:crypto";
 import {
   createReadStream,
@@ -72,6 +73,9 @@ function fail(message) {
   throw new PackError(message);
 }
 
+/** Whether `error` says that the disk, or this user's share of it, is full. */
+const isFull = (error) => error?.code === "ENOSPC" || error?.code === "EDQUOT";
+
 const sha512 = (bytes) => createHash("sha512").update(bytes).digest("hex");
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -108,13 +112,13 @@ async function hashOfFile(path) {
   return hash.digest("hex");
 }
 
-/** Runs `attempt` again when the network or Modrinth fails, never after a refusal. */
+/** Runs `attempt` again when the network or Modrinth fails, never after a refusal or on a full disk. */
 async function retried(what, attempt, pause) {
   for (let n = 1; ; n++) {
     try {
       return await attempt();
     } catch (error) {
-      if (error instanceof PackError) throw error;
+      if (error instanceof PackError || isFull(error)) throw error;
       if (n === TRIES) {
         fail(
           `couldn't get ${what}: ${error.cause?.message ?? error.message}. Start it again later.`,
@@ -158,7 +162,7 @@ export function modrinthUrl(urls, what) {
  * Downloads `url` to `to`, refused unless its size and SHA-512 are the ones named. Returns whether
  * it had to: an earlier start may have left the file there, used only when its SHA-512 is right.
  */
-async function download({ url, hash, size, what, to }, { fetch, pause }) {
+async function download({ url, hash, size, what, to }, { fetch, pause, open }) {
   if (!/^[0-9a-f]{128}$/.test(hash ?? "")) fail(`${what} has no SHA-512 to check it by.`);
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE) {
     fail(`${what} has no size, or is over 1 GB.`);
@@ -175,7 +179,7 @@ async function download({ url, hash, size, what, to }, { fetch, pause }) {
       });
       if (!answer.ok || !answer.body) throw new Error(`Modrinth answered ${answer.status}`);
       const digest = createHash("sha512");
-      const file = createWriteStream(to, { flags: "w" });
+      const file = open(to, { flags: "w" });
       const closed = new Promise((done, broken) => file.on("close", done).on("error", broken));
       closed.catch(() => {});
       let got = 0;
@@ -291,7 +295,10 @@ export function planOf(files, index, log) {
       if (!name.startsWith(folder)) continue;
       const path = safePath(name.slice(folder.length));
       if (reserved(path)) log(`left out ${path}: it isn't a pack's to set.`);
-      else plan.set(path, { unpack, hash: sha512(unpack()) });
+      else {
+        const bytes = unpack();
+        plan.set(path, { unpack, hash: sha512(bytes), size: bytes.length });
+      }
     }
   }
   return plan;
@@ -306,7 +313,27 @@ function readRecord(file) {
 }
 
 /** Installs the pack into `data` when it isn't there yet, and returns the lines for the image. */
-export async function install({ data, pack, version, type, minecraft, fetch, log, pause = wait }) {
+export async function install(options) {
+  const { data } = options;
+  // What the pack takes on the disk, in bytes, once it is known.
+  const needs = { pack: 0, files: 0 };
+  try {
+    return await installPack(options, needs);
+  } catch (error) {
+    if (!isFull(error)) throw error;
+    rmSync(join(data, WORK), { recursive: true, force: true });
+    const size = Math.ceil((needs.pack + needs.files) / 1024 ** 2);
+    const room = needs.files > 0 ? `The pack needs about ${size} MB of free space. ` : "";
+    return fail(
+      `the server's disk is full, so the pack's downloads were removed again. ${room}Free some space, then start the server again.`,
+    );
+  }
+}
+
+async function installPack(
+  { data, pack, version, type, minecraft, fetch, log, pause = wait, open = createWriteStream },
+  needs,
+) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(pack ?? ""))
     fail("the Modrinth pack's id or name isn't valid.");
   if (!/^[A-Za-z0-9]{8}$/.test(version ?? "")) {
@@ -333,7 +360,7 @@ export async function install({ data, pack, version, type, minecraft, fetch, log
     mkdirSync(work);
     writeFileSync(workFor, wanted);
   }
-  const net = { fetch, pause };
+  const net = { fetch, pause, open };
   log(`getting version ${version} of ${pack} from Modrinth.`);
   const project = await ask(`/project/${pack}`, `project ${pack}`, net);
   const release = await ask(`/version/${version}`, `version ${version}`, net);
@@ -349,6 +376,8 @@ export async function install({ data, pack, version, type, minecraft, fetch, log
   const files = readZip(readFileSync(zip));
   const { index, lines } = readIndex(files, { type, minecraft });
   const plan = planOf(files, index, log);
+  needs.pack = archive.size;
+  for (const { size } of plan.values()) needs.files += Number.isSafeInteger(size) ? size : 0;
 
   // Everything is downloaded and checked before anything in the server's folder changes.
   const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
