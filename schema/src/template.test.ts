@@ -588,6 +588,7 @@ describe("TemplateSchema", () => {
       expect(problems(t)).toEqual([]);
       t.settings[0].default = "en";
       expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.default: must be one/)]);
+      t.settings[0].default = undefined;
       t.settings[0] = { ...t.settings[0], fill: undefined, languages: { de: "deu" } };
       expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: is only/)]);
     });
