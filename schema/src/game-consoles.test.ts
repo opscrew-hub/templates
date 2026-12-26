@@ -443,15 +443,14 @@ describe("a dialect's controls", () => {
   });
 
   it("are each Docker template's own list, whose game has them there", () => {
-    const own = [...entries.keys()].filter(
-      (id) => (support(id).controls ?? []).length > 0,
-    );
+    const own = [...entries.keys()].filter((id) => (support(id).controls ?? []).length > 0);
     expect(own.length).toBeGreaterThan(0);
     for (const id of own) {
       const { template } = entry(id);
-      expect(template.gameControls?.controls?.map((one) => one.id), id).toEqual(
-        support(id).controls,
-      );
+      expect(
+        template.gameControls?.controls?.map((one) => one.id),
+        id,
+      ).toEqual(support(id).controls);
       const game = (coreVersion: string) => {
         const { sampleInputs, files: starter } = entry(id);
         const made = generate(template, starter, sampleInputs, { commit: COMMIT, coreVersion });
@@ -573,10 +572,15 @@ describe("the plan's agent RCON on bare metal", () => {
       }
     }
     // On the port the game answers at, as with the console over RCON.
-    const wrong = generate(entry(LGSM).template, entry(LGSM).files, inputs("q3", { rconPort: 2002 }), {
-      commit: COMMIT,
-      coreVersion: NEXT,
-    });
+    const wrong = generate(
+      entry(LGSM).template,
+      entry(LGSM).files,
+      inputs("q3", { rconPort: 2002 }),
+      {
+        commit: COMMIT,
+        coreVersion: NEXT,
+      },
+    );
     expect(wrong).toMatchObject({ ok: false, problems: [{ path: "linuxgsm.rconPort" }] });
   });
 

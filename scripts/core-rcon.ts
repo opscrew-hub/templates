@@ -229,7 +229,9 @@ export function coreDialectsSource(
     dialects[id] = { since: same && coreAtLeast(release, before) ? before : release, ...entry };
   }
   if (missing.length > 0) {
-    throw new Error(`OpsCrew has these, and the catalog doesn't; add them first:\n${missing.join("\n")}`);
+    throw new Error(
+      `OpsCrew has these, and the catalog doesn't; add them first:\n${missing.join("\n")}`,
+    );
   }
   const json = (value: unknown) => JSON.stringify(value, null, 2);
   return `/**

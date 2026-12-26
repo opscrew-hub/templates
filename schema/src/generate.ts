@@ -1348,7 +1348,11 @@ function generateLinuxGsm(
     ...(agentSecrets.length > 0 && { agentSecrets }),
     ...(limits.length > 0
       ? { gitHostLimits: limits }
-      : gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon, consoleMode === "rcon")),
+      : gameAgent(
+          agentQuery(template, given, catalog.coreVersion),
+          agentRcon,
+          consoleMode === "rcon",
+        )),
     blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
     requirements: {
       ports: normalizedPorts,
@@ -1377,7 +1381,8 @@ function nativeConsoleProblem(
   game: CoreRconGame | undefined,
   limits: readonly string[],
 ): { path: string; message: string } | undefined {
-  const back = 'Set `console: "linuxgsm"`, and remove `rconPort` unless OpsCrew has controls over this game\'s players.';
+  const back =
+    'Set `console: "linuxgsm"`, and remove `rconPort` unless OpsCrew has controls over this game\'s players.';
   if (game === undefined) {
     return {
       path: "linuxgsm.console",

@@ -92,12 +92,15 @@ const handlers = [
 ];
 
 describe("the copy of the core's dialects", () => {
-  it.each(dialects)("%s: each control's descriptor takes exactly what the core does", (_id, own) => {
-    expect(own.controls.length).toBeGreaterThan(0);
-    for (const { id, handler, params } of own.controls) {
-      expect(controlOf(handler, params, descriptors, handlers), handler).toBe(id);
-    }
-  });
+  it.each(dialects)(
+    "%s: each control's descriptor takes exactly what the core does",
+    (_id, own) => {
+      expect(own.controls.length).toBeGreaterThan(0);
+      for (const { id, handler, params } of own.controls) {
+        expect(controlOf(handler, params, descriptors, handlers), handler).toBe(id);
+      }
+    },
+  );
 
   it("uses every shared control, so none is left for a game that has it no more", () => {
     const used = new Set(dialects.flatMap(([, { controls }]) => controls.map(({ id }) => id)));

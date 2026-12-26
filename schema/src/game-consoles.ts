@@ -135,7 +135,7 @@ export const GAME_RCON_DIALECTS = Object.fromEntries(
       },
     ];
   }),
-) as Readonly<
+) as unknown as Readonly<
   Record<
     GameRconDialect,
     {
@@ -342,7 +342,10 @@ export const GameConsolesSchema = z
       const dialect = nativeRconDialect(name);
       const speaks = dialect && GAME_RCON_DIALECTS[dialect].protocol;
       if (speaks !== undefined && speaks !== profile.protocol) {
-        issue([...path, "profile"], `speaks \`${profile.protocol}\`, but OpsCrew's controls over this game's players speak \`${speaks}\``);
+        issue(
+          [...path, "profile"],
+          `speaks \`${profile.protocol}\`, but OpsCrew's controls over this game's players speak \`${speaks}\``,
+        );
       }
     }
     for (const name of Object.keys(file.profiles)) {
