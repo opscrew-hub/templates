@@ -252,6 +252,19 @@ describe("the Jellyfin template", () => {
         await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
         expect(readFileSync(networkXml, "utf8")).toBe(file(after));
       }
+      // An empty file is a missing one. One without settings stays, with a warning.
+      for (const [before, after, warning] of [
+        ["", ranges, ""],
+        ["<NetworkConfiguration />\n", "<NetworkConfiguration />\n", "warning: "],
+      ] as const) {
+        writeFileSync(networkXml, before, "utf8");
+        const { stderr } = await execFileAsync(shBin, [releasePath], {
+          env: runEnv,
+          encoding: "utf8",
+        });
+        expect(readFileSync(networkXml, "utf8")).toContain(after);
+        expect(stderr.slice(0, 9)).toBe(warning);
+      }
       expect(calls).toHaveLength(5);
       expect(readFileSync(join(configDir, "system.xml"), "utf8")).toContain(
         "<IsStartupWizardCompleted>true</IsStartupWizardCompleted>",

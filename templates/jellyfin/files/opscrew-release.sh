@@ -28,7 +28,7 @@ unreadable() {
 trust_proxies() {
   network_xml="${config_dir}/network.xml"
   proxies="<KnownProxies><string>10.0.0.0/8</string><string>172.16.0.0/12</string><string>192.168.0.0/16</string></KnownProxies>"
-  if [ ! -e "${network_xml}" ]; then
+  if [ ! -s "${network_xml}" ]; then
     printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' "<NetworkConfiguration>${proxies}</NetworkConfiguration>" >"${network_xml}.new"
   else
     case "$(tr -d '[:space:]' <"${network_xml}")" in
@@ -37,6 +37,11 @@ trust_proxies() {
       *"<KnownProxies"*) return 0 ;;
       *) sed "s|</NetworkConfiguration>|${proxies}&|" "${network_xml}" >"${network_xml}.new" ;;
     esac
+  fi
+  if ! grep -q "<KnownProxies" "${network_xml}.new"; then
+    rm -f "${network_xml}.new"
+    echo "warning: ${network_xml} has no settings to add OpsCrew's proxies to, so Jellyfin sees all visitors as one address. Remove that file and deploy again." >&2
+    return 0
   fi
   mv "${network_xml}.new" "${network_xml}"
 }
