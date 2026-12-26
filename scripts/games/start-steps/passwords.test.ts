@@ -178,25 +178,36 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
     );
   });
 
-  it("is random in LinuxGSM's own setting, which the owner's replaces", () => {
+  it("is random in LinuxGSM's own setting, unless the owner set one", () => {
+    const folder = "data/config-lgsm/rustserver";
+    // What LinuxGSM's scripts read, in their order, as shell code, each time they run.
+    const read = (root: string) => {
+      const files = ["_default", "common", "secrets-common", "rustserver", "secrets-rustserver"];
+      const script = files.map((name) => `if [ -f ./${name}.cfg ]; then . ./${name}.cfg; fi`);
+      return spawnSync(SH, ["-c", [...script, 'printf %s "$rconpassword"'].join("\n")], {
+        cwd: join(root, folder),
+        encoding: "utf8",
+        env: { ...process.env, configdirserver: "." },
+      }).stdout;
+    };
+    const random = /^not-used-[0-9a-f]{32}$/;
     const root = container();
-    const common = join(root, "data/config-lgsm/rustserver/common.cfg");
-    for (const _start of [1, 2]) expect(run("rust", root, [], PASSWORD).status).toBe(0);
-    const written = readFileSync(common, "utf8");
-    expect(written.match(/^rconpassword=/gm)).toHaveLength(1);
-    // LinuxGSM's scripts read the file as shell code, each time they run.
-    const value = spawnSync(SH, ["-c", '. ./common.cfg; printf %s "$rconpassword"'], {
-      cwd: dirname(common),
-      encoding: "utf8",
-    }).stdout;
-    expect(value).toMatch(/^not-used-[0-9a-f]{32}$/);
+    // Also when the start is refused.
+    expect(run("rust", root, [], "").status).toBe(1);
+    expect(read(root)).toMatch(random);
+    expect(run("rust", root, [], PASSWORD).status).toBe(0);
+    expect(readFileSync(join(root, folder, "secrets-rustserver.cfg"), "utf8")).toMatch(
+      /^# The RCON password is .*\ncase .*\n$/,
+    );
     config(root, `rconpassword="${SETTING}"`);
+    const value = read(root);
+    expect(value).toMatch(random);
     expect(launch("rust", root, options(value)).output).toBe(given(PASSWORD));
 
-    const owners = container();
-    write(owners, "data/config-lgsm/rustserver/rustserver.cfg", 'rconpassword="owners"\n');
-    expect(run("rust", owners, [], PASSWORD).status).toBe(0);
-    expect(existsSync(join(owners, "data/config-lgsm/rustserver/common.cfg"))).toBe(false);
+    write(root, `${folder}/rustserver.cfg`, 'rconpassword=""\n');
+    expect(read(root)).toMatch(random);
+    write(root, `${folder}/rustserver.cfg`, 'rconpassword="owners"\n');
+    expect(read(root)).toBe("owners");
   });
 
   it("is the project's when _default.cfg can't tell", () => {

@@ -71,26 +71,29 @@ check_launch() {
   exit 1
 }
 
-# Has LinuxGSM's own setting be a new random value each time LinuxGSM reads it, in common.cfg, the
-# first of the owner's files it reads, unless one of them has the setting. No password is stored.
-# A copy with the file's other lines, owner and mode replaces it only when it is whole; a link in
-# its place is left alone. The game starts through this script whatever fails here.
+# Has LinuxGSM's own setting be a new random value each time LinuxGSM reads it, unless the owner set
+# one: a line at the end of the last config file LinuxGSM reads, so it sees what every other line
+# gave. No password is stored. A copy with the file's other lines, owner and mode replaces it only
+# when it is whole; a link in its place is left alone. The game starts through this script whatever
+# fails here.
 random_setting() {
+  last=$config/secrets-$server.cfg
+  new=$last.opscrew
   setting=rconpassword
-  if [ -n "$(files_with "$setting")" ]; then return 0; fi
-  common=$config/common.cfg
-  new=$common.opscrew
-  if [ ! -L "$config" ] && [ ! -L "$common" ] && mkdir -p "$config" && rm -f "$new" &&
-    { [ ! -f "$common" ] || cp -p "$common" "$new"; } &&
-    cat >>"$new" <<LINES && mv -f "$new" "$common"; then
-
-# The RCON password is the project's secret RUST_RCON_PASSWORD. This one isn't used.
-$setting="$unused\$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  line=$(cat <<LINES
+# The RCON password is the project's secret RUST_RCON_PASSWORD, unless you set one in these files.
+case \${$setting:-} in "" | "\$(sed -n 's/^$setting="\([^"]*\)".*/\1/p' "\${configdirserver}/_default.cfg")") $setting="$unused\$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" ;; esac
 LINES
+  )
+  if [ -f "$last" ] && [ "$(tail -n 2 "$last")" = "$line" ]; then return 0; fi
+  if [ ! -L "$config" ] && [ ! -L "$last" ] && mkdir -p "$config" && rm -f "$new" &&
+    { [ ! -f "$last" ] || cp -p "$last" "$new"; } &&
+    { [ ! -f "$last" ] || grep -vxF -e "$line" "$last" || :; printf '%s\n' "$line"; } >"$new" &&
+    mv -f "$new" "$last"; then
     return 0
   fi
   rm -f "$new"
-  printf 'OpsCrew: %s\n' "couldn't write to ${common#"$root"}" >&2
+  printf 'OpsCrew: %s\n' "couldn't write to ${last#"$root"}" >&2
 }
 
 if [ "${1:-}" = --launch-game ]; then
@@ -128,11 +131,13 @@ fi
 
 unset GAMESRV_AGENT_TOKEN
 
+# First, so a start this script refuses has it too.
+random_setting
+
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
   (check_launch) || exit 1
   printf 'OpsCrew: %s\n' "the RCON password is the project's secret RUST_RCON_PASSWORD"
 fi
-random_setting
 
 exec "$next" "$@"
