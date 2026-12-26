@@ -1,0 +1,29 @@
+#!/bin/bash
+# Jellyfin's release command: stopped at several moments, twice at once and over unreadable files.
+kept=/srv/jellyfin/data
+command=/usr/local/bin/opscrew-release.sh
+settings=()
+. "$(dirname "$0")/../../scripts/containers.sh"
+first=$(made)
+settings=(-e JELLYFIN_ADMIN_USER=owner -e JELLYFIN_ADMIN_PASSWORD="$first")
+port=8096
+state() { echo "mark $(files "ls $kept" | grep -cx opscrew-install), setup $(files "grep -c '<IsStartupWizardCompleted>true' $kept/config/config/system.xml")"; }
+good="exit 0, mark 0, setup 1"
+new() { files "rm -rf $kept/*"; }
+as_root() { docker run --rm --user 0 --entrypoint sh -v $id:$kept $id -c "$1"; }
+
+release a; want "exit $?, $(state)" "$good" "a new folder"
+release a; want "exit $?, $(state)" "$good" "a second release"
+app web -d > /dev/null; want "$(healthy web /health 60)" healthy "the app"
+want "$(status web /Startup/FirstUser)" 401 "its setup is closed"; docker rm -f -v $id-web > /dev/null
+for s in 1 2 3 5 7 9; do
+  new; stopped $s; was="ended with $ended, $(state)"
+  release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
+done
+new; release b & p=$!; sleep 2; release a; second=$?; wait $p
+want "exits $? and $second, $(said 'still running'), $(state)" "exits 0 and 1, 1, mark 0, setup 1" "a second release at the same time"
+as_root "chown -R 0:0 $kept/config && chmod -R go-rwx $kept/config"
+release a; want "exit $?, $(said 'must belong to the user jellyfin')" "exit 1, 1" "files of another user"
+as_root "chown -R 1000:1000 $kept/config"; new
+release a -e JELLYFIN_ADMIN_PASSWORD=; want "exit $?" "exit 1" "no password"
+finish
