@@ -33,10 +33,11 @@ port=8000 login=/accounts/login/ form=$(made)
 settings+=(-e PAPERLESS_ALLOWED_HOSTS='*')
 app web -d > /dev/null; want "$(healthy web $login 120)" healthy "the app"
 proxies paperless.example.com $login
-# Both services start with what the entrypoint handed to s6, as their first lines say.
+# Paperless-ngx itself, asked with the environment that both services start with (`with-contenv`).
 services=/etc/s6-overlay/s6-rc.d
-want "$(docker exec $id-web sh -c "head -qn 1 $services/svc-webserver/run $services/svc-worker/run | grep -c with-contenv; cat /run/s6/container_environment/PAPERLESS_APPS" 2>&1 | xargs)" \
-  "2 opscrew_visitor.VisitorConfig" "the web process and the worker load the visitor's address"
+want "$(docker exec $id-web sh -c "head -qn 1 $services/svc-webserver/run $services/svc-worker/run | grep -c with-contenv")" 2 "services that start with it"
+want "$(docker exec $id-web /command/with-contenv sh -c 'cd "$PAPERLESS_SRC_DIR" && python3 manage.py shell -c "from django.conf import settings; print(settings.MIDDLEWARE[0])"' 2>&1 | tail -1)" \
+  opscrew_visitor.visitor_address "what reads the visitor's address"
 
 # The name and password of a sign-in, sent to `visit` or `status`.
 fields() { sent=(-H "Origin: https://paperless.example.com" -b "csrftoken=$form" --data-urlencode "csrfmiddlewaretoken=$form" --data-urlencode "login=$1" --data-urlencode "password=$2"); }
