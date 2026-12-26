@@ -293,8 +293,9 @@ questions:
 - **Secrets.** Are secrets only references, under `secrets`? Is no credential a setting? Is no
   value or default secret-shaped?
 - **Health route.** Is it a plain path, with no query? Does it answer 200 before the product's
-  install has run and after it? Does it fail while the database is down? A route that always
-  answers 200 hides a broken app. A route that redirects to an install page fails the first deploy.
+  install has run and after it? When a release command installs the product, it may answer 200 only
+  after it. Does it fail while the database is down? A route that always answers 200 hides a broken
+  app. A route that redirects to an install page fails the first deploy.
 - **No self-update drift.** The pin is the version that runs. The product's own updater is off,
   or it updates only what OpsCrew keeps. New versions come through a new pin, never through an
   update the product makes to itself.
