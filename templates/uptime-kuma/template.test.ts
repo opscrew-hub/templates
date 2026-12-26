@@ -50,8 +50,7 @@ beforeAll(async () => {
 describe("the Uptime Kuma template", () => {
   it("validates as an available monitoring template with MIT licence", () => {
     expect(entry.template.id).toBe("uptime-kuma");
-    // Offered again once its first deploy works (opscrew-hub/templates#67).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("monitoring");
     expect(entry.template.version).toBe("2.5.13");
     expect(entry.template.upstream.licence).toBe("MIT");
@@ -177,7 +176,12 @@ module.exports = {
         join(appDir, "server", "settings.js"),
         `const st = require("./_state");
 exports.Settings = {
-  async get(k) { const s = st.read(); return k in s.settings ? s.settings[k] : null; },
+  async get(k) {
+    // As the real one does; the release command must end all the same.
+    setInterval(() => {}, 60_000);
+    const s = st.read();
+    return k in s.settings ? s.settings[k] : null;
+  },
   async set(k, v) { const s = st.read(); s.settings[k] = v; st.write(s); },
 };`,
         "utf8",
@@ -223,6 +227,7 @@ exports.R = {
         env: runEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
+        timeout: 20_000,
       });
       expect(firstOut).toContain("Created initial Uptime Kuma admin user: admin");
       expect(firstOut).not.toContain(secretValue);
@@ -232,6 +237,7 @@ exports.R = {
         env: runEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
+        timeout: 20_000,
       });
       expect(secondOut).toBe("");
       expect(secondOut).not.toContain(secretValue);

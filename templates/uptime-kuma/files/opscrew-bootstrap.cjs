@@ -41,7 +41,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : "Uptime Kuma bootstrap failed");
-  process.exit(1);
-});
+// Uptime Kuma's settings start a timer that never stops, so Node wouldn't end by itself.
+main().then(
+  () => process.exit(0),
+  (err) => {
+    console.error(err instanceof Error ? err.message : "Uptime Kuma bootstrap failed");
+    process.exit(1);
+  },
+);
