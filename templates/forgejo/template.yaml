@@ -32,8 +32,8 @@ id: forgejo
 name: Forgejo
 summary: A lightweight, self-hosted Git forge with pull requests, issues, packages and Actions.
 category: git
-# Not offered for now: a first deploy with the proposed admin name fails, because Forgejo reserves
-# the name `admin` (opscrew-hub/templates#67).
+# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): two copies of Forgejo can't share one data
+# folder, so the old one has to stop before the new one starts (opscrew-hub/opscrew#623).
 stage: example
 upstream:
   homepage: https://forgejo.org
@@ -100,7 +100,7 @@ settings:
   # [setup], [cli]: defaults to `true` here so no open registration page is exposed on the public
   # web. With `INSTALL_LOCK=true`, the release command idempotently creates the first admin user
   # from `FORGEJO_ADMIN_USERNAME`, `FORGEJO_ADMIN_EMAIL` and the generated `FORGEJO_ADMIN_PASSWORD`
-  # when no admin exists yet.
+  # when no admin exists yet, and completes a first release that stopped halfway.
   - key: disable-registration
     label: Disable public registration
     env: FORGEJO__service__DISABLE_REGISTRATION
@@ -108,11 +108,13 @@ settings:
     default: true
     required: true
   # [cli]: initial administrator username created on first deploy when no admin account exists.
+  # Forgejo reserves the name `admin` for its own pages
+  # (https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/models/user/user.go, `reservedUsernames`).
   - key: admin-username
     label: Admin username
     env: FORGEJO_ADMIN_USERNAME
     type: string
-    default: admin
+    default: forgejo-admin
     required: true
   # [cli]: initial administrator email address required by `forgejo admin user create`.
   - key: admin-email
@@ -128,7 +130,7 @@ secrets:
     env: FORGEJO_SECRET_KEY
     source: generated
   # [cli]: initial administrator password sealed in the member's vault and applied by the release
-  # command only when no admin user exists yet.
+  # command only when no admin user exists yet, or a stopped first release is completed.
   - key: admin-password
     label: Admin password
     env: FORGEJO_ADMIN_PASSWORD
@@ -149,8 +151,9 @@ smtp:
     implicit: smtps
     none: smtp
 targets: [server, portainer]
-# [cli]: runs database migrations and creates the initial admin user once (only when no admin
-# exists yet) before each release starts, without ever printing the password.
+# [cli]: runs database migrations and creates the initial admin user once (when no admin
+# exists yet, or to complete a stopped first release) before each release starts, without ever
+# printing the password.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Forgejo runs forward-only database schema migrations on startup; a backup
 # (`restore`) is the way back.

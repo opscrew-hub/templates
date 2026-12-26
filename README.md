@@ -27,19 +27,19 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
 | [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
 | [`vaultwarden`](templates/vaultwarden) | Vaultwarden, a Bitwarden-compatible password manager | identity | available |
-| [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | not offered for now |
+| [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge (behind Cloudflare, pages of files such as `.env.example` answer 403 until OpsCrew can leave them out of its rule) | git | not offered for now |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
 | [`icecast-liquidsoap`](templates/icecast-liquidsoap) | Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ | radio | available |
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | not offered for now |
 | [`paperless-ngx`](templates/paperless-ngx) | Paperless-ngx, a self-hosted document management system with OCR | files | available |
 | [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
-| [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
+| [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | not offered for now |
 | [`immich`](templates/immich) | Immich, a self-hosted photo and video management solution (first sign-in and backups: [docs/immich.md](docs/immich.md)) | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
-| [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | not offered for now |
+| [`ollama`](templates/ollama) | Ollama, a local large language model inference server (asks for an API key; an app's server calls it with the key, a web page in the browser can't) | ai | available |
 | [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |
-| [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | available |
+| [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | not offered for now |
 | [`pterodactyl`](templates/pterodactyl) | Pterodactyl Panel, a web panel for game servers (Wings nodes are connected by hand: [docs/pterodactyl.md](docs/pterodactyl.md)) | automation | available |
 | [`dnssrv-node`](templates/dnssrv-node) | DNS node: PowerDNS Authoritative 4.9 behind dnsdist 2.0 on port 53, kept in sync by a pull agent | dns | available |
 | [`linuxgsm-game-server`](templates/linuxgsm-game-server) | LinuxGSM Game Server (148+ dedicated game servers on bare-metal Linux) | game | available |
