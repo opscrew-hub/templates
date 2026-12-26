@@ -4,7 +4,7 @@
 
 export N8N_PORT="${N8N_PORT:-5678}"
 export N8N_PROTOCOL="${N8N_PROTOCOL:-https}"
-export N8N_PROXY_HOPS="${N8N_PROXY_HOPS:-1}"
+export N8N_PROXY_HOPS="${N8N_PROXY_HOPS:-2}"
 
 if [ -n "${N8N_WEBHOOK_URL:-}" ] && [ -z "${WEBHOOK_URL:-}" ]; then
   export WEBHOOK_URL="${N8N_WEBHOOK_URL}"
