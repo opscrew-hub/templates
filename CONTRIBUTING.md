@@ -32,6 +32,7 @@ templates/<id>/
     Dockerfile
     ...
   template.test.ts     # tests for what this template must keep doing
+  containers.sh        # optional: the same in real containers, run by hand
 ```
 
 The templates already here are worked examples. `templates/wordpress` is a good one to start from.
@@ -171,6 +172,18 @@ Use `example.com` addresses only. The fields are documented in
 
 Test what your template must keep doing: the pinned image in the generated `Dockerfile`, the
 variables the app reads, the blockers it reports. `templates/wordpress/template.test.ts` shows how.
+
+### containers.sh
+
+Optional, for a release command or first start that only real containers can prove: stopped halfway,
+run twice, beside other data. It needs Docker only, and nothing runs it by itself. Run it when you
+change the image or those files:
+
+```bash
+bash templates/wordpress/containers.sh
+```
+
+`scripts/containers.sh` holds what these scripts share.
 
 ## Pinning an image by its index digest
 
