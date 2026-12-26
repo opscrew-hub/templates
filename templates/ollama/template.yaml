@@ -4,10 +4,11 @@
 # self-managed server or Portainer host with NVIDIA Container Toolkit).
 # Every fact below names the official page it comes from, as read on 2026-12-06.
 #
-# Security note:
-# Upstream Ollama exposes an unauthenticated HTTP API (`/api/*`, `/v1/*`) [routes]. When deploying
-# Ollama behind a public HTTPS domain, restrict access at the edge (for example Cloudflare Access,
-# IP allow-listing or a private VPN) so unauthenticated callers cannot pull models or run inference.
+# Access: the server asks for an API key, which OpsCrew generates. Ollama's HTTP API (`/api/*`,
+# `/v1/*`) [routes] has no login of its own, so the image runs HAProxy [haproxy] in front of it.
+# Clients send the key as `Authorization: Bearer <key>`: OpenAI-compatible ones as their API key,
+# Open WebUI as the connection's key. Web pages can't call the server directly: a browser asks
+# first, without the key (CORS), and a page would show the key to its visitors.
 #
 # Sources:
 # [release]   https://github.com/ollama/ollama/releases/tag/v0.40.21 (2026-12-04, latest)
@@ -24,21 +25,25 @@
 #             `/v1/*` endpoints)
 # [env]       https://github.com/ollama/ollama/blob/v0.40.21/envconfig/config.go (`OLLAMA_HOST`,
 #             `OLLAMA_MODELS` defaulting to `$HOME/.ollama/models`, `OLLAMA_KEEP_ALIVE`,
-#             `OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_ORIGINS`,
-#             `OLLAMA_NO_CLOUD`)
+#             `OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_NO_CLOUD`)
 # [auth]      https://github.com/ollama/ollama/blob/v0.40.21/auth/auth.go (instance Ed25519 key
 #             stored under `$HOME/.ollama/id_ed25519`)
+# [hosts]     https://github.com/ollama/ollama/blob/v0.40.21/server/routes.go
+#             (`allowedHostsMiddleware`: on a loopback address, only a local `Host` is answered)
+# [haproxy]   https://docs.haproxy.org/3.2/configuration.html (`secure_memcmp`, a comparison in
+#             constant time) and https://hub.docker.com/_/haproxy (the official image;
+#             `3.2.29-trixie`, the long-term release, and its index digest)
+# [haproxy-licence] https://github.com/haproxy/haproxy/blob/master/LICENSE (GPL-2.0-or-later)
 id: ollama
 name: Ollama
 summary: Local large language model inference server with OpenAI-compatible HTTP API (CPU on standard servers, GPU on hosts with passthrough).
 category: ai
-# Not offered for now: its access needs work first (opscrew-hub/templates#67).
-stage: example
+stage: available
 upstream:
   homepage: https://ollama.com
   source: https://github.com/ollama/ollama
-  # [licence]: MIT License.
-  licence: MIT
+  # [licence]: MIT License; HAProxy in the image is GPL-2.0-or-later [haproxy-licence].
+  licence: MIT AND GPL-2.0-or-later
 version: 0.40.21
 images:
   app:
@@ -46,15 +51,22 @@ images:
     repository: docker.io/ollama/ollama
     tag: 0.40.21
     digest: sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+  haproxy:
+    # [haproxy]: the Dockerfile copies only its program and libraries.
+    repository: docker.io/library/haproxy
+    tag: 3.2.29-trixie
+    digest: sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8
 # [image], [env], [auth]: the upstream image runs as root and stores state in `/root/.ollama`.
 # This template creates a dedicated non-root `ollama` user with `HOME=/home/ollama` and
 # `WORKDIR /home/ollama` so `/bin/ollama` and `/usr/lib/ollama` stay owned by root and read-only,
 # while OpsCrew keeps `/home/ollama/.ollama` (`.ollama` relative to `WORKDIR /home/ollama`).
 workdir: /home/ollama
 web:
-  # [image]: Ollama listens on HTTP port 11434 (`OLLAMA_HOST=0.0.0.0:11434`).
+  # HAProxy listens on Ollama's usual port, 11434; Ollama itself only on the container's loopback
+  # address [hosts].
   port: 11434
-  # [routes]: `GET /` responds HTTP 200 `"Ollama is running"` as soon as the server is up.
+  # [routes]: `GET /` responds HTTP 200 `"Ollama is running"` as soon as the server is up. It is
+  # the one route that needs no key.
   healthPath: /
   # Multimodal image inputs, Modelfiles and blob uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
@@ -100,13 +112,11 @@ settings:
     type: boolean
     default: true
     required: true
-  # [env]: optional comma-separated CORS origins allowed to call Ollama from browsers; unset keeps
-  # Ollama's default localhost-only CORS policy.
-  - key: origins
-    label: Additional allowed CORS origins
-    env: OLLAMA_ORIGINS
-    type: string
-    required: false
+secrets:
+  - key: api-key
+    label: API key, which clients send as a bearer token
+    env: OLLAMA_PROXY_KEY
+    source: generated
 targets: [server, portainer]
 # No `rollback`: newer Ollama releases can pull model formats or write `server.json` fields that
 # older releases may not read; restore a snapshot (`restore`) to roll back.

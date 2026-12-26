@@ -14,16 +14,11 @@ const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 const IMAGE =
   "docker.io/ollama/ollama@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd";
 
+const HAPROXY =
+  "docker.io/library/haproxy@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8";
+
 let entry: CatalogEntry;
 let generation: Generation;
-
-function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
-  const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
-  change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
-  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
-  return generated.generation;
-}
 
 beforeAll(async () => {
   const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/ollama"]));
@@ -31,17 +26,18 @@ beforeAll(async () => {
   const [found] = result.templates;
   if (found === undefined) throw new Error("the catalog has the Ollama template");
   entry = found;
-  generation = run();
+  const generated = generate(entry.template, entry.files, entry.sampleInputs, CATALOG);
+  if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
+  generation = generated.generation;
 });
 
 describe("the Ollama template", () => {
-  it("validates as an available ai template under MIT", () => {
+  it("validates as an available ai template", () => {
     expect(entry.template.id).toBe("ollama");
-    // Offered again once its access is finished (opscrew-hub/templates#67).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("ai");
     expect(entry.template.version).toBe("0.40.21");
-    expect(entry.template.upstream.licence).toBe("MIT");
+    expect(entry.template.upstream.licence).toBe("MIT AND GPL-2.0-or-later");
   });
 
   it("generates a rootless Dockerfile pinned to the multi-arch Ollama image at WORKDIR /home/ollama", () => {
@@ -50,18 +46,47 @@ describe("the Ollama template", () => {
     expect(dockerfile).toContain("USER ollama");
     expect(dockerfile).toContain("HOME=/home/ollama");
     expect(dockerfile).toContain("OLLAMA_MODELS=/home/ollama/.ollama/models");
-    expect(dockerfile).toContain("OLLAMA_HOST=0.0.0.0:11434");
+    expect(dockerfile).toContain("OLLAMA_HOST=127.0.0.1:11435");
     expect(dockerfile).toContain("WORKDIR /home/ollama");
-    expect(dockerfile).toContain('ENTRYPOINT ["/bin/ollama"]');
-    expect(dockerfile).toContain('CMD ["serve"]');
-    expect(Object.keys(generation.files).sort()).toEqual(["Dockerfile", "opscrew/declared.yaml"]);
+    expect(dockerfile).toContain('ENTRYPOINT ["/usr/local/bin/opscrew-entrypoint.sh"]');
+    expect(dockerfile).toContain(`FROM ${HAPROXY} AS haproxy`);
+    expect(Object.keys(generation.files).sort()).toEqual([
+      "Dockerfile",
+      "haproxy.cfg",
+      "opscrew-entrypoint.sh",
+      "opscrew/declared.yaml",
+    ]);
     expect(generation.pins).toEqual({
       app: {
         repository: "docker.io/ollama/ollama",
         tag: "0.40.21",
         digest: IMAGE.split("@")[1],
       },
+      haproxy: {
+        repository: "docker.io/library/haproxy",
+        tag: "3.2.29-trixie",
+        digest: HAPROXY.split("@")[1],
+      },
     });
+  });
+
+  it("asks every call but the health route for the generated key, compared in constant time", () => {
+    expect(generation.generatedSecrets).toEqual(["OLLAMA_PROXY_KEY"]);
+    const config = generation.files["haproxy.cfg"] ?? "";
+    expect(config).toContain("bind :11434\n");
+    expect(config).toContain("set-var(txn.key) env(OLLAMA_PROXY_KEY)");
+    expect(config).toContain("secure_memcmp(txn.key)");
+    expect(config).toContain("acl health path /\n");
+    expect(config).toMatch(
+      /http-request return status 401 .* unless health reads or bearer right_key\n/,
+    );
+    // Ollama itself never sees the key.
+    expect(config).toContain("http-request del-header Authorization");
+    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    expect(entrypoint).toContain("env -u OLLAMA_PROXY_KEY /bin/ollama serve &");
+    expect(entrypoint).toMatch(/if \[ "\$\{#key\}" -lt 16 \]; then/);
+    // Either program's end ends the container.
+    expect(entrypoint).toContain("wait -n || true");
   });
 
   it("serves port 11434 with /, keeps /home/ollama/.ollama, needs no backing services, and reports no blockers", () => {
@@ -78,23 +103,12 @@ describe("the Ollama template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
-  it("populates runtime defaults and marks OLLAMA_ORIGINS optional when omitted", () => {
-    expect(generation.generatedSecrets).toEqual([]);
+  it("populates runtime defaults", () => {
     expect(generation.variables).toEqual({
       OLLAMA_KEEP_ALIVE: "5m",
       OLLAMA_MAX_LOADED_MODELS: "1",
       OLLAMA_NUM_PARALLEL: "1",
       OLLAMA_NO_CLOUD: "true",
     });
-    expect(generation.declared.app.env).toContainEqual({
-      name: "OLLAMA_ORIGINS",
-      secret: false,
-      optional: true,
-    });
-
-    const withOrigins = run((inputs) => {
-      (inputs.settings as Record<string, unknown>).origins = "https://ai.example.com";
-    });
-    expect(withOrigins.variables.OLLAMA_ORIGINS).toBe("https://ai.example.com");
   });
 });
