@@ -101,7 +101,7 @@ export function validateTree(
         ? [...CHECKS, { coreVersion: LINUXGSM_CORE, core: LINUXGSM_CORE }]
         : [
             ...CHECKS,
-            ...template.targets.map((target) => ({
+            ...template.targets.map((target): Check => ({
               coreVersion: LATEST_CORE,
               core: LATEST_CORE,
               target,

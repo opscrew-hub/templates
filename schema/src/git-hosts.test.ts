@@ -43,7 +43,12 @@ function on(
     template,
     one.files,
     { ...(one.sampleInputs as Record<string, unknown>), ...change },
-    { commit: COMMIT, coreVersion: CORE, ...(gitHost !== undefined && { gitHost }) } as never,
+    {
+      commit: COMMIT,
+      coreVersion: CORE,
+      target: template.targets[0],
+      ...(gitHost !== undefined && { gitHost }),
+    } as never,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems));
   return result.generation;
