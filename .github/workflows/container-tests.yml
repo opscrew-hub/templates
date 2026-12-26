@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-22
+  group: container-tests-minecraft-23
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-ark, password out of the log", script: passwords, template: game-ark, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "modrinth, with an older version", script: minecraft, template: modrinth, ref: claude/offer-loader-templates, os: ubuntu-24.04, settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}' }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
