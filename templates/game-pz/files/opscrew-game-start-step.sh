@@ -28,8 +28,7 @@
 # - A password the owner set in LinuxGSM's config is used instead.
 # - A LinuxGSM command run without the image's environment starts the game without this script. The
 #   server then gets a password made at random at that moment: when the container starts, this
-#   script puts that into LinuxGSM's own setting, unless the owner set one. The setting can't be
-#   empty, because LinuxGSM passes words of its own for an empty one (info_game.sh).
+#   script puts that into LinuxGSM's own setting, unless the owner set one.
 # - A `preexecutable` in LinuxGSM's config would replace this script, so with one the container ends
 #   and the log says which line to remove.
 # - The game's launcher, ProjectZomboid64, prints each of its arguments (`pzexe: arg: …`), and
@@ -132,7 +131,7 @@ if [ "${1:-}" = --launch-game ]; then
         configured=$1
         shift
         left=$((left - 1))
-        # LinuxGSM's words for an empty setting.
+        # LinuxGSM's settings have none.
         if [ "$left" -gt 0 ] && [ "$configured $1" = "NOT SET" ]; then
           configured=
           shift
