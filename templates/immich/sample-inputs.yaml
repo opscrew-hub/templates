@@ -1,2 +1,3 @@
 domain: photos.example.com
-settings: {}
+settings:
+  admin-email: admin@example.com
