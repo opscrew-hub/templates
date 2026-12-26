@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 const { HOST, LOGIN, FIRST } = process.env;
 const browser = await chromium.launch();
-const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+const page = await (await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" })).newPage();
 page.on("response", (r) => r.status() >= 400 && console.log("answer", r.status(), new URL(r.url()).pathname));
 const text = async () => (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
 await page.goto(`https://${HOST}/admin`, { waitUntil: "networkidle" });
