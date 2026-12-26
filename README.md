@@ -27,7 +27,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
 | [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
 | [`vaultwarden`](templates/vaultwarden) | Vaultwarden, a Bitwarden-compatible password manager | identity | available |
-| [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | not offered for now |
+| [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge (behind Cloudflare, pages of files such as `.env.example` answer 403 until OpsCrew can leave them out of its rule) | git | not offered for now |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
 | [`icecast-liquidsoap`](templates/icecast-liquidsoap) | Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ | radio | available |
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | not offered for now |
