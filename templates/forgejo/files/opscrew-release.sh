@@ -33,6 +33,14 @@ fi
 
 "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" migrate
 
+# There while the first administrator is made: a release killed before their password was set would
+# otherwise leave an account nobody can sign in to. The site has not run yet, so they own nothing.
+mark="$(dirname "${GITEA_APP_INI}")/opscrew-first-admin"
+if [ -f "${mark}" ] && [ -n "${FORGEJO_ADMIN_USERNAME:-}" ]; then
+  "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user delete \
+    --username "${FORGEJO_ADMIN_USERNAME}" >/dev/null 2>&1 || true
+fi
+
 admins="$("${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user list --admin)"
 if printf '%s\n' "${admins}" | awk 'NR > 1 && NF > 0 { found = 1 } END { exit !found }'; then
   exit 0
@@ -66,6 +74,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
+: >"${mark}"
 # Create the initial admin with a discarded random password and a temporary admin token; stdout is
 # captured in a mode-0600 file and never printed.
 "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user create \
@@ -148,9 +157,14 @@ fi
 rm -f "${workdir}/payload.json"
 password_set=1
 
-if ! "${CURL_BIN}" -fsS -X DELETE \
+revoked=0
+if "${CURL_BIN}" -fsS -X DELETE \
   --config "${workdir}/curl.cfg" \
   "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}/tokens/opscrew-bootstrap" >/dev/null; then
+  revoked=1
+fi
+rm -f "${mark}"
+if [ "${revoked}" -ne 1 ]; then
   echo "Forgejo initial admin password was set, but revoking the temporary 'opscrew-bootstrap' access token failed. Sign in as ${FORGEJO_ADMIN_USERNAME} and delete the 'opscrew-bootstrap' access token manually in user settings." >&2
   exit 1
 fi

@@ -359,8 +359,23 @@ describe("the Forgejo template", () => {
       expect(existsSync(statePath)).toBe(false);
       expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("delete");
 
-      // Token revocation failure: prints manual cleanup instructions and keeps the admin account.
+      // A release killed before the password was set: the next one makes the account again.
       failPatch = false;
+      writeFileSync(join(dir, "opscrew-first-admin"), "", "utf8");
+      writeFileSync(statePath, "1\tforgejo-admin\tadmin@example.com\ttrue\ttrue\tfalse\n", "utf8");
+      const third = await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+      expect(third.stdout).toContain("Created initial Forgejo admin user: forgejo-admin");
+      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).slice(-5)).toEqual([
+        "delete",
+        "list",
+        "create",
+        "env-to-ini:127.0.0.1",
+        "web",
+      ]);
+      expect(existsSync(join(dir, "opscrew-first-admin"))).toBe(false);
+      rmSync(statePath, { force: true });
+
+      // Token revocation failure: prints manual cleanup instructions and keeps the admin account.
       failDelete = true;
       let deleteErr: { stderr?: string } | undefined;
       try {
