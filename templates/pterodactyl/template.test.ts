@@ -53,7 +53,7 @@ describe("the Pterodactyl template", () => {
     expect(generation.declared.app).toMatchObject({
       port: 8000,
       healthPath: "/opscrew-health.php",
-      releaseCommand: "release",
+      releaseCommand: "/usr/local/bin/opscrew-panel release",
       maxBodyMb: 100,
     });
     expect(generation.declared.services).toEqual([{ kind: "mysql", memoryMb: 512 }]);
