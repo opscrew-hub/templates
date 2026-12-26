@@ -105,6 +105,7 @@ describe("the Open WebUI template", () => {
     expect(release.indexOf("opscrew-pgvector.py release")).toBeGreaterThan(
       release.indexOf("import open_webui.config"),
     );
+    expect(release).toContain("export PYTHONPATH=/app/backend");
   });
 
   it("generates vaulted session key and admin password and fills WEBUI_URL and admin settings", () => {
