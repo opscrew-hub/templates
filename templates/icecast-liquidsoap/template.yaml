@@ -318,8 +318,6 @@ secrets:
     source: agent
     module: radiosrv
 # [core-companions]: a companion runs on a server and on Portainer; this one publishes no port.
-# Not on a Docker Swarm yet: OpsCrew refuses settings whose names start with OPSCREW_ there, and the
-# radio agent reads its own by those names.
 targets: [server, portainer]
 actions: [deploy, upgrade, rollback, logs, restore, destroy]
 extensions:
