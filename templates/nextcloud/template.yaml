@@ -128,7 +128,7 @@ smtp:
     none: none
 targets: [server, portainer]
 # [logins]: gives the login Nextcloud runs with the right to make tables.
-releaseCommand: /usr/local/bin/opscrew-release
+releaseCommand: /usr/local/bin/opscrew-database release
 # No `rollback`: Nextcloud upgrades run forward-only database and app migrations; restore a snapshot
 # (`restore`) to roll back.
 actions: [deploy, upgrade, logs, restore, destroy]

@@ -38,7 +38,7 @@ elif [ -n "${DATABASE_URL:-}" ]; then
   export POSTGRES_PASSWORD="${dbpass}"
 fi
 
-# OpsCrew's one-off commands, such as opscrew-release: by full path on a server, inside `sh -c`
+# OpsCrew's one-off commands, such as opscrew-database: by full path on a server, inside `sh -c`
 # in a Portainer stack.
 case "${1:-}" in
   sh | /*) exec "$@" ;;
@@ -108,14 +108,23 @@ if [ -n "$(find . -maxdepth 1 ! -user www-data -print -quit)" ]; then
   exit 1
 fi
 
-# An install that was stopped halfway leaves Nextcloud's files but no finished configuration, and
-# the image would then serve the open setup page. Without version.php it installs again instead.
-if [ -f version.php ] && ! php -r 'require "config/config.php"; exit(($CONFIG["installed"] ?? false) ? 0 : 1);' 2> /dev/null; then
-  echo "OpsCrew: the first install didn't finish; installing again."
-  rm version.php
+# An install that was stopped halfway leaves files, tables and maybe a configuration, and the image
+# would then serve the open setup page. Without version.php it installs again instead.
+finished=""
+if php -r 'require "config/config.php"; exit(($CONFIG["installed"] ?? false) ? 0 : 1);' > /dev/null 2>&1; then
+  finished=finished
 fi
+status=0
+/usr/local/bin/opscrew-database start "$finished" || status=$?
+case "$status" in
+  0) ;;
+  10) rm -f version.php config/config.php ;;
+  # Nextcloud makes no user whose data folder exists already.
+  11) rm -rf version.php config/config.php data ;;
+  *) exit "$status" ;;
+esac
 
-# Another version than the image's: it is about to be upgraded (finish-upgrade.sh).
+# Another version than the image's: it is about to be upgraded (before-starting.sh).
 if [ -f version.php ] && ! cmp -s version.php /usr/src/nextcloud/version.php; then
   touch config/opscrew-upgrading
 fi

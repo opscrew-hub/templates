@@ -58,8 +58,8 @@ describe("the Nextcloud template", () => {
     expect(lines).toEqual([
       `FROM ${IMAGE}`,
       "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
-      "COPY --chown=root:root --chmod=0755 opscrew-release /usr/local/bin/opscrew-release",
-      "COPY --chown=root:root --chmod=0755 finish-upgrade.sh /docker-entrypoint-hooks.d/before-starting/",
+      "COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database",
+      "COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/",
       "USER www-data",
       "WORKDIR /var/www",
       'ENTRYPOINT ["/usr/local/bin/opscrew-entrypoint.sh"]',
@@ -67,9 +67,9 @@ describe("the Nextcloud template", () => {
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
-      "finish-upgrade.sh",
+      "before-starting.sh",
+      "opscrew-database",
       "opscrew-entrypoint.sh",
-      "opscrew-release",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -122,20 +122,29 @@ describe("the Nextcloud template", () => {
 
   it("lets the login Nextcloud runs with make tables, before each version starts", () => {
     expect(declaredApp(generation.declared).app.releaseCommand).toBe(
-      "/usr/local/bin/opscrew-release",
+      "/usr/local/bin/opscrew-database release",
     );
-    expect(generation.files["opscrew-release"]).toContain(
+    expect(generation.files["opscrew-database"]).toContain(
       "GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;",
     );
     // A server passes the command to the entrypoint, a Portainer stack inside `sh -c`.
     expect(generation.files["opscrew-entrypoint.sh"]).toContain('sh | /*) exec "$@" ;;');
   });
 
-  it("never serves the setup page after an install that was stopped halfway", () => {
+  it("installs again after a first install that was stopped, and never over a used database", () => {
     const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
-    const again = entrypoint.indexOf("rm version.php");
-    expect(again).toBeGreaterThan(0);
+    const start = entrypoint.indexOf('/usr/local/bin/opscrew-database start "$finished"');
+    const again = entrypoint.indexOf("11) rm -rf version.php config/config.php data ;;");
+    expect(start).toBeGreaterThan(0);
+    expect(again).toBeGreaterThan(start);
     expect(again).toBeLessThan(entrypoint.indexOf('exec /entrypoint.sh "$@"'));
+    // Only the mark of an unfinished install lets it drop tables, and it goes before Nextcloud answers.
+    const database = generation.files["opscrew-database"] ?? "";
+    expect(database.match(/DROP TABLE public/g)).toHaveLength(1);
+    expect(database.indexOf("DROP TABLE public")).toBeGreaterThan(
+      database.indexOf("if ($has('opscrew\\_installing'))"),
+    );
+    expect(generation.files["before-starting.sh"]).toMatch(/opscrew-database installed\n$/);
   });
 
   it("marks an upgrade before the image starts it", () => {
@@ -150,7 +159,7 @@ describe("the Nextcloud template", () => {
       "finishes an upgrade that was stopped halfway",
       true,
       "",
-      ["maintenance:mode", "upgrade"],
+      ["maintenance:mode", "upgrade", "installed"],
       false,
     ],
     [
@@ -160,7 +169,7 @@ describe("the Nextcloud template", () => {
       ["maintenance:mode", "upgrade"],
       true,
     ],
-    ["does nothing without the mark", false, "", [], false],
+    ["upgrades nothing without the mark", false, "", ["installed"], false],
   ])("%s", (_case, marked, failing, commands, markedAfter) => {
     const dir = mkdtempSync(join(tmpdir(), "nextcloud-upgrade-")).replaceAll("\\", "/");
     try {
@@ -170,7 +179,9 @@ describe("the Nextcloud template", () => {
       writeFileSync(`${dir}/php`, '#!/bin/sh\necho "$2" >> ran\n[ "$2" != "$FAILING" ]\n', {
         mode: 0o755,
       });
-      const script = (generation.files["finish-upgrade.sh"] ?? "").replaceAll("/var/www/html", dir);
+      const script = (generation.files["before-starting.sh"] ?? "")
+        .replaceAll("/var/www/html", dir)
+        .replace("/usr/local/bin/opscrew-database", "php opscrew-database");
       const ran = spawnSync(SH, ["-c", `PATH="$PWD:$PATH"\n${script}`], {
         cwd: dir,
         env: { ...process.env, FAILING: failing },

@@ -2,8 +2,8 @@
 FROM {{image:app}}
 
 COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh
-COPY --chown=root:root --chmod=0755 opscrew-release /usr/local/bin/opscrew-release
-COPY --chown=root:root --chmod=0755 finish-upgrade.sh /docker-entrypoint-hooks.d/before-starting/
+COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database
+COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/
 
 # OpsCrew starts containers without Linux capabilities, so the image's root can't give files to
 # `www-data` as its start script does. As `www-data` from the start, it copies them as its own; the
