@@ -21,6 +21,22 @@ unreadable() {
   exit 1
 }
 
+# Jellyfin reads the visitor's address, which it also tells the home network by, from a request's
+# headers only when it comes from a proxy it knows: OpsCrew's are at private addresses. A list
+# somebody made stays as it is.
+trust_proxies() {
+  network_xml="${config_dir}/network.xml"
+  proxies="<KnownProxies><string>10.0.0.0/8</string><string>172.16.0.0/12</string><string>192.168.0.0/16</string></KnownProxies>"
+  if [ ! -e "${network_xml}" ]; then
+    printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' "<NetworkConfiguration>${proxies}</NetworkConfiguration>" >"${network_xml}.new"
+  elif grep -q "<KnownProxies */>" "${network_xml}"; then
+    sed "s|<KnownProxies */>|${proxies}|" "${network_xml}" >"${network_xml}.new"
+  else
+    return 0
+  fi
+  mv "${network_xml}.new" "${network_xml}"
+}
+
 # One release at a time. The lock goes with the process, however it ends.
 exec 9>"${mark}.lock"
 if ! "${JELLYFIN_FLOCK_BIN:-flock}" -n 9; then
@@ -31,6 +47,7 @@ fi
 if [ -e "${system_xml}" ] && [ ! -r "${system_xml}" ]; then unreadable; fi
 if [ -f "${system_xml}" ] && grep -q "<IsStartupWizardCompleted>true</IsStartupWizardCompleted>" "${system_xml}"; then
   rm -f "${mark}"
+  trust_proxies
   exit 0
 fi
 
@@ -53,6 +70,7 @@ elif [ -z "$(find "${data_dir}" -type f 2>/dev/null | head -n 1)" ]; then
 fi
 
 mkdir -p "${data_dir}" "${config_dir}" "${log_dir}" "${cache_dir}" "${media_dir}"
+trust_proxies
 
 # Pure POSIX sh JSON string escaper (zero subprocesses so secrets never appear in argv).
 json_escape() {

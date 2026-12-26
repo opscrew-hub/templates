@@ -20,6 +20,9 @@
 #             in `system.xml` and close the first-time setup policy)
 # [config]    https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Extensions/ConfigurationExtensions.cs
 #             (`AddressOverrideKey = "PublishedServerUrl"`, read via `JELLYFIN_PublishedServerUrl`)
+# [proxies]   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs#L171-L187
+#             (read on 2026-12-26: Jellyfin takes the visitor's address from `X-Forwarded-For` only
+#             with `KnownProxies` in `network.xml`; the release command lists the private ranges)
 id: jellyfin
 name: Jellyfin
 summary: Free and open-source media server for streaming movies, shows, music and photos.

@@ -230,6 +230,26 @@ describe("the Jellyfin template", () => {
       });
       expect(secondOut).toBe("");
       expect(secondOut + secondErr).not.toContain(secretValue);
+
+      // Requests from OpsCrew's proxies carry the visitor's address; a list somebody made stays.
+      const networkXml = join(configDir, "network.xml");
+      const known = (list: string) =>
+        `<KnownProxies>${list
+          .split(" ")
+          .map((range) => `<string>${range}</string>`)
+          .join("")}</KnownProxies>`;
+      const ranges = known("10.0.0.0/8 172.16.0.0/12 192.168.0.0/16");
+      expect(readFileSync(networkXml, "utf8")).toContain(ranges);
+      for (const [before, after] of [
+        ["<KnownProxies />", ranges],
+        [known("192.0.2.7"), known("192.0.2.7")],
+      ]) {
+        const file = (list?: string) =>
+          `<NetworkConfiguration>\n  ${list}\n</NetworkConfiguration>\n`;
+        writeFileSync(networkXml, file(before), "utf8");
+        await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+        expect(readFileSync(networkXml, "utf8")).toBe(file(after));
+      }
       expect(calls).toHaveLength(5);
       expect(readFileSync(join(configDir, "system.xml"), "utf8")).toContain(
         "<IsStartupWizardCompleted>true</IsStartupWizardCompleted>",
