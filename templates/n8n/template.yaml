@@ -41,7 +41,7 @@
 # [core]      OpsCrew v0.2.14, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
 id: n8n
 name: n8n
-summary: Workflow automation platform with visual node editor, webhooks and AI agents, backed by PostgreSQL.
+summary: Workflow automation platform with visual node editor, webhooks and AI agents, backed by PostgreSQL, without n8n's data tables.
 category: automation
 stage: available
 upstream:
@@ -74,6 +74,9 @@ storage:
 services:
   # [db], [core]: PostgreSQL backend bridged from OpsCrew's `DB_*` / `DATABASE_URL` into
   # `DB_TYPE=postgresdb` and `DB_POSTGRESDB_*` by `opscrew-env.sh`.
+  # n8n's data tables are off (the Dockerfile's `N8N_DISABLED_MODULES=data-table`): n8n creates a
+  # database table for each one while it runs, which the running app's login may not do. So the Data
+  # tables page and node are missing, and an evaluation can't use one as its dataset.
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
@@ -165,8 +168,10 @@ smtp:
     implicit: implicit
     none: none
 targets: [server, portainer]
-# [owner]: runs PostgreSQL migrations and claims initial instance ownership once on localhost
-# before public traffic reaches n8n, without ever logging the owner password.
+# Migrates the database as the login that owns the tables, lets the running app's login make the
+# temporary tables Insights compacts its figures in, and claims the instance's owner once on
+# localhost [owner]. A full n8n starts here only for that claim: a second one beside the version that
+# still serves would end its running executions and start its schedules twice.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: n8n runs forward-only TypeORM database migrations on startup; restore a snapshot
 # (`restore`) to roll back.

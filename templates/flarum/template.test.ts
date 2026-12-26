@@ -53,7 +53,8 @@ beforeAll(async () => {
 describe("the Flarum template", () => {
   it("validates as the catalog's only template here, without SMTP", () => {
     expect(entry.template.id).toBe("flarum");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once its first deploy works (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("forum");
     // Flarum reads its mail settings only from its database (the report's blocker): no SMTP yet.
     expect(entry.template.smtp).toBeUndefined();

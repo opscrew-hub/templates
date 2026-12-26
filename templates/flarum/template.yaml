@@ -27,7 +27,8 @@ id: flarum
 name: Flarum
 summary: The open-source forum software for online communities.
 category: forum
-stage: available
+# Not offered for now: nothing installs it, so every page answers 500 (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://flarum.org
   source: https://github.com/flarum/framework
