@@ -131,6 +131,9 @@ secrets:
     generated: true
     source: [admin-password, lgsm-config]
 launchThroughStep: true
+fownerFor: >-
+  as root, the start step replaces the game's settings file, which the game's user owns, with a copy
+  that keeps its mode.
 upgradeNote: >-
   The admin password is now a setting of the project, and the server gets it at every start: change
   it in the project's secrets. A change made in the game is lost at its next start.

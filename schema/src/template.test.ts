@@ -207,6 +207,18 @@ describe("TemplateSchema", () => {
       expect(problems(t)[0]).toMatch(/^services\.0\.kind: /);
     });
 
+    it("takes the 5 to 600 seconds the core gives a worker to stop", () => {
+      const withGrace = (stopGraceSeconds: number) => {
+        const t = fixtureTemplate();
+        t.workers[0].stopGraceSeconds = stopGraceSeconds;
+        return problems(t);
+      };
+      expect([withGrace(5), withGrace(600)]).toEqual([[], []]);
+      for (const seconds of [4, 601, 30.5]) {
+        expect(withGrace(seconds)[0]).toMatch(/^workers\.0\.stopGraceSeconds: /);
+      }
+    });
+
     /** The fixture template with only this service. */
     const withService = (service: Record<string, unknown>) => ({
       ...fixtureTemplate(),

@@ -257,6 +257,12 @@ export const OverlaySchema = z
      * container, one run with `docker exec` included.
      */
     launchThroughStep: z.literal(true).optional(),
+    /**
+     * Why the game's start step needs `FOWNER` too, for a step that, as root, sets the mode of a
+     * file or folder the game's user owns: the end of "`FOWNER`: ", as the template's comment says
+     * it. Left out, the container doesn't get that capability.
+     */
+    fownerFor: z.string().min(1).optional(),
     /** The template's `upgradeNote`: what an existing project must do to move to it. */
     upgradeNote: z.string().min(1).optional(),
     /** Whether the server takes remote console commands over RCON. */

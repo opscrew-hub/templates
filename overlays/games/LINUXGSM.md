@@ -47,6 +47,15 @@ again. So is a game that crashed within about 30 seconds of its start. A game th
 as it is when it stops or crashes, and one stopped on purpose always does. While LinuxGSM installs,
 updates or validates the game, nothing is ended. The entrypoint's own comment has the details.
 
+A first install that was cut off runs again at the next start: the entrypoint keeps the mark
+`/data/.opscrew-installing` from before LinuxGSM's `auto-install` until it succeeded. When LinuxGSM
+moves, check that a second `auto-install` still keeps the files that are there (`install_config.sh`
+copies a config only where there is none), and the four games the entrypoint does more for: FiveM's
+`resources` folder and version file (`update_fivem.sh`), Bedrock's `allowlist.json` and
+`permissions.json` (`update_mcb.sh`), and the jars of Minecraft and PaperMC (`update_mc.sh`,
+`update_pmc.sh`). When an install keeps failing although the game is complete, its owner removes the
+folder `/data/.opscrew-installing` to start the game as it is.
+
 The shared entrypoint also writes the game's installed build to `/data/opscrew-build.txt` after each
 update and at each start, for the game agent: Steam's build id, Minecraft's version, PaperMC's
 version and build, or FiveM's artifact number, read where LinuxGSM keeps them at the release above.
@@ -54,10 +63,11 @@ When LinuxGSM moves, check those places again (`update_mc.sh`, `update_pmc.sh`, 
 `core_steamcmd.sh`). Bedrock has no such file: LinuxGSM reads its build from the console's log.
 
 The game's container starts as root with every capability dropped but the ones OpsCrew gives a
-LinuxGSM image (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `KILL`). FiveM's start step and the
-shared entrypoint rely on `CHOWN`, `DAC_OVERRIDE` and `FOWNER`: as root, they give files to the
-game's user, and read and replace files that user owns under `/data`. Keep all three when either
-script changes.
+LinuxGSM image (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `KILL`). The start steps and the
+shared entrypoint rely on `CHOWN` and `DAC_OVERRIDE`: as root, they give files to the game's user,
+and read and replace files that user owns under `/data`. A start step that also sets the mode of
+what that user owns needs `FOWNER`: say why in the overlay's `fownerFor`, which adds it for that
+game alone (FiveM and Project Zomboid). Check these when one of the scripts changes.
 
 An overlay may also declare an optional `gameControls` block referencing version-pinned shared
 descriptors from `catalog/game-controls.yaml` (with `source` citations). Note that

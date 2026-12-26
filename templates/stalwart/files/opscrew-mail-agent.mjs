@@ -650,7 +650,7 @@ function createAgent(config, deps, redact) {
 		while (!signal.aborted) {
 			await heartbeat();
 			if (signal.aborted) break;
-			await deps.sleep(HEARTBEAT_MS);
+			await deps.sleep(HEARTBEAT_MS, signal);
 		}
 	};
 	return {
@@ -745,7 +745,9 @@ const deps = {
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 	}),
 	tlsProbe: probeLocalTlsCert,
-	sleep: (ms) => setTimeout(ms),
+	sleep: async (ms, signal) => {
+		await orNull(() => setTimeout(ms, void 0, { signal }));
+	},
 	log: (message) => process.stderr.write(`opscrew-mail-agent: ${message}\n`),
 	fs: {
 		realpath: (path) => orNull(() => realpath(path)),

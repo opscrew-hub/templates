@@ -1,7 +1,7 @@
 /**
  * Secret-shaped strings, which no template field or file may hold: a template carries secrets only
- * as the names of variables the vault fills. A small list of well-known shapes; the control plane's
- * loader runs its own redactor over every string as a second check.
+ * as the names of variables the vault fills. A small list of well-known shapes; the loader of
+ * OpsCrew's dashboard runs its own redactor over every string as a second check.
  */
 
 /** A secret-shaped string found in a text: what it looks like and its line. Never its value. */

@@ -336,18 +336,18 @@ const cite = (labels: readonly string[]) => labels.map((label) => `[${label}]`).
  * - `DAC_OVERRIDE`: root writes `/data/.machine-id` and OpsCrew's records of updates in it;
  * - `CHOWN`: the entrypoint hands `/data` and `/app` to the game's user;
  * - `SETUID`, `SETGID`: `gosu` runs the game as that user;
- * - `FOWNER`: FiveM's start step sets the mode of its licence key's folder;
  * - `KILL`: the entrypoint passes a signal on to a command of the game's user, so a stuck update
  *   ends at the start-up script's time limit.
+ *
+ * A game whose start step sets the mode of what that user owns gets `FOWNER` as well, from its
+ * overlay's `fownerFor` ({@link capabilitiesFor}).
  */
-export const LINUXGSM_CAPABILITIES = [
-  "CHOWN",
-  "SETUID",
-  "SETGID",
-  "DAC_OVERRIDE",
-  "FOWNER",
-  "KILL",
-] as const;
+export const LINUXGSM_CAPABILITIES = ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "KILL"] as const;
+
+/** The capabilities of a game's container: the image's, and `FOWNER` where its start step needs it. */
+export function capabilitiesFor(overlay: Pick<Overlay, "fownerFor">) {
+  return [...LINUXGSM_CAPABILITIES, ...(overlay.fownerFor ? (["FOWNER"] as const) : [])];
+}
 
 /** The core's own `installSeconds`, and the most it takes. */
 const INSTALL_SECONDS = { default: 1800, max: 5400 } as const;
@@ -523,7 +523,7 @@ export function renderGame(input: {
     ),
     "",
     comment(
-      `Note: Mods: GameSrv's mod install script is \`${MODS_SCRIPT_NAME}\` at the repository's root, beside the Dockerfile, which bakes it into the image as ${MODS_SCRIPT_PATH}, owned by root. The starter one installs nothing; GameSrv replaces it, with \`opscrew/game/${shortname}/mods.yaml\`, when a member pins a mod. It sits outside \`opscrew/\` because a push that changes only \`opscrew/\` doesn't deploy an app whose folder is the root [core-deploys], so a mod change there would never reach the server. The starter entrypoint runs it at each start of the game, as the game's user. At the first start, while \`serverfiles\` is empty, it runs LinuxGSM's \`auto-install\` first, because LinuxGSM installs the game only while \`serverfiles\` is empty and a mod folder made before the install would stop it [base-user]. A failed install or a failed script stops the start, so the game never runs without its pinned mods.`,
+      `Note: Mods: GameSrv's mod install script is \`${MODS_SCRIPT_NAME}\` at the repository's root, beside the Dockerfile, which bakes it into the image as ${MODS_SCRIPT_PATH}, owned by root. The starter one installs nothing; GameSrv replaces it, with \`opscrew/game/${shortname}/mods.yaml\`, when a member pins a mod. It sits outside \`opscrew/\` because a push that changes only \`opscrew/\` doesn't deploy an app whose folder is the root [core-deploys], so a mod change there would never reach the server. The starter entrypoint runs it at each start of the game, as the game's user. At the first start, while \`serverfiles\` is empty, it runs LinuxGSM's \`auto-install\` first, because LinuxGSM installs the game only while \`serverfiles\` is empty and a mod folder made before the install would stop it [base-user]. An install that was cut off runs again at the next start; when it keeps failing although the game is complete, remove the folder \`/data/.opscrew-installing\` to start the game as it is. A failed install or a failed script stops the start, so the game never runs without its pinned mods.`,
     ),
     ...(overlay.notes ?? []).flatMap((note) => ["", comment(`Note: ${note}`)]),
   ].join("\n");
@@ -686,7 +686,7 @@ export function renderGame(input: {
         }),
       },
     },
-    app: { capAdd: [...LINUXGSM_CAPABILITIES] },
+    app: { capAdd: capabilitiesFor(overlay) },
     game: { ...LINUXGSM_RENDERED_GAME },
     ...(overlay.gameControls !== undefined && {
       gameControls: {
@@ -860,7 +860,7 @@ export function renderGame(input: {
 
   note(
     ["app"],
-    "[base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The game itself keeps none.",
+    `[base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container hardening, which drops every one. It starts as root, writes the machine's id into \`/data\`, which belongs to the game's user (\`DAC_OVERRIDE\`), hands \`/data\` and \`/app\` to that user (\`CHOWN\`) and runs the game as that user through gosu (\`SETUID\`, \`SETGID\`); and \`KILL\` lets the entrypoint end a stuck update of that user's.${overlay.fownerFor === undefined ? "" : ` \`FOWNER\`: ${overlay.fownerFor}`} The game itself keeps none.`,
   );
   note(
     ["game"],
@@ -876,6 +876,11 @@ export function renderGame(input: {
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;
   const first = startStep === undefined ? ENTRYPOINT_NAME : START_STEP_NAME;
+  if (overlay.fownerFor !== undefined && startStep === undefined) {
+    throw new Error(
+      `${overlayPath}: \`fownerFor\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,
+    );
+  }
   if (overlay.launchThroughStep && startStep === undefined) {
     throw new Error(
       `${overlayPath}: \`launchThroughStep\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,

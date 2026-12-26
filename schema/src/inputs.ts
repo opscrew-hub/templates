@@ -88,7 +88,7 @@ export type LinuxGsmAptPackage = z.infer<typeof LinuxGsmAptPackageSchema>;
 
 /**
  * LinuxGSM game shortname, such as `armar`, `mc`, `rust`, `cs2`.
- * Format-checked here; Control Plane and GameSrv validate it against the pinned LinuxGSM `v26.6.0`
+ * Format-checked here; OpsCrew's dashboard and GameSrv validate it against the pinned LinuxGSM `v26.6.0`
  * catalog, and Core `0.2.16` validates the resolved `serverScript` on apply.
  */
 export const LinuxGsmShortnameSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, {
@@ -261,7 +261,7 @@ export const LinuxGsmInputSchema = z
         message: `At most ${MAX_LINUXGSM_APT_PACKAGES} extra OS packages are allowed.`,
       })
       .optional(),
-    /** Recorded and hashed here for audit parity with Control Plane's catalog-backed EULA gate. */
+    /** Recorded and hashed here for audit parity with the dashboard's own EULA gate. */
     eulaAccepted: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
