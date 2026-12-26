@@ -159,6 +159,8 @@ describe("the Flarum template", () => {
     expect(health).toContain("require dirname( __DIR__ ) . '/config.php';");
     expect(health).toContain("require dirname( __DIR__ ) . '/vendor/autoload.php';");
     expect(health).toContain("$pdo->query( 'SELECT 1 FROM users LIMIT 1' )");
+    expect(health).toContain("SHOW TABLES LIKE 'opscrew_install'");
+    expect(health).toContain("Flarum\\Foundation\\Application::VERSION !== $version");
     expect(health).toContain("is_writable( dirname( __DIR__ ) . '/data/' . $folder )");
     expect(health).toContain("http_response_code( 503 );");
     expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
@@ -191,17 +193,27 @@ describe("the Flarum template", () => {
     ]);
     for (const [line] of install.matchAll(/^.*(?:\becho\b|STDERR).*$/gm))
       expect(line).not.toMatch(/PASSWORD|password/);
-    // The administrator last: a forum that has a user is installed.
-    expect(install.indexOf("Steps\\CreateAdminUser(")).toBeGreaterThan(
-      install.indexOf("Steps\\EnableBundledExtensions("),
+  });
+
+  it("starts an install over that stopped halfway, and empties nothing else", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    // The mark is set before the first step and removed after the last.
+    const at = (text: string) => install.indexOf(text);
+    expect(at("$schema->create(")).toBeLessThan(at("Steps\\RunMigrations("));
+    expect(at("$schema->drop( 'opscrew_install' )")).toBeGreaterThan(at("Steps\\CreateAdminUser("));
+    expect(install.match(/dropAllTables/g)).toHaveLength(1);
+    expect(install).toMatch(
+      /if \( \$stopped \) \{\n\t\techo [^\n]+\n\t\t\$schema->dropAllTables\(\);\n/,
     );
   });
 
   it("runs Flarum's own update steps, and again when one of them didn't finish", () => {
     const install = generation.files["opscrew-install.php"] ?? "";
     expect(install).toContain("array( 'migrate', 'assets:publish', 'cache:clear' )");
-    // The styles need more than PHP's default 128 MB.
-    expect(install).toContain("'php -d memory_limit=512M flarum '");
+    // The styles need more than PHP's default 128 MB, also from the admin dashboard.
+    expect(generation.files.Dockerfile).toContain(
+      "echo 'memory_limit = 512M' > \"$PHP_INI_DIR/conf.d/opscrew-memory.ini\"",
+    );
     // `migrate` writes Flarum's version first, so the finished release is recorded apart from it.
     expect(install.match(/\$finished\(\);\n/g)).toHaveLength(2);
     expect(install).toContain("array( 'version', 'opscrew_release' )");

@@ -1,11 +1,12 @@
 <?php
 /**
  * OpsCrew's health route for Flarum: 200 once the database in config.php answers and holds an
- * installed forum, and Flarum can write its folders; 503 otherwise. It reads no request value and
- * writes only `ok` or `unavailable`.
+ * installed forum of this version, and Flarum can write its folders; 503 otherwise. It reads no
+ * request value and writes only `ok` or `unavailable`.
  *
- * Flarum has no health route of its own. The release command (opscrew-install.php) creates the first
- * user last, so a forum that has a user is installed.
+ * Flarum has no health route of its own. With another version in its database, Flarum answers every
+ * page with its update page. The release command (opscrew-install.php) keeps the table
+ * `opscrew_install` while an install runs.
  */
 
 $config = require dirname( __DIR__ ) . '/config.php';
@@ -30,6 +31,13 @@ try {
 	);
 	if ( false === $pdo->query( 'SELECT 1 FROM users LIMIT 1' )->fetchColumn() ) {
 		throw new RuntimeException( 'Flarum is not installed.' );
+	}
+	if ( false !== $pdo->query( "SHOW TABLES LIKE 'opscrew_install'" )->fetchColumn() ) {
+		throw new RuntimeException( 'An install stopped before its end.' );
+	}
+	$version = $pdo->query( "SELECT value FROM settings WHERE `key` = 'version'" )->fetchColumn();
+	if ( Flarum\Foundation\Application::VERSION !== $version ) {
+		throw new RuntimeException( 'The database is of another Flarum version.' );
 	}
 	foreach ( array( 'assets', 'storage/cache', 'storage/logs', 'storage/sessions' ) as $folder ) {
 		if ( ! is_writable( dirname( __DIR__ ) . '/data/' . $folder ) ) {

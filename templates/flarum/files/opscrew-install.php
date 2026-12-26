@@ -7,8 +7,8 @@
  * config.php is already in place, so Flarum counts itself installed and `php flarum install` isn't
  * there. The install below runs that command's own steps, in the order of
  * https://github.com/flarum/framework/blob/v2.0.2/framework/core/src/Install/Installation.php,
- * without the one that writes config.php. The administrator comes last: a forum that has a user is
- * installed, and an install that stopped halfway starts over.
+ * without the one that writes config.php. The table `opscrew_install` is there while an install runs:
+ * a release that finds it empties the database and starts over. Without it, nothing is ever removed.
  */
 
 use Flarum\Foundation\Application;
@@ -53,15 +53,17 @@ try {
 		);
 	};
 
-	if ( $db->getSchemaBuilder()->hasTable( 'users' ) && $db->table( 'users' )->exists() ) {
+	$schema  = $db->getSchemaBuilder();
+	$stopped = $schema->hasTable( 'opscrew_install' );
+	if ( ! $stopped && $schema->hasTable( 'users' ) && $db->table( 'users' )->exists() ) {
 		$versions = $db->table( 'settings' )->whereIn( 'key', array( 'version', 'opscrew_release' ) )->pluck( 'value' )->all();
 		if ( array( Application::VERSION, Application::VERSION ) === $versions ) {
 			echo "Flarum is already installed.\n";
 			exit( 0 );
 		}
-		// https://docs.flarum.org/update. Compiling the styles takes more than PHP's usual 128 MB.
+		// https://docs.flarum.org/update
 		foreach ( array( 'migrate', 'assets:publish', 'cache:clear' ) as $command ) {
-			passthru( 'php -d memory_limit=512M flarum ' . $command, $code );
+			passthru( 'php flarum ' . $command, $code );
 			if ( 0 !== $code ) {
 				exit( 1 );
 			}
@@ -87,6 +89,16 @@ try {
 			'storage' => __DIR__ . '/storage',
 		)
 	);
+	if ( $stopped ) {
+		echo "An install stopped before its end; starting over.\n";
+		$schema->dropAllTables();
+	}
+	$schema->create(
+		'opscrew_install',
+		static function ( $table ): void {
+			$table->increments( 'id' );
+		}
+	);
 	( new UninstalledSite( $paths, (string) $url ) )->bootApp();
 	foreach ( array(
 		new Steps\RunMigrations( $db, $database, $paths->vendor . '/flarum/core/migrations' ),
@@ -99,6 +111,7 @@ try {
 		$step->run();
 	}
 	$finished();
+	$schema->drop( 'opscrew_install' );
 	echo "Flarum is installed.\n";
 } catch ( Throwable $error ) {
 	// The first cause: a database error on top of it would quote its whole query.
