@@ -129,9 +129,11 @@ if [ "${1:-}" = jobs ]; then
       done
       [ "$code" = 0 ] || echo "OpsCrew: the background jobs failed; the next run is in 5 minutes." >&2
     fi
+    [ -z "$stopping" ] || break
     sleep 300 &
     pause=$!
-    [ -n "$stopping" ] || wait "$pause" || :
+    [ -z "$stopping" ] || kill "$pause"
+    wait "$pause" || :
     pause=""
   done
   exit 0
