@@ -290,7 +290,9 @@ describe("TemplateSchema", () => {
         { kind: "redis", memoryMb: 256, licence: "AGPL-3.0-only", options: { mode: "cache" } },
       ];
       expect(problems(twice)).toEqual([
-        expect.stringMatching(/^services\.1: uses the container name `cache` twice.*rename the worker/),
+        expect.stringMatching(
+          /^services\.1: uses the container name `cache` twice.*rename the worker/,
+        ),
       ]);
       // The fixture's worker is called `queue`.
       const worker = fixtureTemplate();
