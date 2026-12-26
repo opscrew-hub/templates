@@ -301,7 +301,9 @@ settings:
     default: opscrew
     required: true
 # Stalwart takes no secret at start: on its first start it prints a temporary administrator's
-# random password once to its output [docker], which the member reads with `logs`. Every other
+# random password once to its output [docker], which the member reads with `logs`. Finish the setup
+# at `/admin` right after the first deploy: it makes the lasting administrator, and the temporary one
+# is gone after the next restart. Every other
 # setting lives in its data store and is set in its WebUI [env]; the exporter's password is read
 # from the environment once the member points the Metrics object at it [metrics].
 secrets:
