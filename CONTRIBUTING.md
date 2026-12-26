@@ -86,12 +86,21 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   `opscrew/declared.yaml` for OpsCrew 0.2.15 and later; an older release's declared app has no
   such field, so the output for it leaves `app.capAdd` out and keeps a blocker (G8).
 - **Inputs:** `settings` are plain values a member gives. Ask only for what the dashboard can't know:
-  `fill: domain` or `fill: url` takes the value from the app's domain, and `fill: dashboard` is the
-  OpsCrew dashboard's own https address, which the dashboard gives and its form never asks for (your
-  `sample-inputs.yaml` still gives one). Leave out a setting nobody needs to change when the
-  product's own default is right. `secrets` are references only: the
-  variable's name and whether the member gives it (`user`), OpsCrew generates it (`generated`),
-  or it holds the token of an agent of the project (`agent`, with `module` naming the dashboard
+  - `fill: domain` or `fill: url` takes the value from the app's domain, and `fill: mail-domain` the
+    mail domain from a mail server's name (`example.com` from `mail.example.com`).
+  - `fill: dashboard` is the OpsCrew dashboard's own https address, or with `module: gamesrv` that
+    module's address there, which the dashboard gives and its form never asks for (your
+    `sample-inputs.yaml` still gives one).
+  - The dashboard's form starts from what it knows of the member, who may change it: `fill: email`,
+    `name`, `first-name` or `last-name` for the app's first administrator, `fill: timezone`, and
+    `fill: language` with `languages`, the app's own value for each language it has
+    (`languages: { de: deu, en: eng }`). Give a `default` for a member it doesn't know that of.
+  - `advanced: true` keeps a setting few members change behind "More settings". It needs a `default`,
+    unless it isn't required.
+
+  Leave out a setting nobody needs to change when the product's own default is right.
+  `secrets` are references only: the variable's name and whether the member gives it (`user`),
+  OpsCrew generates it (`generated`), or it holds the token of an agent of the project (`agent`, with `module` naming the dashboard
   module the token reaches), which the member's browser makes and registers. A `user` secret
   may add `optional: true` when the app works without it: the member may leave it empty, and the
   app deploys without the variable. A `generated` or `agent` secret is never optional. A template

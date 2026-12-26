@@ -351,16 +351,32 @@ const HOSTNAME = z.hostname();
 const FILL_TYPES = {
   url: ["string"],
   domain: ["string", "hostname"],
+  "mail-domain": ["string", "hostname"],
   dashboard: ["string"],
+  email: ["email"],
+  name: ["string"],
+  "first-name": ["string"],
+  "last-name": ["string"],
+  timezone: ["string"],
+  language: ["string"],
 } satisfies Record<string, z.infer<typeof SettingTypeSchema>[]>;
+
+/** What a setting is filled with when the member gives no value. */
+const FillSchema = z.enum(Object.keys(FILL_TYPES) as [Fill, ...Fill[]]);
+type Fill = keyof typeof FILL_TYPES;
+
+/** The mail domain of a mail server at `mail.`, `mx.` or `smtp.` and it; undefined for another name. */
+const mailDomain = (domain: string) => /^(?:mail|mx|smtp)\.(.+\..+)$/.exec(domain)?.[1];
 
 /** What `domain` fills a setting with, or undefined when it doesn't fill it. */
 export function filledFromDomain(
-  { fill }: { fill?: keyof typeof FILL_TYPES | undefined },
+  { fill }: { fill?: Fill | undefined },
   domain: string | undefined,
 ): string | undefined {
-  if (domain === undefined || fill === undefined || fill === "dashboard") return undefined;
-  return fill === "url" ? `https://${domain}` : domain;
+  if (domain === undefined) return undefined;
+  if (fill === "url") return `https://${domain}`;
+  if (fill === "domain") return domain;
+  return fill === "mail-domain" ? mailDomain(domain) : undefined;
 }
 
 /** Why `value` doesn't fit `setting`'s type, or undefined when it fits. */
@@ -390,6 +406,12 @@ export function settingValueProblem(
   }
 }
 
+/** A dashboard module's id: 2 to 31 lower-case letters, digits or hyphens, starting with a letter. */
+const ModuleIdSchema = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/, {
+  message:
+    "must be a dashboard module's id: 2 to 31 lower-case letters, digits or hyphens, starting with a letter",
+});
+
 /** A value the member gives at generation, which the app reads from a variable. Never a secret. */
 const SettingSchema = z
   .strictObject({
@@ -407,13 +429,39 @@ const SettingSchema = z
     default: SettingValueSchema.optional(),
     /**
      * Filled from the inputs' domain when the member gives no value: `url` as `https://<domain>`,
-     * only on a `string` setting; `domain` as it is, on a `string` or `hostname` setting.
+     * only on a `string` setting; `domain` as it is, on a `string` or `hostname` setting;
+     * `mail-domain` as the mail domain of a mail server's name, `example.com` for
+     * `mail.example.com` (or `mx.` or `smtp.`), and not at all from another name.
      *
      * `dashboard` says the value is the OpsCrew dashboard's own https address, such as
      * `https://dashboard.example.com`, only on a `string` setting: the dashboard fills it and never
-     * asks for it. Without a dashboard, as in this repository's checks, the inputs give it.
+     * asks for it. With `module`, it is that module's address there.
+     *
+     * The others are what the dashboard knows of the member, which its form starts from and they may
+     * change: `email`, only on an `email` setting; and on a `string` setting `name`, `first-name`,
+     * `last-name`, `timezone` (as `Europe/Berlin`) and `language` (one of `languages`). Its
+     * `default` stands where the dashboard doesn't know it.
+     *
+     * Without a dashboard, as in this repository's checks, the inputs or the `default` give all but
+     * those from the domain.
      */
-    fill: z.enum(["url", "domain", "dashboard"]).optional(),
+    fill: FillSchema.optional(),
+    /** The dashboard module whose address `fill: dashboard` gives, such as `gamesrv`. */
+    module: ModuleIdSchema.optional(),
+    /**
+     * With `fill: language`: the languages the app has, each by its web tag (`de`, `pt-BR`) with the
+     * value the app takes for it (`deu`). A member's language that isn't here fills nothing.
+     */
+    languages: z
+      .record(
+        z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/, {
+          message: "must be a language's web tag, such as `de` or `pt-BR`",
+        }),
+        PlainTextSchema.min(1),
+      )
+      .optional(),
+    /** Few members change it: the form keeps it behind "More settings". */
+    advanced: z.literal(true).optional(),
     /** Whether generation needs a value: given, the default, or filled. */
     required: z.boolean(),
   })
@@ -446,13 +494,21 @@ const SettingSchema = z
         `\`${setting.fill}\` fills only a ${fillTypes.map((type) => `\`${type}\``).join(" or ")} setting`,
       );
     }
+    if (setting.module !== undefined && setting.fill !== "dashboard") {
+      issue("module", "is only for a setting with `fill: dashboard`");
+    }
+    if ((setting.fill === "language") !== (setting.languages !== undefined)) {
+      issue(
+        "languages",
+        setting.fill === "language"
+          ? "is needed with `fill: language`: list the languages the app has"
+          : "is only for a setting with `fill: language`",
+      );
+    }
+    if (setting.advanced && setting.required && setting.default === undefined) {
+      issue("advanced", "needs a `default`: a member who never opens it gives it no value");
+    }
   });
-
-/** A dashboard module's id: 2 to 31 lower-case letters, digits or hyphens, starting with a letter. */
-const ModuleIdSchema = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/, {
-  message:
-    "must be a dashboard module's id: 2 to 31 lower-case letters, digits or hyphens, starting with a letter",
-});
 
 /** A secret the app reads from a variable: only a reference, which the vault fills. */
 const SecretSchema = z

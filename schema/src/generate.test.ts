@@ -278,6 +278,44 @@ describe("generate: the variables", () => {
     expect(generation.variables.APP_HOST).toBe("localhost");
   });
 
+  it("fills a `mail-domain` setting from a mail server's name, and asks for it from another", () => {
+    const t = changed((t) => {
+      t.settings?.push({
+        key: "mail-domain",
+        label: "Mail domain",
+        env: "MAIL_DOMAIN",
+        type: "hostname",
+        fill: "mail-domain",
+        required: true,
+      });
+    });
+    for (const [domain, mailDomain] of [
+      ["mail.example.com", "example.com"],
+      ["mx.example.co.uk", "example.co.uk"],
+      ["smtp.eu.example.com", "eu.example.com"],
+    ]) {
+      expect(run(t, { ...sampleInputs, domain }).variables.MAIL_DOMAIN).toBe(mailDomain);
+    }
+    for (const domain of ["box.example.com", "mail.com"]) {
+      const result = generate(t, files, { ...sampleInputs, domain }, CATALOG);
+      expect(result).toMatchObject({
+        ok: false,
+        problems: [{ path: "settings.mail-domain", message: expect.stringMatching(/^is required/) }],
+      });
+    }
+  });
+
+  it("never fills what the dashboard knows of the member: its default stands, or it is asked", () => {
+    const t = changed((t) => {
+      const setting = { label: "x", type: "string", required: true } as const;
+      t.settings?.push(
+        { ...setting, key: "owner", env: "APP_OWNER", fill: "name", default: "Admin" },
+        { ...setting, key: "zone", env: "APP_ZONE", fill: "timezone", default: "UTC" },
+      );
+    });
+    expect(run(t).variables).toMatchObject({ APP_OWNER: "Admin", APP_ZONE: "UTC" });
+  });
+
   it("never fills the dashboard's address from the domain: it is the value given", () => {
     const t = changed((t) => {
       t.settings?.push({
