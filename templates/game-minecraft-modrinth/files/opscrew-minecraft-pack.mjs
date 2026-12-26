@@ -115,7 +115,9 @@ async function retried(what, attempt, pause) {
     } catch (error) {
       if (error instanceof PackError) throw error;
       if (n === TRIES) {
-        fail(`couldn't get ${what}: ${error.cause?.message ?? error.message}. Start it again later.`);
+        fail(
+          `couldn't get ${what}: ${error.cause?.message ?? error.message}. Start it again later.`,
+        );
       }
       await pause(1000 * 2 ** n);
     }
@@ -176,7 +178,8 @@ function download({ url, hash, size, what, to }, { fetch, pause }) {
           got += chunk.length;
           if (got > size) break;
           digest.update(chunk);
-          if (!file.write(chunk)) await Promise.race([new Promise((ok) => file.once("drain", ok)), closed]);
+          if (!file.write(chunk))
+            await Promise.race([new Promise((ok) => file.once("drain", ok)), closed]);
         }
       } finally {
         file.end();
@@ -297,7 +300,8 @@ function readRecord(file) {
 
 /** Installs the pack into `data` when it isn't there yet, and returns the lines for the image. */
 export async function install({ data, pack, version, type, minecraft, fetch, log, pause = wait }) {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(pack ?? "")) fail("the Modrinth pack's id or name isn't valid.");
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(pack ?? ""))
+    fail("the Modrinth pack's id or name isn't valid.");
   if (!/^[A-Za-z0-9]{8}$/.test(version ?? "")) {
     fail("the Modrinth version isn't a version id: 8 letters and digits, from the version's page.");
   }
@@ -341,7 +345,8 @@ export async function install({ data, pack, version, type, minecraft, fetch, log
         }
       }
       const kind = kindOf(join(data, path));
-      if (kind !== "nothing" && kind !== "file") fail(`${path} in the server's folder isn't a file.`);
+      if (kind !== "nothing" && kind !== "file")
+        fail(`${path} in the server's folder isn't a file.`);
       const there = kind === "file" ? await hashOfFile(join(data, path)) : null;
       if (there !== null && there !== file.hash && !ours(path).includes(there)) {
         log(`kept ${path} as it is on the server: it isn't the pack's, or was changed.`);

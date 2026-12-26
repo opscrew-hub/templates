@@ -181,7 +181,10 @@ function files(): Record<string, string> {
     .map((entry) => join(entry.parentPath, entry.name));
   return Object.fromEntries(
     found
-      .map((path) => [path.slice(data.length + 1).replaceAll("\\", "/"), readFileSync(path, "utf8")])
+      .map((path) => [
+        path.slice(data.length + 1).replaceAll("\\", "/"),
+        readFileSync(path, "utf8"),
+      ])
       .sort(),
   );
 }
@@ -193,7 +196,10 @@ const INSTALLED = { "config/lithium.properties": "fast=true", "mods/lithium.jar"
 
 describe("installing the pack", () => {
   it("places the server's mods and settings, and names the loader for the image", async () => {
-    expect(await start()).toEqual(["FABRIC_LOADER_VERSION=0.16.2", "FABRIC_LAUNCHER_VERSION=1.1.2"]);
+    expect(await start()).toEqual([
+      "FABRIC_LOADER_VERSION=0.16.2",
+      "FABRIC_LAUNCHER_VERSION=1.1.2",
+    ]);
     expect(files()).toEqual(INSTALLED);
     expect(existsSync(join(data, ".opscrew-pack"))).toBe(false);
   });
@@ -221,7 +227,9 @@ describe("installing the pack", () => {
     };
     await start();
     expect(files()).toEqual({ "config/a.toml": "server", "mods/lithium.jar": "lithium 1" });
-    expect(logs.join("\n")).toMatch(/left out ops\.json[^]*left out world\/level\.dat/);
+    for (const path of ["ops.json", "world/level.dat", ".rcon-cli.env"]) {
+      expect(logs.join("\n")).toContain(`left out ${path}:`);
+    }
   });
 
   it("asks nothing of the network again once it is installed", async () => {
@@ -234,31 +242,74 @@ describe("installing the pack", () => {
 
 describe("what it refuses, changing nothing", () => {
   const mod = (more: Partial<Mod>): Release => ({
-    mods: [{ path: "mods/good.jar", body: "good" }, { path: "mods/bad.jar", body: "bad", ...more }],
+    mods: [
+      { path: "mods/good.jar", body: "good" },
+      { path: "mods/bad.jar", body: "bad", ...more },
+    ],
   });
   it.each<[string, Release, Partial<Options>, RegExp]>([
     ["another host", mod({ url: "https://github.com/a/b.jar" }), {}, /isn't on cdn\.modrinth\.com/],
-    ["a host that only starts alike", mod({ url: "https://cdn.modrinth.com.example.com/b" }), {}, /isn't on/],
+    [
+      "a host that only starts alike",
+      mod({ url: "https://cdn.modrinth.com.example.com/b" }),
+      {},
+      /isn't on/,
+    ],
     ["another port", mod({ url: "https://cdn.modrinth.com:8443/b" }), {}, /isn't on/],
     ["plain http", mod({ url: "http://cdn.modrinth.com/b.jar" }), {}, /isn't on/],
-    ["the pack on another host", { archive: { url: "https://example.com/p" } }, {}, /the pack isn't on/],
-    ["a wrong hash", mod({ hash: sha512("other") }), {}, /mods\/bad\.jar isn't the file the pack names/],
+    [
+      "the pack on another host",
+      { archive: { url: "https://example.com/p" } },
+      {},
+      /the pack isn't on/,
+    ],
+    [
+      "a wrong hash",
+      mod({ hash: sha512("other") }),
+      {},
+      /mods\/bad\.jar isn't the file the pack names/,
+    ],
     ["a file without a hash", mod({ hash: "" }), {}, /no SHA-512/],
     ["a longer file", mod({ size: 2 }), {}, /isn't the file the pack names/],
     ["a wrong hash of the pack", { archive: { hash: sha512("x") } }, {}, /the pack isn't the file/],
     ["a mod outside the folder", mod({ path: "../bad.jar" }), {}, /outside the server's folder/],
     ["a mod at an absolute path", mod({ path: "/etc/bad" }), {}, /outside the server's folder/],
-    ["a mod with a backslash", mod({ path: "mods\\..\\..\\bad" }), {}, /outside the server's folder/],
-    ["a setting outside", { overrides: { "overrides/a/../../b": "x" } }, {}, /outside the server's folder/],
+    [
+      "a mod with a backslash",
+      mod({ path: "mods\\..\\..\\bad" }),
+      {},
+      /outside the server's folder/,
+    ],
+    [
+      "a setting outside",
+      { overrides: { "overrides/a/../../b": "x" } },
+      {},
+      /outside the server's folder/,
+    ],
     ["a mod in the world", mod({ path: "world/bad.jar" }), {}, /isn't a pack's/],
     ["a mod over OpsCrew's record", mod({ path: ".opscrew-pack.json" }), {}, /isn't a pack's/],
     ["a link", { mode: 0o120777 }, {}, /a link instead of a file/],
-    ["Quilt", { dependencies: { minecraft: "1.21.1", "quilt-loader": "0.26" } }, {}, /needs quilt-loader/],
+    [
+      "Quilt",
+      { dependencies: { minecraft: "1.21.1", "quilt-loader": "0.26" } },
+      {},
+      /needs quilt-loader/,
+    ],
     ["no loader", { dependencies: { minecraft: "1.21.1" } }, {}, /needs no mod loader/],
     ["two loaders", { dependencies: { ...FABRIC, forge: "52" } }, {}, /fabric-loader and forge/],
-    ["a loader's odd version", { dependencies: { ...FABRIC, "fabric-loader": "1 2" } }, {}, /no loader version/],
+    [
+      "a loader's odd version",
+      { dependencies: { ...FABRIC, "fabric-loader": "1 2" } },
+      {},
+      /no loader version/,
+    ],
     ["another loader than set", {}, { type: "FORGE" }, /is for FABRIC, but .* set to FORGE/],
-    ["another Minecraft than set", {}, { minecraft: "1.21.4" }, /Minecraft 1\.21\.1, but .* 1\.21\.4/],
+    [
+      "another Minecraft than set",
+      {},
+      { minecraft: "1.21.4" },
+      /Minecraft 1\.21\.1, but .* 1\.21\.4/,
+    ],
     ["another project's version", { project: "PROJECT2" }, {}, /isn't one of example-pack/],
     ["an unknown version", {}, { version: "BBBBBBBB" }, /has no version BBBBBBBB/],
     ["a version number", {}, { version: "1.2.0" }, /isn't a version id/],
@@ -303,7 +354,11 @@ describe("a start that was stopped or failed", () => {
     rmSync(join(data, "mods/lithium.jar"));
     put(".opscrew-pack/0", "half a fi");
     await start();
-    expect(files()).toEqual({ ...INSTALLED, "mods/own.jar": "mine", "world/level.dat": "my world" });
+    expect(files()).toEqual({
+      ...INSTALLED,
+      "mods/own.jar": "mine",
+      "world/level.dat": "my world",
+    });
     expect(existsSync(join(data, ".opscrew-pack"))).toBe(false);
   });
 
