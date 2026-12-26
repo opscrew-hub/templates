@@ -68,6 +68,7 @@ const overlays = new Map<string, Overlay>(
 );
 
 const DOCKER_NATIVE_GAMES = [
+  "game-minecraft-curseforge",
   "game-minecraft-fabric",
   "game-minecraft-forge",
   "game-minecraft-modrinth",
@@ -271,6 +272,7 @@ const PUBLISHED_PORTS: Record<string, string[]> = {
   "game-fivem": ["30120/tcp", "30120/udp"],
   "game-mc": ["25565/tcp"],
   "game-mcb": ["19132/tcp", "19132/udp"],
+  "game-minecraft-curseforge": ["25565/tcp"],
   "game-minecraft-fabric": ["25565/tcp"],
   "game-minecraft-forge": ["25565/tcp"],
   "game-minecraft-modrinth": ["25565/tcp"],
@@ -366,6 +368,12 @@ const CONSOLE_COMMANDS: Record<
     broadcastCommand: "say {message}",
   },
   "game-mcb": { broadcastCommand: "say {message}" },
+  "game-minecraft-curseforge": {
+    saveCommand: "save-all flush",
+    savePauseCommand: "save-off",
+    saveResumeCommand: "save-on",
+    broadcastCommand: "say {message}",
+  },
   "game-minecraft-fabric": {
     saveCommand: "save-all flush",
     savePauseCommand: "save-off",
