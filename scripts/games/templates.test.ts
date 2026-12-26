@@ -197,7 +197,12 @@ describe("the generated game templates", () => {
       it("declares its overlay's secrets as references the vault fills, never values", () => {
         const { template, sampleInputs } = entry();
         expect(template.secrets).toEqual([
-          ...overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
+          ...overlay.secrets.map(({ key, label, env, generated }) => ({
+            key,
+            label,
+            env,
+            source: generated ? "generated" : "user",
+          })),
           AGENT_TOKEN,
         ]);
         for (const secret of template.secrets ?? []) {

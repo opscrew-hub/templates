@@ -75,6 +75,11 @@ sources:
       or disk figure. The overlay's own judgement, chosen high: 4 GB least and 8 GB recommended
       memory (the wiki's example), and 20 GB disk for the server's files, the world, mods and
       LinuxGSM's backups.
+  admin-password:
+    url: https://pzwiki.net/wiki/Startup_Parameters
+    says: >-
+      The server's start option -adminpassword sets the password of its admin account, `admin`. The
+      game's own server (LinuxGSM's pz image, seen on 2026-12-26) sets it at every start.
   no-srv:
     url: https://pzwiki.net/wiki/Dedicated_server
     says: >-
@@ -111,6 +116,17 @@ editableConfigs: []
 modFolders:
   - path: Zomboid/mods
     source: [mods, lgsm-image]
+secrets:
+  - key: admin-password
+    label: Admin password of the Project Zomboid server (the account is admin)
+    env: PZ_ADMIN_PASSWORD
+    generated: true
+    source: [admin-password, lgsm-config]
+launchThroughStep: true
+upgradeNote: >-
+  The admin password is now a setting of the project, and the server gets it at every start: change
+  it in the project's secrets, not in the game. After the upgrade, look at the game's list of admins
+  and remove anyone you don't know.
 rconSupported:
   value: true
   source: [settings]
@@ -144,9 +160,14 @@ notes:
     No editable configs. Zomboid/Server/pzserver_SandboxVars.lua (settings) is Lua the game loads,
     so a free edit there would run code; its sandbox settings come with GameSrv's settings editor.
   - >-
-    The admin password is a start parameter in LinuxGSM's instance config,
-    config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
-    because it holds that password.
+    The admin password is a required setting: OpsCrew generates it, the owner reads or changes it in
+    the project's secrets, and the start step hands it to the server at every start as its start
+    option (admin-password), so a change counts from the next start. The server doesn't start
+    without one of at least 12 characters. LinuxGSM's own listing doesn't show it.
+  - >-
+    A password the owner sets as `adminpassword` in LinuxGSM's config,
+    config-lgsm/pzserver/pzserver.cfg (lgsm-config), is used instead. That file is left out of the
+    editable configs because it can hold that password.
   - >-
     No `saveCommand`: although the console has `save`, Project Zomboid documents no command to
     pause autosave while the world is copied (admin-commands), so a backup stops the server first.
