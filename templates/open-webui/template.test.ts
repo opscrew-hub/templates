@@ -55,6 +55,7 @@ describe("the Open WebUI template", () => {
     expect(dockerfile).toContain('CMD ["bash", "start.sh"]');
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
+      "opscrew-pgvector.py",
       "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
@@ -77,7 +78,7 @@ describe("the Open WebUI template", () => {
     });
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
     expect(declaredApp(generation.declared).services).toEqual([
-      { kind: "postgres", memoryMb: 512 },
+      { kind: "postgres", memoryMb: 512, options: { extensions: ["vector"] } },
     ]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
@@ -91,6 +92,19 @@ describe("the Open WebUI template", () => {
     expect(generation.files.Dockerfile).toContain("BYPASS_EMBEDDING_AND_RETRIEVAL=true");
     expect(generation.files.Dockerfile).toContain("BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL=true");
     expect(generation.files["opscrew-release.sh"]).toContain("export ENABLE_DB_MIGRATIONS=true");
+  });
+
+  it("makes the table of document vectors in the release command, never in the running app", () => {
+    const dockerfile = generation.files.Dockerfile ?? "";
+    expect(dockerfile).toContain("PGVECTOR_CREATE_EXTENSION=false");
+    // Changed before the image's code is compiled, or the app would load the old client.
+    const change = dockerfile.indexOf("RUN python3 /usr/local/lib/opscrew-pgvector.py");
+    expect(change).toBeGreaterThan(0);
+    expect(change).toBeLessThan(dockerfile.indexOf("compileall"));
+    const release = generation.files["opscrew-release.sh"] ?? "";
+    expect(release.indexOf("opscrew-pgvector.py release")).toBeGreaterThan(
+      release.indexOf("import open_webui.config"),
+    );
   });
 
   it("generates vaulted session key and admin password and fills WEBUI_URL and admin settings", () => {

@@ -4,4 +4,6 @@
 set -eu
 cd /app/backend
 export ENABLE_DB_MIGRATIONS=true
-exec python3 -c 'import open_webui.config'
+python3 -c 'import open_webui.config'
+# The table of document vectors, which Open WebUI's migrations leave to its first use.
+exec python3 /usr/local/lib/opscrew-pgvector.py release
