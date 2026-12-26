@@ -89,6 +89,9 @@ upstream:
   source: https://github.com/paperless-ngx/paperless-ngx
   # [licence]: GNU General Public License v3.0 only.
   licence: GPL-3.0-only
+# No new version before this template can set `app.single` (OpsCrew 0.2.18), which stops the old copy
+# before the new one starts: when a version changes the search index's format, the old and the new
+# copy would each empty and rebuild the same index during the switch.
 version: 3.6.3
 releaseNotes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3
 images:
