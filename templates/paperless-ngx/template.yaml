@@ -89,9 +89,6 @@ upstream:
   source: https://github.com/paperless-ngx/paperless-ngx
   # [licence]: GNU General Public License v3.0 only.
   licence: GPL-3.0-only
-# No new version before this template can set `app.single` (OpsCrew 0.2.18), which stops the old copy
-# before the new one starts: when a version changes the search index's format, the old and the new
-# copy would each empty and rebuild the same index during the switch.
 version: 3.6.3
 releaseNotes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3
 images:
@@ -121,6 +118,9 @@ web:
   maxBodyMb: 100
   # With 1 CPU the app took 28 to 66 seconds to answer, and an update may rebuild the search index.
   healthTimeoutSeconds: 300
+  # The old copy stops before the new one starts: when a version changes the search index's format,
+  # both would empty and rebuild the same index, and each would start the timed tasks.
+  single: true
 # [config], [init]: consolidates `PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT` and
 # `PAPERLESS_CONSUMPTION_DIR` as `data/`, `media/` and `consume/` inside one kept folder.
 # `/usr/src/paperless/export` is only used by manual `document_exporter` CLI runs.
@@ -128,6 +128,8 @@ storage:
   - path: /usr/src/paperless/storage
     purpose: Paperless-ngx search index, archived documents, thumbnails and consumption directory (data, media, consume).
   # [compose] keeps the broker's data too: a document waiting to be read outlives a restart.
+  # Snapshots copy it while it runs: Valkey replaces its file in one step, so a copy is whole, and
+  # stopping it would take the site down at each deploy.
   - path: /usr/src/paperless/redis
     purpose: Queued tasks (Valkey).
     image: broker
@@ -135,9 +137,8 @@ companions:
   # [compose]: reached as `broker` on the app's private network, with no password, as upstream runs
   # it. The image's entrypoint starts as root and switches to `valkey`, which a container without
   # capabilities can't do, so it runs as that user from the start; the starter Dockerfile gives it
-  # its folder. Valkey's default snapshots replace one file in one step, so a copy taken while
-  # it runs is whole. The memory limits are this template's judgement: at the limit only entries
-  # that expire make room, never a queued task.
+  # its folder. The memory limits are this template's judgement: at the limit only entries that expire
+  # make room, never a queued task.
   - image: broker
     memoryMb: 192
     user: "999:1000"

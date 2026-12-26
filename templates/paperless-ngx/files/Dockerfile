@@ -12,6 +12,7 @@ RUN chown -R root:root /usr/src/paperless/src \
       /usr/src/paperless/storage/data \
       /usr/src/paperless/storage/media \
       /usr/src/paperless/storage/consume \
+      /usr/src/paperless/storage/scratch \
  && install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis
 COPY --chown=root:root --chmod=0644 opscrew_visitor.py /usr/src/paperless/src/opscrew_visitor.py
 # The image compiles its Python files at each start, but skips it for a container that isn't root's,
@@ -30,10 +31,12 @@ USER paperless
 
 # Consolidate persistent paths under `/usr/src/paperless/storage`, trust OpsCrew's HTTPS reverse
 # proxy headers, send cookies over HTTPS only, keep public signups closed, and turn off update
-# checks so the pinned digest stays authoritative.
+# checks so the pinned digest stays authoritative. An upload waits in the scratch folder until it is
+# read, so that folder is kept as the queue is; in `/tmp` a deploy would lose it.
 ENV PAPERLESS_DATA_DIR=/usr/src/paperless/storage/data \
     PAPERLESS_MEDIA_ROOT=/usr/src/paperless/storage/media \
     PAPERLESS_CONSUMPTION_DIR=/usr/src/paperless/storage/consume \
+    PAPERLESS_SCRATCH_DIR=/usr/src/paperless/storage/scratch \
     PAPERLESS_DBENGINE=postgresql \
     PAPERLESS_REDIS=redis://broker:6379 \
     PAPERLESS_COOKIE_SECURE=true \

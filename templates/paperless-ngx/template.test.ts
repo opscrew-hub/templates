@@ -143,6 +143,7 @@ describe("the paperless-ngx template", () => {
       maxBodyMb: 100,
       memoryMb: 2048,
       healthTimeoutSeconds: 300,
+      single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(declaredApp(generation.declared).services).toEqual([
@@ -235,13 +236,15 @@ describe("the paperless-ngx template", () => {
     expect(broker?.command?.join(" ")).toContain("valkey-server --dir /usr/src/paperless/redis ");
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain("PAPERLESS_REDIS=redis://broker:6379 ");
+    // An upload waits there until it is read, so it must outlive a deploy as the queue does.
+    expect(dockerfile).toContain("PAPERLESS_SCRATCH_DIR=/usr/src/paperless/storage/scratch ");
     expect(dockerfile).toContain("install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis\n");
   });
 
   it("has no blocker on OpsCrew 0.2.18, and names the broker and its folder on one before 0.2.15", () => {
     expect(generation.blockers).toEqual([]);
     const older = run(undefined, { commit: CATALOG.commit });
-    expect(older.blockers.map((blocker) => blocker.code)).toEqual(["G4", "G6"]);
+    expect(older.blockers.map((blocker) => blocker.code)).toEqual(["G4", "G6", "G11"]);
     expect(coreCheck(older.declared)).toEqual({ ok: true });
   });
 
