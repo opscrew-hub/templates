@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -180,7 +180,8 @@ module.exports = {
       );
       writeFileSync(
         join(appDir, "server", "password-hash.js"),
-        `exports.generate = async (pw) => "hashed:" + pw.length;`,
+        `exports.generate = async (pw) => "hashed:" + pw.length;
+exports.verify = (pw, hash) => hash === "hashed:" + pw.length;`,
         "utf8",
       );
       writeFileSync(
@@ -203,7 +204,12 @@ exports.Settings = {
 exports.R = {
   knex() { return { count() { return { async first() { return { count: st.read().users.length }; } }; } }; },
   dispense() { return {}; },
-  async store(u) { const s = st.read(); s.users.push(u); st.write(s); },
+  async store(u) {
+    const s = st.read();
+    if (s.failStore) throw Object.assign(new Error("insert into user " + u.password), { code: "ER_TEST" });
+    s.users.push(u);
+    st.write(s);
+  },
   async exec(sql) {
     const s = st.read();
     s.tables = s.tables.filter((table) => sql !== "DROP TABLE " + table);
@@ -218,7 +224,7 @@ exports.R = {
 exports.createConnection = async () => ({
   async query(sql, [table] = []) {
     const s = st.read();
-    if (sql.startsWith("SELECT")) return [table === "user" ? (s.moreUsers ?? []) : []];
+    if (sql.startsWith("SELECT")) return [table === "user" ? s.users : (s.rows?.[table] ?? [])];
     if (sql.startsWith("CREATE")) s.tables.push(table);
     if (sql.startsWith("DROP")) {
       s.tables = s.tables.filter((name) => name !== table);
@@ -312,7 +318,6 @@ exports.createConnection = async () => ({
       const stopped = {
         ...state,
         tables: ["opscrew_install", "user"],
-        users: [{ username: "half" }],
       };
       writeFileSync(statePath, JSON.stringify(stopped), "utf8");
       const thirdOut = execFileSync(shBin, [releasePath], {
@@ -326,18 +331,39 @@ exports.createConnection = async () => ({
       expect(after.users).toEqual(state.users);
       expect(after.tables).toEqual(["heartbeat", "user"]);
 
-      // A site imported over a stopped install stays.
-      const imported = { ...stopped, moreUsers: [{ id: 2 }] };
-      writeFileSync(statePath, JSON.stringify(imported), "utf8");
-      expect(() =>
-        execFileSync(shBin, [releasePath], {
+      // What a stopped install didn't make stays, and so does a part of a site.
+      const refused = (before: object, message: string) => {
+        writeFileSync(statePath, JSON.stringify(before), "utf8");
+        const result = spawnSync(shBin, [releasePath], {
           env: runEnv,
           encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
           timeout: 20_000,
-        }),
-      ).toThrow("beside a stopped install");
-      expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(imported);
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(message);
+        return result.stderr;
+      };
+      const beside = "beside a stopped install";
+      const own = state.users[0];
+      for (const site of [
+        { ...stopped, users: [{ username: "someone", password: own?.password }] },
+        { ...stopped, users: [own && { ...own, password: `${own.password}0` }] },
+        { ...stopped, users: [own, own && { ...own, username: "second" }] },
+        { ...stopped, tables: ["opscrew_install", "status_page"], rows: { status_page: [{}] } },
+      ]) {
+        refused(site, beside);
+        expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(site);
+      }
+      const part = { ...state, tables: ["monitor", "user"], users: [], rows: { monitor: [{}] } };
+      refused(part, "only part of a site");
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(part);
+
+      // A failed insert names no value.
+      const failed = refused(
+        { ...state, tables: [], users: [], failStore: true },
+        "could not be saved (ER_TEST)",
+      );
+      expect(failed).not.toContain("hashed:");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

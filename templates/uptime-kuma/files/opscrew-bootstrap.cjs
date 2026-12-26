@@ -19,7 +19,7 @@ const mysql = require(path.join(appDir, "node_modules/mysql2/promise"));
 const MARK = "opscrew_install";
 
 /** Whether this is a new database, or one whose first install stopped; that one is emptied. */
-async function startsInstall() {
+async function startsInstall(username, password) {
   const connection = await mysql.createConnection({
     host: process.env.UPTIME_KUMA_DB_HOSTNAME,
     port: Number(process.env.UPTIME_KUMA_DB_PORT || 3306),
@@ -34,22 +34,30 @@ async function startsInstall() {
       await connection.query("CREATE TABLE ?? (id INT)", [MARK]);
       return true;
     }
-    if (!tables.includes(MARK)) return false;
-    // An install makes one user and no monitor: more is a site imported over a stopped install.
-    for (const [table, made] of [
-      ["user", 1],
-      ["monitor", 0],
-    ]) {
-      if (!tables.includes(table)) continue;
-      const [more] = await connection.query("SELECT id FROM ?? WHERE id > ? LIMIT 1", [
-        table,
-        made,
-      ]);
-      if (more.length > 0) {
-        throw new Error(
-          `error: The database holds a site beside a stopped install, so nothing was changed. To keep the site, remove the table ${MARK} and deploy again.`,
-        );
-      }
+    const holds = async (table) => {
+      if (!tables.includes(table)) return [];
+      return (await connection.query("SELECT * FROM ?? LIMIT 2", [table]))[0];
+    };
+    const users = await holds("user");
+    if (!tables.includes(MARK)) {
+      if (users.length > 0) return false;
+      throw new Error(
+        "error: The database holds only part of a site, so nothing was changed. Restore a snapshot, or import the whole site again.",
+      );
+    }
+    // An install fills these tables only, and its one user is the administrator made below. Anything
+    // else is from a site imported over a stopped install.
+    let other = users.some(
+      (user) => user.username !== username || !passwordHash.verify(password, String(user.password)),
+    );
+    for (const table of tables) {
+      if (/^(user|setting|knex_.*)$/.test(table) || table === MARK) continue;
+      other ||= (await holds(table)).length > 0;
+    }
+    if (other) {
+      throw new Error(
+        `error: The database holds a site beside a stopped install, so nothing was changed. To keep the site, remove the table ${MARK} and deploy again.`,
+      );
     }
     console.log("An install stopped before its end; starting over.");
     await connection.query("SET FOREIGN_KEY_CHECKS = 0");
@@ -70,7 +78,7 @@ async function main() {
     process.exit(1);
   }
 
-  const installing = await startsInstall();
+  const installing = await startsInstall(username, password);
   Database.initDataDir({});
   // Writes /app/data/db-config.json from UPTIME_KUMA_DB_* env vars.
   new SetupDatabase({}, null);
@@ -92,7 +100,14 @@ async function main() {
       const user = R.dispense("user");
       const hashed = await passwordHash.generate(password);
       Object.assign(user, { username, password: hashed });
-      await R.store(user);
+      try {
+        await R.store(user);
+      } catch (error) {
+        // Its message would hold the values, the password's hash too.
+        throw new Error(
+          `error: The administrator could not be saved (${error?.code ?? "unknown"}).`,
+        );
+      }
       // Its last step: without the mark the next release changes nothing.
       if (installing) await R.exec(`DROP TABLE ${MARK}`);
       console.log(`Created initial Uptime Kuma admin user: ${username}`);
