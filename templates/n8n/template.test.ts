@@ -62,7 +62,7 @@ describe("the n8n template", () => {
     expect(dockerfile).toContain("USER node");
     expect(dockerfile).toContain("WORKDIR /home/node");
     expect(dockerfile).toContain("N8N_PROTOCOL=https");
-    expect(dockerfile).toContain("N8N_PROXY_HOPS=1");
+    expect(dockerfile).toContain("N8N_PROXY_HOPS=2");
     expect(dockerfile).toContain("N8N_SECURE_COOKIE=true");
     expect(dockerfile).toContain("N8N_VERSION_NOTIFICATIONS_ENABLED=false");
     expect(dockerfile).toContain("N8N_DIAGNOSTICS_ENABLED=false");

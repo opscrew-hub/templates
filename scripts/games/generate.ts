@@ -327,6 +327,25 @@ function comment(text: string, indent = 0): string {
 /** `[a], [b]`: the labels a fact cites. */
 const cite = (labels: readonly string[]) => labels.map((label) => `[${label}]`).join(", ");
 
+/**
+ * What a container on LinuxGSM's image gets back, since OpsCrew drops every capability. The image
+ * starts as root on a `/data` of its own user's:
+ * - `DAC_OVERRIDE`: root writes `/data/.machine-id` and OpsCrew's records of updates in it;
+ * - `CHOWN`: the entrypoint hands `/data` and `/app` to the game's user;
+ * - `SETUID`, `SETGID`: `gosu` runs the game as that user;
+ * - `FOWNER`: FiveM's start step sets the mode of its licence key's folder;
+ * - `KILL`: the entrypoint passes a signal on to a command of the game's user, so a stuck update
+ *   ends at the start-up script's time limit.
+ */
+export const LINUXGSM_CAPABILITIES = [
+  "CHOWN",
+  "SETUID",
+  "SETGID",
+  "DAC_OVERRIDE",
+  "FOWNER",
+  "KILL",
+] as const;
+
 /** The `game` block every rendered Docker LinuxGSM template emits, and its matching control context. */
 const LINUXGSM_RENDERED_GAME = { console: "linuxgsm" } as const;
 const LINUXGSM_RENDERED_CONTEXT = gameControlContextFor({
@@ -634,6 +653,7 @@ export function renderGame(input: {
         }),
       },
     },
+    app: { capAdd: [...LINUXGSM_CAPABILITIES] },
     game: { ...LINUXGSM_RENDERED_GAME },
     ...(overlay.gameControls !== undefined && {
       gameControls: {
@@ -800,6 +820,10 @@ export function renderGame(input: {
     );
   }
 
+  note(
+    ["app"],
+    "[base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The game itself keeps none.",
+  );
   note(
     ["game"],
     "[core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay from the game's own image types console commands there and their delivery is confirmed. Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses `attach`, which never reaches the game on this image: saves and broadcasts are lost, and the agent replies `unconfirmed`.",

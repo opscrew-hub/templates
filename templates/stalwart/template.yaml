@@ -171,7 +171,8 @@ id: stalwart
 name: Stalwart
 summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail.
 category: mail
-stage: available
+# Not offered until the server starts in a container without capabilities (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://stalw.art
   source: https://github.com/stalwartlabs/stalwart

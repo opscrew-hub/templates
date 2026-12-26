@@ -1,6 +1,12 @@
 # n8n, the workflow automation platform, on its official multi-arch image backed by PostgreSQL.
 # Every fact below names the official page it comes from, as read on 2026-12-06.
 #
+# n8n limits sign-ins and password resets by the visitor's address, which it reads behind OpsCrew's
+# proxies on a server and on a Portainer (`N8N_PROXY_HOPS`, files/Dockerfile).
+#
+# Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
+# count as one.
+#
 # Sources:
 # [release]   https://github.com/n8n-io/n8n/releases/tag/n8n%403.4.4 (2026-12-04, latest)
 # [licence]   https://github.com/n8n-io/n8n/blob/n8n%403.4.4/LICENSE.md (Sustainable Use License
@@ -51,6 +57,11 @@ upstream:
   source: https://github.com/n8n-io/n8n
   # [licence]: Sustainable Use License 1.0 (plus Enterprise License for `.ee.` files).
   licence: LicenseRef-Sustainable-Use-License
+# Takes `app.single` with OpsCrew 0.2.18, which stops the old copy before the new one starts. Until
+# then both run for some seconds of a switch: when it starts, the new one takes the old one's running
+# executions for unfinished ones and recovers them as crashed (`performStartupRecovery` in
+# packages/cli/src/eventbus/message-event-bus/message-event-bus.ts). A Schedule Trigger's runs are
+# claimed in the database, so each still runs once.
 version: 3.4.4
 images:
   app:
