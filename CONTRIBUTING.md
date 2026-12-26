@@ -53,10 +53,12 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
 - **Running:** `workdir`, `web` (port, health route and the options below), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
-  memory, licence, `options`), `workers`, `resources` and an optional `releaseCommand`.
+  memory, licence, `options`), `workers` (`stopGraceSeconds`, 5 to 600, when a job can need more
+  than 30 seconds to finish at a stop), `resources` and an optional `releaseCommand`.
   - `web` also takes `maxBodyMb`, and from OpsCrew 0.2.18:
-    - `single: true` when two copies must never run at once. It covers the web container, not the
-      `workers`. `opscrew retarget` then refuses to move the app while its server works: the owner
+    - `single: true` when two copies must never run at once. The `workers` stop before the web
+      container is replaced too, except on a Docker Swarm, which keeps no order between them.
+      `opscrew retarget` then refuses to move the app while its server works: the owner
       takes `app.single` out for the move and puts it back afterwards.
     - `probeRule: root` when the app's own paths can hold a name such as `.env`.
     - `healthTimeoutSeconds` when a start can take over a minute.

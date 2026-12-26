@@ -115,7 +115,8 @@ describe("the Nextcloud template", () => {
 
   it("runs the background jobs in a worker of the same image", () => {
     expect(declaredApp(generation.declared).processes.workers).toEqual([
-      { name: "jobs", command: "jobs", memoryMb: 640 },
+      // As long as an upgrade waits for them (opscrew-entrypoint.sh).
+      { name: "jobs", command: "jobs", memoryMb: 640, stopGraceSeconds: 120 },
     ]);
   });
 
