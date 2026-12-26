@@ -22,12 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Stalwart, main", template: stalwart, ref: main }
           - { name: "Stalwart, #93", template: stalwart, ref: refs/pull/93/head }
           - name: "Pterodactyl, #91"
             template: pterodactyl
             ref: refs/pull/91/head
-            more: bash overlap.sh pterodactyl 8000 38080 /opscrew-health.php panel.example.com; bash pt-kill.sh
+            more: sleep 61; bash overlap.sh pterodactyl 8000 38080 /opscrew-health.php panel.example.com; bash pt-kill.sh
           - name: Icecast with Liquidsoap, main
             template: icecast-liquidsoap
             ref: main

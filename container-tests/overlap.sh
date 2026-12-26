@@ -2,7 +2,7 @@
 # a second copy starts beside the running one, must be healthy within 60 s, then the first one stops.
 . $T/lib.sh; t=$1; export COMPOSE_PROJECT_NAME=tfd-$t; cd $OPSCREW_APPS_DIR/tfd-$t
 say "$t: a second copy beside the running one"
-docker compose run -d --no-deps --name tfd-$t-second -p 127.0.0.1:38099:$2 app > /dev/null 2>&1; S=$(date +%s)
+docker compose run -d --no-deps --use-aliases --name tfd-$t-second -p 127.0.0.1:38099:$2 app > /dev/null 2>&1; S=$(date +%s)
 g() { curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Host: $5" -H 'X-Forwarded-Proto: https' http://127.0.0.1:$1$4; }
 for i in $(seq 1 60); do c=$(g 38099 - - $4 $5); [ "$c" = 200 ] && break; [ $(($(date +%s)-S)) -ge 60 ] && break; sleep 1; done
 echo "second copy: health $c after $(($(date +%s)-S)) s; $(docker inspect tfd-$t-second --format '{{.State.Status}} exit {{.State.ExitCode}} restarts {{.RestartCount}}'); first copy: health $(g $3 - - $4 $5)"

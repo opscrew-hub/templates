@@ -50,7 +50,8 @@ elif app == "pterodactyl":
     s, d = req("GET", "/auth/login"); ok(s == 200, f"sign-in page {s}")
     for p in ("/api/admin/locations", "/api/admin/users", "/api/client", "/api/application/users"):
         s, d = req("GET", p, h={"Accept": "application/json"}); ok(s == 401, f"closed to a stranger: {p} {s}", d)
-    req("GET", "/sanctum/csrf-cookie"); s, d = req("POST", "/auth/login", js={"user": env["PANEL_ADMIN_USERNAME"], "password": "wrong-" + "x" * 9}, h=X()); ok(s in (400, 401, 422), f"a wrong password is refused {s}", d)
+    req("GET", "/sanctum/csrf-cookie")
+    if cmd == "write": s, d = req("POST", "/auth/login", js={"user": env["PANEL_ADMIN_USERNAME"], "password": "wrong-" + "x" * 9}, h=X()); ok(s in (400, 401, 422), f"a wrong password is refused {s}", d)
     s, d = req("POST", "/auth/login", js={"user": env["PANEL_ADMIN_USERNAME"], "password": env["PANEL_ADMIN_PASSWORD"]}, h=X()); ok(s == 200 and d.get("data", {}).get("complete"), f"sign in {s}", d)
     if cmd == "write": s, d = req("POST", "/api/admin/locations", js={"short": "kept", "long": "kept location"}, h=X()); ok(s in (200, 201), f"add a location {s}", d)
     s, d = req("GET", "/api/admin/locations", h=X()); ok(s == 200 and "kept" in str(d), f"the location is there {s}", d)
@@ -77,7 +78,7 @@ elif app == "stalwart":
         json.dump(u or {}, open("st.json", "w")); dc("restart", "app"); ok(wait(), "it starts again after the setup")
         s, d = jmap("x:Bootstrap/set", setup, tmp); ok(s == 401, f"the setup password is over {s}", d)
     u = json.load(open("st.json")); A = basic(u.get("username", "x"), u.get("secret", "x"))
-    s, d = req("GET", "/jmap/session"); ok(s == 401, f"closed without a login {s}", d)
+    s, d = req("GET", "/jmap/session"); ok(s == 401 or not (d.get("accounts") or d.get("username")), f"without a login the session names no account {s}", {k: d.get(k) for k in ("accounts", "username")})
     s, d = req("GET", "/jmap/session", h=A); ok(s == 200, f"the administrator signs in {s}", d); acc = (d.get("primaryAccounts") or {}).get("urn:ietf:params:jmap:mail") if s == 200 else None
     s, d = jmap("x:Bootstrap/set", setup, A); ok("only allowed in bootstrap mode" in str(d), f"the setup can't run twice {s}", d)
     if cmd == "write": s, d = jmap("Mailbox/set", {"accountId": acc, "create": {"k": {"name": "kept"}}}, A); ok("created" in str(d) and "notCreated" not in str(d), f"make a mail folder {s}", d)

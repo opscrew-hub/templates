@@ -14,7 +14,7 @@ want() { [ "$1" = "$2" ] && echo "ok   $3: $1; $(last)" || echo "FAIL $3: got $1
 done0="exit 0, mark 0, users 1"
 docker compose stop app worker scheduler > /dev/null 2>&1
 say "stopped at moments"
-for s in 0.5 1 1.5 2 2.5 3 3.5 4 4.5 5 5.5 6 7 8 9; do
+for s in 0.4 0.5 0.6 0.7 0.8 0.9 1 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 2 2.5; do
   empty; rel & p=$!; sleep $s; docker kill tfd-pterodactyl-rel > /dev/null 2>&1; wait $p; a=$?; was="exit $a, tables $(n), $(state)"
   rel; want "exit $?, $(state)" "$done0" "stopped at $s s ($was), the next release"
 done
