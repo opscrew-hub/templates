@@ -42,7 +42,8 @@ id: nextcloud
 name: Nextcloud
 summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL and Valkey.
 category: files
-stage: available
+# Not offered yet; its live check is in docs/live-checks.md.
+stage: example
 upstream:
   homepage: https://nextcloud.com
   source: https://github.com/nextcloud/server
