@@ -3,9 +3,9 @@ FROM {{image:app}}
 # The image's "Static image / updates-via-redeploy" layout (https://hub.docker.com/_/wordpress):
 # Apache serves the image's own copy of WordPress, and OpsCrew keeps only wp-content, the folder
 # `wp-content` here. With WordPress's core updates off (wp-config.php), each pin is the WordPress
-# that runs. The image's wp-config-docker.php goes: it would be served and boot on its defaults. So
-# does the install page: the release command installs WordPress. The code is root's, so only
-# wp-content is the web server's to write, and WordPress can't replace itself.
+# that runs. The image's wp-config-docker.php goes: it would be served and boot on its defaults.
+# The release command installs WordPress, so its install page isn't needed. The code is root's, so
+# only wp-content is the web server's to write, and WordPress can't replace itself.
 WORKDIR /usr/src/wordpress
 RUN set -eux; \
 	find /etc/apache2 -name '*.conf' -type f -exec sed -ri -e "s!/var/www/html!$PWD!g" -e "s!Directory /var/www/!Directory $PWD!g" '{}' +; \

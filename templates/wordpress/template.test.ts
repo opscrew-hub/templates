@@ -160,6 +160,23 @@ describe("the WordPress template", () => {
     expect(generation.generatedSecrets).toEqual([...KEYS, "WORDPRESS_ADMIN_PASSWORD"].sort());
   });
 
+  it("starts an install over that stopped halfway, and removes nothing else", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    const at = (text: string) => install.indexOf(text);
+    // The mark is set before wp_install() and removed after the last check.
+    expect(at("'CREATE TABLE %i (id INT)'")).toBeLessThan(at("\nwp_install( "));
+    expect(at("'DROP TABLE %i', $opscrew_mark")).toBeGreaterThan(at("could not finish"));
+    expect(install.match(/DROP TABLE/g)).toHaveLength(2);
+    expect(at("'DROP TABLE %i', $opscrew_table")).toBeGreaterThan(at("if ( $opscrew_stopped ) {"));
+    expect(generation.files["opscrew-health.php"]).toContain("{$wpdb->prefix}opscrew_install");
+  });
+
+  it("offers no update of WordPress itself, only of plugins and themes", () => {
+    expect(generation.files["wp-config.php"]).toContain(
+      "return 'update_core' === $cap ? array( 'do_not_allow' ) : $caps;",
+    );
+  });
+
   it("maps STARTTLS, implicit TLS and none through tlsValues to what PHPMailer reads", () => {
     const secure = (tls: string, port: number) =>
       run((inputs) => {
@@ -193,7 +210,7 @@ describe("the WordPress template", () => {
     // Only from the command line: the file is in the served folder.
     expect(install).toMatch(/\*\/\n\nif \( 'cli' !== PHP_SAPI \) \{\n\texit;\n\}\n/);
     // A site that is set up keeps its administrator: the first wp_install() comes after that check.
-    expect(install).toContain("if ( $opscrew_users ) {");
+    expect(install).toContain("if ( $opscrew_users && ! $opscrew_stopped ) {");
     expect(install.indexOf("\nwp_install( ")).toBeGreaterThan(install.indexOf("\twp_upgrade();"));
     for (const [line] of install.matchAll(/^.*(?:\becho\b|fwrite|opscrew_fail\().*$/gm))
       expect(line).not.toMatch(/\$opscrew_password|getenv/);

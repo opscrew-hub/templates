@@ -16,9 +16,11 @@ require __DIR__ . '/wp-load.php';
 header( 'Content-Type: text/plain; charset=utf-8' );
 header( 'Cache-Control: no-store' );
 
-// The release command creates the first user, so a site that has one is installed.
+// A site that has a user is installed, unless the release command's mark says that its install
+// stopped before the end (opscrew-install.php).
 $wpdb->suppress_errors();
-$opscrew_ready = null !== $wpdb->get_var( "SELECT ID FROM {$wpdb->users} LIMIT 1" );
+$opscrew_ready = null !== $wpdb->get_var( "SELECT ID FROM {$wpdb->users} LIMIT 1" )
+	&& null === $wpdb->get_var( "SHOW TABLES LIKE '{$wpdb->prefix}opscrew_install'" );
 foreach ( array( '', '/plugins', '/themes', '/uploads' ) as $opscrew_folder ) {
 	$opscrew_folder = WP_CONTENT_DIR . $opscrew_folder;
 	$opscrew_ready  = $opscrew_ready && ( ! file_exists( $opscrew_folder ) || is_writable( $opscrew_folder ) );

@@ -4,6 +4,9 @@
  * creates the first administrator; after an update it upgrades the database; otherwise it changes
  * nothing. It never prints a password.
  *
+ * The table `wp_opscrew_install` is there while an install runs: a release that finds it removes
+ * WordPress's tables and starts over. Without it, nothing is ever removed.
+ *
  * It calls WordPress's own wp_install() and wp_upgrade()
  * (https://github.com/WordPress/WordPress/blob/7.1.5/wp-admin/includes/upgrade.php).
  */
@@ -50,16 +53,17 @@ define( 'OPSCREW_LOADED', true );
 ob_end_clean();
 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-$opscrew_users = null !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->users ) ) );
-if ( $opscrew_users && '' === $wpdb->last_error ) {
-	$opscrew_users = null !== $wpdb->get_var( "SELECT ID FROM {$wpdb->users} LIMIT 1" );
-}
+$opscrew_mark   = $wpdb->prefix . 'opscrew_install';
+$opscrew_tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix ) . '%' ) );
+$opscrew_users  = in_array( $wpdb->users, $opscrew_tables, true )
+	&& null !== $wpdb->get_var( "SELECT ID FROM {$wpdb->users} LIMIT 1" );
 // An unanswered question is no empty site.
 if ( '' !== $wpdb->last_error ) {
 	opscrew_fail( 'The database did not answer. Check that it runs.' );
 }
 
-if ( $opscrew_users ) {
+$opscrew_stopped = in_array( $opscrew_mark, $opscrew_tables, true );
+if ( $opscrew_users && ! $opscrew_stopped ) {
 	if ( (int) get_option( 'db_version' ) >= (int) $wp_db_version ) {
 		echo "WordPress is already installed.\n";
 		exit( 0 );
@@ -91,6 +95,22 @@ if ( strlen( $opscrew_password ) < 8 ) {
 	opscrew_fail( 'The first admin password must have at least 8 characters.' );
 }
 
+if ( $opscrew_stopped ) {
+	echo "An install stopped before its end; starting over.\n";
+	// The mark last, so a stop in between still starts over.
+	foreach ( array_diff( $opscrew_tables, array( $opscrew_mark ) ) as $opscrew_table ) {
+		if ( false === $wpdb->query( $wpdb->prepare( 'DROP TABLE %i', $opscrew_table ) ) ) {
+			break;
+		}
+	}
+	wp_cache_flush();
+} else {
+	$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i (id INT)', $opscrew_mark ) );
+}
+if ( '' !== $wpdb->last_error ) {
+	opscrew_fail( 'WordPress could not prepare its database.' );
+}
+
 // wp_install() asks the site itself whether pretty addresses work, before the site runs. They do, by
 // the image's .htaccess, so they are set below as wp_install() would.
 add_filter(
@@ -99,7 +119,7 @@ add_filter(
 		return new WP_Error( 'opscrew', 'The site does not run yet.' );
 	}
 );
-wp_install( $opscrew_host, $opscrew_user, $opscrew_email, true, '', $opscrew_password );
+wp_install( $opscrew_host, $opscrew_user, $opscrew_email, true, '', wp_slash( $opscrew_password ) );
 $wp_rewrite->set_permalink_structure( '/%year%/%monthnum%/%day%/%postname%/' );
 $wp_rewrite->flush_rules( false );
 
@@ -108,4 +128,5 @@ $opscrew_admin = username_exists( $opscrew_user );
 if ( ! $opscrew_admin || ! user_can( $opscrew_admin, 'manage_options' ) ) {
 	opscrew_fail( 'WordPress could not finish its installation.' );
 }
+$wpdb->query( $wpdb->prepare( 'DROP TABLE %i', $opscrew_mark ) );
 echo "WordPress is installed.\n";
