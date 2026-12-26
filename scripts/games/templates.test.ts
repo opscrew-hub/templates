@@ -197,7 +197,12 @@ describe("the generated game templates", () => {
       it("declares its overlay's secrets as references the vault fills, never values", () => {
         const { template, sampleInputs } = entry();
         expect(template.secrets).toEqual([
-          ...overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
+          ...overlay.secrets.map(({ key, label, env, generated }) => ({
+            key,
+            label,
+            env,
+            source: generated ? "generated" : "user",
+          })),
           AGENT_TOKEN,
         ]);
         for (const secret of template.secrets ?? []) {
@@ -228,7 +233,9 @@ describe("the generated game templates", () => {
         expect(result.generation.agentSecrets).toEqual([
           { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
         ]);
-        expect(result.generation.generatedSecrets).toEqual([]);
+        expect(result.generation.generatedSecrets).toEqual(
+          overlay.secrets.filter(({ generated }) => generated).map(({ env }) => env),
+        );
         if (overlay.eula !== undefined) {
           const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
           expect(silent.ok).toBe(false);
