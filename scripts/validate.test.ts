@@ -54,7 +54,7 @@ describe("validateTree", () => {
         : { ok: true as const };
     };
     const result = validateTree(await fixtureTree(), COMMIT, record);
-    expect(seen).toEqual(["v0.2.14", NEXT_CORE]);
+    expect(seen).toEqual(["v0.2.14", NEXT_CORE, "0.2.18"]);
     expect(result.problems).toEqual([
       {
         path: TEMPLATE,
@@ -128,6 +128,11 @@ describe("validateTree", () => {
         path: TEMPLATE,
         message:
           "its generated opscrew/declared.yaml for core 0.2.15 doesn't fit the core's declared.schema.json (0.2.15): app.port: expected number",
+      },
+      {
+        path: TEMPLATE,
+        message:
+          "its generated opscrew/declared.yaml for core 0.2.18 doesn't fit the core's declared.schema.json (0.2.18): app.port: expected number",
       },
     ]);
     expect(result.generated).toEqual([]);
