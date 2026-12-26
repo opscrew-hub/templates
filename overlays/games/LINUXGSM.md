@@ -43,7 +43,9 @@ the shared entrypoint runs it as the game's user at each start of the game, afte
 
 LinuxGSM's image keeps its container running when its `start` fails, so the shared entrypoint ends
 such a container (after about a minute, or 10 minutes when `start` hangs) and Compose starts it
-again. A game that ran and was stopped stays stopped. The entrypoint's own comment has the details.
+again. So is a game that crashed within about 30 seconds of its start. A game that ran longer stays
+as it is when it stops or crashes, and one stopped on purpose always does. While LinuxGSM installs,
+updates or validates the game, nothing is ended. The entrypoint's own comment has the details.
 
 An overlay may also declare an optional `gameControls` block referencing version-pinned shared
 descriptors from `catalog/game-controls.yaml` (with `source` citations). Note that

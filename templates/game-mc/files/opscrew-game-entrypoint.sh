@@ -63,13 +63,23 @@
 # `start` failed (a file it couldn't download, for example), so Compose would see nothing to start
 # again. The same loop ends such a container, with one line in its log and an exit code other than
 # 0, and Compose starts it again:
-# - about a minute after `start` ended without the game's session. LinuxGSM's entrypoint then
+# - about a minute after `start` ended, when the game isn't running. LinuxGSM's entrypoint then
 #   follows the log files with `tail`, which is how the loop knows;
 # - after 10 minutes when `start` is still busy. The time counts from the moment LinuxGSM's
 #   entrypoint, done preparing the container, goes on as the game's user; the game is installed by
 #   then.
-# Once the loop has seen the session, it never ends the container: a game that ran and was stopped,
-# or crashed, stays as it is. A stop of the container works at any moment as it does without this.
+# The loop looks every 30 seconds, and once it has seen the game run it never ends the container: a
+# game that was stopped or crashed after that stays as it is. A game that crashed before the first
+# look counts as one that never ran, so it is started again. One stopped on purpose that early
+# doesn't: LinuxGSM's `stop` leaves the mark of the start and removes the one its monitor needs.
+# Any tmux server of the game's user counts as the game here, because an owner's config, or a later
+# LinuxGSM, may name the session or its socket differently.
+#
+# While LinuxGSM installs, updates or validates the game, by hand or at its start, no time counts,
+# for 4 hours at most, as for an update request; about a minute counts from its end. The loop goes
+# by the processes: LinuxGSM's lock files outlive a container that was killed.
+#
+# A stop of the container works at any moment as it does without this.
 #
 # The next try: the container keeps its files, so nothing installed is installed again. LinuxGSM
 # takes a file it finds for a whole one, also when its download broke off, so after a failed start
@@ -104,6 +114,10 @@ failed=$root/var/opscrew-start-failed
 session=${GAMESERVER:-}
 uid_file=$root${LGSM_DATADIR:-/app/lgsm/data}/$session.uid
 game_user=${USER:-linuxgsm}
+locks=$root/app/lgsm/lock
+# LinuxGSM's commands that install, update or validate the game, long names and short (its
+# core_getopt.sh), as their processes show them: `/bin/bash ./vhserver update`.
+busy_command="[ /]$session (i|install|ai|auto-install|u|update|fu|force-update|ur|update-restart|v|validate)( |\$)"
 
 # The characters of a request id, spelled out so no locale's ranges widen them (in three parts:
 # one run of all 62 would read as an opaque token to a secret scanner).
@@ -210,23 +224,41 @@ if [ "${status:-0}" = 0 ]; then exit 1; fi
 printf "alive\n" >"$3"
 exit 0'
 
+# Whether the game was started in this try and then stopped on purpose, by LinuxGSM's own marks.
+was_stopped() {
+  [ ! -e "$locks/$session-monitoring.lock" ] || return 1
+  [ "$(read_short "$locks/$session-last-started.lock")" -ge "$began" ]
+}
+
+# Whether LinuxGSM is installing, updating or validating the game, or SteamCMD runs.
+is_busy() {
+  pgrep -u "$game_user" -f "$busy_command" || pgrep -u "$game_user" steamcmd
+}
+
 # The loop, in the background while this process runs; after the exec below, LinuxGSM's
-# entrypoint is this process. `seen` is set once the session ran; `waited` counts the rounds
-# without it, `ended` those of them after LinuxGSM's `start` ended.
+# entrypoint is this process. `seen` is set once the game ran; `waited` counts the rounds without
+# it, `ended` those of them after LinuxGSM's `start` ended, and `busy` those that don't count
+# because LinuxGSM is at work: 480 rounds, 4 hours.
 game_pid=$$
-seen= waited=0 ended=0
+seen= waited=0 ended=0 busy=0
 if [ "$#" -gt 0 ]; then seen=1; fi
 while sleep 30 && kill -0 "$game_pid" 2>/dev/null; do
   if gosu "$game_user" sh -c "$check_alive" sh "$uid_file" "$session" "$alive"; then
+    seen=1
+  elif [ -z "$seen" ] && { pgrep -u "$game_user" -x "tmux: server" || was_stopped; }; then
     seen=1
   fi
   if [ -n "$seen" ]; then continue; fi
   # LinuxGSM's part that runs as the game's user. Its end is the container's end.
   user_pid=$(pgrep -P "$game_pid" -f entrypoint-user.sh) || continue
+  if [ "$busy" -lt 480 ] && is_busy; then
+    busy=$((busy + 1)) ended=0
+    continue
+  fi
   waited=$((waited + 1))
   if pgrep -P "$user_pid" -x tail; then ended=$((ended + 1)); fi
   if [ "$ended" -ge 2 ]; then
-    why="LinuxGSM's start ended without a running game (its output above says why)"
+    why="the game isn't running about a minute after LinuxGSM's start (its output above may say why)"
   elif [ "$waited" -ge 20 ]; then
     why="the game didn't start within 10 minutes"
   else
@@ -236,8 +268,8 @@ while sleep 30 && kill -0 "$game_pid" 2>/dev/null; do
   printf '%s\n' "$began" >"$failed"
   # A hang-up, which LinuxGSM's entrypoint doesn't handle, so the container ends with 129. Its own
   # stop would end with 0, and a kill with 137, which OpsCrew's snapshots read as a game Docker
-  # killed while it was writing. Sent as the game's user, because this one may not signal that
-  # user's processes.
+  # killed while it was writing. Sent as the game's user, because a server set up before the
+  # template had the KILL capability doesn't let this one signal that user's processes.
   gosu "$game_user" sh -c 'kill -HUP "$1"' sh "$user_pid"
 done 3>&1 </dev/null >/dev/null 2>&1 &
 

@@ -90,7 +90,9 @@ const MODS = "mods [as: linuxgsm] [installed: yes]";
  * command's file name), in order, to `loop.log`. `tmux -L <socket> …` logs its call to `tmux.log`
  * and prints the session names in the file `tmux/<socket>`; without that file it fails as tmux
  * does when no server runs on the socket. `pgrep` finds LinuxGSM's process of the game's user, by
- * the id in `user.pid`, and its `tail` once the file `tail` exists. `chown`, which FiveM's start step runs, only logs its
+ * the id in `user.pid`, unless the file `preparing` exists, and its `tail` once the file `tail`
+ * exists; with `-u linuxgsm` it searches the command lines in the file `processes` (`-f`) or the
+ * process names in the file `names`. `chown`, which FiveM's start step runs, only logs its
  * call: tests don't run as root.
  */
 const FAKE_COMMANDS = {
@@ -115,8 +117,19 @@ const FAKE_COMMANDS = {
   ],
   pgrep: [
     "#!/bin/sh",
+    'if [ "$1 $2" = "-u linuxgsm" ]; then',
+    "  shift 2",
+    '  if [ "$1" = -f ]; then',
+    '    grep -Eq -- "$2" "$OPSCREW_GAME_ROOT/processes" 2>/dev/null',
+    '  elif [ "$1" = -x ]; then',
+    '    grep -Eqx -- "$2" "$OPSCREW_GAME_ROOT/names" 2>/dev/null',
+    "  else",
+    '    grep -Eq -- "$1" "$OPSCREW_GAME_ROOT/names" 2>/dev/null',
+    "  fi",
+    "  exit",
+    "fi",
     'case "$3 $4" in',
-    '  "-f entrypoint-user.sh") cat "$OPSCREW_GAME_ROOT/user.pid" ;;',
+    '  "-f entrypoint-user.sh") [ ! -e "$OPSCREW_GAME_ROOT/preparing" ] && cat "$OPSCREW_GAME_ROOT/user.pid" ;;',
     '  "-x tail") [ "$2" = "$(cat "$OPSCREW_GAME_ROOT/user.pid")" ] && [ -e "$OPSCREW_GAME_ROOT/tail" ] ;;',
     "  *) exit 2 ;;",
     "esac",
@@ -616,7 +629,7 @@ describe("the game templates' liveness file", { timeout: 120_000 }, () => {
 
 describe("a start that never became a game", { timeout: 120_000 }, () => {
   const ENDED =
-    "OpsCrew: LinuxGSM's start ended without a running game (its output above says why), so this container ends and starts again\n";
+    "OpsCrew: the game isn't running about a minute after LinuxGSM's start (its output above may say why), so this container ends and starts again\n";
   const TOO_LONG =
     "OpsCrew: the game didn't start within 10 minutes, so this container ends and starts again\n";
 
@@ -682,6 +695,104 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
     game.stop();
     expect(await game.stopped).toEqual({ status: 0, output: "" });
     expect(existsSync(join(root, "var", "opscrew-start-failed"))).toBe(false);
+  });
+
+  /** Lets the loop go round `count` times more. */
+  async function rounds(root: string, count: number): Promise<void> {
+    const target = waits(root) + count;
+    while (waits(root) < target) await pause(50);
+  }
+
+  /** The game's container still runs, and ends as usual once the game stops. */
+  async function expectLeftAlone(root: string, game: ReturnType<typeof run>): Promise<void> {
+    expect(existsSync(join(root, "var", "opscrew-start-failed"))).toBe(false);
+    game.stop();
+    expect(await game.stopped).toEqual({ status: 0, output: "" });
+  }
+
+  it("leaves a game alone whose session has another name", async () => {
+    const root = container();
+    writeFileSync(join(root, "names"), "bash\ntmux: server\n");
+    writeFileSync(join(root, "tail"), "");
+    const game = run(root);
+    await rounds(root, 25);
+    // Only the game's own session keeps the liveness file fresh.
+    expect(existsSync(join(root, "data", ".opscrew-alive"))).toBe(false);
+    await expectLeftAlone(root, game);
+  });
+
+  it("doesn't count while LinuxGSM's entrypoint still prepares the container", async () => {
+    const root = container();
+    writeFileSync(join(root, "preparing"), "");
+    const game = run(root);
+    await rounds(root, 25);
+    await expectLeftAlone(root, game);
+  });
+
+  it.each([
+    ["processes", "/bin/bash ./vhserver update\n"],
+    ["processes", "/bin/bash /app/vhserver ai\n"],
+    ["names", "bash\nsteamcmd\n"],
+  ])(
+    "doesn't end a start while LinuxGSM installs or updates the game (%s: %j)",
+    async (file, text) => {
+      const root = container();
+      writeFileSync(join(root, file), text);
+      const game = run(root);
+      await rounds(root, 25);
+      await expectLeftAlone(root, game);
+    },
+  );
+
+  it("doesn't end a repair by hand after a failed start, and counts again from its end", async () => {
+    const root = container();
+    writeFileSync(join(root, "tail"), "");
+    writeFileSync(join(root, "processes"), "/bin/bash ./vhserver validate\n");
+    const game = run(root);
+    await rounds(root, 6);
+    expect(existsSync(join(root, "var", "opscrew-start-failed"))).toBe(false);
+
+    rmSync(join(root, "processes"));
+    expect(await game.stopped).toEqual({ status: 129, output: startingWith(ENDED) });
+  });
+
+  it("counts for a command of LinuxGSM's that installs nothing", async () => {
+    const root = container();
+    writeFileSync(join(root, "tail"), "");
+    writeFileSync(
+      join(root, "processes"),
+      "/bin/bash ./vhserver update-lgsm\n./vhserver details\n",
+    );
+    expect(await run(root).stopped).toEqual({ status: 129, output: startingWith(ENDED) });
+  });
+
+  describe("a game LinuxGSM started and stopped before the loop looked", () => {
+    /** LinuxGSM's marks: the start's time, and its monitor's mark while the game should run. */
+    function marks(root: string, started: number, monitored: boolean): void {
+      const locks = join(root, "app", "lgsm", "lock");
+      mkdirSync(locks, { recursive: true });
+      writeFileSync(join(locks, "vhserver-last-started.lock"), `${started}\n`);
+      if (monitored) writeFileSync(join(locks, "vhserver-monitoring.lock"), `${started}\n`);
+      writeFileSync(join(root, "tail"), "");
+    }
+    const now = () => Math.floor(Date.now() / 1000);
+
+    it("is left alone when it was stopped on purpose", async () => {
+      const root = container();
+      marks(root, now() + 60, false);
+      const game = run(root);
+      await rounds(root, 25);
+      await expectLeftAlone(root, game);
+    });
+
+    it.each([
+      ["it crashed", 60, true],
+      ["the marks are from an earlier start", -3600, false],
+    ])("is started again when %s", async (_name, after, monitored) => {
+      const root = container();
+      marks(root, now() + after, monitored);
+      expect(await run(root).stopped).toEqual({ status: 129, output: startingWith(ENDED) });
+    });
   });
 
   it("waits out the minute since a failed try, and lets LinuxGSM download its files again", () => {
