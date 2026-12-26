@@ -27,6 +27,15 @@ COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-age
 COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/
 COPY --chown=root:root --chmod=0755 opscrew-game-start-step.sh /usr/local/bin/
 
+# LinuxGSM starts the game process through the start step (its `preexecutable` setting), in every
+# container command that starts the game.
+ENV preexecutable="/usr/local/bin/opscrew-game-start-step.sh --launch-game"
+
+# LinuxGSM's scripts drop the agent's variables before they start the game: Bash reads this file as
+# each of them starts.
+RUN echo 'unset GAMESRV_AGENT_TOKEN' > /usr/local/lib/opscrew-bash-env.sh
+ENV BASH_ENV=/usr/local/lib/opscrew-bash-env.sh
+
 # GameSrv's mod install script, which opscrew-game-entrypoint.sh runs as the game's user at each
 # start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root
 # and outside `/data`, so neither the game nor a mod can change it.
