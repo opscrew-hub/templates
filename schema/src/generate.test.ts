@@ -57,7 +57,7 @@ function run(
 }
 
 function envOf(generation: Generation, name: string) {
-  return generation.declared.app.env.find((entry) => entry.name === name);
+  return generation.declared.app?.env.find((entry) => entry.name === name);
 }
 
 describe("generate: the starter files", () => {
@@ -192,7 +192,7 @@ describe("generate: the declared app", () => {
 describe("generate: the declared app's web process", () => {
   it("maps `web` to the app's port, health route and body limit", () => {
     const { app } = run().declared;
-    expect([app.port, app.healthPath, app.maxBodyMb]).toEqual([8080, "/health", 64]);
+    expect([app?.port, app?.healthPath, app?.maxBodyMb]).toEqual([8080, "/health", 64]);
   });
 
   it("leaves the body limit to the core when the template sets none", () => {
@@ -203,11 +203,11 @@ describe("generate: the declared app's web process", () => {
   });
 
   it("gives the app the recommended memory", () => {
-    expect(run().declared.app.memoryMb).toBe(1024);
+    expect(run().declared.app?.memoryMb).toBe(1024);
   });
 
   it("builds from the starter Dockerfile, whose last stage's WORKDIR gives the core the workdir", () => {
-    expect(run().declared.app.build).toEqual({
+    expect(run().declared.app?.build).toEqual({
       builder: "own-dockerfile",
       runtime: { language: "other" },
       probe: "none",
@@ -215,7 +215,7 @@ describe("generate: the declared app's web process", () => {
   });
 
   it("maps the release command", () => {
-    expect(run().declared.app.releaseCommand).toBe("php migrate.php");
+    expect(run().declared.app?.releaseCommand).toBe("php migrate.php");
     const t = changed((t) => {
       delete t.releaseCommand;
     });
@@ -312,7 +312,7 @@ describe("generate: the variables", () => {
   it("lists an optional secret the member gives as optional, and only that one", () => {
     // No secret of the fixture's template is optional, so its only optional secrets are the SMTP
     // login's, and its hash stays as it was.
-    expect(run().declared.app.env.filter((v) => v.secret && v.optional)).toEqual([
+    expect(run().declared.app?.env.filter((v) => v.secret && v.optional)).toEqual([
       { name: "SMTP_USER", secret: true, optional: true },
       { name: "SMTP_PASSWORD", secret: true, optional: true },
     ]);
@@ -378,7 +378,7 @@ describe("generate: the variables", () => {
   });
 
   it("lists the variables in the template's order: settings, secrets, then SMTP", () => {
-    expect(run().declared.app.env.map((entry) => entry.name)).toEqual([
+    expect(run().declared.app?.env.map((entry) => entry.name)).toEqual([
       "SITE_TITLE",
       "SITE_URL",
       "PAGE_SIZE",
@@ -548,7 +548,7 @@ describe("generate: SMTP", () => {
       delete t.smtp?.env.password;
     });
     const generation = run(t, { ...sampleInputs, smtp: relay });
-    expect(generation.declared.app.env.map((entry) => entry.name)).toEqual(
+    expect(generation.declared.app?.env.map((entry) => entry.name)).toEqual(
       expect.not.arrayContaining(["SMTP_USER", "SMTP_PASSWORD"]),
     );
   });
@@ -556,7 +556,7 @@ describe("generate: SMTP", () => {
   it("leaves SMTP out when the app's need is optional and no SMTP is given", () => {
     const { smtp: _, ...inputs } = sampleInputs;
     const generation = run(template, inputs);
-    expect(generation.declared.app.env.map((entry) => entry.name)).not.toContain("SMTP_HOST");
+    expect(generation.declared.app?.env.map((entry) => entry.name)).not.toContain("SMTP_HOST");
     expect(generation.variables).not.toHaveProperty("SMTP_HOST");
   });
 
@@ -594,7 +594,7 @@ describe("generate: services, workers and storage", () => {
   });
 
   it("maps each worker", () => {
-    expect(run().declared.processes.workers).toEqual([
+    expect(run().declared.processes?.workers).toEqual([
       { name: "queue", command: "php worker.php", memoryMb: 256 },
     ]);
   });
@@ -605,7 +605,7 @@ describe("generate: services, workers and storage", () => {
       delete t.workers;
     });
     expect(run(t).declared.services).toEqual([]);
-    expect(run(t).declared.processes.workers).toEqual([]);
+    expect(run(t).declared.processes?.workers).toEqual([]);
   });
 
   it("maps the storage folder relative to the working folder", () => {
@@ -733,7 +733,7 @@ describe("generate: blockers", () => {
     });
     const generation = run(t);
     expect(codes(generation)).toEqual(["G3"]);
-    expect(generation.declared.app.healthCheck).toEqual({ kind: "process" });
+    expect(generation.declared.app?.healthCheck).toEqual({ kind: "process" });
     expect(generation.declared.app).not.toHaveProperty("port");
     expect(generation.declared.app).not.toHaveProperty("healthPath");
     expect(run().declared.app).not.toHaveProperty("healthCheck");
@@ -860,12 +860,96 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   const entries = new Map<string, CatalogEntry>();
 
   beforeAll(async () => {
-    const ids = ["game-mcb", "immich", "mailcow", "paperless-ngx"];
+    const ids = ["game-mcb", "immich", "paperless-ngx"];
     const tree = await readTree(ROOT, ["catalog.yaml", ...ids.map((id) => `templates/${id}`)]);
     const result = validateCatalog(tree);
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
     for (const entry of result.templates) entries.set(entry.template.id, entry);
+    entries.set("mail-stack", mailStackEntry());
   });
+
+  /** Synthetic 18-container Docker mail stack entry proving companion ports, volumes, and blockers. */
+  function mailStackEntry(): CatalogEntry {
+    const pin = (repository: string, tag: string) => ({
+      repository,
+      tag,
+      digest: `sha256:${"0123456789abcdef".repeat(4)}`,
+    });
+    const otherNames = [
+      "unbound",
+      "mariadb",
+      "redis",
+      "clamd",
+      "rspamd",
+      "php-fpm",
+      "sogo",
+      "dovecot",
+      "postfix",
+      "postfix-tlspol",
+      "memcached",
+      "acme",
+      "netfilter",
+      "watchdog",
+      "dockerapi",
+      "olefy",
+      "ofelia",
+    ];
+    const template = TemplateSchema.parse({
+      id: "mail-stack",
+      name: "Mail Stack",
+      summary: "Synthetic multi-container mail stack.",
+      category: "mail",
+      stage: "available",
+      upstream: {
+        homepage: "https://mailcow.email",
+        source: "https://github.com/mailcow/mailcow-dockerized",
+        licence: "GPL-3.0-only",
+      },
+      version: "2026-11b",
+      images: {
+        app: pin("ghcr.io/mailcow/nginx", "1.30.7-1"),
+        ...Object.fromEntries(otherNames.map((n) => [n, pin(`ghcr.io/mailcow/${n}`, "1.0")])),
+      },
+      workdir: "/",
+      web: { port: 80, healthPath: "/", maxBodyMb: 128 },
+      ports: [
+        { port: 25, protocol: "tcp", purpose: "SMTP, mail from other servers." },
+        { port: 465, protocol: "tcp", purpose: "SMTP submission over implicit TLS." },
+        { port: 587, protocol: "tcp", purpose: "SMTP submission with STARTTLS." },
+        { port: 143, protocol: "tcp", purpose: "IMAP." },
+        { port: 993, protocol: "tcp", purpose: "IMAP over implicit TLS." },
+        { port: 110, protocol: "tcp", purpose: "POP3." },
+        { port: 995, protocol: "tcp", purpose: "POP3 over implicit TLS." },
+        { port: 4190, protocol: "tcp", purpose: "ManageSieve, mail filter rules." },
+      ],
+      storage: [
+        { path: "/var/vmail", purpose: "Mailboxes (dovecot's vmail volume)." },
+        { path: "/mail_crypt", purpose: "Mail encryption keys (dovecot's crypt volume)." },
+        { path: "/var/lib/mysql", purpose: "Accounts, domains and settings (MariaDB's data)." },
+        { path: "/data", purpose: "Redis's data." },
+        { path: "/var/lib/rspamd", purpose: "Spam filter data (rspamd's volume)." },
+        { path: "/var/spool/postfix", purpose: "The mail queue (postfix's spool)." },
+      ],
+      resources: { memoryMb: { minimum: 6144, recommended: 8192 }, diskGb: 20 },
+      settings: [
+        {
+          key: "hostname",
+          label: "Mail server's hostname",
+          env: "MAILCOW_HOSTNAME",
+          type: "hostname",
+          fill: "domain",
+          required: true,
+        },
+      ],
+      targets: ["server"],
+      actions: ["deploy", "logs", "restore", "destroy"],
+    });
+    return {
+      template,
+      files: { Dockerfile: "FROM {{image:app}}\nWORKDIR /\n" },
+      sampleInputs: { domain: "mail.example.com", settings: {} },
+    };
+  }
 
   function entryOf(id: string): CatalogEntry {
     const entry = entries.get(id);
@@ -943,7 +1027,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         t.targets = ["server"];
       });
       const purposes = entryOf("game-mcb").template.ports?.map((p) => p.purpose);
-      expect(generation.declared.app.publicPorts).toEqual([
+      expect(generation.declared.app?.publicPorts).toEqual([
         { port: 19132, protocol: "tcp", purpose: purposes?.[0] },
         { port: 19132, protocol: "udp", purpose: purposes?.[1] },
       ]);
@@ -956,7 +1040,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       const generation = at("game-mcb", "0.2.15", (t) => {
         t.targets = ["server", "portainer"];
       });
-      expect(generation.declared.app.publicPorts).toHaveLength(2);
+      expect(generation.declared.app?.publicPorts).toHaveLength(2);
       expect(generation.blockers).toEqual([
         {
           code: "G3",
@@ -974,7 +1058,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
 
     it("keep G3 for every target when a port belongs to no running container", () => {
-      const generation = at("mailcow", "0.2.15", (t) => {
+      const generation = at("mail-stack", "0.2.15", (t) => {
         mailcow(["postfix"])(t);
         t.targets = ["server", "portainer"];
       });
@@ -983,7 +1067,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
 
     it("count a companion's ports on Portainer too", () => {
-      const generation = at("mailcow", "0.2.15", (t) => {
+      const generation = at("mail-stack", "0.2.15", (t) => {
         mailcow("all")(t);
         t.targets = ["server", "portainer"];
       });
@@ -1046,13 +1130,13 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
   describe("a mail stack's companions", () => {
     it("run each other image with its memory, variables, ports and folders, and no blocker is left", () => {
-      const generation = at("mailcow", "0.2.15", mailcow("all"));
+      const generation = at("mail-stack", "0.2.15", mailcow("all"));
       expect(generation.blockers).toEqual([]);
       expect(generation.declared.app).not.toHaveProperty("publicPorts");
       expect(generation.declared.companions).toHaveLength(17);
       const companion = (name: string) =>
         generation.declared.companions?.find((c) => c.name === name);
-      const pin = entryOf("mailcow").template.images.postfix;
+      const pin = entryOf("mail-stack").template.images.postfix;
       expect(companion("postfix")).toEqual({
         name: "postfix",
         image: pin,
@@ -1074,21 +1158,21 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       ]);
       expect(companion("memcached")).toEqual({
         name: "memcached",
-        image: entryOf("mailcow").template.images.memcached,
+        image: entryOf("mail-stack").template.images.memcached,
         memoryMb: 256,
       });
       // The core's rules between the parts, which its JSON schema can't carry.
       const volumes = new Set(volumesOf(generation).map((v) => v.name));
       const mounts = generation.declared.companions?.flatMap((c) => c.volumes ?? []) ?? [];
       expect(mounts.every((mount) => volumes.has(mount.volume))).toBe(true);
-      const env = new Set(generation.declared.app.env.map((v) => v.name));
+      const env = new Set((generation.declared.app?.env ?? []).map((v) => v.name));
       const envFrom = generation.declared.companions?.flatMap((c) => c.envFrom ?? []) ?? [];
       expect(envFrom.every((name) => env.has(name))).toBe(true);
       fits(generation);
     });
 
     it("leave the blockers of the containers that have none: their ports, folders and images", () => {
-      const generation = at("mailcow", "0.2.15", mailcow(["postfix"]));
+      const generation = at("mail-stack", "0.2.15", mailcow(["postfix"]));
       expect(codes(generation)).toEqual(["G3", "G4", "G6"]);
       const [g3, g4, g6] = generation.blockers;
       expect(g3?.message).toContain("143/tcp");
@@ -1106,8 +1190,8 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
 
     it("put a port or folder without a container on the app", () => {
-      const generation = at("mailcow", "0.2.15");
-      expect(generation.declared.app.publicPorts).toHaveLength(8);
+      const generation = at("mail-stack", "0.2.15");
+      expect(generation.declared.app?.publicPorts).toHaveLength(8);
       expect(volumesOf(generation)).toHaveLength(6);
       expect(generation.declared).not.toHaveProperty("companions");
       expect(codes(generation)).toEqual(["G6"]);
@@ -1123,7 +1207,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("leave out an SMTP variable the app doesn't get, so the core finds each in app.env", () => {
       const generation = at("paperless-ngx", "0.2.15", broker, withoutSmtp);
-      const env = generation.declared.app.env.map((v) => v.name);
+      const env = generation.declared.app?.env.map((v) => v.name);
       expect(env).not.toContain("PAPERLESS_EMAIL_HOST");
       expect(generation.declared.companions).toEqual([
         { name: "broker", image: entryOf("paperless-ngx").template.images.broker, memoryMb: 64 },
@@ -1309,7 +1393,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     const cases: [string, (t: Template) => void][] = [
       ["game-mcb", () => {}],
       ["immich", () => {}],
-      ["mailcow", mailcow("all")],
+      ["mail-stack", mailcow("all")],
     ];
 
     it.each(cases)(
@@ -1330,13 +1414,13 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     it("reports today's blockers without a version", () => {
       expect(codes(at("game-mcb", undefined))).toEqual(["G3"]);
       expect(codes(at("immich", undefined))).toEqual(["G4", "G6"]);
-      expect(codes(at("mailcow", undefined, mailcow("all")))).toEqual(["G3", "G4", "G6"]);
+      expect(codes(at("mail-stack", undefined, mailcow("all")))).toEqual(["G3", "G4", "G6"]);
     });
 
     it.each(["0.2.15", "0.2.16", "0.3.0", "1.0.0", "0.10.0"])(
       "writes the parts for %s",
       (version) => {
-        expect(at("mailcow", version, mailcow("all")).blockers).toEqual([]);
+        expect(at("mail-stack", version, mailcow("all")).blockers).toEqual([]);
       },
     );
 
@@ -1370,16 +1454,17 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         linuxgsm: "0.2.16",
         gameQuery: "0.2.18",
         gameRcon: "0.2.18",
+        mailcow: "0.2.18",
       });
     });
 
     it("gives blockers() the generation's blockers on both sides", () => {
-      const entry = entryOf("mailcow");
+      const entry = entryOf("mail-stack");
       for (const coreVersion of [undefined, "0.2.14", "0.2.15"]) {
         const t = structuredClone(entry.template);
         mailcow(["postfix"])(t);
         expect(blockers(t, entry.files, { coreVersion })).toEqual(
-          at("mailcow", coreVersion, mailcow(["postfix"])).blockers,
+          at("mail-stack", coreVersion, mailcow(["postfix"])).blockers,
         );
       }
     });
@@ -1394,7 +1479,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("is written into the declared app as the template gives it, from core 0.2.15", () => {
       const generation = at("paperless-ngx", "0.2.15", withCaps);
-      expect(generation.declared.app.capAdd).toEqual(["SETUID", "SETGID"]);
+      expect(generation.declared.app?.capAdd).toEqual(["SETUID", "SETGID"]);
       expect(generation.files["opscrew/declared.yaml"]).toContain(
         "  capAdd:\n    - SETUID\n    - SETGID\n",
       );
@@ -1425,7 +1510,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       const generation = at("game-mcb", "0.2.15", (t) => {
         t.app = { capAdd: [...all] };
       });
-      expect(generation.declared.app.capAdd).toEqual(all);
+      expect(generation.declared.app?.capAdd).toEqual(all);
       fits(generation);
     });
 

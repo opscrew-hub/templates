@@ -852,7 +852,7 @@ describe("generateGames", () => {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      expect(result.generation.declared.processes.workers).toEqual([
+      expect(result.generation.declared.processes?.workers).toEqual([
         { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
       ]);
     });
@@ -942,7 +942,7 @@ describe("generateGames", () => {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      expect(result.generation.declared.app.env).toContainEqual({
+      expect(result.generation.declared.app?.env).toContainEqual({
         name: "GAMESRV_AGENT_TOKEN",
         secret: true,
       });
@@ -1098,7 +1098,7 @@ describe("generateGames", () => {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      expect(result.generation.declared.app.env).toContainEqual({
+      expect(result.generation.declared.app?.env).toContainEqual({
         name: "TG_LICENSE_KEY",
         secret: true,
       });

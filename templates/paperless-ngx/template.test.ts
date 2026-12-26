@@ -107,7 +107,7 @@ describe("the paperless-ngx template", () => {
       "PAPERLESS_ADMIN_PASSWORD",
       "PAPERLESS_SECRET_KEY",
     ]);
-    expect(generation.declared.app.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
+    expect(generation.declared.app?.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
       "PAPERLESS_SECRET_KEY",
       "PAPERLESS_ADMIN_PASSWORD",
       "PAPERLESS_EMAIL_HOST_USER",

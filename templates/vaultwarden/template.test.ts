@@ -74,7 +74,7 @@ describe("the Vaultwarden template", () => {
   });
 
   it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
-    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    expect(generation.declared.app?.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
     const script = generation.files["opscrew-release.sh"] ?? "";
     expect(script).not.toMatch(/set\s+-[a-z]*x/);
     expect(script).toContain("GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;");

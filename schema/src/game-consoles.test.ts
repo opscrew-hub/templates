@@ -329,7 +329,7 @@ describe("the plan's agent RCON on bare metal", () => {
     expect(generation.generatedSecrets).toContain("RCON_PASSWORD");
     expect(generation.declared.game).toMatchObject({ console: "linuxgsm" });
     expect(generation.declared.game).not.toHaveProperty("rcon");
-    expect(generation.declared.app.publicPorts?.map((p) => p.port)).toEqual([2001]);
+    expect(generation.declared.app?.publicPorts?.map((p) => p.port)).toEqual([2001]);
     expect(generation.requirements.ports?.map((p) => p.port)).toEqual([2001]);
   });
 

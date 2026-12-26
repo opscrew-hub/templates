@@ -104,7 +104,7 @@ describe(ID, () => {
     });
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
     expect(result.generation.blockers).toEqual([]);
-    expect(result.generation.declared.app.capAdd).toEqual(["CHOWN", "SETUID", "SETGID"]);
+    expect(result.generation.declared.app?.capAdd).toEqual(["CHOWN", "SETUID", "SETGID"]);
     expect(result.generation.declared.game).toEqual({ console: "attach" });
     expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
     expect(result.generation.agentSecrets).toEqual([

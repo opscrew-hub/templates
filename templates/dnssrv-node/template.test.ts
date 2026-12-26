@@ -108,7 +108,7 @@ describe("the DNS node template", () => {
 
     it("reads every variable the template declares, and the two it leaves to the agent's defaults", () => {
       const text = bytes.toString("utf8");
-      const declared = run(NEXT_CORE).declared.app.env.map((variable) => variable.name);
+      const declared = run(NEXT_CORE).declared.app?.env.map((variable) => variable.name) ?? [];
       expect(declared).toEqual(["DNSSRV_URL", "DNSSRV_NODE_TOKEN", "PDNS_AUTH_API_KEY"]);
       for (const name of [...declared, "PDNS_AUTH_API_URL", "DNSSRV_PULL_SECONDS"]) {
         expect(text).toContain(`value("${name}")`);
@@ -189,7 +189,7 @@ describe("the DNS node template", () => {
     });
 
     it("publishes port 53 over UDP and TCP from the app, which runs a process health check", () => {
-      expect(generation.declared.app.publicPorts).toEqual([
+      expect(generation.declared.app?.publicPorts).toEqual([
         { port: 53, protocol: "udp", purpose: expect.stringMatching(/^DNS queries over UDP/) },
         { port: 53, protocol: "tcp", purpose: expect.stringMatching(/^DNS queries over TCP/) },
       ]);
@@ -218,13 +218,13 @@ describe("the DNS node template", () => {
     });
 
     it("runs the pull agent as the worker `agent`, from the app's image", () => {
-      expect(generation.declared.processes.workers).toEqual([
+      expect(generation.declared.processes?.workers).toEqual([
         { name: "agent", command: "node /opt/dnssrv/dnssrv-node-agent.mjs", memoryMb: 128 },
       ]);
     });
 
     it("declares the settings, the member's token and the generated PowerDNS key, never a value", () => {
-      expect(generation.declared.app.env).toEqual([
+      expect(generation.declared.app?.env).toEqual([
         { name: "DNSSRV_URL", secret: false },
         { name: "DNSSRV_NODE_TOKEN", secret: true },
         { name: "PDNS_AUTH_API_KEY", secret: true },

@@ -248,7 +248,7 @@ describe("the Icecast with Liquidsoap template", () => {
 
     it("publishes no port but Icecast's web port: the live DJ harbor stays closed", () => {
       expect(entry.template.ports).toBeUndefined();
-      expect(generation.declared.app.publicPorts).toBeUndefined();
+      expect(generation.declared.app?.publicPorts).toBeUndefined();
       for (const companion of generation.declared.companions ?? []) {
         expect(companion.publicPorts).toBeUndefined();
       }
@@ -364,9 +364,9 @@ describe("the Icecast with Liquidsoap template", () => {
       const worker = { name: "agent", command: AGENT_COMMAND, memoryMb: 128 };
       expect(entry.template.workers).toEqual([worker]);
       const generation = run(NEXT_CORE);
-      expect(generation.declared.processes.workers).toEqual([worker]);
+      expect(generation.declared.processes?.workers).toEqual([worker]);
       expect(
-        (generation.declared.app.env ?? []).filter((e) => e.name.startsWith("OPSCREW_")),
+        (generation.declared.app?.env ?? []).filter((e) => e.name.startsWith("OPSCREW_")),
       ).toEqual([
         { name: "OPSCREW_RADIOSRV_URL", secret: false },
         { name: "OPSCREW_RADIO_STATION_ID", secret: false },

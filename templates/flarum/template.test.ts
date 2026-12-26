@@ -141,7 +141,7 @@ describe("the Flarum template", () => {
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/www/flarum");
     expect(generation.declared.app).not.toHaveProperty("releaseCommand");
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.processes.workers).toEqual([]);
+    expect(generation.declared.processes?.workers).toEqual([]);
     expect(generation.declared.services).toEqual([
       {
         kind: "mariadb",
@@ -165,7 +165,7 @@ describe("the Flarum template", () => {
   });
 
   it("takes the forum's address from a setting the domain fills", () => {
-    expect(generation.declared.app.env).toEqual([{ name: "FLARUM_URL", secret: false }]);
+    expect(generation.declared.app?.env).toEqual([{ name: "FLARUM_URL", secret: false }]);
     expect(generation.variables).toEqual({ FLARUM_URL: "https://forum.example.com" });
     const given = run((inputs) => {
       inputs.settings = { url: "https://community.example.org" };

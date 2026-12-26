@@ -118,7 +118,7 @@ describe("the WordPress template", () => {
   });
 
   it("takes the authentication keys and salts as generated secrets and SMTP from the relay", () => {
-    expect(generation.declared.app.env).toEqual([
+    expect(generation.declared.app?.env).toEqual([
       ...KEYS.map((name) => ({ name, secret: true })),
       { name: "SMTP_HOST", secret: false },
       { name: "SMTP_PORT", secret: false },
@@ -154,7 +154,7 @@ describe("the WordPress template", () => {
     const without = run((inputs) => {
       delete inputs.smtp;
     });
-    expect(without.declared.app.env.map((variable) => variable.name)).toEqual(KEYS);
+    expect(without.declared.app?.env.map((variable) => variable.name)).toEqual(KEYS);
     expect(without.variables).toEqual({});
   });
 

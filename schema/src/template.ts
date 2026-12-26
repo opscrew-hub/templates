@@ -174,8 +174,8 @@ const CapAddSchema = z
 const TemplateTargetSchema = z.enum(["server", "portainer"]);
 export type TemplateTarget = z.infer<typeof TemplateTargetSchema>;
 
-/** How a template runs: Docker containers (`"docker"`, default) or bare-metal LinuxGSM (`"linuxgsm"`). */
-export const TemplateRuntimeSchema = z.enum(["docker", "linuxgsm"]);
+/** How a template runs: Docker containers (`"docker"`, default), bare-metal LinuxGSM (`"linuxgsm"`), or mailcow's own installer (`"mailcow"`). */
+export const TemplateRuntimeSchema = z.enum(["docker", "linuxgsm", "mailcow"]);
 export type TemplateRuntime = z.infer<typeof TemplateRuntimeSchema>;
 
 /** Interactive picker embedded inside the dashboard deploy flow (`"linuxgsm"`). */
@@ -199,7 +199,7 @@ export function gameControlContextFor(template: {
     readonly rcon?: { readonly port: number; readonly passwordVar: string };
   };
 }): ResolveGameControlsContext {
-  const runtime = templateRuntime(template);
+  const runtime = templateRuntime(template) === "linuxgsm" ? "linuxgsm" : "docker";
   const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
   const hasRcon = consoleMode === "rcon" && template.game?.rcon !== undefined;
   return { runtime, console: consoleMode, hasRcon };
@@ -528,7 +528,7 @@ export const TemplateSchema = z
     ]),
     /** `available`: offered in the dashboard; `example`: validation only, never offered. */
     stage: z.enum(["available", "example"]),
-    /** How the template runs: Docker containers (`"docker"`, default) or bare-metal LinuxGSM (`"linuxgsm"`). */
+    /** How the template runs: Docker containers (`"docker"`, default), bare-metal LinuxGSM (`"linuxgsm"`), or mailcow's own installer (`"mailcow"`). */
     runtime: TemplateRuntimeSchema.optional(),
     /** Interactive game picker embedded inside the dashboard deploy flow (`"linuxgsm"` only). */
     picker: TemplatePickerSchema.optional(),
@@ -552,9 +552,9 @@ export const TemplateSchema = z
     upgradeNote: PlainTextSchema.min(1)
       .max(600, { message: "must be at most 600 characters" })
       .optional(),
-    /** Its images by name; `app` is required for Docker templates, and may be empty (`{}`) for bare-metal LinuxGSM. */
+    /** Its images by name; `app` is required for Docker templates, and empty (`{}`) for bare-metal LinuxGSM or mailcow. */
     images: z.record(NameSchema, ImageSchema),
-    /** The `app` image's working folder, absolute; required for Docker templates, optional for bare-metal LinuxGSM. */
+    /** The `app` image's working folder, absolute; required for Docker templates, omitted for bare-metal LinuxGSM or mailcow. */
     workdir: ContainerPathSchema.optional(),
     /** The web process behind the edge; absent for an app without one. */
     web: z
@@ -846,7 +846,7 @@ export const TemplateSchema = z
           message: "is only for `runtime: linuxgsm`; remove it or set `runtime: linuxgsm`",
         });
       }
-    } else {
+    } else if (runtime === "linuxgsm") {
       for (const [i, target] of template.targets.entries()) {
         if (target === "portainer") {
           ctx.addIssue({
@@ -914,6 +914,113 @@ export const TemplateSchema = z
           code: "custom",
           path: ["app"],
           message: "bare-metal LinuxGSM runs no Docker container; remove `app`",
+        });
+      }
+    } else if (runtime === "mailcow") {
+      for (const [i, target] of template.targets.entries()) {
+        if (target === "portainer") {
+          ctx.addIssue({
+            code: "custom",
+            path: ["targets", i],
+            message:
+              "mailcow needs a server of its own and cannot run on Portainer; remove `portainer` from `targets`",
+          });
+        }
+      }
+      if (Object.keys(template.images).length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["images"],
+          message:
+            "mailcow's own installer manages its containers from OpsCrew's pinned release; set `images: {}`",
+        });
+      }
+      if (template.picker !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["picker"],
+          message: "is only for `runtime: linuxgsm`; remove it",
+        });
+      }
+      if (template.web !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["web"],
+          message:
+            "mailcow serves its own webmail and admin page on a server of its own; remove `web`",
+        });
+      }
+      if (template.storage !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["storage"],
+          message: "mailcow manages its own volumes and snapshots on its server; remove `storage`",
+        });
+      }
+      if (template.services !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["services"],
+          message: "mailcow brings its own MariaDB and Redis; remove `services`",
+        });
+      }
+      if (template.workers !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["workers"],
+          message: "mailcow runs its own containers; remove `workers`",
+        });
+      }
+      if (template.companions !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["companions"],
+          message: "mailcow runs its own containers; remove `companions`",
+        });
+      }
+      if (template.app !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["app"],
+          message: "mailcow runs its own containers; remove `app`",
+        });
+      }
+      if (template.releaseCommand !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["releaseCommand"],
+          message: "mailcow runs no release command; remove `releaseCommand`",
+        });
+      }
+      if (template.game !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game"],
+          message: "mailcow is a mail server, not a game server; remove `game`",
+        });
+      }
+      if (template.smtp !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["smtp"],
+          message:
+            "a mailcow template is a mail server itself, not an app sending through an SMTP relay; remove `smtp`",
+        });
+      }
+      if ((template.settings ?? []).length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["settings"],
+          message:
+            "mailcow takes its mail host name, first mail domain and time zone via `inputs.mailcow`; remove `settings`",
+        });
+      }
+      if ((template.secrets ?? []).length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["secrets"],
+          message:
+            "mailcow's own installer generates its passwords on the server; remove `secrets`",
         });
       }
     }
@@ -1102,10 +1209,16 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
         "is the app's web port: published as a public port it would reach the app past the edge's TLS and login; serve it through `web.port` alone",
       );
     }
-    if (RESERVED_PORTS.has(`${port.port}/${port.protocol}`)) {
+    const reserved =
+      templateRuntime(template) === "mailcow"
+        ? port.port === 22 && port.protocol === "tcp"
+        : RESERVED_PORTS.has(`${port.port}/${port.protocol}`);
+    if (reserved) {
       issue(
         ["ports", i, "port"],
-        `${port.port}/${port.protocol} is the core's own (SSH, or the edge's HTTP and HTTPS): serve the web through \`web.port\`, and choose another port for anything else`,
+        templateRuntime(template) === "mailcow"
+          ? `${port.port}/${port.protocol} is reserved for host SSH; choose another port`
+          : `${port.port}/${port.protocol} is the core's own (SSH, or the edge's HTTP and HTTPS): serve the web through \`web.port\`, and choose another port for anything else`,
       );
     }
   }

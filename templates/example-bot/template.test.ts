@@ -54,7 +54,7 @@ describe("the bot example (Eggdrop)", () => {
     expect(from[0]).toBe(`FROM ${IMAGE}`);
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.variables).toEqual({ NICK: "examplebot", SERVER: "irc.example.net" });
-    expect(generation.declared.app.env).toContainEqual({
+    expect(generation.declared.app?.env).toContainEqual({
       name: "EGGOWNER_PASS",
       secret: true,
     });

@@ -174,14 +174,14 @@ describe("the AzuraCast template", () => {
     const worker = { name: "agent", command: AGENT_COMMAND, memoryMb: 128 };
     expect(entry.template.workers).toEqual([worker]);
     for (const core of [undefined, NEXT_CORE]) {
-      expect(run(core).declared.processes.workers).toEqual([worker]);
+      expect(run(core).declared.processes?.workers).toEqual([worker]);
     }
     for (const folder of entry.template.storage ?? []) expect(folder.image).toBeUndefined();
   });
 
   it("gives the agent its three entries: two settings the dashboard fills, and its token", () => {
     const generation = run(NEXT_CORE);
-    const env = generation.declared.app.env ?? [];
+    const env = generation.declared.app?.env ?? [];
     expect(env.filter((entry) => entry.name.startsWith("OPSCREW_"))).toEqual([
       { name: "OPSCREW_RADIOSRV_URL", secret: false },
       { name: "OPSCREW_RADIO_STATION_ID", secret: false },
@@ -231,7 +231,7 @@ describe("the AzuraCast template", () => {
       });
       // No live DJ (8005), SFTP (2022) or HTTPS (443) port: a DJ-only mount never sits idle in
       // the block, and the edge ends TLS.
-      expect(generation.declared.app.publicPorts).toEqual([
+      expect(generation.declared.app?.publicPorts).toEqual([
         { port: 8000, protocol: "tcp", purpose: expect.any(String) },
       ]);
     });
@@ -263,12 +263,12 @@ describe("the AzuraCast template", () => {
   it("generates both MariaDB passwords, so the bundled database starts and prints none", () => {
     const generation = run(NEXT_CORE);
     expect(generation.generatedSecrets).toEqual(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
-    expect(generation.declared.app.env?.filter((entry) => entry.name.startsWith("MYSQL_"))).toEqual(
-      [
-        { name: "MYSQL_PASSWORD", secret: true },
-        { name: "MYSQL_ROOT_PASSWORD", secret: true },
-      ],
-    );
+    expect(
+      generation.declared.app?.env?.filter((entry) => entry.name.startsWith("MYSQL_")),
+    ).toEqual([
+      { name: "MYSQL_PASSWORD", secret: true },
+      { name: "MYSQL_ROOT_PASSWORD", secret: true },
+    ]);
     expect(findSecretShapes(generation.files["opscrew/declared.yaml"] ?? "")).toEqual([]);
   });
 });

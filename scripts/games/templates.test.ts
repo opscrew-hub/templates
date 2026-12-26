@@ -218,7 +218,7 @@ describe("the generated game templates", () => {
             ? {}
             : { GAMESRV_QUERY_PORT: String(overlay.queryPort.port) }),
         });
-        expect(result.generation.declared.app.env).toContainEqual({
+        expect(result.generation.declared.app?.env).toContainEqual({
           name: "GAMESRV_AGENT_TOKEN",
           secret: true,
         });

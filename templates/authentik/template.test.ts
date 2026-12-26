@@ -83,7 +83,7 @@ describe("the authentik template", () => {
       memoryMb: 1024,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.processes.workers).toEqual([
+    expect(generation.declared.processes?.workers).toEqual([
       { name: "worker", command: "worker", memoryMb: 512 },
     ]);
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
@@ -93,7 +93,7 @@ describe("the authentik template", () => {
   });
 
   it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
-    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    expect(generation.declared.app?.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
     const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
     expect(entrypoint).toContain('sh | /*) exec "$@" ;;');
     expect(entrypoint).toContain("python -m lifecycle.migrate\n  exec python /usr/local/lib/");

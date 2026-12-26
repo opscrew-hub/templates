@@ -299,7 +299,7 @@ describe("the Stalwart template", () => {
 
     it("is a secret the member may leave empty, declared optional", () => {
       expect(entry.template.secrets?.find((s) => s.env === READ_KEY.env)).toEqual(READ_KEY);
-      expect(run(NEXT_CORE).declared.app.env).toContainEqual({
+      expect(run(NEXT_CORE).declared.app?.env).toContainEqual({
         name: READ_KEY.env,
         secret: true,
         optional: true,
@@ -353,7 +353,7 @@ describe("the Stalwart template", () => {
       { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
     ]);
     for (const core of [undefined, NEXT_CORE]) {
-      expect(run(core).declared.processes.workers).toEqual([
+      expect(run(core).declared.processes?.workers).toEqual([
         { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
       ]);
     }
@@ -366,7 +366,7 @@ describe("the Stalwart template", () => {
 
   it("gives the agent eight entries: five settings, one taken from the hostname, its token, the exporter's password and the optional read key", () => {
     const generation = run(NEXT_CORE);
-    expect(generation.declared.app.env).toEqual([
+    expect(generation.declared.app?.env).toEqual([
       { name: "STALWART_HOSTNAME", secret: false },
       { name: "OPSCREW_MAILSRV_URL", secret: false },
       { name: "OPSCREW_MAIL_SERVER_ID", secret: false },

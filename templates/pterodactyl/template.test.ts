@@ -46,7 +46,7 @@ describe("the Pterodactyl template", () => {
     expect(dockerfile.match(/^FROM .*$/gm)).toEqual([`FROM ${PANEL}`]);
     expect(dockerfile.match(/^USER .*$/gm)).toEqual(["USER nginx"]);
     expect(dockerfile).toContain("WORKDIR /app\n");
-    expect(generation.declared.app.capAdd).toBeUndefined();
+    expect(generation.declared.app?.capAdd).toBeUndefined();
   });
 
   it("declares the web process, MySQL, the worker, the scheduler and the release command", () => {
@@ -57,7 +57,7 @@ describe("the Pterodactyl template", () => {
       maxBodyMb: 100,
     });
     expect(generation.declared.services).toEqual([{ kind: "mysql", memoryMb: 512 }]);
-    expect(generation.declared.processes.workers).toEqual([
+    expect(generation.declared.processes?.workers).toEqual([
       { name: "worker", command: "worker", memoryMb: 256 },
       { name: "scheduler", command: "scheduler", memoryMb: 256 },
     ]);
@@ -92,7 +92,7 @@ describe("the Pterodactyl template", () => {
 
   it("names every credential as a secret reference and gives none a value", () => {
     expect(generation.generatedSecrets).toEqual(SECRETS);
-    const secret = generation.declared.app.env.filter((v) => v.secret).map((v) => v.name);
+    const secret = generation.declared.app?.env.filter((v) => v.secret).map((v) => v.name) ?? [];
     expect(secret.sort()).toEqual([...SECRETS, "MAIL_PASSWORD", "MAIL_USERNAME"].sort());
     expect(generation.variables).toEqual({
       APP_URL: "https://panel.example.com",

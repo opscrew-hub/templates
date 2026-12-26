@@ -91,7 +91,7 @@ describe("the immich template", () => {
     expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
     expect(generation.declared.services).toEqual([]);
     expect(generation.generatedSecrets).toEqual(["DB_PASSWORD"]);
-    expect(generation.declared.app.env).toEqual([
+    expect(generation.declared.app?.env).toEqual([
       { name: "TZ", secret: false },
       { name: "DB_USERNAME", secret: false },
       { name: "DB_DATABASE_NAME", secret: false },

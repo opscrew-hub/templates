@@ -109,6 +109,7 @@ export {
   type DeclaredCompanion,
   type DeclaredGame,
   type DeclaredLinuxGsm,
+  type DeclaredMailServer,
   type DeclaredPublicPort,
   type DeclaredVariable,
   type DeclaredVolume,
@@ -127,6 +128,7 @@ export {
   type GenerationInputs,
   GenerationInputsSchema,
   inputsSchemaFor,
+  isTimeZone,
   LINUXGSM_APT_ALLOWLIST,
   type LinuxGsmAppSlug,
   LinuxGsmAppSlugSchema,
@@ -142,6 +144,8 @@ export {
   LinuxGsmShortnameSchema,
   MAX_LINUXGSM_APT_PACKAGES,
   MAX_LINUXGSM_PUBLIC_PORTS,
+  type MailcowInput,
+  MailcowInputSchema,
 } from "./inputs";
 export { findSecretShapes, type SecretFinding } from "./secrets";
 export { type SmtpSettings, SmtpSettingsSchema, type SmtpUse, SmtpUseSchema } from "./smtp";

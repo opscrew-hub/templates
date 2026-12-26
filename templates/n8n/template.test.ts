@@ -100,7 +100,7 @@ describe("the n8n template", () => {
 
   it("fills domain URLs, generates N8N_ENCRYPTION_KEY, keeps N8N_OWNER_PASSWORD as user vault secret, and supports optional SMTP", () => {
     expect(generation.generatedSecrets).toEqual(["N8N_ENCRYPTION_KEY"]);
-    expect(generation.declared.app.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
+    expect(generation.declared.app?.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
       "N8N_ENCRYPTION_KEY",
       "N8N_OWNER_PASSWORD",
       "N8N_SMTP_USER",

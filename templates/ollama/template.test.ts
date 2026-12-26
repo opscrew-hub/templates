@@ -86,7 +86,7 @@ describe("the Ollama template", () => {
       OLLAMA_NUM_PARALLEL: "1",
       OLLAMA_NO_CLOUD: "true",
     });
-    expect(generation.declared.app.env).toContainEqual({
+    expect(generation.declared.app?.env).toContainEqual({
       name: "OLLAMA_ORIGINS",
       secret: false,
       optional: true,

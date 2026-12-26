@@ -82,7 +82,7 @@ describe("the plan's agent query on bare-metal LinuxGSM", () => {
     const t = template(LGSM, allowStatus);
     const generation = run(t, native("armar", [2001], { queryPort: 17777 }));
     expect(generation.gameAgent).toEqual({ query: { protocol: "a2s", port: 17777 } });
-    expect(generation.declared.app.publicPorts?.map((p) => p.port)).toEqual([2001]);
+    expect(generation.declared.app?.publicPorts?.map((p) => p.port)).toEqual([2001]);
     expect(generation.requirements.ports?.map((p) => p.port)).toEqual([2001]);
   });
 
@@ -142,7 +142,7 @@ describe("the plan's agent query with Docker", () => {
     expect(TemplateSchema.safeParse(t).success).toBe(true);
     const generation = run(t, sampleInputs);
     expect(generation.gameAgent?.query?.port).toBe(27999);
-    expect(generation.declared.app.publicPorts?.map((p) => p.port)).not.toContain(27999);
+    expect(generation.declared.app?.publicPorts?.map((p) => p.port)).not.toContain(27999);
   });
 
   it("writes none for Minecraft, verified not to answer A2S, or 7 Days to Die, unknown", () => {

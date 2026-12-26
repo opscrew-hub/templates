@@ -214,7 +214,7 @@ describe("native Minecraft loader templates (G221e)", () => {
         const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
         if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
         expect(legacy.generation.blockers.map((b) => b.code)).toEqual(["G3", "G8"]);
-        expect(legacy.generation.declared.app.capAdd).toBeUndefined();
+        expect(legacy.generation.declared.app?.capAdd).toBeUndefined();
         expect(legacy.generation.declared.game).toBeUndefined();
         expect(coreCheck(legacy.generation.declared)).toEqual({ ok: true });
 
@@ -224,7 +224,7 @@ describe("native Minecraft loader templates (G221e)", () => {
         });
         if (!next.ok) throw new Error(JSON.stringify(next.problems));
         expect(next.generation.blockers).toEqual([]);
-        expect(next.generation.declared.app.capAdd).toEqual(["SETUID", "SETGID"]);
+        expect(next.generation.declared.app?.capAdd).toEqual(["SETUID", "SETGID"]);
         expect(next.generation.declared.game).toEqual({
           console: "rcon",
           rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
@@ -618,7 +618,7 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
     if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
     expect(legacy.generation.blockers.map((b) => b.code)).toEqual(["G3", "G8"]);
-    expect(legacy.generation.declared.app.healthCheck).toEqual({ kind: "process" });
+    expect(legacy.generation.declared.app?.healthCheck).toEqual({ kind: "process" });
     expect(coreCheck(legacy.generation.declared)).toEqual({ ok: true });
 
     const next = generate(template, files, sampleInputs, {
@@ -627,8 +627,8 @@ describe("native Minecraft Modrinth modpack template (G221f)", () => {
     });
     if (!next.ok) throw new Error(JSON.stringify(next.problems));
     expect(next.generation.blockers).toEqual([]);
-    expect(next.generation.declared.app.healthCheck).toEqual({ kind: "process" });
-    expect(next.generation.declared.app.capAdd).toEqual(["SETUID", "SETGID"]);
+    expect(next.generation.declared.app?.healthCheck).toEqual({ kind: "process" });
+    expect(next.generation.declared.app?.capAdd).toEqual(["SETUID", "SETGID"]);
     expect(next.generation.declared.game).toEqual({
       console: "rcon",
       rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
