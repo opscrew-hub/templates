@@ -18,7 +18,7 @@ clean() {
   local left
   left=$(docker ps -aq --filter "name=^$id-")
   [ -z "$left" ] || docker rm -f -v $left > /dev/null 2>&1
-  docker network rm $id > /dev/null 2>&1
+  docker network rm $id $id-edge > /dev/null 2>&1
   docker volume rm $id > /dev/null 2>&1
   docker rmi $id > /dev/null 2>&1
   rm -rf "$work"
