@@ -106,11 +106,13 @@ settings:
     default: true
     required: true
   # [cli]: initial administrator username created on first deploy when no admin account exists.
+  # Forgejo reserves the name `admin` for its own pages
+  # (https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/models/user/user.go, `reservedUsernames`).
   - key: admin-username
     label: Admin username
     env: FORGEJO_ADMIN_USERNAME
     type: string
-    default: admin
+    default: forgejo-admin
     required: true
   # [cli]: initial administrator email address required by `forgejo admin user create`.
   - key: admin-email

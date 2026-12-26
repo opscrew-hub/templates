@@ -100,7 +100,7 @@ describe("the Forgejo template", () => {
       FORGEJO__server__DOMAIN: "git.example.com",
       FORGEJO__server__ROOT_URL: "https://git.example.com",
       FORGEJO__service__DISABLE_REGISTRATION: "true",
-      FORGEJO_ADMIN_USERNAME: "admin",
+      FORGEJO_ADMIN_USERNAME: "forgejo-admin",
       FORGEJO_ADMIN_EMAIL: "admin@example.com",
       SMTP_HOST: "smtp.example.com",
       SMTP_PORT: "587",
@@ -148,17 +148,20 @@ describe("the Forgejo template", () => {
           res.end('{"status":"pass"}');
           return;
         }
-        if (method === "PATCH" && url === "/api/v1/admin/users/admin") {
+        if (method === "PATCH" && url === "/api/v1/admin/users/forgejo-admin") {
           if (failPatch) {
             res.writeHead(500);
             res.end("boom");
             return;
           }
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end('{"username":"admin"}');
+          res.end('{"username":"forgejo-admin"}');
           return;
         }
-        if (method === "DELETE" && url === "/api/v1/admin/users/admin/tokens/opscrew-bootstrap") {
+        if (
+          method === "DELETE" &&
+          url === "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap"
+        ) {
           if (failDelete) {
             res.writeHead(500);
             res.end("boom");
@@ -227,9 +230,9 @@ describe("the Forgejo template", () => {
           "fi",
           'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "create" ]; then',
           '  echo "create" >> "$CALLS_LOG"',
-          '  printf "1\\tadmin\\tadmin@example.com\\ttrue\\ttrue\\tfalse\\n" > "$ADMINS_STATE"',
+          '  printf "1\\tforgejo-admin\\tadmin@example.com\\ttrue\\ttrue\\tfalse\\n" > "$ADMINS_STATE"',
           '  printf "generated random password is \'%s\'\\n" "$FAKE_RANDOM_PW"',
-          "  echo \"New user 'admin' has been successfully created!\"",
+          "  echo \"New user 'forgejo-admin' has been successfully created!\"",
           '  printf "Access token was successfully created... %s\\n" "$FAKE_BOOTSTRAP_TOKEN"',
           "  exit 0",
           "fi",
@@ -278,7 +281,7 @@ describe("the Forgejo template", () => {
         ARGV_LOG: argvLogPath,
         FAKE_RANDOM_PW: discardedRandom,
         FAKE_BOOTSTRAP_TOKEN: bootstrapToken,
-        FORGEJO_ADMIN_USERNAME: "admin",
+        FORGEJO_ADMIN_USERNAME: "forgejo-admin",
         FORGEJO_ADMIN_EMAIL: "admin@example.com",
         FORGEJO_ADMIN_PASSWORD: secretValue,
       };
@@ -292,7 +295,7 @@ describe("the Forgejo template", () => {
         env: runEnv,
         encoding: "utf8",
       });
-      expect(first.stdout).toContain("Created initial Forgejo admin user: admin");
+      expect(first.stdout).toContain("Created initial Forgejo admin user: forgejo-admin");
       for (const leaked of [secretValue, discardedRandom, bootstrapToken]) {
         expect(first.stdout + first.stderr).not.toContain(leaked);
       }
@@ -308,7 +311,7 @@ describe("the Forgejo template", () => {
       // The script's character-by-character awk loop was written for and verified against BusyBox
       // awk in codeberg.org/forgejo/forgejo:17 (avoiding gawk-only gsub(/\\/, "\\\\", s)).
       const patchCall = httpCalls.find(
-        (call) => call.method === "PATCH" && call.url === "/api/v1/admin/users/admin",
+        (call) => call.method === "PATCH" && call.url === "/api/v1/admin/users/forgejo-admin",
       );
       expect(patchCall?.auth).toBe(`token ${bootstrapToken}`);
       expect(JSON.parse(patchCall?.body ?? "{}")).toEqual({
@@ -318,7 +321,7 @@ describe("the Forgejo template", () => {
       const deleteCall = httpCalls.find(
         (call) =>
           call.method === "DELETE" &&
-          call.url === "/api/v1/admin/users/admin/tokens/opscrew-bootstrap",
+          call.url === "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap",
       );
       expect(deleteCall?.auth).toBe(`token ${bootstrapToken}`);
 
@@ -423,7 +426,7 @@ describe("the Forgejo template", () => {
       FORGEJO__server__DOMAIN: "git.example.com",
       FORGEJO__server__ROOT_URL: "https://git.example.com",
       FORGEJO__service__DISABLE_REGISTRATION: "true",
-      FORGEJO_ADMIN_USERNAME: "admin",
+      FORGEJO_ADMIN_USERNAME: "forgejo-admin",
       FORGEJO_ADMIN_EMAIL: "admin@example.com",
     });
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
