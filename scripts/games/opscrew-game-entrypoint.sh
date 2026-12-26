@@ -268,8 +268,7 @@ note_build() {
 # folder of its own. After an install that worked, what the new folder lacks is copied back from
 # them, the newest first; one that holds a file that differs stays, as <number>-kept. After one that
 # failed without a new folder, the newest goes back to its place. All as the game's user, whose files
-# they are. FiveM's start step
-# has the same functions.
+# they are. FiveM's start step has the same functions.
 resources_aside_all() {
   ls -d -- "$resources_aside".* 2>/dev/null | grep -x '.*\.[1-9][0-9]*' | sort -rV
 }
