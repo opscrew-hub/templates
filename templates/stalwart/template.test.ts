@@ -127,7 +127,9 @@ describe("the Stalwart template", () => {
       "RUN apt-get update \\",
       "    && apt-get install -y --no-install-recommends libatomic1 \\",
       "    && rm -rf /var/lib/apt/lists/* \\",
-      "    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent",
+      "    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent \\",
+      // OpsCrew drops every capability, and the kernel runs no file that asks for one there.
+      "    && setcap -r /usr/local/bin/stalwart",
       `COPY --from=${pinned("node")} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-mail-agent/node`,
       `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-mail-agent/${AGENT}`,
       "USER stalwart",

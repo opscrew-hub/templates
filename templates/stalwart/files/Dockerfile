@@ -8,11 +8,18 @@ ENV CONFIG_PATH=/var/lib/stalwart/config.json
 # template.yaml's [node-image]: the official Node binary links libatomic, which Stalwart's Debian
 # trixie image lacks [registry]: install it from the image's own distribution. The agent's
 # folder is created here, readable by every user.
+#
+# The image gives its Stalwart binary the file capability cap_net_bind_service
+# (https://github.com/stalwartlabs/stalwart/blob/v1.2.4/Dockerfile). OpsCrew starts every container
+# without any capability, and the kernel refuses to run such a file there, so it goes. The mail ports
+# below 1024 don't need it: Docker lets every user open them inside a container
+# (`net.ipv4.ip_unprivileged_port_start=0`).
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent
+    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent \
+    && setcap -r /usr/local/bin/stalwart
 
 # The one Node binary the agent runs on, from the official Node.js image ([node-image]), and the
 # agent ([agent]), in their own folder, off `PATH`. Owned by root and read-only to the `stalwart`
