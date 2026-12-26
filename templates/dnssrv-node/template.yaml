@@ -178,6 +178,7 @@ secrets:
     env: PDNS_AUTH_API_KEY
     source: generated
 # A server only: the core opens no public port on Portainer, and the node needs port 53.
+# Not on a Docker Swarm: OpsCrew opens no public port there, and a name server needs port 53.
 targets:
   - server
 # No `rollback`: an upgrade to another PowerDNS release may change its database in place

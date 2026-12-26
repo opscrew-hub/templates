@@ -194,5 +194,6 @@ targets: [server, portainer]
 # completes the unauthenticated user onboarding step once against localhost without printing secrets.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Home Assistant runs forward-only `.storage` and SQLite recorder schema migrations;
-# restore a snapshot (`restore`) to roll back.
+# restore a snapshot (`restore`) to roll back. A Docker Swarm has no snapshots: back the folder up
+# yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]

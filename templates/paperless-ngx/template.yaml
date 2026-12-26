@@ -8,7 +8,7 @@
 # 0.2.15 or later.
 #
 # Snapshots hold everything: OpsCrew dumps the PostgreSQL database and archives the document folder
-# and the broker's queue.
+# and the broker's queue. On a Docker Swarm OpsCrew takes none: back them up yourself.
 #
 # Left out: Apache Tika and Gotenberg, two more containers that upstream's own
 # `docker-compose.postgres-tika.yml` adds to read Office documents and e-mail files. Without them
@@ -21,7 +21,8 @@
 # choose the address they count as.
 #
 # Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
-# still count as one.
+# still count as one. The same on a Docker Swarm with OpsCrew's Caddy: Docker's routing mesh hides the
+# visitor's address (https://github.com/moby/moby/issues/25526).
 #
 # Known limits of a version update:
 # - The old version keeps working while the release command migrates the database, and not every

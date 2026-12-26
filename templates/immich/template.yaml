@@ -10,7 +10,7 @@
 # Backups: on a server, OpsCrew's snapshot stops Immich while it copies the database's folder
 # ([pg]), and copies the photos and videos while it runs. In a Portainer OpsCrew can't stop it, so the
 # database's folder isn't in a snapshot: restore it from Immich's own nightly dump, which lies in the
-# uploads folder. docs/immich.md has the steps.
+# uploads folder. On a Docker Swarm OpsCrew takes no snapshots at all. docs/immich.md has the steps.
 #
 # Immich lets the first person who opens a new site become its administrator ([install]), or restore a
 # backup of their own there. Neither is ever open here: `opscrew-start.sh` registers the administrator

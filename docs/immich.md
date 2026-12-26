@@ -51,6 +51,13 @@ before each of the last 3 releases, which `deploy.keepSnapshots` in `opscrew/pla
 place. The table's two columns come from those files: with the ones made for a Portainer, no snapshot
 on a server would hold the database.
 
+**On a Docker Swarm OpsCrew takes no snapshots,** so none of this section's `restore` commands work
+there. Copy the uploads folder off the Swarm yourself, on a schedule: it holds the photos and
+Immich's nightly dumps. To restore, put it back and do step 2 of
+[Restoring from Immich's dump](#restoring-from-immichs-dump). On your own Swarm, first change
+`snapshot: stopped` to `snapshot: none` in `opscrew/declared.yaml`; OpsCrew refuses the plan until
+then. In a Portainer with a Swarm the files already have it.
+
 Turn on OpsCrew's scheduled snapshots with a copy off the server, so that a lost server doesn't take
 the snapshots with it. In a Portainer, make a fresh dump before you take one by hand:
 **Administration → Job Queues → Create job → Create Database Dump**.
@@ -106,6 +113,28 @@ name (`docker ps -a` and `docker volume ls` show the exact names):
 docker stop <project>-app-1 <project>-database-1
 docker run --rm -v <project>_vol_postgresql_data:/data busybox find /data -mindepth 1 -delete
 docker start <project>-database-1 <project>-app-1
+```
+
+On a Docker Swarm, the stack's two services are stopped and started instead. `docker service ls` and
+`docker volume ls` show the exact names. On a manager, see which node the database runs on, then stop
+both:
+
+```bash
+docker service ps opscrew-<project>_database
+docker service scale opscrew-<project>_app=0 opscrew-<project>_database=0
+```
+
+On the database's node, which holds its volume, empty it:
+
+```bash
+docker run --rm -v opscrew-<project>_vol_postgresql_data:/data busybox find /data -mindepth 1 -delete
+```
+
+Then on the manager, start them again:
+
+```bash
+docker service scale opscrew-<project>_database=1
+docker service scale opscrew-<project>_app=1
 ```
 
 Immich then starts as new, with the administrator of the first deploy and the first password: go on

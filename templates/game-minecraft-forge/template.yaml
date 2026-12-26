@@ -286,6 +286,7 @@ secrets:
     env: GAMESRV_AGENT_TOKEN
     source: agent
     module: gamesrv
+# Not on a Docker Swarm: OpsCrew opens no public port there, and players need the game's.
 targets:
   - server
 actions:

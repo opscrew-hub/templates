@@ -129,5 +129,6 @@ secrets:
     source: generated
 targets: [server, portainer]
 # No `rollback`: newer Ollama releases can pull model formats or write `server.json` fields that
-# older releases may not read; restore a snapshot (`restore`) to roll back.
+# older releases may not read; restore a snapshot (`restore`) to roll back. A Docker Swarm has no
+# snapshots: back the folder up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]

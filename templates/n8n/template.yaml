@@ -6,6 +6,8 @@
 #
 # Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
 # count as one.
+# The same on a Docker Swarm with OpsCrew's Caddy: Docker's routing mesh hides the visitor's address
+# (https://github.com/moby/moby/issues/25526).
 #
 # Sources:
 # [release]   https://github.com/n8n-io/n8n/releases/tag/n8n%403.4.4 (2026-12-04, latest)
@@ -79,7 +81,8 @@ web:
   # (`performStartupRecovery` in packages/cli/src/eventbus/message-event-bus/message-event-bus.ts), so
   # the old copy stops first. It gets about 30 seconds to end what runs: a longer execution is cut off
   # and recovered as crashed, unless both `deploy.drainSeconds` in opscrew/plan.yaml and n8n's own
-  # `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` are raised. Webhooks aren't answered meanwhile.
+  # `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` are raised (on a Docker Swarm OpsCrew takes
+  # at most 50 seconds). Webhooks aren't answered meanwhile.
   single: true
 # [image], [config]: stores instance config, binary execution files, SSH keys and community nodes.
 storage:

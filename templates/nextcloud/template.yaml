@@ -162,5 +162,5 @@ targets: [server, portainer]
 # [logins]: gives the login Nextcloud runs with the right to make tables.
 releaseCommand: /usr/local/bin/opscrew-database release
 # No `rollback`: Nextcloud upgrades run forward-only database and app migrations; restore a snapshot
-# (`restore`) to roll back.
+# (`restore`) to roll back. A Docker Swarm has no snapshots: back the data up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]
