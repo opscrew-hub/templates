@@ -46,7 +46,8 @@ beforeEach(() => {
     '#!/bin/sh\necho "shared [$*] token=${GAMESRV_AGENT_TOKEN-unset}"\n',
   );
   chmodSync(join(root, "usr/local/bin/opscrew-game-entrypoint.sh"), 0o755);
-  // The step's own wait before a line, which takes no time here.
+  // The step's own wait before a line, which takes no time here. Git's shell on Windows finds its
+  // own `sleep` first.
   write("bin/sleep", '#!/bin/sh\necho "slept $1"\n');
   chmodSync(join(root, "bin/sleep"), 0o755);
   write(PROPERTIES, INSTALLED);
@@ -76,7 +77,8 @@ function run(...args: string[]): string {
 const launch = () => run("--launch-game", "echo", "game", "started");
 const properties = () => read(PROPERTIES);
 
-describe("Minecraft Bedrock's start step", () => {
+// Each case starts a few shells, slow on Windows.
+describe("Minecraft Bedrock's start step", { timeout: 60_000 }, () => {
   it("hands over to the shared entrypoint", () => {
     expect(run("update")).toBe("shared [update] token=unset\n");
     expect(existsSync(join(root, LOOKUP))).toBe(true);
@@ -95,7 +97,9 @@ describe("Minecraft Bedrock's start step", () => {
   });
 
   it("writes the address LinuxGSM looked up, then starts the game", () => {
-    expect(launch()).toMatch(/^slept 1\nOpsCrew: .*server-public-ip\)\ngame started\n$/);
+    const log = launch();
+    expect(log).toMatch(/OpsCrew: .*server-public-ip\)\ngame started\n$/);
+    if (process.platform !== "win32") expect(log).toMatch(/^slept 1\nOpsCrew: /);
     expect(properties()).toBe(`${INSTALLED}server-public-ip=9.9.9.9\n`);
   });
 
