@@ -74,8 +74,8 @@ export const CORE_DEPLOYS = {
   companions: "0.2.15",
   /** `app.capAdd`: the capabilities the app's container gets back (G8). */
   capAdd: "0.2.15",
-  /** `app.healthCheck` with a start period: the template's `healthCheck`. Below it, `process`. */
-  healthCommand: "0.2.15",
+  /** `app.healthCheck.startPeriodSeconds`. Below it, a template's check with one is `process`. */
+  healthStart: "0.2.15",
   /** `game`: how the game agent reaches the game's console. Below it, the core's default. */
   game: "0.2.15",
   /** `game.runtime: "linuxgsm"`: bare-metal LinuxGSM game server runtime (G9). */
@@ -610,7 +610,8 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
         ? { port: template.web.port, healthPath: template.web.healthPath }
         : {
             healthCheck:
-              written.on.healthCommand && template.healthCheck !== undefined
+              template.healthCheck !== undefined &&
+              (written.on.healthStart || template.healthCheck.startPeriodSeconds === undefined)
                 ? { kind: "command" as const, ...template.healthCheck }
                 : { kind: "process" as const },
           }),
@@ -687,7 +688,7 @@ function parts(
     volumes: coreDeploys("volumes", coreVersion),
     companions: coreDeploys("companions", coreVersion),
     capAdd: coreDeploys("capAdd", coreVersion),
-    healthCommand: coreDeploys("healthCommand", coreVersion),
+    healthStart: coreDeploys("healthStart", coreVersion),
     game: coreDeploys("game", coreVersion),
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),

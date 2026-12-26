@@ -759,10 +759,11 @@ describe("generate: blockers", () => {
     });
   });
 
-  it("writes the template's health check from core 0.2.15, and `process` before", () => {
+  it("writes the template's health check, and `process` before core 0.2.15 when it has a start period", () => {
     const at = (coreVersion: string, healthCheck: Template["healthCheck"]) => {
       const t = changed((t) => {
         delete t.web;
+        t.targets = ["server"];
         t.healthCheck = healthCheck;
       });
       const generation = ok(
@@ -774,6 +775,7 @@ describe("generate: blockers", () => {
     };
     const check = { command: "check --port 25565", startPeriodSeconds: 600 };
     expect(at("0.2.14", check)).toEqual({ kind: "process" });
+    expect(at("0.2.14", { command: "check" })).toEqual({ kind: "command", command: "check" });
     for (const core of ["0.2.15", "0.2.17"]) {
       expect(at(core, check)).toEqual({ kind: "command", ...check });
       expect(at(core, { command: "check" })).toEqual({ kind: "command", command: "check" });

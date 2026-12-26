@@ -275,9 +275,9 @@ describe("TemplateSchema", () => {
           withService({ kind: "valkey", options: { mode: "cache", extensions: ["ltree"] } }),
         ),
       ).toEqual(["services.0.options.extensions: isn't for valkey: only postgres has extensions"]);
-      expect(problems(withService({ kind: "postgres", options: { logins: "separate" } }))[0]).toMatch(
-        /^services\.0\.options: .*logins/,
-      );
+      expect(
+        problems(withService({ kind: "postgres", options: { logins: "separate" } }))[0],
+      ).toMatch(/^services\.0\.options: .*logins/);
       expect(problems(withService({ kind: "mariadb", options: {} }))).toEqual([
         "services.0.options: is empty: remove it",
       ]);
@@ -290,7 +290,7 @@ describe("TemplateSchema", () => {
         { kind: "redis", memoryMb: 256, licence: "AGPL-3.0-only", options: { mode: "cache" } },
       ];
       expect(problems(twice)).toEqual([
-        expect.stringMatching(/^services\.1: uses the container name `cache` twice/),
+        expect.stringMatching(/^services\.1: uses the container name `cache` twice.*rename the worker/),
       ]);
       // The fixture's worker is called `queue`.
       const worker = fixtureTemplate();
@@ -1053,7 +1053,7 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
 describe("TemplateSchema: the health check of an app without `web`", () => {
   const withCheck = (healthCheck: unknown) => {
     const { web: _, ...t } = fixtureTemplate();
-    return { ...t, healthCheck };
+    return { ...t, targets: ["server"], healthCheck };
   };
 
   it("takes a command, with a start period of up to 900 seconds or without one", () => {
@@ -1079,6 +1079,14 @@ describe("TemplateSchema: the health check of an app without `web`", () => {
     expect(problems({ ...fixtureTemplate(), healthCheck: { command: "check" } })).toEqual([
       expect.stringMatching(/^healthCheck: is for an app without `web`/),
     ]);
+  });
+
+  it("refuses it for a Portainer, where the core runs no app without `web`", () => {
+    const both = { ...withCheck({ command: "check" }), targets: ["server", "portainer"] };
+    expect(problems(both)).toEqual([
+      expect.stringMatching(/^healthCheck: is for an app on a server.*remove `portainer`/),
+    ]);
+    expect(problems({ ...both, healthCheck: undefined })).toEqual([]);
   });
 
   it.each([

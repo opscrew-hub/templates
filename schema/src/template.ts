@@ -276,7 +276,7 @@ const SelfHostedServiceKindSchema = z.enum([
 
 /**
  * The PostgreSQL extensions the core installs before the release command (its `POSTGRES_EXTENSIONS`,
- * 0.2.13): `vector` runs the pgvector image, the four of PostGIS its own, which is amd64 only.
+ * 0.2.14): `vector` runs the pgvector image, the four of PostGIS its own, which is amd64 only.
  */
 export const POSTGRES_EXTENSIONS = [
   "vector",
@@ -625,8 +625,9 @@ export const TemplateSchema = z
      * How the core tells that an app without a `web` process is up, when the container running for
      * 30 seconds isn't enough, as for a game that downloads its files first: `command` runs in the
      * app's container, and exit code 0 means healthy; a deploy waits `startPeriodSeconds` (60 when
-     * absent) and 90 seconds more for that. Never put a secret in the command. From core 0.2.15;
-     * without it, and before, the core checks that the container keeps running.
+     * absent) and 90 seconds more for that. Never put a secret in the command. Only for the target
+     * `server`. A start period needs core 0.2.15: before it such a check is left out, and the core
+     * checks that the container keeps running, as it does without this field.
      */
     healthCheck: z
       .strictObject({
@@ -733,7 +734,7 @@ export const TemplateSchema = z
             /** Its licence, as the core's service catalog names it. */
             licence: z.string().min(1),
             /**
-             * What the core lets a template choose (from core 0.2.13): PostgreSQL's `extensions`,
+             * What the core lets a template choose (from core 0.2.14): PostgreSQL's `extensions`,
              * and for Valkey, Redis and Dragonfly the `mode`, which they need: a `cache` may drop
              * entries when its memory is full, a `queue` never does.
              */
@@ -944,6 +945,13 @@ export const TemplateSchema = z
           path: ["healthCheck"],
           message:
             "is for an app without `web`, whose `healthPath` is its check; remove `healthCheck`, or remove `web`",
+        });
+      } else if (template.healthCheck !== undefined && template.targets.includes("portainer")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck"],
+          message:
+            "is for an app on a server: OpsCrew runs no app without `web` in a Portainer; remove `portainer` from `targets`",
         });
       }
     } else if (runtime === "linuxgsm") {
@@ -1397,7 +1405,7 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
         path: ["workers", i, "name"],
       })),
     ],
-    "the core names a service's container after its mode, `db` for postgres, or its kind",
+    "rename the worker or keep one of the two services: the core names a service's container after its mode, `db` for postgres, or its kind",
   );
   for (const [i, companion] of companions.entries()) {
     const path = ["companions", i, "image"];
