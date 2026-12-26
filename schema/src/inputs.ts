@@ -224,7 +224,9 @@ export function rconSharesPort(input: {
   shortname: string;
   console?: string | undefined;
 }): readonly ("tcp" | "udp")[] {
-  if (input.console !== "rcon" || !Object.hasOwn(CORE_RCON_GAMES, input.shortname)) return [];
+  if (!Object.hasOwn(CORE_RCON_GAMES, input.shortname)) return [];
+  // Beside the usual console, only a game with controls over its players has RCON.
+  if (input.console !== "rcon" && nativeRconDialect(input.shortname) === undefined) return [];
   const port = CORE_RCON_GAMES[input.shortname]?.port;
   return port === "game" ? ["udp"] : port === "public" ? ["tcp", "udp"] : [];
 }

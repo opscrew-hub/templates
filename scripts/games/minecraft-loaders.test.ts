@@ -128,7 +128,11 @@ const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-
 
 beforeAll(async () => {
   const result = validateCatalog(
-    await readTree(ROOT, ["catalog.yaml", ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`)]),
+    await readTree(ROOT, [
+      "catalog.yaml",
+      "catalog/game-controls.yaml",
+      ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`),
+    ]),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));

@@ -16,7 +16,9 @@ const ROOT_WITHOUT_CAPABILITIES: Record<string, string> = {
  * never starts unless the template declares what it needs.
  */
 it("an offered template leaves root in its Dockerfile, or declares the capabilities it needs", async () => {
-  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates"]));
+  const result = validateCatalog(
+    await readTree(ROOT, ["catalog.yaml", "catalog/game-controls.yaml", "templates"]),
+  );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   const undeclared = result.templates
     .filter(({ template }) => template.stage === "available" && template.app?.capAdd === undefined)
