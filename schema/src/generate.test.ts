@@ -673,7 +673,7 @@ describe("generate: services, workers and storage", () => {
 
   it("gives a worker the time to stop its template sets, which every core takes", () => {
     const t = changed((t) => {
-      t.workers[0].stopGraceSeconds = 120;
+      t.workers = [{ name: "queue", command: "php worker.php", stopGraceSeconds: 120 }];
     });
     const { declared } = run(t);
     expect(declaredApp(declared).processes.workers[0]).toMatchObject({ stopGraceSeconds: 120 });
