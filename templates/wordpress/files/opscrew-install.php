@@ -5,7 +5,8 @@
  * nothing. It never prints a password.
  *
  * The table `wp_opscrew_install` is there while an install runs: a release that finds it removes
- * WordPress's tables and starts over. Without it, nothing is ever removed.
+ * WordPress's tables and starts over. Without it, nothing is ever removed, and a database that holds
+ * only part of a site fails the release and stays as it is.
  *
  * It calls WordPress's own wp_install() and wp_upgrade()
  * (https://github.com/WordPress/WordPress/blob/7.1.5/wp-admin/includes/upgrade.php).
@@ -21,8 +22,26 @@ if ( 'cli' !== PHP_SAPI ) {
  * @param string $reason What went wrong, with no secret in it.
  */
 function opscrew_fail( $reason ) {
+	defined( 'OPSCREW_ENDED' ) || define( 'OPSCREW_ENDED', true );
+	while ( ob_get_level() > 0 ) {
+		ob_end_clean();
+	}
 	fwrite( STDERR, 'error: ' . $reason . "\n" );
 	exit( 1 );
+}
+
+/**
+ * Ends the release as done. Every other end fails it (see the shutdown function).
+ *
+ * @param string $message What the release did.
+ */
+function opscrew_done( $message ) {
+	define( 'OPSCREW_ENDED', true );
+	while ( ob_get_level() > 0 ) {
+		ob_end_clean();
+	}
+	echo $message . "\n";
+	exit( 0 );
 }
 
 /**
@@ -39,21 +58,22 @@ define( 'WP_REPAIRING', true );
 // wp_install() saves this address. It is set only here, so the dashboard can change it later.
 define( 'WP_SITEURL', rtrim( (string) getenv( 'WORDPRESS_SITE_URL' ), '/' ) );
 
-// WordPress ends with a page of HTML when it can't reach its database; the log gets one line.
+// Without its database WordPress ends with a page of HTML and exit code 0, at any point. The log gets
+// one line instead, and the release fails unless it reached one of its own ends.
 ob_start();
 register_shutdown_function(
 	static function () {
-		if ( ! defined( 'OPSCREW_LOADED' ) ) {
-			while ( ob_get_level() > 0 ) {
-				ob_end_clean();
-			}
-			opscrew_fail( 'WordPress did not load. Check that its database runs.' );
+		if ( ! defined( 'OPSCREW_ENDED' ) ) {
+			opscrew_fail(
+				defined( 'OPSCREW_LOADED' )
+					? 'WordPress stopped before the release was done. Check that its database runs.'
+					: 'WordPress did not load. Check that its database runs.'
+			);
 		}
 	}
 );
 require __DIR__ . '/wp-load.php';
 define( 'OPSCREW_LOADED', true );
-ob_end_clean();
 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
 $opscrew_mark   = $wpdb->prefix . 'opscrew_install';
@@ -66,18 +86,29 @@ if ( '' !== $wpdb->last_error ) {
 }
 
 $opscrew_stopped = in_array( $opscrew_mark, $opscrew_tables, true );
+$opscrew_part    = 'The database holds only part of a WordPress site, so nothing was changed. Restore a snapshot.';
 if ( $opscrew_users && ! $opscrew_stopped ) {
+	// WordPress would make missing settings again with their defaults.
+	if ( ! in_array( $wpdb->options, $opscrew_tables, true ) || ! get_option( 'db_version' ) ) {
+		opscrew_fail( $opscrew_part );
+	}
 	if ( (int) get_option( 'db_version' ) >= (int) $wp_db_version ) {
-		echo "WordPress is already installed.\n";
-		exit( 0 );
+		opscrew_done( 'WordPress is already installed.' );
 	}
 	wp_upgrade();
 	wp_cache_flush();
 	if ( (int) get_option( 'db_version' ) < (int) $wp_db_version ) {
 		opscrew_fail( 'WordPress could not upgrade its database.' );
 	}
-	echo "WordPress's database is upgraded.\n";
-	exit( 0 );
+	opscrew_done( "WordPress's database is upgraded." );
+}
+// No user, but content: a site that lost tables, never a new one.
+if ( ! $opscrew_stopped ) {
+	foreach ( $opscrew_tables as $opscrew_table ) {
+		if ( null !== $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i LIMIT 1', $opscrew_table ) ) || '' !== $wpdb->last_error ) {
+			opscrew_fail( $opscrew_part );
+		}
+	}
 }
 
 $opscrew_user     = (string) getenv( 'WORDPRESS_ADMIN_USERNAME' );
@@ -99,7 +130,7 @@ if ( strlen( $opscrew_password ) < 8 ) {
 }
 
 if ( $opscrew_stopped ) {
-	echo "An install stopped before its end; starting over.\n";
+	fwrite( STDOUT, "An install stopped before its end; starting over.\n" );
 	// The mark last, so a stop in between still starts over.
 	foreach ( array_diff( $opscrew_tables, array( $opscrew_mark ) ) as $opscrew_table ) {
 		if ( false === $wpdb->query( $wpdb->prepare( 'DROP TABLE %i', $opscrew_table ) ) ) {
@@ -131,5 +162,8 @@ $opscrew_admin = username_exists( $opscrew_user );
 if ( ! $opscrew_admin || ! user_can( $opscrew_admin, 'manage_options' ) ) {
 	opscrew_fail( 'WordPress could not finish its installation.' );
 }
-$wpdb->query( $wpdb->prepare( 'DROP TABLE %i', $opscrew_mark ) );
-echo "WordPress is installed.\n";
+// With the mark left there, the next release would start over.
+if ( false === $wpdb->query( $wpdb->prepare( 'DROP TABLE %i', $opscrew_mark ) ) ) {
+	opscrew_fail( 'WordPress could not finish its installation.' );
+}
+opscrew_done( 'WordPress is installed.' );

@@ -61,6 +61,7 @@ beforeAll(async () => {
 describe("the WordPress template", () => {
   it("validates as the catalog's only template here", () => {
     expect(entry.template.id).toBe("wordpress");
+    // `available` again once the released OpsCrew has opscrew-hub/opscrew#629.
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("cms");
     expect(entry.template.smtp?.need).toBe("optional");
@@ -171,6 +172,27 @@ describe("the WordPress template", () => {
     expect(generation.files["opscrew-health.php"]).toContain("{$wpdb->prefix}opscrew_install");
     // Without it WordPress refuses to load on half of its tables.
     expect(at("define( 'WP_REPAIRING', true );")).toBeLessThan(at("/wp-load.php"));
+  });
+
+  it("changes nothing in a database that holds only part of a site", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    const at = (text: string) => install.indexOf(text);
+    // Users without settings, before the upgrade; content without users, before the mark.
+    expect(at("! get_option( 'db_version' )")).toBeLessThan(at("\twp_upgrade();"));
+    expect(at("'SELECT 1 FROM %i LIMIT 1'")).toBeGreaterThan(at("\twp_upgrade();"));
+    expect(at("'SELECT 1 FROM %i LIMIT 1'")).toBeLessThan(at("'CREATE TABLE %i (id INT)'"));
+    expect(install.match(/opscrew_fail\( \$opscrew_part \);/g)).toHaveLength(2);
+  });
+
+  it("fails a release that WordPress ends early, whatever its exit code", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    // Every success goes through opscrew_done(), and the check is there before WordPress loads.
+    expect(install.match(/exit\( 0 \)/g)).toHaveLength(1);
+    expect(install).toContain("if ( ! defined( 'OPSCREW_ENDED' ) ) {");
+    expect(install.indexOf("register_shutdown_function(")).toBeLessThan(
+      install.indexOf("/wp-load.php"),
+    );
+    expect(install).toMatch(/if \( false === .*'DROP TABLE %i', \$opscrew_mark/);
   });
 
   it("offers no update of WordPress itself, only of plugins and themes", () => {
