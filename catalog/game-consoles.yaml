@@ -1011,6 +1011,7 @@ games:
 # The game templates whose id isn't `game-<shortname>`, by the game they run.
 templates:
   example-game: fctr
+  game-minecraft-curseforge: mc
   game-minecraft-fabric: mc
   game-minecraft-forge: mc
   game-minecraft-modrinth: mc

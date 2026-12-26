@@ -568,6 +568,8 @@ export function renderGame(input: {
         label: "GameSrv's https address on the OpsCrew dashboard, which the game agent reports to",
         env: "GAMESRV_URL",
         type: "string",
+        fill: "dashboard",
+        module: "gamesrv",
         required: true,
       },
       {

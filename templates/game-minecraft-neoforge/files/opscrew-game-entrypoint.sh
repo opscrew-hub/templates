@@ -1,26 +1,14 @@
 #!/bin/sh
 # OpsCrew's entrypoint for a native Minecraft server on `itzg/minecraft-server`.
 #
-# Worker commands (any arguments):
-# - OpsCrew's workers (such as the game agent) run from this same image with their own command
-#   arguments and receive no `capAdd` (`docs/guide/game-server-agent.md`).
-# - Hand them straight to `exec "$@"` with no `chown` and no `gosu`.
-# - Only the exact game agent worker invocation (`/opt/opscrew-game-agent/node`
-#   `/opt/opscrew-game-agent/opscrew-game-agent.mjs`, argc 2) keeps `GAMESRV_AGENT_TOKEN`; any
-#   other command override (including `node -e ...`) has `GAMESRV_AGENT_TOKEN` unset before
-#   `exec "$@"`.
+# Any arguments: a worker's own command (such as the game agent), handed straight to `exec "$@"`.
+# Only the exact game agent command keeps `GAMESRV_AGENT_TOKEN`; any other has it unset first. None
+# gets `CURSEFORGE_API_KEY`, which is for a CurseForge pack's install step alone.
 #
-# Game start (no arguments):
-# - Unsets `GAMESRV_AGENT_TOKEN` so `mods.sh`, the loader installer, the server, and any mod never
-#   inherit the agent's token.
-# - Runs `/opt/gamesrv/mods.sh start` as the container's user (`root`) without dropping to
-#   `minecraft` (`1000:1000`) via `gosu`, because `mods.sh start` ends by `exec`ing
-#   `itzg/minecraft-server`'s `/image/scripts/start`, which expects to start as `root`, prepare
-#   the environment, and drop to `minecraft` (`1000:1000`) via `gosu` (using `app.capAdd:
-#   [SETUID, SETGID]`) before running `PRE_START_SCRIPT` (`/opt/gamesrv/mods.sh` with no arguments)
-#   and launching the JVM. Dropping to `minecraft` here would bypass the image's root startup path
-#   (unconfirmed in `research.md` section 18.7). `/opt/gamesrv/mods.sh` is owned by `root:root`
-#   outside `/data`, so neither the game nor any mod can alter it.
+# No arguments: the game. It starts as root only to leave root: the start scripts and the game run
+# as the user who owns `/data`, so OpsCrew's config edits, made as the server's deploy user, and the
+# game write the same files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
+# The image's own start script then finds that it isn't root and changes no user or owner itself.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
@@ -33,11 +21,65 @@ if [ "$#" -gt 0 ]; then
   if [ "$#" -ne 2 ] || [ "$1" != "$agent_bin" ] || [ "$2" != "$agent_script" ]; then
     unset GAMESRV_AGENT_TOKEN
   fi
+  unset CURSEFORGE_API_KEY
   exec "$@"
 fi
 
 unset GAMESRV_AGENT_TOKEN
 
-mods=$root/opt/gamesrv/mods.sh
+data=$root/data
 
-exec "$mods" start
+if [ "$(id -u)" -eq 0 ]; then
+  if [ "$(stat -c %u "$data")" -eq 0 ]; then
+    chown 1000:1000 "$data"
+  fi
+  # This same script again, now as the game's user.
+  exec setpriv --reuid="$(stat -c %u "$data")" --regid="$(stat -c %g "$data")" --clear-groups "$0"
+fi
+
+# The image makes this folder for its own user alone. The game agent runs beside the game as a root
+# without rights over others' files, and reads GameSrv's record of the installed mods here, so the
+# folder itself opens. What the game, the image and a pack write in it stays closed to others, and so
+# do the files with the RCON password, whatever wrote them. The image sets its umask from UMASK.
+umask 027
+export UMASK=0027
+for file in server.properties .rcon-cli.env .rcon-cli.yaml; do
+  [ ! -f "$data/$file" ] || chmod o-rwx "$data/$file"
+done
+chmod a+rx "$data"
+
+# Where the image keeps its RCON settings for the `rcon-cli` command.
+export HOME="$data"
+
+# Only the modpack templates set a pack and have this script. It installs the pack, and prints the
+# variables that tell the image which mod loader the pack needs. When it refuses the pack, or can't
+# run, the start ends here: never a server without the pack's mods.
+#
+# The step ends with 78 when only the owner can solve it. Docker starts the container again at once,
+# and each try asks the pack's source again, so then the start waits before it ends. Not the first
+# time in a container: a deploy whose new container ends soon goes back to the release before it.
+refused() {
+  unset CURSEFORGE_API_KEY
+  met=$root/tmp/opscrew-pack-refused
+  if [ "$1" -eq 78 ] && [ -e "$met" ]; then
+    echo "OpsCrew: the next try is in 10 minutes. Once this is solved, start the server again to go on at once." >&2
+    trap 'kill "$!" 2>/dev/null; exit 143' TERM INT
+    sleep 600 &
+    wait "$!"
+  elif [ "$1" -eq 78 ]; then
+    echo "OpsCrew: once this is solved, start the server again, or deploy again if the deploy failed." >&2
+    touch "$met" || :
+  fi
+  exit 1
+}
+pack=$root/opt/opscrew-minecraft/opscrew-minecraft-pack.mjs
+if [ -n "${GAMESRV_MODRINTH_PACK+set}${GAMESRV_CURSEFORGE_FILE+set}" ]; then
+  loader=$("$agent_bin" "$pack") || refused "$?"
+  for line in $loader; do
+    export "$line"
+  done
+fi
+# The game and its mods never see the member's key.
+unset CURSEFORGE_API_KEY
+
+exec "$root/opt/gamesrv/mods.sh" start

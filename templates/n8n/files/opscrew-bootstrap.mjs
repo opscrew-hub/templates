@@ -106,11 +106,14 @@ async function grantAndFindOwner() {
   }
 }
 
+// n8n's columns take 32 characters, and PostgreSQL refuses a longer name.
+const ownerName = (name) => [...name.trim()].slice(0, 32).join("").trim();
+
 async function claimOwner() {
   const owner = {
     email: (env.N8N_OWNER_EMAIL || "").trim(),
-    firstName: (env.N8N_OWNER_FIRST_NAME || "Admin").trim(),
-    lastName: (env.N8N_OWNER_LAST_NAME || "Owner").trim(),
+    firstName: ownerName(env.N8N_OWNER_FIRST_NAME || "Admin"),
+    lastName: ownerName(env.N8N_OWNER_LAST_NAME || "Owner"),
   };
   if (!owner.email) throw new Error("N8N_OWNER_EMAIL must be set for the first deploy");
   if (!env.N8N_OWNER_PASSWORD)

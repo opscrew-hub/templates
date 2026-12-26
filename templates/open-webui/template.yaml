@@ -1,12 +1,19 @@
 # Open WebUI, the self-hosted AI chat interface, on its official slim multi-arch image backed by
 # PostgreSQL. Every fact below names the official page it comes from, as read on 2026-12-25.
 #
-# Left out: searching in documents, and memories. The slim image keeps their vectors only in
-# PostgreSQL's `vector` extension [slim], which a template can't turn on. A document attached to a
-# chat is given to the model whole instead (`BYPASS_EMBEDDING_AND_RETRIEVAL`), so a long one uses
-# more of the model's context; web pages and web search the same way
-# (`BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL`). Deleting an uploaded file shows an error, though the
-# file is gone.
+# Searching in documents, and memories: the vectors live in PostgreSQL's `vector` extension [vector],
+# and are made by a provider the site's administrator picks under Admin Settings, Documents (an
+# OpenAI-compatible one or Ollama), because the slim image has no model of its own [slim]. To turn
+# search on, the administrator picks a provider and turns off "Bypass Embedding and Retrieval" there.
+# Until then a document attached to a chat is given to the model whole
+# (`BYPASS_EMBEDDING_AND_RETRIEVAL`), web pages and web search the same way, and saving a memory says
+# that an embedding engine is missing. After you turn search on, run Reindex once for knowledge bases
+# and memories. Attach long documents in older chats again.
+#
+# Pages on other websites can't read the site's answers: `CORS_ALLOW_ORIGIN` is the address in
+# `WEBUI_URL` [env]. `WEBUI_URL` must be the address people open, or chats don't update. To allow
+# another address, set `CORS_ALLOW_ORIGIN` to all of them, the site's own first, separated by `;`.
+# The release command makes the administrator before the site opens [admin].
 #
 # During an update that changes the database, the version still running can show errors until the new
 # one takes over: Open WebUI's old and new versions aren't made to share one database.
@@ -36,6 +43,10 @@
 #             (`psycopg[binary]`, `psycopg2-binary`, `sqlalchemy[asyncio]`, `alembic`)
 # [slim]      https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/retrieval/vector/factory.py
 #             (the slim image keeps document vectors only in PostgreSQL with the `vector` extension)
+#             and backend/open_webui/routers/retrieval.py ("Slim requires an external embedding engine")
+# [vector]    https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/retrieval/vector/dbs/pgvector.py
+#             (makes the table `document_chunk` and its indexes at first use; vectors are filled up or
+#             cut to 1536 numbers), and OpsCrew v0.2.17, docs/guide/databases.md, "PostgreSQL extensions"
 # [core]      OpsCrew v0.2.17, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
 # [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: open-webui
@@ -49,6 +60,14 @@ upstream:
   # [licence]: custom "Open WebUI License" (BSD-3-Clause terms with a >50-user branding clause).
   licence: LicenseRef-Open-WebUI
 version: 0.14.3
+# [vector]: "Add vector to an existing database".
+upgradeNote: Searching in documents needs PostgreSQL's vector extension, which an existing
+  database doesn't have. On one server (not in a Portainer), OpsCrew can move the database to an
+  image that has it, as its guide "Add vector to an existing database" says; the site is down for a
+  while and needs free disk space of five times the database plus 1 GiB. Deploy once more after the
+  move. To keep the database as it is, remove `options` from the postgres service in
+  opscrew/declared.yaml before you deploy; everything else works without it. Check that WEBUI_URL is
+  the address people open.
 images:
   app:
     # [image], [release], [registry]: official multi-arch slim image (linux/amd64 + linux/arm64),
@@ -71,10 +90,13 @@ storage:
   - path: /app/backend/data
     purpose: Open WebUI uploads, caches and runtime data directory.
 services:
-  # [env], [deps]: Open WebUI reads OpsCrew's `DATABASE_URL` directly.
+  # [env], [deps]: Open WebUI reads OpsCrew's `DATABASE_URL` directly. [vector]: keeps the vectors of
+  # documents and memories.
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
+    options:
+      extensions: [vector]
 # [logins], [env]: the app's own login can't create or change tables, so the Alembic migrations run
 # here, as the database's owner, and `ENABLE_DB_MIGRATIONS` is off in the app itself.
 releaseCommand: /usr/local/bin/opscrew-release.sh
@@ -94,19 +116,21 @@ settings:
     type: string
     fill: url
     required: true
-  # [env], [admin]: initial administrator email created once on first boot when no users exist.
+  # [env], [admin]: the administrator's email, used once, when the first release makes the account.
   - key: admin-email
     label: Admin email
     env: WEBUI_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
   # [env], [admin]: display name of the initial administrator account. Public signup is closed
-  # automatically when the first admin is created and managed from Open WebUI's admin panel.
+  # when the account is made, and managed from Open WebUI's admin panel.
   - key: admin-name
     label: Admin name
     env: WEBUI_ADMIN_NAME
     type: string
     default: Admin
+    fill: name
     required: true
 secrets:
   # [env]: signing and encryption secret required by Open WebUI when authentication is enabled.
@@ -114,8 +138,8 @@ secrets:
     label: Session and encryption secret key
     env: WEBUI_SECRET_KEY
     source: generated
-  # [admin]: initial administrator password sealed in the member's vault and applied once on first
-  # boot so no open registration wizard is exposed.
+  # [admin]: initial administrator password sealed in the member's vault and used once, when
+  # the first release makes the account.
   - key: admin-password
     label: Admin password
     env: WEBUI_ADMIN_PASSWORD
