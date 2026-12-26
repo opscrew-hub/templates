@@ -7,7 +7,6 @@ const TEMPLATES = fileURLToPath(new URL("../templates", import.meta.url));
 
 /** Templates that still lack the command, each with why that is known. An entry goes with its fix. */
 const NOT_FIXED_YET: Record<string, string> = {
-  nextcloud: "It can't start on a server; its own change fixes that.",
   "paperless-ngx": "Its image is still a blocker; the change that lifts it adds the command.",
 };
 

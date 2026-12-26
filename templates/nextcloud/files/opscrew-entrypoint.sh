@@ -38,6 +38,12 @@ elif [ -n "${DATABASE_URL:-}" ]; then
   export POSTGRES_PASSWORD="${dbpass}"
 fi
 
+# OpsCrew's one-off commands, such as opscrew-release.php: by full path on a server, inside `sh -c`
+# in a Portainer stack.
+case "${1:-}" in
+  sh | /*) exec "$@" ;;
+esac
+
 # Bridge optional Valkey/Redis connection URL from REDIS_URL into Nextcloud's variables.
 if [ -n "${REDIS_URL:-}" ] && [ -z "${REDIS_HOST:-}" ]; then
   r_rest="${REDIS_URL#*://}"
@@ -93,4 +99,20 @@ if [ -n "${SMTP_HOST:-}" ]; then
 fi
 
 cd /var/www/html
+
+# Files of another user, such as root's from an older release of this template, would stop the start
+# below halfway, each time.
+if [ -n "$(find . -maxdepth 1 ! -user www-data -print -quit)" ]; then
+  echo "OpsCrew: files in the kept folder belong to another user than www-data, so Nextcloud can't start." >&2
+  echo "If the first deploy never worked, remove the project with its data and create it again." >&2
+  exit 1
+fi
+
+# An install that was stopped halfway leaves Nextcloud's files but no finished configuration, and
+# the image would then serve the open setup page. Without version.php it installs again instead.
+if [ -f version.php ] && ! php -r 'require "config/config.php"; exit(($CONFIG["installed"] ?? false) ? 0 : 1);' 2> /dev/null; then
+  echo "OpsCrew: the first install didn't finish; installing again."
+  rm version.php
+fi
+
 exec /entrypoint.sh "$@"

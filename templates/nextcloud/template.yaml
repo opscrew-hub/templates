@@ -1,22 +1,26 @@
 # Nextcloud, the self-hosted file sync and collaboration platform, on its official Apache image
 # with PostgreSQL.
-# Every fact below names the official page it comes from, as read on 2026-12-04.
+# Every fact below names the official page it comes from, as read on 2026-12-26.
+#
+# Nextcloud installs, upgrades and extends itself with the login it runs with, which OpsCrew's
+# PostgreSQL doesn't let make tables: `releaseCommand` gives it that right ([logins]). A restore keeps
+# those tables usable only from the OpsCrew release with opscrew-hub/opscrew#620 on.
 #
 # Sources:
-# [release]   https://github.com/nextcloud/server/releases/tag/v35.0.3 (2026-11-12, latest)
-# [licence]   https://github.com/nextcloud/server/blob/v35.0.3/README.md and COPYING
+# [release]   https://github.com/nextcloud/server/releases/tag/v35.0.4 (2026-12-10, latest)
+# [licence]   https://github.com/nextcloud/server/blob/v35.0.4/README.md and COPYING
 #             (`AGPL-3.0-or-later`)
 # [image]     https://github.com/nextcloud/docker/blob/master/35/apache/Dockerfile
 #             (`VOLUME /var/www/html`, `ENTRYPOINT ["/entrypoint.sh"]`,
 #             `CMD ["apache2-foreground"]`, Apache listens on port 80)
-# [registry]  https://registry-1.docker.io/v2/library/nextcloud/manifests/35.0.3-apache (the
+# [registry]  https://registry-1.docker.io/v2/library/nextcloud/manifests/35.0.4-apache (the
 #             Docker-Content-Digest of the OCI image index; manifests include linux/amd64 and
 #             linux/arm64/v8)
 # [install]   https://github.com/nextcloud/docker/blob/master/35/apache/entrypoint.sh
 #             (automated first-boot install when `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD`,
 #             `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 #             `NEXTCLOUD_TRUSTED_DOMAINS` are set; leaves no open setup wizard)
-# [status]    https://github.com/nextcloud/server/blob/v35.0.3/status.php
+# [status]    https://github.com/nextcloud/server/blob/v35.0.4/status.php
 #             (public `GET /status.php` returning 200 JSON when healthy and 500 on error)
 # [proxy]     https://github.com/nextcloud/docker/blob/master/35/apache/config/reverse-proxy.config.php
 #             (`OVERWRITEHOST`, `OVERWRITEPROTOCOL`, `OVERWRITECLIURL`, `TRUSTED_PROXIES`)
@@ -24,29 +28,28 @@
 #             (`REDIS_HOST`, `REDIS_HOST_PORT`, `REDIS_HOST_PASSWORD` for distributed cache and
 #             transactional file locking)
 # [smtp]      https://github.com/nextcloud/docker/blob/master/35/apache/config/smtp.config.php and
-#             https://github.com/nextcloud/server/blob/v35.0.3/lib/private/Mail/Mailer.php
+#             https://github.com/nextcloud/server/blob/v35.0.4/lib/private/Mail/Mailer.php
 #             (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`=`ssl` for implicit TLS else empty,
 #             `MAIL_FROM_ADDRESS`, `MAIL_DOMAIN`, `SMTP_NAME`, `SMTP_PASSWORD`)
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL and Valkey)
+# [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: nextcloud
 name: Nextcloud
 summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL.
 category: files
-# Not offered for now: its first deploy fails (opscrew-hub/templates#67), and a restore would lock
-# it out of its own tables until opscrew-hub/opscrew#620 is released.
-stage: example
+stage: available
 upstream:
   homepage: https://nextcloud.com
   source: https://github.com/nextcloud/server
   # [licence]: GNU Affero General Public License v3.0 or later.
   licence: AGPL-3.0-or-later
-version: 35.0.3
+version: 35.0.4
 images:
   app:
     # [image], [release], [registry]: official multi-arch Nextcloud Apache image (amd64 + arm64).
     repository: docker.io/library/nextcloud
-    tag: 35.0.3-apache
-    digest: sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+    tag: 35.0.4-apache
+    digest: sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
 # [image]: the image keeps installation files, config and user data in `/var/www/html`. OpsCrew
 # keeps folders relative to `WORKDIR`, never `WORKDIR` itself, so the starter Dockerfile sets
 # `WORKDIR /var/www`, keeps `/var/www/html`, and `opscrew-entrypoint.sh` runs `cd /var/www/html`.
@@ -121,6 +124,8 @@ smtp:
     implicit: implicit
     none: none
 targets: [server, portainer]
+# [logins]: gives the login Nextcloud runs with the right to make tables.
+releaseCommand: /usr/local/bin/opscrew-release.php
 # No `rollback`: Nextcloud upgrades run forward-only database and app migrations; restore a snapshot
 # (`restore`) to roll back.
 actions: [deploy, upgrade, logs, restore, destroy]

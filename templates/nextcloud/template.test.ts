@@ -12,7 +12,7 @@ import { readTree } from "../../scripts/read-tree";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 const IMAGE =
-  "docker.io/library/nextcloud@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f";
+  "docker.io/library/nextcloud@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1";
 
 let entry: CatalogEntry;
 let generation: Generation;
@@ -35,12 +35,11 @@ beforeAll(async () => {
 });
 
 describe("the Nextcloud template", () => {
-  it("validates as a files template not offered for now, with AGPL-3.0-or-later and optional SMTP", () => {
+  it("validates as an available files template with AGPL-3.0-or-later and optional SMTP", () => {
     expect(entry.template.id).toBe("nextcloud");
-    // Offered again once opscrew-hub/opscrew#620 is released (opscrew-hub/templates#67).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("files");
-    expect(entry.template.version).toBe("35.0.3");
+    expect(entry.template.version).toBe("35.0.4");
     expect(entry.template.upstream.licence).toBe("AGPL-3.0-or-later");
     expect(entry.template.smtp?.need).toBe("optional");
   });
@@ -52,19 +51,24 @@ describe("the Nextcloud template", () => {
     expect(lines).toEqual([
       `FROM ${IMAGE}`,
       "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
+      "COPY --chown=root:root --chmod=0755 opscrew-release.php /usr/local/bin/opscrew-release.php",
+      "COPY --chown=root:root --chmod=0755 finish-upgrade.sh /docker-entrypoint-hooks.d/before-starting/",
+      "USER www-data",
       "WORKDIR /var/www",
       'ENTRYPOINT ["/usr/local/bin/opscrew-entrypoint.sh"]',
       'CMD ["apache2-foreground"]',
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
+      "finish-upgrade.sh",
       "opscrew-entrypoint.sh",
+      "opscrew-release.php",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
       app: {
         repository: "docker.io/library/nextcloud",
-        tag: "35.0.3-apache",
+        tag: "35.0.4-apache",
         digest: IMAGE.split("@")[1],
       },
     });
@@ -105,6 +109,22 @@ describe("the Nextcloud template", () => {
     expect(entrypoint).toContain("export MAIL_DOMAIN=");
     expect(entrypoint).toContain("cd /var/www/html");
     expect(entrypoint).toContain('exec /entrypoint.sh "$@"');
+  });
+
+  it("lets the login Nextcloud runs with make tables, before each version starts", () => {
+    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.php");
+    expect(generation.files["opscrew-release.php"]).toContain(
+      "GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;",
+    );
+    // A server passes the command to the entrypoint, a Portainer stack inside `sh -c`.
+    expect(generation.files["opscrew-entrypoint.sh"]).toContain('sh | /*) exec "$@" ;;');
+  });
+
+  it("never serves the setup page after an install that was stopped halfway", () => {
+    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    const again = entrypoint.indexOf("rm version.php");
+    expect(again).toBeGreaterThan(0);
+    expect(again).toBeLessThan(entrypoint.indexOf('exec /entrypoint.sh "$@"'));
   });
 
   it("generates cleanly when optional SMTP is omitted", () => {
