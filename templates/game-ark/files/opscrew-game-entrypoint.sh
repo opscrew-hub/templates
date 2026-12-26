@@ -42,6 +42,19 @@
 # Given arguments (one LinuxGSM command, such as `update`), it runs neither the install nor the
 # script.
 #
+# The build file: OpsCrew's game agent runs in a container of its own, so this script writes the
+# installed build, one short line, to /data/opscrew-build.txt: after an update request's update,
+# before its id is recorded as applied (once the id is there, the file is up to date), and at each
+# start of the game. It reads the build where LinuxGSM v26.6.0 itself does (its update_*.sh and
+# core_steamcmd.sh): the `id` in the server jar's version.json for Minecraft, build.txt for PaperMC,
+# LinuxGSM's own version file for FiveM, and Steam's app manifest for every other game. A game whose
+# build none of them names (Minecraft Bedrock: LinuxGSM reads it from the console's log) has no such
+# file. A build is 1 to 64 letters, digits, `.`, `_`, `+` or `-`, starting with a letter or a digit;
+# anything else counts as unknown, and the file is removed rather than left with an old build. It is
+# all done as the game's user, through gosu, so it reads and writes nothing the game couldn't. When
+# that fails or takes over a minute, this script removes the file: a failure only leaves the build
+# unknown, and never stops a start.
+#
 # The liveness file: OpsCrew's game agent runs in a container of its own and can't see the game's
 # processes, so it tells a running game from a crashed one by the time /data/.opscrew-alive was
 # last written. Before handing over, this script starts a loop in the background that every 30
@@ -73,6 +86,7 @@ request=$root/opscrew-control/update-request
 applied=$root/data/.opscrew-update-applied
 linuxgsm=$root/app/entrypoint.sh
 alive=$root/data/.opscrew-alive
+build_file=$root/data/opscrew-build.txt
 serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
 mods=$root/opt/gamesrv/mods.sh
 
@@ -81,8 +95,10 @@ mods=$root/opt/gamesrv/mods.sh
 # id in `<session>.uid` in LinuxGSM's data folder, LGSM_DATADIR. The game's user is USER, whom
 # LinuxGSM's entrypoint runs the game as.
 session=${GAMESERVER:-}
-uid_file=$root${LGSM_DATADIR:-/app/lgsm/data}/$session.uid
+data_dir=$root${LGSM_DATADIR:-/app/lgsm/data}
+uid_file=$data_dir/$session.uid
 game_user=${USER:-linuxgsm}
+config_dir=$root${LGSM_CONFIG:-/app/lgsm/config-lgsm}
 
 # The characters of a request id, spelled out so no locale's ranges widen them (in three parts:
 # one run of all 62 would read as an opaque token to a secret scanner).
@@ -120,6 +136,44 @@ record() {
   log "couldn't record the update request $1 as applied, so the next start runs the update again"
 }
 
+# Writes the installed build, run as the game's user with $1 the build file, $2 the game's LinuxGSM
+# script, $3 its serverfiles, $4 LinuxGSM's data folder, $5 its config folder and $6 the letters and
+# digits. Only regular files are read, so nothing a mod leaves there can make it wait.
+write_build='file=$1 server=$2 files=$3 data=$4 config=$5 alnum=$6 build=
+first_line() { if [ -f "$1" ]; then head -c 256 -- "$1" | head -n 1 | tr -d "\r"; fi; }
+case $server in
+  mcserver)
+    jar=$files/minecraft_server.jar
+    if [ -f "$jar" ]; then build=$(unzip -p "$jar" version.json | head -c 65536 | jq -r ".id // empty"); fi ;;
+  pmcserver) build=$(first_line "$files/build.txt") ;;
+  fivemserver) build=$(first_line "$data/$server-fivem-version") ;;
+  *)
+    settings=$config/$server/_default.cfg
+    if [ -f "$settings" ]; then
+      appid=$(sed -n "s/^appid=\"\([0-9][0-9]*\)\".*/\1/p" "$settings" | head -n 1)
+      manifest=$files/steamapps/appmanifest_$appid.acf
+      if [ -n "$appid" ] && [ -f "$manifest" ]; then
+        build=$(sed -n "s/^[[:space:]]*\"buildid\"[[:space:]]*\"\([0-9][0-9]*\)\".*/\1/p" "$manifest" | head -n 1)
+      fi
+    fi ;;
+esac
+case $build in
+  "" | [!$alnum]* | *[!$alnum._+-]*) build= ;;
+esac
+if [ -n "$build" ] && [ "${#build}" -le 64 ]; then
+  rm -f -- "$file.new" && printf "%s\n" "$build" >"$file.new" && mv -f -- "$file.new" "$file"
+else
+  rm -f -- "$file"
+fi'
+
+note_build() {
+  timeout 60 gosu "$game_user" sh -c "$write_build" sh "$build_file" "$session" "$serverfiles" \
+    "$data_dir" "$config_dir" "$alnum" </dev/null >/dev/null 2>&1 || {
+    rm -f -- "$build_file"
+    log "couldn't write the game's installed build to its data folder, so GameSrv may not show it"
+  }
+}
+
 if [ -f "$request" ]; then
   id=$(read_short "$request")
   if ! is_request_id "$id"; then
@@ -136,6 +190,8 @@ if [ -f "$request" ]; then
     else
       log "LinuxGSM's update failed (exit status $status); the game starts with the build it has (on a fresh install, the start installs the latest build), and a new update request tries again"
     fi
+    # Before the id is recorded: GameSrv compares the builds once it sees the new id.
+    note_build
     record "$id"
   fi
 fi
@@ -150,6 +206,7 @@ if [ "$#" -eq 0 ]; then
       exit 1
     fi
   fi
+  note_build
   if ! gosu "$game_user" "$mods"; then
     log "the game didn't start because its mods didn't install (the mod install script's output above says why); it tries again at its next start"
     exit 1
