@@ -94,7 +94,8 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   - The dashboard's form starts from what it knows of the member, who may change it: `fill: email`,
     `name`, `first-name` or `last-name` for the app's first administrator, `fill: timezone`, and
     `fill: language` with `languages`, the app's own value for each language it has
-    (`languages: { de: deu, en: eng }`). Give a `default` for a member it doesn't know that of.
+    (`languages: { de: deu, en: eng }`; `de` is also for `de-AT`). Give a `default` for a member it
+    doesn't know that of: for a language, one of those values.
   - `advanced: true` keeps a setting few members change behind "More settings". It needs a `default`,
     unless it isn't required.
 

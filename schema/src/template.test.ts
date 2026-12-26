@@ -486,12 +486,18 @@ describe("TemplateSchema", () => {
 
     it("takes a language only with the languages the app has, each by its web tag", () => {
       const t = fixtureTemplate();
-      t.settings[0].fill = "language";
+      t.settings[0] = { ...t.settings[0], fill: "language", default: undefined };
       expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: is needed/)]);
       t.settings[0].languages = { de: "deu", "pt-BR": "por" };
       expect(problems(t)).toEqual([]);
       t.settings[0].languages = { German: "deu" };
       expect(problems(t)[0]).toMatch(/web tag/);
+      t.settings[0].languages = {};
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: must have/)]);
+      t.settings[0] = { ...t.settings[0], languages: { de: "deu", en: "eng" }, default: "eng" };
+      expect(problems(t)).toEqual([]);
+      t.settings[0].default = "en";
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.default: must be one/)]);
       t.settings[0] = { ...t.settings[0], fill: undefined, languages: { de: "deu" } };
       expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: is only/)]);
     });
