@@ -50,7 +50,7 @@ updates or validates the game, nothing is ended. The entrypoint's own comment ha
 A first install that was cut off runs again at the next start: the entrypoint keeps the mark
 `/data/.opscrew-installing` from before LinuxGSM's `auto-install` until it succeeded. When LinuxGSM
 moves, check that a second `auto-install` still keeps the files that are there (`install_config.sh`
-copies a config only where there is none), and the three games the entrypoint does more for: FiveM's
+copies a config only where there is none), and the four games the entrypoint does more for: FiveM's
 `resources` folder and version file (`update_fivem.sh`), Bedrock's `allowlist.json` and
 `permissions.json` (`update_mcb.sh`), and the jars of Minecraft and PaperMC (`update_mc.sh`,
 `update_pmc.sh`). When an install keeps failing although the game is complete, its owner removes the

@@ -87,28 +87,54 @@ if [ "$#" -gt 0 ]; then
 fi
 
 # FiveM's base resources. LinuxGSM (update_fivem.sh) fetches them only where there is no resources
-# folder, and writes its version file once they are complete. So an install cut off before that may
-# have left half a folder, which the next one would keep: it is set aside first, and what the new
-# folder lacks is copied back from it after the install. All as the game's user, whose files they
-# are. The shared entrypoint has the same two functions.
+# folder, and writes its version file once they are complete. So a folder without that file may be
+# half there, and is renamed to /data/.opscrew-fivem-resources.<number> before an install, each to a
+# folder of its own. After an install that worked, what the new folder lacks is copied back from
+# them, the newest first; one that holds a file that differs stays, as <number>-kept. After one that
+# failed without a new folder, the newest goes back to its place. All as the game's user, whose files
+# they are. The shared entrypoint
+# has the same functions.
+resources_aside_all() {
+  ls -d -- "$resources_aside".* 2>/dev/null | grep -x '.*\.[1-9][0-9]*' | sort -rV
+}
 set_resources_aside() {
-  if [ ! -d "$serverfiles/resources" ]; then return 0; fi
-  if [ "$data_dir/$session-fivem-version" -nt "$installing" ]; then return 0; fi
-  # Into a folder an earlier try set aside, where there is one; a file it has stays unless this
-  # one is newer.
-  gosu "$game_user" sh -c 'if [ ! -d "$2" ]; then exec mv -T -- "$1" "$2"; fi
-cp -au -- "$1/." "$2/" && rm -rf -- "$1"' sh "$serverfiles/resources" "$resources_aside" && return 0
+  version=$data_dir/$session-fivem-version
+  if [ ! -d "$serverfiles/resources" ]; then
+    # One from an earlier install would make half a folder count as complete.
+    if [ -e "$version" ]; then gosu "$game_user" rm -f -- "$version"; fi
+    return
+  fi
+  if [ -e "$version" ]; then return 0; fi
+  number=$(resources_aside_all | head -n 1)
+  number=${number##*.}
+  number=$((${number:-0} + 1))
+  while [ -e "$resources_aside.$number-kept" ]; do number=$((number + 1)); done
+  gosu "$game_user" mv -T -- "$serverfiles/resources" "$resources_aside.$number" && return 0
   log "couldn't set FiveM's half-unpacked resources folder aside, so LinuxGSM can't fetch it again yet"
   return 1
 }
 put_resources_back() {
-  if [ ! -d "$resources_aside" ]; then return 0; fi
-  # What cp says isn't used, because its exit status for a file it left alone differs by version:
-  # the folder goes only when the new one holds every file of it unchanged.
-  gosu "$game_user" sh -c 'cp -an -- "$1/." "$2/" 2>/dev/null
-(cd -- "$1" && find . ! -type d -exec sh -c "for file; do cmp -s -- \"\$file\" \"\$0/\$file\" || exit 1; done" "$2" {} +) &&
-  rm -rf -- "$1"' sh "$resources_aside" "$serverfiles/resources" ||
-    log "a file in the resources folder from before the install differs from the new one, so that folder stays in /data/.opscrew-fivem-resources: take what you need from it, then remove it"
+  resources_aside_all | while read -r folder; do
+    # What cp says isn't used, because its exit status for a file it left alone differs by version:
+    # a folder goes only when the new one holds every file of it unchanged.
+    gosu "$game_user" sh -c 'cp -an -- "$1/." "$2/" 2>/dev/null
+if (cd -- "$1" && find . ! -type d -exec sh -c "for file; do cmp -s -- \"\$file\" \"\$0/\$file\" || exit 1; done" "$2" {} +)
+then exec rm -rf -- "$1"; fi
+mv -T -- "$1" "$1-kept"
+exit 1' sh "$folder" "$serverfiles/resources" </dev/null ||
+      log "a file in the resources folder from before the install differs from the new one, so that folder stays as $folder-kept: take what you need from it, then remove it"
+  done
+}
+# Prints what the line about the failed install adds, when a folder is still set aside.
+resources_after_failure() {
+  newest=$(resources_aside_all | head -n 1)
+  if [ -n "$newest" ] && [ ! -e "$serverfiles/resources" ]; then
+    gosu "$game_user" mv -T -- "$newest" "$serverfiles/resources"
+  fi
+  left=$(resources_aside_all | tr '\n' ' ')
+  if [ -n "$left" ]; then
+    printf '%s' ". First copy back what you miss from FiveM's resources set aside earlier: $left"
+  fi
 }
 
 # A first start, or one after an install that didn't finish: install it now. As in the shared
@@ -125,16 +151,20 @@ if [ -n "$again" ] || [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
     mkdir -- "$installing" ||
       log "couldn't mark the install as started, so one that is cut off isn't run again"
   fi
-  status=1
-  if [ -z "$again" ] || set_resources_aside; then
+  failure="the install couldn't start"
+  if set_resources_aside; then
     /bin/bash "$linuxgsm" auto-install
     status=$?
+    # 3 is LinuxGSM's "completed with warnings".
+    case $status in
+      0 | 3) failure= ;;
+      *) failure="LinuxGSM's install failed (exit status $status)" ;;
+    esac
   fi
-  # 3 is LinuxGSM's "completed with warnings".
-  if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
-    log "LinuxGSM's install failed (exit status $status); the start goes on and LinuxGSM says what is missing"
+  if [ -n "$failure" ]; then
+    log "$failure; the start goes on and LinuxGSM says what is missing$(resources_after_failure)"
   else
-    put_resources_back
+    if [ -n "$again" ]; then put_resources_back; fi
     rm -rf -- "$installing"
   fi
 fi
