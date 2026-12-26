@@ -93,7 +93,8 @@ if [ "${1:-}" = --launch-game ]; then
   done
 
   # Without a readable setting in _default.cfg, nothing tells the owner's own from LinuxGSM's.
-  default=$(sed -n 's/^adminpassword="\(.*\)"[[:space:]]*$/\1/p' "$default_cfg" 2>/dev/null)
+  setting=adminpassword
+  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$default_cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "$configured" != "$default" ]; then
     printf 'OpsCrew: %s\n' "the admin password is the one set in LinuxGSM's config"
     password=$configured
