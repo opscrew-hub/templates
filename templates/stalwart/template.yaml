@@ -362,7 +362,7 @@ mail:
   outbound: true
   records: [mx, spf, dkim, dmarc, ptr]
 # No Portainer: OpsCrew opens no public port there.
-# Not on a Docker Swarm: OpsCrew opens no public port there, nor takes OPSCREW_ setting names yet.
+# Not on a Docker Swarm: OpsCrew opens no public port there, so it refuses the app.
 targets: [server]
 # [setup]. `flock`: a second release at the same time waits, then finds the setup done.
 releaseCommand: flock /var/lib/stalwart/.opscrew-setup.lock /opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/opscrew-setup.mjs
