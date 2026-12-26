@@ -111,6 +111,17 @@ editableConfigs: []
 modFolders:
   - path: serverfiles/oxide/plugins
     source: [umod, lgsm-mods, lgsm-image]
+secrets:
+  - key: rcon-password
+    label: Password of the Rust server's remote console (RCON)
+    env: RUST_RCON_PASSWORD
+    generated: true
+    source: [facepunch, lgsm-config]
+launchThroughStep: true
+upgradeNote: >-
+  The password of the remote console (RCON) is now a setting of the project, and the server gets it
+  at every start: change it in the project's secrets. A password you set in LinuxGSM's config
+  stays.
 rconSupported:
   value: true
   source: [facepunch, lgsm-ports, lgsm-config]
@@ -130,9 +141,15 @@ notes:
     itself. LinuxGSM turns on the web RCON (rcon.web 1, lgsm-config), a WebSocket console, not
     Valve's Source RCON protocol, and Facepunch's web console "is not HTTPS".
   - >-
-    The RCON password is a start parameter in LinuxGSM's instance config,
-    config-lgsm/rustserver/rustserver.cfg (lgsm-config), which is left out of the editable configs:
-    it holds that password, and LinuxGSM sources it as Bash.
+    The RCON password is a required setting: OpsCrew generates it, the owner reads or changes it in
+    the project's secrets, and the start step (scripts/games/start-steps/rust.sh, copied into the
+    starter files) hands it to the server at every start as its start option +rcon.password. The
+    server doesn't start without one of at least 12 characters. LinuxGSM's own listing doesn't show
+    it.
+  - >-
+    A password the owner sets as `rconpassword` in LinuxGSM's config,
+    config-lgsm/rustserver/rustserver.cfg (lgsm-config), is used instead. That file is left out of
+    the editable configs: it can hold that password, and LinuxGSM sources it as Bash.
   - >-
     No editable configs. The server's config, serverfiles/server/rustserver/cfg/server.cfg
     (facepunch, lgsm-config), sets the same server variables as the command line and takes

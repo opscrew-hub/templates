@@ -61,6 +61,9 @@ const FAKE_SHARED = [
   "",
 ].join("\n");
 
+/** The project's password for players. */
+const PASSWORD = "fixture-join-password";
+
 /** The Node binary that runs the stand-in game. */
 const NODE = process.execPath.replaceAll("\\", "/");
 
@@ -79,7 +82,10 @@ const FAKE_LINUXGSM = [
   "export LD_LIBRARY_PATH=./linux64:${LD_LIBRARY_PATH:-}",
   'cd "$OPSCREW_GAME_ROOT/data/serverfiles" || exit 1',
   `executable="'${NODE}' ./valheim_server.x86_64"`,
-  "startparameters=\"-name 'My server' -port 2456 -world Dedicated -crossplay\"",
+  // LinuxGSM's own, whose password is empty.
+  "startparameters=\"-name 'My server' -password  -port 2456 -world Dedicated -crossplay\"",
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR:-word}`, in a script.
+  'startparameters="${FAKE_PARAMETERS:-$startparameters}"',
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR}`, in a script.
   'exec sh -c "${preexecutable:-} ${executable} ${startparameters}"',
   "",
@@ -96,7 +102,7 @@ const FAKE_GAME = [
   'const root = process.env.OPSCREW_GAME_ROOT + "/";',
   'appendFileSync(root + "calls.log", "game " + process.argv.slice(2).join(" ") + "\\n");',
   'writeFileSync(root + "game.cwd", process.cwd().replaceAll("\\\\", "/") + "\\n");',
-  `for (const name of ${JSON.stringify([...NAMES, "preexecutable"])}) {`,
+  `for (const name of ${JSON.stringify([...NAMES, "preexecutable", "VH_SERVER_PASSWORD"])}) {`,
   "  const value = process.env[name];",
   '  appendFileSync(root + "game.env", name + (value === undefined ? " unset" : "=" + value) + "\\n");',
   "}",
@@ -135,7 +141,10 @@ function container(pack: boolean): string {
 }
 
 /** Starts the container: runs the step as the image's CMD names it. */
-function start(root: string, options: { args?: string[]; modsUnpack?: boolean } = {}) {
+function start(
+  root: string,
+  options: { args?: string[]; modsUnpack?: boolean; password?: string; parameters?: string } = {},
+) {
   const posixRoot = root.replaceAll("\\", "/");
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -145,10 +154,14 @@ function start(root: string, options: { args?: string[]; modsUnpack?: boolean } 
     LGSM_SERVERFILES: "/data/serverfiles",
     GAMESERVER: "vhserver",
     GAMESRV_AGENT_TOKEN: "fixture-agent-token",
+    VH_SERVER_PASSWORD: options.password ?? PASSWORD,
+    // The Dockerfile's ENV, which the overlay's `launchThroughStep` adds.
+    preexecutable: `${posixRoot}/usr/local/bin/opscrew-game-start-step.sh --launch-game`,
     ...(options.modsUnpack && { FAKE_MODS_UNPACK: "1" }),
+    ...(options.parameters !== undefined && { FAKE_PARAMETERS: options.parameters }),
   };
   // The container's own environment has none of them.
-  for (const name of [...NAMES, "preexecutable"]) delete env[name];
+  for (const name of NAMES) delete env[name];
   const result = spawnSync(
     SH,
     [`${posixRoot}/usr/local/bin/opscrew-game-start-step.sh`, ...(options.args ?? [])],
@@ -199,7 +212,7 @@ const NONE = [
  */
 function variables(root: string, log: string): string[] {
   return lines(root, log)
-    .filter((line) => !line.startsWith("preexecutable"))
+    .filter((line) => !/^(preexecutable|VH_SERVER_PASSWORD)/.test(line))
     .map((line) =>
       process.platform === "win32" && line.startsWith("LD_LIBRARY_PATH=")
         ? `LD_LIBRARY_PATH=${line
@@ -222,7 +235,7 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
     // resolve there.
     expect(lines(root, "calls.log")).toEqual([
       "shared ",
-      "game -name My server -port 2456 -world Dedicated -crossplay",
+      `game -name My server -port 2456 -world Dedicated -crossplay -password ${PASSWORD}`,
     ]);
     expect(lines(root, "game.cwd")).toEqual([expect.stringMatching(/\/data\/serverfiles$/)]);
     expect(started.output).toContain("OpsCrew: BepInEx is in the server's folder");
@@ -247,7 +260,7 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
     expect(started.status).toBe(0);
     expect(variables(root, "game.env")).toEqual(WITHOUT_BEPINEX);
     expect(lines(root, "calls.log")).toContain(
-      "game -name My server -port 2456 -world Dedicated -crossplay",
+      `game -name My server -port 2456 -world Dedicated -crossplay -password ${PASSWORD}`,
     );
     expect(started.output).not.toContain("BepInEx");
   });
@@ -298,6 +311,61 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
     mkdirSync(join(root, PACK), { recursive: true });
     start(root);
     expect(variables(root, "game.env")).toEqual(WITHOUT_BEPINEX);
+  });
+
+  describe("the password players type", () => {
+    const passwords = (root: string) =>
+      lines(root, "calls.log")
+        .filter((line) => line.startsWith("game "))
+        .map((line) => line.split(" -password ").slice(1));
+
+    it("reaches the game as its option, once, and never as a variable", () => {
+      const root = container(false);
+      const started = start(root);
+      expect(passwords(root)).toEqual([[PASSWORD]]);
+      expect(lines(root, "game.env")).toContain("VH_SERVER_PASSWORD unset");
+      expect(started.output).not.toContain(PASSWORD);
+    });
+
+    it("is the owner's when LinuxGSM's config sets one, but not what _default.cfg says", () => {
+      const parameters = "-name x -password owners -port 2456 -world Dedicated";
+      const config = "data/config-lgsm/vhserver/_default.cfg";
+      const root = container(false);
+      mkdirSync(join(root, "data/config-lgsm/vhserver"), { recursive: true });
+      writeFileSync(join(root, config), 'serverpassword="" # Minimum password length is 5.\n');
+      start(root, { parameters });
+      writeFileSync(
+        join(root, config),
+        'serverpassword="owners" # Minimum password length is 5.\n',
+      );
+      start(root, { parameters });
+      rmSync(join(root, config));
+      start(root, { parameters });
+      expect(passwords(root)).toEqual([["owners"], [PASSWORD], [PASSWORD]]);
+    });
+
+    it.each([
+      ["none", "", "isn't set"],
+      ["one of 4 characters", "abcd", "is shorter than 5 characters"],
+      ["one with a space", "a password", "has a space"],
+      ["one that begins with a dash", "-abcdef", "begins with '-'"],
+    ])("stops the start with %s", (_name, password, reason) => {
+      const root = container(false);
+      const started = start(root, { password });
+      expect(started.status).toBe(1);
+      expect(started.output).toContain("its password (VH_SERVER_PASSWORD)");
+      expect(started.output).toContain(reason);
+      if (password !== "") expect(started.output).not.toContain(password);
+      expect(lines(root, "calls.log")).toEqual([]);
+    });
+
+    it("stops the game's start when it is a part of the world's name", () => {
+      const root = container(false);
+      const started = start(root, { password: "Dedic" });
+      expect(started.status).toBe(1);
+      expect(started.output).toContain("is a part of the world's name");
+      expect(passwords(root)).toEqual([]);
+    });
   });
 
   it("hands a LinuxGSM command over as it is", () => {
