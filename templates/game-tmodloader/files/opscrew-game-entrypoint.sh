@@ -8,6 +8,11 @@
 # `/data`, so OpsCrew's config edits, made as the server's deploy user, and the game write the same
 # files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
 #
+# Players need a password to join: TML_SERVER_PASSWORD, or the one the owner set as `password` in
+# serverconfig.txt. The server doesn't start without one. The game gets it in a copy of the settings
+# file outside `/data`, for its own user only: tModLoader writes its start options to its log, and a
+# list of the container's processes shows them.
+#
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
 
@@ -64,9 +69,35 @@ EOF
   mv "$config.new" "$config"
 fi
 
+settings=$config
+if [ -z "$(sed -n 's/^password=//p' "$config" | tr -d ' \r\n')" ]; then
+  password=${TML_SERVER_PASSWORD:-}
+  problem=$(
+    LC_ALL=C
+    case $password in
+      "") echo "isn't set" ;;
+      -* | *[![:graph:]]*) echo "has a space or another character that can't be used, or begins with '-'" ;;
+      ?????*) ;;
+      *) echo "is shorter than 5 characters" ;;
+    esac
+  )
+  if [ -n "$problem" ]; then
+    printf 'OpsCrew: %s\n' "the server doesn't start: the password players type to join (TML_SERVER_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
+    exit 1
+  fi
+  settings=$root/tmp/opscrew-serverconfig.txt
+  rm -f "$settings"
+  (
+    umask 077
+    sed '/^password=/d' "$config" > "$settings"
+    printf '\npassword=%s\n' "$password" >> "$settings"
+  )
+fi
+unset TML_SERVER_PASSWORD
+
 # tModLoader finds its libraries through the folder it is started in. It reads its console from the
 # container's input, and saves the world before it ends when Docker stops the container (TERM).
 cd "$root/opt/tmodloader"
 export HOME="$data" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_EnableDiagnostics=0
 export LD_LIBRARY_PATH="$root/opt/tmodloader/Libraries/Native/Linux"
-exec dotnet tModLoader.dll -server -config "$config" -tmlsavedirectory "$data" -nosteam -noupnp
+exec dotnet tModLoader.dll -server -config "$settings" -tmlsavedirectory "$data" -nosteam -noupnp

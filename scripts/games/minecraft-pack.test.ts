@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Writable } from "node:stream";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, gzipSync } from "node:zlib";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = "../../templates/game-minecraft-modrinth/files/opscrew-minecraft-pack.mjs";
@@ -506,6 +506,61 @@ describe("another version of the pack", () => {
     put("mods/old.jar", "old");
     await start();
     expect(files()).toEqual({ ...INSTALLED, "mods/old.jar": "old" });
+  });
+});
+
+describe("an older Minecraft version than the world's", () => {
+  /** One tag of Minecraft's saved data, with what follows its name. */
+  const tag = (kind: number, name: string, ...body: Buffer[]) =>
+    Buffer.concat([Buffer.from([kind, 0, name.length]), Buffer.from(name), ...body]);
+  const text = (name: string, value: string) =>
+    tag(8, name, Buffer.from([0, value.length]), Buffer.from(value));
+  const end = Buffer.from([0]);
+  /** A world's `level.dat`: a mod loader's own strings come before Minecraft's version. */
+  const level = (version: string) =>
+    gzipSync(
+      Buffer.concat([
+        tag(10, ""),
+        tag(10, "fml", text("Version", "9.9.9"), text("Name", "9.9.9"), end),
+        tag(10, "Data", text("LevelName", "9.9.9")),
+        tag(10, "Version", tag(3, "Id", Buffer.alloc(4)), text("Name", version), end),
+        end,
+        end,
+      ]),
+    );
+  function world(content: Buffer) {
+    mkdirSync(join(data, "world"), { recursive: true });
+    writeFileSync(join(data, "world/level.dat"), content);
+  }
+
+  it.each(["1.21.2", "1.21.10", "1.22", "2.0.1"])("is refused after %s", async (version) => {
+    world(level(version));
+    await expect(start()).rejects.toThrow(
+      `the server's world was last saved by Minecraft ${version}, and the older 1.21.1 would damage it.`,
+    );
+    expect(asked).toEqual([]);
+    expect(existsSync(join(data, ".opscrew-pack.json"))).toBe(false);
+  });
+
+  it.each([
+    ["the same version", level("1.21.1")],
+    ["an older one", level("1.20.6")],
+    ["one with fewer numbers", level("1.21")],
+    ["a snapshot", level("25w14a")],
+    ["a file that isn't a world's", Buffer.from("not packed")],
+    ["a world that names none", gzipSync(tag(10, "Version"))],
+  ])("isn't seen in %s", async (_what, content) => {
+    world(content);
+    await start();
+    expect(existsSync(join(data, "mods/lithium.jar"))).toBe(true);
+  });
+
+  it("is refused for an installed pack too, until the world is an older one again", async () => {
+    await start();
+    world(level("1.21.4"));
+    await expect(start()).rejects.toThrow("last saved by Minecraft 1.21.4");
+    world(level("1.21.1"));
+    await start();
   });
 });
 

@@ -135,9 +135,10 @@
 id: game-minecraft-curseforge
 name: Minecraft (CurseForge Modpack)
 summary: A dedicated server for Minecraft Java Edition running a modpack from CurseForge, pinned
-  to one version and checked file by file, with your own CurseForge API key.
+  to one version and checked file by file, with your own CurseForge API key. Tried so far with a
+  pack made for testing, not yet with one from CurseForge.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://www.curseforge.com/minecraft/modpacks
   source: https://github.com/itzg/docker-minecraft-server
@@ -344,7 +345,6 @@ actions:
   - gamesrv.start
   - gamesrv.stop
   - gamesrv.restart
-  - gamesrv.update
   - gamesrv.backup
   - gamesrv.command
   - gamesrv.config
@@ -364,12 +364,12 @@ extensions:
     # The pack's mods and a member's own share `mods`; the pack never replaces a member's file.
     modFolders:
       - mods
-    # No `modLoader` or `gameVersion`: they are the pack's.
+    # No `modLoader` or `gameVersion`: they are the pack's. No `update`: a new version of the pack is
+    # another setting and a deploy.
     allowedActions:
       - start
       - stop
       - restart
-      - update
       - backup
       - command
       - config

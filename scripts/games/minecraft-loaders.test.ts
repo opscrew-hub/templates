@@ -183,7 +183,7 @@ describe("native Minecraft loader templates", () => {
 
       it("pins the verified itzg/minecraft-server Java 21 OCI index digest, memory headroom, and STOP_DURATION < core default stop_grace_period", () => {
         const { template } = entry();
-        expect(template.stage).toBe("example");
+        expect(template.stage).toBe("available");
         expect(template.category).toBe("game");
         expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
         expect(template.images.node).toEqual(NODE_IMAGE);
@@ -495,7 +495,7 @@ describe("native Minecraft Modrinth modpack template", () => {
 
   it("pins the verified itzg/minecraft-server Java 21 OCI index digest, sizes memory and disk for modpacks, and pins STOP_DURATION < core default stop_grace_period", () => {
     const { template } = entry();
-    expect(template.stage).toBe("example");
+    expect(template.stage).toBe("available");
     expect(template.category).toBe("game");
     expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
     expect(template.images.node).toEqual(NODE_IMAGE);
@@ -652,6 +652,8 @@ describe("native Minecraft Modrinth modpack template", () => {
   it("declares extensions.gamesrv with docker-native, modFolders, status action, and carries the game agent", () => {
     const { template, files } = entry();
     expect(template.actions).toContain("gamesrv.status");
+    // The pack's version is a setting: the dashboard's update would only restart the server.
+    expect(template.actions).not.toContain("gamesrv.update");
     expect(template.extensions?.gamesrv).toEqual({
       gameId: "minecraft-modrinth",
       engine: "docker-native",
@@ -661,7 +663,7 @@ describe("native Minecraft Modrinth modpack template", () => {
       a2sQueryProtection: false,
       editableConfigs: ["ops.json", "whitelist.json"],
       modFolders: ["mods"],
-      allowedActions: [...NATIVE_GAME_ACTIONS],
+      allowedActions: NATIVE_GAME_ACTIONS.filter((action) => action !== "update"),
       saveCommand: "save-all flush",
       savePauseCommand: "save-off",
       saveResumeCommand: "save-on",

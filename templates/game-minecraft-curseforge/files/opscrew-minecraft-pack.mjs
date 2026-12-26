@@ -9,7 +9,8 @@
 // - a file from any host but the source's own: `cdn.modrinth.com`, or CurseForge's two;
 // - a file whose hash or size isn't the one named: SHA-512 on Modrinth, SHA-1 or MD5 on CurseForge,
 //   which publishes no other;
-// - a path outside the data folder, or through a link in it.
+// - a path outside the data folder, or through a link in it;
+// - an older Minecraft version than the one that last saved the server's world.
 //
 // CurseForge's API needs the member's own key. It goes only to `api.curseforge.com`, in a header, and
 // only when there is a pack to install; no message has it.
@@ -39,7 +40,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import { inflateRawSync } from "node:zlib";
+import { gunzipSync, inflateRawSync } from "node:zlib";
 
 const MODRINTH_API = "https://api.modrinth.com/v2";
 const MODRINTH_HOSTS = ["cdn.modrinth.com"];
@@ -55,6 +56,8 @@ const TRIES = 4;
 const REDIRECTS = 3;
 /** How many of a pack's files CurseForge is asked for at once. */
 const BATCH = 50;
+/** The largest `level.dat` that is read, unpacked. */
+const MAX_LEVEL = 256 * 1024 ** 2;
 /** How long each kind of hash is, in hexadecimal. */
 const HASHES = { sha512: 128, sha1: 40, md5: 32 };
 
@@ -285,6 +288,38 @@ export function readZip(zip) {
     broken();
   }
   return files;
+}
+
+/**
+ * The Minecraft version that last saved the server's world, from its `level.dat`: the string `Name`
+ * in the compound `Version` (https://minecraft.wiki/w/Java_Edition_level_format). Undefined without a
+ * world, and for a file or a version this can't read, such as a snapshot's.
+ */
+export function worldVersion(data) {
+  const file = join(data, "world", "level.dat");
+  if (kindOf(file) !== "file") return undefined;
+  let level;
+  try {
+    level = gunzipSync(readFileSync(file), { maxOutputLength: MAX_LEVEL });
+  } catch {
+    return undefined;
+  }
+  // Each tag is its kind, its name's length in two bytes and its name; a string has its own length.
+  const version = level.indexOf("\x0a\0\x07Version", 0, "latin1");
+  const name = version < 0 ? -1 : level.indexOf("\x08\0\x04Name", version, "latin1");
+  if (name < 0 || name + 9 > level.length) return undefined;
+  const text = level.toString("latin1", name + 9, name + 9 + level.readUInt16BE(name + 7));
+  return /^[0-9]+(\.[0-9]+){1,2}$/.test(text) ? text : undefined;
+}
+
+/** Whether Minecraft version `a` is older than `b`. */
+function isOlder(a, b) {
+  const [left, right] = [a, b].map((version) => version.split(".").map(Number));
+  for (let i = 0; i < 3; i++) {
+    const [one, other] = [left[i] ?? 0, right[i] ?? 0];
+    if (one !== other) return one < other;
+  }
+  return false;
 }
 
 /** Refuses a pack that isn't for the server's Minecraft version and mod loader, or names none. */
@@ -617,6 +652,12 @@ async function installPack(
   needs,
 ) {
   const source = Object.hasOwn(pinned, "file") ? curseforge(pinned) : modrinth(pinned);
+  const saved = worldVersion(data);
+  if (saved !== undefined && isOlder(minecraft, saved)) {
+    fail(
+      `the server's world was last saved by Minecraft ${saved}, and the older ${minecraft} would damage it. Set the Minecraft version to ${saved} or a newer one, with a pack for it, or put back a backup of the world from Minecraft ${minecraft}. Then start the server again.`,
+    );
+  }
   const recordFile = join(data, RECORD);
   const wanted = JSON.stringify([...source.wanted, type, minecraft]);
   const old = readRecord(recordFile);
