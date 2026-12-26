@@ -1,3 +1,4 @@
 domain: forum.example.com
 # The forum's address (FLARUM_URL) is filled from the domain: https://forum.example.com.
-settings: {}
+settings:
+  admin-email: admin@example.com
