@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-13
+  group: container-tests-minecraft-14
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-sdtd, first start", script: console, template: game-sdtd, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-sdtd, first start", script: console, template: game-sdtd, ref: main, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
@@ -49,7 +49,7 @@ jobs:
           node-version: 24
       # With the shared start-up script as it is on its own branch.
       - run: |
-          git fetch -q origin claude/linuxgsm-start
+          git fetch -q origin main
           git -c user.name=test -c user.email=test@example.invalid merge -q --no-edit FETCH_HEAD
         working-directory: catalog
       - run: corepack enable
