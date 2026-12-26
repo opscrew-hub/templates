@@ -111,10 +111,7 @@ export interface CoreRconDialect {
 }
 
 export type GameRconDialect = keyof typeof CORE_RCON_DIALECTS;
-export const GAME_RCON_DIALECT_IDS = Object.keys(CORE_RCON_DIALECTS) as [
-  GameRconDialect,
-  ...GameRconDialect[],
-];
+const GAME_RCON_DIALECT_IDS = Object.keys(CORE_RCON_DIALECTS) as GameRconDialect[];
 
 /**
  * The core's command sets by id, each with the protocol it speaks, the games it is for and the ids
