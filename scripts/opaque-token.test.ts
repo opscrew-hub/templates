@@ -1,6 +1,11 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  GAME_CONSOLES_CATALOG_FILE,
+  GAME_CONTROLS_CATALOG_FILE,
+  GAME_SETTINGS_CATALOG_FILE,
+} from "../schema/src/index";
 
 /**
  * The OpsCrew dashboard refuses a whole catalog revision, and goes on serving the one before, when
@@ -50,12 +55,15 @@ function filesUnder(dir: string): string[] {
   });
 }
 
-/** Every file of the templates, and the catalog's own YAML files. */
+/** Every file of the templates, and the catalog's own. */
 const FILES = [
   ...filesUnder(join(ROOT, "templates")),
-  ...readdirSync(ROOT)
-    .filter((name) => /\.ya?ml$/.test(name))
-    .map((name) => join(ROOT, name)),
+  ...[
+    "catalog.yaml",
+    GAME_CONSOLES_CATALOG_FILE,
+    GAME_CONTROLS_CATALOG_FILE,
+    GAME_SETTINGS_CATALOG_FILE,
+  ].map((name) => join(ROOT, name)),
 ];
 
 describe("text the dashboard's redactor would take for a credential", () => {
