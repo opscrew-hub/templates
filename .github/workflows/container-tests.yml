@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-21
+  group: container-tests-minecraft-22
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-sdtd, who can join", script: sdtd, template: game-sdtd, ref: claude/sdtd-who-can-join, os: ubuntu-24.04 }
+          - { name: "game-ark, password out of the log", script: passwords, template: game-ark, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
