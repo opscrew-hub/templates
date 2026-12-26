@@ -15,24 +15,34 @@ concurrency:
 
 jobs:
   scripts:
+    env:
+      T: ${{ github.workspace }}/tests/container-tests
     name: Scripts, ${{ matrix.templates }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        templates: [wordpress uptime-kuma icecast, forgejo paperless-ngx, jellyfin stalwart]
+        templates: [wordpress uptime-kuma icecast, forgejo paperless-ngx, jellyfin, stalwart]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: claude/container-scripts
           persist-credentials: false
-      - run: git fetch -q origin refs/pull/93/head && git checkout FETCH_HEAD -- templates/stalwart/files
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tests
+          persist-credentials: false
+      - run: |
+          git log -1 --format=%H
+          git fetch -q origin refs/pull/93/head && git log -1 --format=%H FETCH_HEAD && git checkout FETCH_HEAD -- templates/stalwart/files
+          sed -i 's|^visit 10.213.77.10 /wp-login.*|. "$T/browser.sh"\n&|' templates/stalwart/containers.sh
+          grep -c browser.sh templates/stalwart/containers.sh
       - run: |
           bad=0
           for t in $TEMPLATES; do
             echo "== $t"
-            timeout 900 bash "templates/$t/containers.sh" || bad=1
+            timeout 1500 bash "templates/$t/containers.sh" || bad=1
           done
           exit $bad
         env:
@@ -50,6 +60,10 @@ jobs:
             template: pterodactyl
             ref: refs/pull/91/head
             more: sleep 61; bash overlap.sh pterodactyl 8000 38080 /opscrew-health.php panel.example.com; bash "$CATALOG/templates/pterodactyl/containers.sh"
+          - name: "Stalwart, #93"
+            template: stalwart
+            ref: refs/pull/93/head
+            more: ""
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog

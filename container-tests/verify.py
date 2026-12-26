@@ -67,17 +67,12 @@ elif app == "stalwart":
                 if req("GET", "/healthz/live")[0] == 200: return True
             except OSError: pass
             time.sleep(1)
-    setup = {"accountId": "singleton", "update": {"singleton": {"defaultHostname": host, "defaultDomain": "example.com", "requestTlsCertificate": False, "generateDkimKeys": True}}}
+    setup = {"accountId": "singleton", "update": {"singleton": {"defaultHostname": host}}}
+    A = basic("admin@example.com", dict(l.rstrip("\n").split("=", 1) for l in open("app.env") if "=" in l)["STALWART_ADMIN_PASSWORD"])
     if cmd == "write":
-        logs = dc("logs", "--no-log-prefix", "app"); m = re.findall(r"password: (\S{16})", logs.stdout + logs.stderr); ok(m, "a random setup password is in the log"); [print("::add-mask::" + x) for x in m]; tmp = basic("admin", m[-1] if m else "none")
-        for w, h in (("nobody", {}), ("a wrong password", basic("admin", "admin"))):
-            for meth, a in (("x:Bootstrap/get", {"ids": ["singleton"]}), ("x:Bootstrap/set", setup)):
-                s, d = jmap(meth, a, h); ok(s == 401, f"setup is closed to {w}: {meth} {s}", d)
-        s, d = jmap("x:Bootstrap/get", {"ids": ["singleton"]}, tmp); ok(s == 200 and "defaultHostname" in str(d), f"the setup password opens it {s}", d)
-        s, d = jmap("x:Bootstrap/set", setup, tmp); u = (d.get("methodResponses", [[0, {}]])[0][1].get("updated") or {}).get("singleton") if s == 200 else None; print("::add-mask::" + str((u or {}).get("secret") or "none-made")); ok(u and u.get("secret"), f"setup makes the administrator {s}", "no secret in the answer" if s == 200 else d)
-        json.dump(u or {}, open("st.json", "w")); dc("restart", "app"); ok(wait(), "it starts again after the setup")
-        s, d = jmap("x:Bootstrap/set", setup, tmp); ok(s == 401, f"the setup password is over {s}", d)
-    u = json.load(open("st.json")); A = basic(u.get("username", "x"), u.get("secret", "x"))
+        logs = dc("logs", "--no-log-prefix", "app"); ok("password:" not in logs.stdout + logs.stderr, "the app never starts in setup mode")
+        s, d = jmap("x:DkimSignature/query", {}, A); ok(s == 200 and d["methodResponses"][0][1].get("ids"), f"the domain has DKIM keys {s}", d)
+        s, d = jmap("x:Http/get", {"ids": ["singleton"]}, A); ok('"forwardedHops": 2' in json.dumps(d), "two proxies", d)
     s, d = req("GET", "/jmap/session"); ok(s == 401 or not (d.get("accounts") or d.get("username")), f"without a login the session names no account {s}", {k: d.get(k) for k in ("accounts", "username")})
     s, d = req("GET", "/jmap/session", h=A); ok(s == 200, f"the administrator signs in {s}", d); acc = (d.get("primaryAccounts") or {}).get("urn:ietf:params:jmap:mail") if s == 200 else None
     s, d = jmap("x:Bootstrap/set", setup, A); ok("only allowed in bootstrap mode" in str(d), f"the setup can't run twice {s}", d)
