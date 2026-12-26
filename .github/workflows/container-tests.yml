@@ -1,0 +1,67 @@
+name: Container tests
+
+# A throwaway branch's workflow: deploys templates to the runner as the released OpsCrew does, and
+# uses them. It has no secret; every password in it is generated for the run and masked.
+on:
+  push:
+    branches: [claude/container-tests]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Stalwart, main", template: stalwart, ref: main }
+          - { name: "Stalwart, #93", template: stalwart, ref: refs/pull/93/head }
+          - name: "Pterodactyl, #91"
+            template: pterodactyl
+            ref: refs/pull/91/head
+            more: bash overlap.sh pterodactyl 8000 38080 /opscrew-health.php panel.example.com; bash pt-kill.sh
+          - name: Icecast with Liquidsoap, main
+            template: icecast-liquidsoap
+            ref: main
+            more: bash overlap.sh icecast-liquidsoap 8000 38077 /status-json.xsl stream.example.com
+    env:
+      T: ${{ github.workspace }}/tests/container-tests
+      CATALOG: ${{ github.workspace }}/catalog
+      CORE: ${{ github.workspace }}/core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tests
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: opscrew-hub/opscrew
+          ref: v0.2.17
+          path: core
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: catalog
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: core
+      - run: node "$T/bundle.mjs"
+      - run: bash "$T/run.sh" "$TEMPLATE" "$MORE"
+        env:
+          TEMPLATE: ${{ matrix.template }}
+          MORE: ${{ matrix.more }}
