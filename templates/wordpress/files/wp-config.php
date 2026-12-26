@@ -63,6 +63,25 @@ $table_prefix = 'wp_';
 // the template's pin (https://developer.wordpress.org/advanced-administration/wordpress/wp-config/,
 // WP_AUTO_UPDATE_CORE).
 define( 'WP_AUTO_UPDATE_CORE', false );
+// Nor by hand: nobody has the right to update WordPress itself, so its dashboard doesn't offer it.
+// Plugins and themes have rights of their own. Hooked as opscrew-smtp.php hooks its own.
+$GLOBALS['wp_filter']['map_meta_cap'][10][] = array(
+	'function'      => static function ( $caps, $cap ) {
+		return 'update_core' === $cap ? array( 'do_not_allow' ) : $caps;
+	},
+	'accepted_args' => 2,
+);
+// To those without the right, WordPress says to ask the site's administrator for the update.
+$GLOBALS['wp_filter']['admin_head'][10][] = array(
+	'function'      => static function () {
+		remove_action( 'admin_notices', 'update_nag', 3 );
+	},
+	'accepted_args' => 0,
+);
+
+// Plugins, themes and languages are written to wp-content directly. WordPress tests that by the
+// owner of its own code, which is root here, and would ask for an FTP login instead.
+define( 'FS_METHOD', 'direct' );
 
 // OpsCrew's edge ends TLS and forwards plain HTTP with X-Forwarded-Proto, as the image's own
 // configuration expects (https://developer.wordpress.org/advanced-administration/security/https/#using-a-reverse-proxy).
