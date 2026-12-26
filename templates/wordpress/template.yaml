@@ -23,7 +23,8 @@ id: wordpress
 name: WordPress
 summary: The open-source content management system for websites and blogs.
 category: cms
-stage: available
+# Not offered for now: needs OpsCrew 0.2.18 (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://wordpress.org
   source: https://github.com/WordPress/WordPress
