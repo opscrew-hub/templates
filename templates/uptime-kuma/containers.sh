@@ -20,8 +20,8 @@ done
 site() { empty; load < "$work/site.sql"; }
 site; sq "create table opscrew_install (id int); update user set username = 'someone'"
 unchanged "another user beside the mark" "holds a site beside a stopped install"
-site; sq "create table opscrew_install (id int); update user set password = reverse(password)"
-unchanged "the same name with another password" "holds a site beside a stopped install"
+site; sq "create table opscrew_install (id int)"; changed=$(made)
+unchanged "the same name with another password" "holds a site beside a stopped install" -e UPTIME_KUMA_ADMIN_PASSWORD="$changed"
 site; sq 'delete from user'; unchanged "a site without its user" "only part of a site"
 empty; release a -e UPTIME_KUMA_ADMIN_PASSWORD=; want "exit $?, tables $(count '')" "exit 1, tables 0" "no password"
 no_database

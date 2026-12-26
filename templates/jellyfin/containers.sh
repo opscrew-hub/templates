@@ -15,6 +15,8 @@ as_root() { docker run --rm --user 0 --entrypoint sh -v $id:$kept $id -c "$1"; }
 release a; want "exit $?, $(state)" "$good" "a new folder"
 release a; want "exit $?, $(state)" "$good" "a second release"
 app web -d > /dev/null; want "$(healthy web /health 60)" healthy "the app"
+# /health answers while Jellyfin still starts; until it's done, nothing else does.
+for _ in $(seq 60); do case $(status web /Startup/FirstUser) in 000 | 503) sleep 1 ;; *) break ;; esac; done
 want "$(status web /Startup/FirstUser)" 401 "its setup is closed"
 proxies media.example.com /health
 seen() { # visitor's number, then curl options: the address Jellyfin sees, and whether it's at home

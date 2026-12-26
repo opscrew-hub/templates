@@ -42,7 +42,9 @@ want "$(status web /healthz/live)" 200 "the health check"
 echo "== mail"
 mail() { docker run --rm -i --network $id $curl_image -s -k -m 30 "$@" 2>&1; }
 letter() { printf 'From: <%s>\r\nTo: <%s>\r\nSubject: kept letter\r\n\r\nHello.\r\n' "$user" "$user"; }
-want "$(letter | mail -v "smtp://$id-web:25" --mail-from someone@other.example.net --mail-rcpt someone@example.org -T - | grep -c '^< 55[0-9]')" 1 "relaying for a stranger is refused"
+# The address's path is the name curl greets with; Stalwart refuses one without a dot.
+want "$(letter | mail -v "smtp://$id-web:25/other.example.net" --mail-from someone@other.example.net --mail-rcpt someone@example.org -T - | tr -d '\r' | grep '^< [45]')" \
+  "< 550 5.7.1 Relay not allowed." "relaying for a stranger is refused"
 letter | mail "smtps://$id-web:465" -u "$user:$first" --mail-from $user --mail-rcpt $user -T - > /dev/null; want "exit $?" "exit 0" "the administrator sends a letter"
 letters() { mail "imaps://$id-web:993/INBOX" -u "$user:$first" -X 'SEARCH SUBJECT "kept letter"' | tr -d '\r' | grep -c 'SEARCH [0-9]'; }
 for _ in $(seq 20); do [ "$(letters)" = 1 ] && break; sleep 1; done
