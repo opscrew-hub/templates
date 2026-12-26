@@ -370,9 +370,9 @@ export type GenerationResult =
  * revision they come from, and `coreVersion` the OpsCrew release the output is for: from the
  * releases {@link CORE_DEPLOYS} names, the declared app holds the parts that release deploys.
  * Without it the output is the one every core since 0.2.14 takes. `gitHost` is where the project's
- * repository is, GitHub unless given: the files are the same on each, but where OpsCrew can't
- * reach the game's agent, the output has no {@link Generation.gameAgent} and says so in
- * {@link Generation.gitHostLimits}. A placeholder naming an image
+ * repository is, GitHub unless given: the output is the same on each. Where a host had a limit
+ * ({@link gitHostLimits}, none today), the output would say so in {@link Generation.gitHostLimits}
+ * and have no {@link Generation.gameAgent}. A placeholder naming an image
  * the template lacks is a problem, and so is a malformed `coreVersion`.
  */
 export function generate(
