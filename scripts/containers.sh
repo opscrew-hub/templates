@@ -32,6 +32,7 @@ clean() { # Docker complains about what was never made, so what counts is what i
   [ -z "$left" ] || { printf 'Could not remove:\n%s\n' "$left"; exit 1; }
 }
 trap clean EXIT
+trap 'exit 130' INT # Ctrl-C ends the script also when the release doesn't take it
 
 cp -r "$here"/files/. "$work"
 # {{image:<name>}} becomes template.yaml's pinned image of that name.
