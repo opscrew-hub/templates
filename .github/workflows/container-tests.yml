@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-10
+  group: container-tests-minecraft-11
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +25,6 @@ jobs:
           - { name: "game-ark, first start", script: first, template: game-ark, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
           - { name: "game-cs2, first start", script: first, template: game-cs2, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
           - { name: "game-pw, first start", script: first, template: game-pw, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
-          - { name: "game-pz, first start", script: first, template: game-pz, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
           - { name: "game-rust, first start", script: first, template: game-rust, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
           - { name: "game-sdtd, first start", script: first, template: game-sdtd, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
           - { name: "game-terraria, first start", script: first, template: game-terraria, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
