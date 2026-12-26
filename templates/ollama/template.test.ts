@@ -79,7 +79,7 @@ describe("the Ollama template", () => {
     expect(config).toContain("secure_memcmp(txn.key)");
     expect(config).toContain("acl health path /\n");
     expect(config).toMatch(
-      /http-request return status 401 .* unless health reads or bearer right_key\n/,
+      /http-request return status 401 .* unless health reads or has_key right_key\n/,
     );
     // Ollama itself never sees the key.
     expect(config).toContain("http-request del-header Authorization");
