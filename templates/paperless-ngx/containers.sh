@@ -10,20 +10,76 @@ first=$(made) key=$(made)
 settings=(-e DATABASE_URL="postgres://app:$db@db:5432/app" -e PAPERLESS_SECRET_KEY="$key" -e PAPERLESS_URL=https://paperless.example.com
   -e PAPERLESS_ADMIN_USER=owner -e PAPERLESS_ADMIN_MAIL=owner@example.com -e PAPERLESS_ADMIN_PASSWORD="$first")
 postgres
-state() { echo "administrators $(sq 'select count(*) from auth_user where is_superuser')"; }
-good="exit 0, administrators 1"
+mark() { count "and table_name = 'opscrew_install'"; }
+state() { echo "mark $(mark), administrators $(sq 'select count(*) from auth_user where is_superuser')"; }
+good="exit 0, mark 0, administrators 1"
 
 release a; want "exit $?, $(state)" "$good" "a new database"
 hash=$(sq "select password from auth_user where username = 'owner'")
 release a; want "exit $?, $(state)" "$good" "a second release"
 want "$([ "$hash" = "$(sq "select password from auth_user where username = 'owner'")" ] && echo same)" same "its password"
-# Some of its tables, or all of them and no administrator yet.
-half() { [ "$(count '')" -gt 0 ] && [ "$(sq 'select count(*) from auth_user where is_superuser')" != 1 ]; }
+sq 'create table opscrew_install (id integer)'
+release a; want "exit $?, $(state), $(said 'starting over')" "$good, 0" "a site beside the mark"
+want "$([ "$hash" = "$(sq "select password from auth_user where username = 'owner'")" ] && echo same)" same "its password then"
+half() { [ "$(mark)" = 1 ]; }
 for s in 3 6 9 12 16; do
-  empty; stopped $s; was="ended with $ended, tables $(count '')"
+  empty; stopped $s; was="ended with $ended, tables $(count ''), $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done
 hit
+# Between two records of its migrations, which are too close for a time: the database itself picks the
+# moment. Once the condition is true, it takes no further record until the release is killed.
+stopped_at() { # a condition
+  my psql -h 127.0.0.1 -U app -d app -qAt > "$work/held" << SQL &
+begin;
+do \$\$
+declare ends timestamptz := clock_timestamp() + interval '60 seconds';
+begin
+  while not exists (select from pg_tables where tablename = 'django_migrations') and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
+  while not ($1) and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
+end \$\$;
+lock table django_migrations in exclusive mode;
+select 'held';
+select pg_sleep(5);
+commit;
+SQL
+  local lock=$! p
+  release b & p=$!
+  for _ in $(seq 700); do grep -q held "$work/held" && break; sleep 0.1; done
+  docker kill $id-b > /dev/null 2>&1; wait $p; ended=$?; wait $lock
+  # A write that waited can still go through once the database takes writes again.
+  for _ in $(seq 30); do [ "$(sq "select count(*) from pg_stat_activity where datname = 'app' and pid <> pg_backend_pid()")" = 0 ] && break; sleep 1; done
+}
+starts_over() { # what
+  want "ended with $ended, mark $(mark)" "ended with 137, mark 1" "stopped $1, at $(sq "select count(*) from django_migrations where app = 'documents'") records and $(count '') tables"
+  release a; want "exit $?, $(state), $(said 'starting over')" "$good, 1" "the release after it"
+}
+recorded() { echo "exists (select from django_migrations where app = 'documents' and name like '$1%')"; }
+empty; stopped_at "$(recorded '')"; starts_over "among the first migration's records"
+empty; stopped_at "$(recorded 1074_)"; starts_over "after the first migration"
+empty; stopped_at "$(recorded 1075_)"; starts_over "after the second migration"
+
+old_site() { # a version: its own image makes a site with an administrator and a correspondent
+  empty
+  docker run -d --name $id-old --network $id --network-alias old "$(image broker)" > /dev/null # these need it to make a site
+  docker run --rm --network $id --entrypoint sh -e PAPERLESS_REDIS=redis://old:6379 -e PAPERLESS_DBENGINE=postgresql -e PAPERLESS_DBHOST=db -e PAPERLESS_DBNAME=app \
+    -e PAPERLESS_DBUSER=app -e PAPERLESS_DBPASS="$db" "${settings[@]}" ghcr.io/paperless-ngx/paperless-ngx:$1 -c 'cd /usr/src/paperless/src &&
+    python3 manage.py migrate --no-input && python3 manage.py manage_superuser &&
+    python3 manage.py shell -c "from documents.models import Correspondent as C; C.objects.bulk_create([C(name=\"kept\")])"' > "$work/a.log" 2>&1
+  want "exit $?, $(site)" "exit 0, owner kept" "a site of $1"
+  docker rm -f -v $id-old > /dev/null
+}
+site() { echo "$(sq 'select username from auth_user where is_superuser') $(sq 'select name from documents_correspondent')"; }
+for v in 3.6.2 3.0.5 2.20.15; do
+  old_site $v; hash=$(sq "select password from auth_user where username = 'owner'")
+  release a; want "exit $?, $(state), $(site), $(said 'starting over')" "$good, owner kept, 0" "its update from $v"
+  want "$([ "$hash" = "$(sq "select password from auth_user where username = 'owner'")" ] && echo same)" same "its password"
+done
+# Its last migration is the first one's last record, so it looks like a stopped install, but has a user.
+old_site 2.20.4; refused="Cannot upgrade to Paperless-ngx v3 from this version"
+unchanged "an update from a version that Paperless-ngx refuses" "$refused"
+sq 'create table opscrew_install (id integer)'; unchanged "the same beside the mark" "$refused"
+empty; release a > /dev/null
 sq 'update auth_user set is_superuser = false'; release a
 want "exit $?, $(said 'has no administrator')" "exit 1, 1" "a user who isn't an administrator has the name"
 empty; release a -e PAPERLESS_ADMIN_PASSWORD=; want "exit $?, tables $(count ''), $(said 'PAPERLESS_ADMIN_PASSWORD: is empty')" "exit 2, tables 0, 1" "no password"
