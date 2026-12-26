@@ -444,8 +444,8 @@ describe("the Stalwart template", () => {
       { env: "OPSCREW_MAIL_AGENT_TOKEN", module: "mailsrv" },
     ]);
     expect(generation.generatedSecrets).toEqual([
-      "STALWART_ADMIN_PASSWORD",
       "OPSCREW_MAIL_METRICS_PASS",
+      "STALWART_ADMIN_PASSWORD",
     ]);
   });
 
