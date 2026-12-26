@@ -3,9 +3,10 @@
 #
 # Dedicated mail server (`runtime: mailcow`, OpsCrew 0.2.18): OpsCrew runs mailcow's own installer
 # from its pinned release on a server nothing else runs on, replaces mailcow's published admin
-# password before opening its ports to the internet, writes the mail domain's DNS records, and
-# includes mailcow's data in snapshots. Three of mailcow's containers can control the whole server,
-# so OpsCrew puts no other app or container beside it.
+# password before opening its ports to the internet, writes the mail domain's DNS records when the
+# domain is on Cloudflare (and otherwise prints them for you to add), and includes mailcow's data
+# in snapshots. Three of mailcow's containers can control the whole server, so OpsCrew puts no
+# other app or container beside it.
 #
 # Before you deploy:
 # - A server of its own (no other apps or containers).
