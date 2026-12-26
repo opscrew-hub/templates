@@ -51,7 +51,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   on what an existing project must do to move to it).
 - **Images:** `images.app` is required. It is the image the starter `Dockerfile` runs. Each image
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
-- **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
+- **Running:** `workdir`, `web` (port, health route, and optionally `maxBodyMb`, `single: true` when
+  two copies must never run at once, and `probeRule: root` when the app's own paths can hold a name
+  such as `.env`; the last two need OpsCrew 0.2.18), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
   memory, licence, `options`), `workers`, `resources` and an optional `releaseCommand`.
   - A service's `options`: `extensions` for PostgreSQL, and a `mode` (`cache` or `queue`), which
@@ -232,6 +234,7 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 | G8 | Give the app's container back a Linux capability | The template has `app.capAdd` |
 | G9 | Run a bare-metal LinuxGSM game server on Linux (needs OpsCrew 0.2.16) | The template has `runtime: linuxgsm` |
 | G10 | Run mailcow on a server of its own (needs OpsCrew 0.2.18) | The template has `runtime: mailcow` |
+| G11 | Stop the old version before the new one starts (needs OpsCrew 0.2.18) | The template has `web.single` |
 
 (`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
 

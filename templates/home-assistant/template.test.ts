@@ -39,7 +39,10 @@ let generation: Generation;
 function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -58,8 +61,7 @@ beforeAll(async () => {
 describe("the Home Assistant template", () => {
   it("validates as an automation template under Apache-2.0", () => {
     expect(entry.template.id).toBe("home-assistant");
-    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("automation");
     expect(entry.template.version).toBe("2026.12.0");
     expect(entry.template.upstream.licence).toBe("Apache-2.0");
@@ -99,12 +101,13 @@ describe("the Home Assistant template", () => {
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
       maxBodyMb: 50,
       memoryMb: 1024,
+      single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "config" } });
     expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 
   it("seeds reverse-proxy trust in configuration.yaml and generates vaulted HA_ADMIN_PASSWORD", () => {

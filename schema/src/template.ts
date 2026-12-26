@@ -693,6 +693,20 @@ export const TemplateSchema = z
         }),
         /** The largest request body the edge lets through, in MB. */
         maxBodyMb: z.int().min(1).max(2048).optional(),
+        /**
+         * `true` when two copies of the app must never run at once, as when both would write one
+         * folder: every deploy then stops the old version before the new one starts (the core's
+         * `app.single`, 0.2.18). An older core can't promise that, so there the template has a
+         * blocker (G11).
+         */
+        single: z.literal(true).optional(),
+        /**
+         * `root` for an app whose own paths hold a name bots probe for, such as
+         * `/files/site/.env`: the edge's rule then blocks such names only at the start of a path
+         * (the core's `security.probeRule`, 0.2.18). An older core has no such field, so it is left
+         * out there. Never for a WordPress site: the core refuses it.
+         */
+        probeRule: z.literal("root").optional(),
       })
       .optional(),
     /**

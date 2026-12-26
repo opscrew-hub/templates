@@ -86,6 +86,10 @@ export const CORE_DEPLOYS = {
   gameRcon: "0.2.18",
   /** `mailServer` with `runtime: "mailcow"`: dedicated mailcow mail server (G10). */
   mailcow: "0.2.18",
+  /** `app.single`: the old version stops before the new one starts (G11). */
+  single: "0.2.18",
+  /** `security.probeRule`. Below it, the edge blocks the names bots probe for anywhere in a path. */
+  probeRule: "0.2.18",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -157,6 +161,11 @@ export type Blocker =
        * Omits `targets` because mailcow only targets `server`.
        */
       code: "G10";
+      message: string;
+    }
+  | {
+      /** An app that must never run twice (`web.single`) requires OpsCrew Core `>= 0.2.18`. */
+      code: "G11";
       message: string;
     };
 
@@ -237,6 +246,8 @@ export interface DeclaredApp {
     healthCheck?:
       | { kind: "process" }
       | { kind: "command"; command: string; startPeriodSeconds?: number };
+    /** From core 0.2.18: the template's `web.single`. */
+    single?: true;
     /** From core 0.2.15: the app's `ports`. */
     publicPorts?: DeclaredPublicPort[];
     releaseCommand?: string;
@@ -265,6 +276,8 @@ export interface DeclaredApp {
   /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
   game?: DeclaredGame;
   mailServer?: never;
+  /** From core 0.2.18: the template's `web.probeRule`. */
+  security?: { probeRule: "root" };
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -615,6 +628,7 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
                 ? { kind: "command" as const, ...template.healthCheck }
                 : { kind: "process" as const },
           }),
+      ...(written.on.single && template.web?.single && { single: template.web.single }),
       ...(written.appPorts.length > 0 && { publicPorts: written.appPorts }),
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
       memoryMb: template.resources.memoryMb.recommended,
@@ -644,6 +658,8 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
           ...(template.game.rcon !== undefined && { rcon: { ...template.game.rcon } }),
         },
       }),
+    ...(written.on.probeRule &&
+      template.web?.probeRule !== undefined && { security: { probeRule: template.web.probeRule } }),
   };
 }
 
@@ -694,6 +710,8 @@ function parts(
     gameQuery: coreDeploys("gameQuery", coreVersion),
     gameRcon: coreDeploys("gameRcon", coreVersion),
     mailcow: coreDeploys("mailcow", coreVersion),
+    single: coreDeploys("single", coreVersion),
+    probeRule: coreDeploys("probeRule", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -1288,6 +1306,12 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
       code: "G8",
       message: `The core gives the app's container back no Linux capability; this template needs ${capabilities.join(", ")}.`,
       capabilities,
+    });
+  }
+  if (template.web?.single && !left.on.single) {
+    found.push({
+      code: "G11",
+      message: `Stopping the old version before the new one starts needs OpsCrew ${CORE_DEPLOYS.single}; an older one could run two copies of this app at once.`,
     });
   }
   return found;

@@ -41,7 +41,10 @@ let generation: Generation;
 function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -58,8 +61,7 @@ beforeAll(async () => {
 describe("the Jellyfin template", () => {
   it("validates as an media template with GPL-2.0-only licence", () => {
     expect(entry.template.id).toBe("jellyfin");
-    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("media");
     expect(entry.template.version).toBe("12.4");
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only");
@@ -97,12 +99,13 @@ describe("the Jellyfin template", () => {
       maxBodyMb: 100,
       memoryMb: 1024,
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
+      single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
     expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 
   it("generates the vaulted admin password and fills JELLYFIN_PublishedServerUrl", () => {

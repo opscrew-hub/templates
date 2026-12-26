@@ -79,9 +79,7 @@ export function validateTree(
     const checks: { coreVersion: string | undefined; core: CoreSchema }[] =
       runtime === "linuxgsm"
         ? [...CHECKS, { coreVersion: LINUXGSM_CORE, core: LINUXGSM_CORE }]
-        : runtime === "mailcow"
-          ? [...CHECKS, { coreVersion: MAILCOW_CORE, core: MAILCOW_CORE }]
-          : CHECKS;
+        : [...CHECKS, { coreVersion: MAILCOW_CORE, core: MAILCOW_CORE }];
     for (const { coreVersion, core } of checks) {
       const result = generate(template, starter, sampleInputs, { commit, coreVersion });
       if (!result.ok) {

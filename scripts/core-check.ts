@@ -29,7 +29,8 @@ export const LINUXGSM_CORE = "0.2.17";
 
 /**
  * The core release whose `declared.schema.json` takes dedicated mailcow mail servers
- * (`mailServer` with `runtime: "mailcow"`; core feature 103).
+ * (`mailServer` with `runtime: "mailcow"`; core feature 103), `app.single` and
+ * `security.probeRule`. Every container template is checked against it too.
  */
 export const MAILCOW_CORE = "0.2.18";
 

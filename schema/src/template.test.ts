@@ -620,6 +620,17 @@ describe("TemplateSchema", () => {
     expect(problems(t)[0]).toMatch(/^web\.maxBodyMb: /);
   });
 
+  it("takes `single` only as true, and `root` as the only probe rule", () => {
+    const t = fixtureTemplate();
+    Object.assign(t.web, { single: true, probeRule: "root" });
+    expect(problems(t)).toEqual([]);
+    Object.assign(t.web, { single: false, probeRule: "anywhere" });
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^web\.single: /),
+      expect.stringMatching(/^web\.probeRule: /),
+    ]);
+  });
+
   it.each(["/install.php?step=1", "/health#ready"])(
     "refuses the health route %s: the core's health check takes a path only",
     (path) => {

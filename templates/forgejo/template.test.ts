@@ -31,7 +31,10 @@ let generation: Generation;
 function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -48,8 +51,7 @@ beforeAll(async () => {
 describe("the Forgejo template", () => {
   it("validates as an available git template with optional SMTP", () => {
     expect(entry.template.id).toBe("forgejo");
-    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("git");
     expect(entry.template.smtp?.need).toBe("optional");
     expect(entry.template.upstream.licence).toBe("GPL-3.0-or-later");
@@ -91,6 +93,7 @@ describe("the Forgejo template", () => {
       maxBodyMb: 100,
       memoryMb: 512,
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
+      single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "gitea" } });
@@ -484,7 +487,8 @@ describe("the Forgejo template", () => {
       FORGEJO_ADMIN_USERNAME: "forgejo-admin",
       FORGEJO_ADMIN_EMAIL: "admin@example.com",
     });
+    expect(declaredApp(generation.declared).security).toEqual({ probeRule: "root" });
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 });
