@@ -10,8 +10,10 @@
 # that an embedding engine is missing. After you turn search on, run Reindex once for knowledge bases
 # and memories. Attach long documents in older chats again.
 #
-# The site accepts browser requests from its own address only (`CORS_ALLOW_ORIGIN` [env]), and the
-# release command makes the administrator before the site opens [admin].
+# Pages on other websites can't read the site's answers: `CORS_ALLOW_ORIGIN` is the address in
+# `WEBUI_URL` [env]. `WEBUI_URL` must be the address people open, or chats don't update. To allow
+# another address, set `CORS_ALLOW_ORIGIN` to all of them, the site's own first, separated by `;`.
+# The release command makes the administrator before the site opens [admin].
 #
 # During an update that changes the database, the version still running can show errors until the new
 # one takes over: Open WebUI's old and new versions aren't made to share one database.
@@ -59,11 +61,13 @@ upstream:
   licence: LicenseRef-Open-WebUI
 version: 0.14.3
 # [vector]: "Add vector to an existing database".
-upgradeNote: Searching in documents needs PostgreSQL's vector extension, which an existing database
-  doesn't have. On one server (not in a Portainer), OpsCrew can move the database to an image that has
-  it, as its guide "Add vector to an existing database" says; the site is down for a while and needs
-  free disk space of five times the database plus 1 GiB. Deploy once more after the move. To keep the database as it is, remove `options` from the
-  postgres service in opscrew/declared.yaml before you deploy; everything else works without it.
+upgradeNote: Searching in documents needs PostgreSQL's vector extension, which an existing
+  database doesn't have. On one server (not in a Portainer), OpsCrew can move the database to an
+  image that has it, as its guide "Add vector to an existing database" says; the site is down for a
+  while and needs free disk space of five times the database plus 1 GiB. Deploy once more after the
+  move. To keep the database as it is, remove `options` from the postgres service in
+  opscrew/declared.yaml before you deploy; everything else works without it. Check that WEBUI_URL is
+  the address people open.
 images:
   app:
     # [image], [release], [registry]: official multi-arch slim image (linux/amd64 + linux/arm64),

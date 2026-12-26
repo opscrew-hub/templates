@@ -125,11 +125,16 @@ describe("the Open WebUI template", () => {
     );
   });
 
-  it("accepts browser requests from the site's own address only", () => {
+  it("lets only the address in WEBUI_URL read answers, and closes sign-up", () => {
+    expect(generation.files.Dockerfile).toContain("ENABLE_SIGNUP=false");
     const command = /^CMD (.*)$/m.exec(generation.files.Dockerfile ?? "")?.[1] ?? "[]";
     const script = (JSON.parse(command) as string[])[2] ?? "";
     expect(script).toContain("exec bash start.sh");
-    for (const address of ["https://ai.example.com", "https://ai.example.com/"]) {
+    for (const address of [
+      "https://ai.example.com",
+      "https://ai.example.com/",
+      "https://ai.example.com/chat/x",
+    ]) {
       const shown = spawnSync(
         SH,
         ["-c", script.replace("exec bash start.sh", 'printf %s "$CORS_ALLOW_ORIGIN"')],

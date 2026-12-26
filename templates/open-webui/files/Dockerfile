@@ -26,6 +26,7 @@ USER openwebui
 ENV HOME=/tmp \
     DATA_DIR=/app/backend/data \
     WEBUI_AUTH=true \
+    ENABLE_SIGNUP=false \
     WEBUI_SESSION_COOKIE_SECURE=true \
     ENABLE_VERSION_UPDATE_CHECK=false \
     ENABLE_DB_MIGRATIONS=false \
@@ -36,5 +37,5 @@ ENV HOME=/tmp \
 
 # OpsCrew keeps `/app/backend/data` relative to `WORKDIR /app/backend`, never `WORKDIR` itself.
 WORKDIR /app/backend
-# Accepts browser requests from the site's own address only.
-CMD ["sh", "-c", "export CORS_ALLOW_ORIGIN=\"${CORS_ALLOW_ORIGIN:-${WEBUI_URL%/}}\"; exec bash start.sh"]
+# Pages on other websites can't read the site's answers.
+CMD ["sh", "-c", "export CORS_ALLOW_ORIGIN=\"${CORS_ALLOW_ORIGIN:-$(printf %s \"$WEBUI_URL\" | cut -d/ -f1-3)}\"; exec bash start.sh"]
