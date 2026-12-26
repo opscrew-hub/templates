@@ -43,9 +43,9 @@ beforeAll(async () => {
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe(ID, () => {
-  it("is offered, and pins both images", () => {
+  it("stays an example until GameSrv can tell that it runs, and pins both images", () => {
     const { template } = entry;
-    expect(template.stage).toBe("available");
+    expect(template.stage).toBe("example");
     expect(template.images.app).toMatchObject({
       repository: "mcr.microsoft.com/dotnet/runtime",
       tag: "8.0.34-bookworm-slim",

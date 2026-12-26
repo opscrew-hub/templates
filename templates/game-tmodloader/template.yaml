@@ -83,7 +83,9 @@ summary: A dedicated server for Terraria on tModLoader, the mod loader. You add 
   yourself. It needs an amd64 server, and it runs on .NET 8, which Microsoft stopped supporting on
   2026-11-10.
 category: game
-stage: available
+# Stays `example` until GameSrv can tell that this game runs: its agent asks with Minecraft's ping,
+# which tModLoader doesn't answer, so GameSrv would show the server as starting for as long as it runs.
+stage: example
 upstream:
   homepage: https://www.tmodloader.net
   source: https://github.com/tModLoader/tModLoader
