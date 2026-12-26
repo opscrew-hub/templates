@@ -1,5 +1,7 @@
 domain: blog.example.com
-settings: {}
+# The site's address (WORDPRESS_SITE_URL) is filled from the domain: https://blog.example.com.
+settings:
+  admin-email: admin@example.com
 # An external relay on STARTTLS, with a login whose password the vault fills (SMTP_PASSWORD).
 smtp:
   host: smtp.example.com
