@@ -47,7 +47,8 @@ beforeAll(async () => {
 describe("the Forgejo template", () => {
   it("validates as an available git template with optional SMTP", () => {
     expect(entry.template.id).toBe("forgejo");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once its first deploy works (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("git");
     expect(entry.template.smtp?.need).toBe("optional");
     expect(entry.template.upstream.licence).toBe("GPL-3.0-or-later");

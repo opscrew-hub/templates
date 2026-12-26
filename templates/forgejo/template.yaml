@@ -32,7 +32,9 @@ id: forgejo
 name: Forgejo
 summary: A lightweight, self-hosted Git forge with pull requests, issues, packages and Actions.
 category: git
-stage: available
+# Not offered for now: a first deploy with the proposed admin name fails, because Forgejo reserves
+# the name `admin` (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://forgejo.org
   source: https://codeberg.org/forgejo/forgejo
