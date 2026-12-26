@@ -132,7 +132,7 @@ diskGb:
 choices:
   - key: players
     label: >-
-      Who can join: steam (Steam players only, with Easy Anti-Cheat off) or crossplay (Steam and
+      Who can join: steam (Steam players only, Easy Anti-Cheat off) or crossplay (Steam and
       console players through Epic Online Services, which refuses new servers since December 2026).
       Choose before you play: after a change, players may start with a new character
     env: SDTD_PLAYERS
