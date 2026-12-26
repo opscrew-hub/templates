@@ -74,6 +74,8 @@ export const CORE_DEPLOYS = {
   companions: "0.2.15",
   /** `app.capAdd`: the capabilities the app's container gets back (G8). */
   capAdd: "0.2.15",
+  /** `app.healthCheck.startPeriodSeconds`. Below it, a template's check with one is `process`. */
+  healthStart: "0.2.15",
   /** `game`: how the game agent reaches the game's console. Below it, the core's default. */
   game: "0.2.15",
   /** `game.runtime: "linuxgsm"`: bare-metal LinuxGSM game server runtime (G9). */
@@ -232,7 +234,9 @@ export interface DeclaredApp {
   app: {
     port?: number;
     healthPath?: string;
-    healthCheck?: { kind: "process" } | { kind: "command"; command: string };
+    healthCheck?:
+      | { kind: "process" }
+      | { kind: "command"; command: string; startPeriodSeconds?: number };
     /** From core 0.2.15: the app's `ports`. */
     publicPorts?: DeclaredPublicPort[];
     releaseCommand?: string;
@@ -249,8 +253,8 @@ export interface DeclaredApp {
     build?: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
   };
   processes: { workers: { name: string; command: string; memoryMb?: number }[] };
-  /** Each backing service by kind; the core's service catalog picks its version. */
-  services: { kind: string; memoryMb: number }[];
+  /** Each backing service by kind, with its options; the core's service catalog picks its version. */
+  services: Pick<NonNullable<Template["services"]>[number], "kind" | "memoryMb" | "options">[];
   /**
    * The first `storage` folder, relative to the app's folder: the template's `workdir`. From core
    * 0.2.15, with more than one folder or a companion's, every folder written as a named volume.
@@ -604,7 +608,13 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
     app: {
       ...(template.web
         ? { port: template.web.port, healthPath: template.web.healthPath }
-        : { healthCheck: { kind: "process" as const } }),
+        : {
+            healthCheck:
+              template.healthCheck !== undefined &&
+              (written.on.healthStart || template.healthCheck.startPeriodSeconds === undefined)
+                ? { kind: "command" as const, ...template.healthCheck }
+                : { kind: "process" as const },
+          }),
       ...(written.appPorts.length > 0 && { publicPorts: written.appPorts }),
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
       memoryMb: template.resources.memoryMb.recommended,
@@ -623,6 +633,7 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
     services: (template.services ?? []).map((service) => ({
       kind: service.kind,
       memoryMb: service.memoryMb,
+      ...(service.options !== undefined && { options: service.options }),
     })),
     ...(written.storage !== undefined && { storage: written.storage }),
     ...(written.companions.length > 0 && { companions: written.companions }),
@@ -677,6 +688,7 @@ function parts(
     volumes: coreDeploys("volumes", coreVersion),
     companions: coreDeploys("companions", coreVersion),
     capAdd: coreDeploys("capAdd", coreVersion),
+    healthStart: coreDeploys("healthStart", coreVersion),
     game: coreDeploys("game", coreVersion),
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),
