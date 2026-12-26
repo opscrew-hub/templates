@@ -46,7 +46,7 @@ function write(root: string, path: string, text: string | Buffer, mode = 0o644):
 }
 
 function container(): string {
-  const root = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "password-step-"));
+  const root = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "start-step-"));
   roots.push(root);
   mkdirSync(join(root, "data"));
   // The Node.js binary the image carries for the game agent.
