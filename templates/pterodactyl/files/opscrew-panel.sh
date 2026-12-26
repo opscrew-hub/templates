@@ -64,8 +64,9 @@ case "${1:-web}" in
   release)
     # OpsCrew runs this before it starts the containers beside the app, so it must not need Redis.
     export CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync MAIL_MAILER=array
+    php opscrew-admin.php prepare
     php artisan migrate --seed --force --no-interaction
-    exec php opscrew-admin.php
+    exec php opscrew-admin.php administrator
     ;;
   *)
     exec "$@"
