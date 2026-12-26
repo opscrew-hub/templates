@@ -22,17 +22,21 @@ unreadable() {
 }
 
 # Jellyfin reads the visitor's address, which it also tells the home network by, from a request's
-# headers only when it comes from a proxy it knows: OpsCrew's are at private addresses. A list
-# somebody made stays as it is.
+# headers only when it comes from a proxy it knows: OpsCrew's are at private addresses, and
+# Jellyfin's own port isn't published. A list with entries stays as it is; an empty or missing one is
+# filled at every release.
 trust_proxies() {
   network_xml="${config_dir}/network.xml"
   proxies="<KnownProxies><string>10.0.0.0/8</string><string>172.16.0.0/12</string><string>192.168.0.0/16</string></KnownProxies>"
   if [ ! -e "${network_xml}" ]; then
     printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' "<NetworkConfiguration>${proxies}</NetworkConfiguration>" >"${network_xml}.new"
-  elif grep -q "<KnownProxies */>" "${network_xml}"; then
-    sed "s|<KnownProxies */>|${proxies}|" "${network_xml}" >"${network_xml}.new"
   else
-    return 0
+    case "$(tr -d '[:space:]' <"${network_xml}")" in
+      *"<KnownProxies/>"* | *"<KnownProxies></KnownProxies>"*)
+        sed -zE "s#<KnownProxies *(/>|>[[:space:]]*</KnownProxies>)#${proxies}#" "${network_xml}" >"${network_xml}.new" ;;
+      *"<KnownProxies"*) return 0 ;;
+      *) sed "s|</NetworkConfiguration>|${proxies}&|" "${network_xml}" >"${network_xml}.new" ;;
+    esac
   fi
   mv "${network_xml}.new" "${network_xml}"
 }
