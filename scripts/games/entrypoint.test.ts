@@ -29,7 +29,8 @@ const SH =
  * no arguments) with the id applied at that moment, and ends an `update` with
  * `FAKE_UPDATE_STATUS`. Its `auto-install` ends with `FAKE_INSTALL_STATUS`, and installs the game
  * (a server.cfg in serverfiles) only when that is 0. With `FAKE_RUNS` set, a start keeps running
- * until the file `stop` exists. It also logs to `token.log` whether it got the game agent's token,
+ * until the file `stop` exists, in a process of its own as LinuxGSM's entrypoint-user.sh is, whose
+ * id it writes to `user.pid`; its exit status is that process's. It also logs to `token.log` whether it got the game agent's token,
  * GAMESRV_AGENT_TOKEN.
  */
 const FAKE_LINUXGSM = [
@@ -50,7 +51,9 @@ const FAKE_LINUXGSM = [
   '  exit "$FAKE_INSTALL_STATUS"',
   "fi",
   'if [ -n "$FAKE_RUNS" ]; then',
-  '  while [ ! -e "$OPSCREW_GAME_ROOT/stop" ]; do /bin/sleep 0.05; done',
+  '  (while [ ! -e "$OPSCREW_GAME_ROOT/stop" ]; do /bin/sleep 0.05; done) &',
+  '  printf \'%s\\n\' "$!" > "$OPSCREW_GAME_ROOT/user.pid"',
+  '  wait "$!"',
   "fi",
   "",
 ].join("\n");
@@ -86,7 +89,10 @@ const MODS = "mods [as: linuxgsm] [installed: yes]";
  * moment, so a test needn't wait 30 seconds; both log their calls (gosu's with its user and the
  * command's file name), in order, to `loop.log`. `tmux -L <socket> …` logs its call to `tmux.log`
  * and prints the session names in the file `tmux/<socket>`; without that file it fails as tmux
- * does when no server runs on the socket. `chown`, which FiveM's start step runs, only logs its
+ * does when no server runs on the socket. `pgrep` finds LinuxGSM's process of the game's user, by
+ * the id in `user.pid`, unless the file `preparing` exists, and its `tail` once the file `tail`
+ * exists; with `-u linuxgsm` it searches the command lines in the file `processes` (`-f`) or the
+ * process names in the file `names`. `chown`, which FiveM's start step runs, only logs its
  * call: tests don't run as root.
  */
 const FAKE_COMMANDS = {
@@ -108,6 +114,25 @@ const FAKE_COMMANDS = {
     "fi",
     'echo "no server running on $2" >&2',
     "exit 1",
+  ],
+  pgrep: [
+    "#!/bin/sh",
+    'if [ "$1 $2" = "-u linuxgsm" ]; then',
+    "  shift 2",
+    '  if [ "$1" = -f ]; then',
+    '    grep -Eq -- "$2" "$OPSCREW_GAME_ROOT/processes" 2>/dev/null',
+    '  elif [ "$1" = -x ]; then',
+    '    grep -Eqx -- "$2" "$OPSCREW_GAME_ROOT/names" 2>/dev/null',
+    "  else",
+    '    grep -Eq -- "$1" "$OPSCREW_GAME_ROOT/names" 2>/dev/null',
+    "  fi",
+    "  exit",
+    "fi",
+    'case "$3 $4" in',
+    '  "-f entrypoint-user.sh") [ ! -e "$OPSCREW_GAME_ROOT/preparing" ] && cat "$OPSCREW_GAME_ROOT/user.pid" ;;',
+    '  "-x tail") [ "$2" = "$(cat "$OPSCREW_GAME_ROOT/user.pid")" ] && [ -e "$OPSCREW_GAME_ROOT/tail" ] ;;',
+    "  *) exit 2 ;;",
+    "esac",
   ],
   sleep: [
     "#!/bin/sh",
@@ -140,6 +165,7 @@ function container(
   mkdirSync(join(root, "app"));
   mkdirSync(join(root, "data"));
   mkdirSync(join(root, "bin"));
+  mkdirSync(join(root, "var"));
   mkdirSync(join(root, "opt", "gamesrv"), { recursive: true });
   writeFileSync(join(root, "app", "entrypoint.sh"), FAKE_LINUXGSM);
   writeFileSync(join(root, "opt", "gamesrv", "mods.sh"), FAKE_MODS, { mode: 0o755 });
@@ -598,5 +624,214 @@ describe("the game templates' liveness file", { timeout: 120_000 }, () => {
     expect(await game.stopped).toEqual({ status: 0, output: "" });
     expect(lines(root, "calls.log")).toEqual([MODS, "start [applied: ]"]);
     await loopEnded(root);
+  });
+});
+
+describe("a start that never became a game", { timeout: 120_000 }, () => {
+  const ENDED =
+    "OpsCrew: the game isn't running about a minute after LinuxGSM's start (its output above may say why), so this container ends and starts again\n";
+  const TOO_LONG =
+    "OpsCrew: the game didn't start within 10 minutes, so this container ends and starts again\n";
+
+  /** Bash may add a line of its own after it: which process got the hang-up. */
+  const startingWith = (line: string) =>
+    expect.stringMatching(new RegExp(`^${line.replace(/[.()]/g, "\\$&")}`));
+
+  /** LinuxGSM's session for the game runs. */
+  function openSession(root: string): void {
+    mkdirSync(join(root, "data", "data"));
+    writeFileSync(join(root, "data", "data", "vhserver.uid"), "1a2b3c4d\n");
+    mkdirSync(join(root, "tmux"));
+    writeFileSync(join(root, "tmux", "vhserver-1a2b3c4d"), "vhserver\n");
+  }
+
+  /** LinuxGSM's files of its own in the container, one of them cut off, and the owner's config. */
+  function downloads(root: string): void {
+    const defaults = join(root, "app", "lgsm", "config-default", "config-lgsm", "vhserver");
+    for (const folder of [
+      defaults,
+      join(root, "app", "lgsm", "tmp"),
+      join(root, "app", "lgsm", "modules"),
+    ]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    writeFileSync(join(defaults, "_default.cfg"), "## cut o");
+    writeFileSync(join(root, "app", "lgsm", "tmp", "linuxgsm.sh"), "#!/bin/ba");
+    writeFileSync(join(root, "app", "lgsm", "modules", "core_dl.sh"), "#!/bin/bash\n");
+  }
+
+  it("ends the container about a minute after LinuxGSM's start ended without the game", async () => {
+    const root = container();
+    writeFileSync(join(root, "tail"), "");
+    const ended = await run(root).stopped;
+
+    expect(ended).toEqual({ status: 129, output: startingWith(ENDED) });
+    // The loop waits once more before it sees that the container ended.
+    await loopEnded(root);
+    expect(waits(root)).toBe(2 + 1);
+    expect(readFileSync(join(root, "var", "opscrew-start-failed"), "utf8")).toMatch(/^\d+\n$/);
+  });
+
+  it("gives a start that is still busy 10 minutes", async () => {
+    const root = container();
+    const ended = await run(root).stopped;
+
+    expect(ended).toEqual({ status: 129, output: startingWith(TOO_LONG) });
+    // The loop waits once more before it sees that the container ended.
+    await loopEnded(root);
+    expect(waits(root)).toBe(20 + 1);
+  });
+
+  it("leaves a game that ran and was stopped alone", async () => {
+    const root = container();
+    openSession(root);
+    const game = run(root);
+    await nextRounds(root);
+    rmSync(join(root, "tmux", "vhserver-1a2b3c4d"));
+    writeFileSync(join(root, "tail"), "");
+    const target = waits(root) + 25;
+    while (waits(root) < target) await pause(50);
+
+    game.stop();
+    expect(await game.stopped).toEqual({ status: 0, output: "" });
+    expect(existsSync(join(root, "var", "opscrew-start-failed"))).toBe(false);
+  });
+
+  /** Lets the loop go round `count` times more. */
+  async function rounds(root: string, count: number): Promise<void> {
+    const target = waits(root) + count;
+    while (waits(root) < target) await pause(50);
+  }
+
+  /** The game's container still runs, and ends as usual once the game stops. */
+  async function expectLeftAlone(root: string, game: ReturnType<typeof run>): Promise<void> {
+    expect(existsSync(join(root, "var", "opscrew-start-failed"))).toBe(false);
+    game.stop();
+    expect(await game.stopped).toEqual({ status: 0, output: "" });
+  }
+
+  it("leaves a game alone whose session has another name", async () => {
+    const root = container();
+    writeFileSync(join(root, "names"), "bash\ntmux: server\n");
+    writeFileSync(join(root, "tail"), "");
+    const game = run(root);
+    await rounds(root, 25);
+    // Only the game's own session keeps the liveness file fresh.
+    expect(existsSync(join(root, "data", ".opscrew-alive"))).toBe(false);
+    await expectLeftAlone(root, game);
+  });
+
+  it("doesn't count while LinuxGSM's entrypoint still prepares the container", async () => {
+    const root = container();
+    writeFileSync(join(root, "preparing"), "");
+    const game = run(root);
+    await rounds(root, 25);
+    await expectLeftAlone(root, game);
+  });
+
+  it.each([
+    ["processes", "/bin/bash ./vhserver update\n"],
+    ["processes", "/bin/bash /app/vhserver ai\n"],
+    ["names", "bash\nsteamcmd\n"],
+  ])(
+    "doesn't end a start while LinuxGSM installs or updates the game (%s: %j)",
+    async (file, text) => {
+      const root = container();
+      writeFileSync(join(root, file), text);
+      const game = run(root);
+      await rounds(root, 25);
+      await expectLeftAlone(root, game);
+    },
+  );
+
+  it("doesn't end a repair by hand after a failed start, and counts again from its end", async () => {
+    const root = container();
+    writeFileSync(join(root, "tail"), "");
+    writeFileSync(join(root, "processes"), "/bin/bash ./vhserver validate\n");
+    const game = run(root);
+    await rounds(root, 6);
+    expect(existsSync(join(root, "var", "opscrew-start-failed"))).toBe(false);
+
+    rmSync(join(root, "processes"));
+    expect(await game.stopped).toEqual({ status: 129, output: startingWith(ENDED) });
+  });
+
+  it("counts for a command of LinuxGSM's that installs nothing", async () => {
+    const root = container();
+    writeFileSync(join(root, "tail"), "");
+    writeFileSync(
+      join(root, "processes"),
+      "/bin/bash ./vhserver update-lgsm\n./vhserver details\n",
+    );
+    expect(await run(root).stopped).toEqual({ status: 129, output: startingWith(ENDED) });
+  });
+
+  describe("a game LinuxGSM started and stopped before the loop looked", () => {
+    /** LinuxGSM's marks: the start's time, and its monitor's mark while the game should run. */
+    function marks(root: string, started: number, monitored: boolean): void {
+      const locks = join(root, "app", "lgsm", "lock");
+      mkdirSync(locks, { recursive: true });
+      writeFileSync(join(locks, "vhserver-last-started.lock"), `${started}\n`);
+      if (monitored) writeFileSync(join(locks, "vhserver-monitoring.lock"), `${started}\n`);
+      writeFileSync(join(root, "tail"), "");
+    }
+    const now = () => Math.floor(Date.now() / 1000);
+
+    it("is left alone when it was stopped on purpose", async () => {
+      const root = container();
+      marks(root, now() + 60, false);
+      const game = run(root);
+      await rounds(root, 25);
+      await expectLeftAlone(root, game);
+    });
+
+    it.each([
+      ["it crashed", 60, true],
+      ["the marks are from an earlier start", -3600, false],
+    ])("is started again when %s", async (_name, after, monitored) => {
+      const root = container();
+      marks(root, now() + after, monitored);
+      expect(await run(root).stopped).toEqual({ status: 129, output: startingWith(ENDED) });
+    });
+  });
+
+  it("waits out the minute since a failed try, and lets LinuxGSM download its files again", () => {
+    const root = container({ installed: false });
+    const failed = start(root, { installStatus: 1 });
+    expect(failed.status).toBe(1);
+    downloads(root);
+    writeFileSync(join(root, "loop.log"), "");
+
+    const next = start(root);
+    expect(next.status).toBe(0);
+    const left = Number(/trying again in (\d+) seconds/.exec(next.output)?.[1]);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThanOrEqual(60);
+    expect(lines(root, "loop.log").slice(0, 3)).toEqual([
+      "gosu linuxgsm sh",
+      `sleep ${left}`,
+      "gosu linuxgsm mods.sh",
+    ]);
+    expect(filesUnder(join(root, "app"))).toEqual(["entrypoint.sh", "lgsm/modules/core_dl.sh"]);
+    expect(filesUnder(join(root, "var"))).toEqual([]);
+  });
+
+  it("doesn't wait when the failed try began more than a minute ago", () => {
+    const root = container();
+    writeFileSync(join(root, "var", "opscrew-start-failed"), "1700000000\n");
+    downloads(root);
+
+    const next = start(root);
+    expect(next.status).toBe(0);
+    expect(next.output).toBe("");
+    expect(filesUnder(join(root, "app"))).toEqual(["entrypoint.sh", "lgsm/modules/core_dl.sh"]);
+  });
+
+  it("keeps LinuxGSM's files after a start that didn't fail", () => {
+    const root = container();
+    downloads(root);
+
+    expect(start(root).status).toBe(0);
+    expect(filesUnder(join(root, "app"))).toHaveLength(4);
   });
 });
