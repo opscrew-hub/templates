@@ -80,7 +80,7 @@ describe("7 Days to Die's start step", { timeout: 60_000 }, () => {
     expect(run("steam").stdout).toBe(
       "OpsCrew: Steam players can join; Easy Anti-Cheat is off\nshared [] token=unset\n",
     );
-    expect(run("crossplay").stdout).toContain("Steam and console players can join");
+    expect(run("crossplay").stdout).toContain("Steam and console players can join once Epic");
     expect(run("steam", "update").stdout).toBe("shared [update] token=unset\n");
   });
 });

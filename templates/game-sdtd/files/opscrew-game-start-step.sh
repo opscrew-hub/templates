@@ -37,7 +37,7 @@ case ${SDTD_PLAYERS:-steam} in
     ;;
   crossplay)
     options="EACEnabled=true ServerAllowCrossplay=true"
-    says="Steam and console players can join, through Epic Online Services"
+    says="Steam and console players can join once Epic Online Services accepts the server; when the game's log says NoLoginTicket, Epic refused it"
     ;;
   *)
     printf 'OpsCrew: %s\n' "7 Days to Die doesn't start: SDTD_PLAYERS has to be steam or crossplay. Change it in the project's settings, then deploy again." >&2
