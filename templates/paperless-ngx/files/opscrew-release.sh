@@ -11,26 +11,51 @@ cd "${PAPERLESS_SRC_DIR:-/usr/src/paperless/src}"
 # The table opscrew_install is there while the first install runs, and set only in an empty database.
 # Paperless-ngx can't go on from every point where a first install stopped: its check may take what is
 # there for an old version. So a release that finds the table starts over, unless there is a user or a
-# document: Paperless-ngx makes its first user after its last migration.
+# document. The first user is django-guardian's AnonymousUser, made after the last migration, so a site
+# with an owner always has one. Tables of anything else stop the release, and without CASCADE so does
+# whatever else depends on Paperless-ngx's.
 python3 manage.py shell -c '
-from django.db import connection
+import sys
+from django.apps import apps
+from django.db import DatabaseError, connection, transaction
 
-with connection.cursor() as cursor:
+MARK = "opscrew_install"
+
+def own(table):
+    models = apps.get_models(include_auto_created=True, include_swapped=True)
+    names = {MARK, "django_migrations", "auditlog_logentry", *(model._meta.db_table for model in models)}
+    # Its migrations also make tables that a later one renames or removes.
+    return table in names or table.startswith(("documents_", "paperless_", "django_celery_results_"))
+
+def start_over(cursor):
+    cursor.execute("SET LOCAL lock_timeout = 30000")
     tables = connection.introspection.table_names(cursor)
+    for table in ("auth_user", "documents_document"):
+        if table in tables:
+            cursor.execute(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")
+            cursor.execute(f"SELECT 1 FROM {table} LIMIT 1")
+            if cursor.fetchone():
+                return
+    tables = connection.introspection.table_names(cursor)
+    others = [table for table in tables if not own(table)]
+    if others:
+        names = ", ".join(others[:5])
+        sys.exit(f"OpsCrew: An install stopped before its end, but the database also holds tables that are not from Paperless-ngx ({names}), so nothing was changed. Move them to a database of their own, then deploy again.")
+    print("An install stopped before its end; starting over.")
+    tables = [connection.ops.quote_name(table) for table in tables if table != MARK]
+    if tables:
+        cursor.execute("DROP TABLE " + ", ".join(tables))
 
-    def used(table):
-        cursor.execute(f"SELECT 1 FROM {table} LIMIT 1")
-        return cursor.fetchone() is not None
-
-    if not tables:
-        cursor.execute("CREATE TABLE opscrew_install (id integer)")
-    elif "opscrew_install" in tables and not any(
-        table in tables and used(table) for table in ("auth_user", "documents_document")
-    ):
-        print("An install stopped before its end; starting over.")
-        others = [connection.ops.quote_name(table) for table in tables if table != "opscrew_install"]
-        if others:
-            cursor.execute("DROP TABLE " + ", ".join(others) + " CASCADE")
+try:
+    with transaction.atomic(), connection.cursor() as cursor:
+        tables = connection.introspection.table_names(cursor)
+        if not tables:
+            cursor.execute(f"CREATE TABLE {MARK} (id integer)")
+        elif MARK in tables:
+            start_over(cursor)
+except DatabaseError as error:
+    reason = str(error).split("\n")[0]
+    sys.exit(f"OpsCrew: The database could not be prepared, so nothing was changed: {reason}")
 '
 python3 manage.py check
 python3 manage.py migrate --skip-checks --no-input
