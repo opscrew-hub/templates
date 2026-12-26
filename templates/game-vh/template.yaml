@@ -127,8 +127,10 @@
 # starter entrypoint runs it at each start of the game, as the game's user. At the first start,
 # while `serverfiles` is empty, it runs LinuxGSM's `auto-install` first, because LinuxGSM installs
 # the game only while `serverfiles` is empty and a mod folder made before the install would stop it
-# [base-user]. An install that was cut off runs again at the next start. A failed install or a
-# failed script stops the start, so the game never runs without its pinned mods.
+# [base-user]. An install that was cut off runs again at the next start; when it keeps failing
+# although the game is complete, remove the folder `/data/.opscrew-installing` to start the game as
+# it is. A failed install or a failed script stops the start, so the game never runs without its
+# pinned mods.
 
 # Note: The server's name and password are start parameters in LinuxGSM's instance config,
 # config-lgsm/vhserver/vhserver.cfg (lgsm-config); the template carries no password. LinuxGSM's

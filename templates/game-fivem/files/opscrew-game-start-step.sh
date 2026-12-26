@@ -14,7 +14,8 @@
 # At each start, before the game starts:
 # - a first start installs the game first (LinuxGSM's `auto-install`, as the image's own first start
 #   would), so its server.cfg exists. The mark /data/.opscrew-installing is there from before that
-#   install until it succeeded, as in the shared entrypoint: a start that finds it installs again;
+#   install until it succeeded, as in the shared entrypoint: a start that finds it installs again,
+#   with a resources folder that was cut off while it unpacked set aside first;
 # - server.cfg gets, once, at its end, a comment and two fixed lines that name no key:
 #   `sv_licenseKey "from-vault"`, which passes LinuxGSM's check, then
 #   `exec /run/opscrew-fivem/license.cfg`, which FXServer runs after it, so the key there wins
@@ -51,6 +52,11 @@ server_cfg=$serverfiles/server.cfg
 linuxgsm=$root/app/entrypoint.sh
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
 installing=$root/data/.opscrew-installing
+resources_aside=$root/data/.opscrew-fivem-resources
+# LinuxGSM's names, as in the shared entrypoint.
+session=${GAMESERVER:-fivemserver}
+data_dir=$root${LGSM_DATADIR:-/app/lgsm/data}
+game_user=${USER:-linuxgsm}
 
 # The key's file as FXServer names it, and where this script writes it.
 key_path=/run/opscrew-fivem/license.cfg
@@ -80,6 +86,31 @@ if [ "$#" -gt 0 ]; then
   exec "$next" "$@"
 fi
 
+# FiveM's base resources. LinuxGSM (update_fivem.sh) fetches them only where there is no resources
+# folder, and writes its version file once they are complete. So an install cut off before that may
+# have left half a folder, which the next one would keep: it is set aside first, and what the new
+# folder lacks is copied back from it after the install. All as the game's user, whose files they
+# are. The shared entrypoint has the same two functions.
+set_resources_aside() {
+  if [ ! -d "$serverfiles/resources" ]; then return 0; fi
+  if [ "$data_dir/$session-fivem-version" -nt "$installing" ]; then return 0; fi
+  # Into a folder an earlier try set aside, where there is one; a file it has stays unless this
+  # one is newer.
+  gosu "$game_user" sh -c 'if [ ! -d "$2" ]; then exec mv -T -- "$1" "$2"; fi
+cp -au -- "$1/." "$2/" && rm -rf -- "$1"' sh "$serverfiles/resources" "$resources_aside" && return 0
+  log "couldn't set FiveM's half-unpacked resources folder aside, so LinuxGSM can't fetch it again yet"
+  return 1
+}
+put_resources_back() {
+  if [ ! -d "$resources_aside" ]; then return 0; fi
+  # What cp says isn't used, because its exit status for a file it left alone differs by version:
+  # the folder goes only when the new one holds every file of it unchanged.
+  gosu "$game_user" sh -c 'cp -an -- "$1/." "$2/" 2>/dev/null
+(cd -- "$1" && find . ! -type d -exec sh -c "for file; do cmp -s -- \"\$file\" \"\$0/\$file\" || exit 1; done" "$2" {} +) &&
+  rm -rf -- "$1"' sh "$resources_aside" "$serverfiles/resources" ||
+    log "a file in the resources folder from before the install differs from the new one, so that folder stays in /data/.opscrew-fivem-resources: take what you need from it, then remove it"
+}
+
 # A first start, or one after an install that didn't finish: install it now. As in the shared
 # entrypoint, the files LinuxGSM downloaded for itself go first then: it takes any for a whole one.
 again=
@@ -87,19 +118,23 @@ if [ -e "$installing" ]; then again=1; fi
 if [ -n "$again" ] || [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
   if [ -n "$again" ]; then
     log "FiveM's first install didn't finish, so LinuxGSM installs it again; your own files stay"
-    gosu "${USER:-linuxgsm}" sh -c 'rm -rf -- "$1/tmp/"* "$1/config-default/config-lgsm/$2/_default.cfg"' \
-      sh "$root/app/lgsm" "${GAMESERVER:-fivemserver}"
+    gosu "$game_user" sh -c 'rm -rf -- "$1/tmp/"* "$1/config-default/config-lgsm/$2/_default.cfg"' \
+      sh "$root/app/lgsm" "$session"
   else
     log "installing FiveM before its first start, so its server.cfg can take the license key's lines"
     mkdir -- "$installing" ||
       log "couldn't mark the install as started, so one that is cut off isn't run again"
   fi
-  /bin/bash "$linuxgsm" auto-install
-  status=$?
+  status=1
+  if [ -z "$again" ] || set_resources_aside; then
+    /bin/bash "$linuxgsm" auto-install
+    status=$?
+  fi
   # 3 is LinuxGSM's "completed with warnings".
   if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
     log "LinuxGSM's install failed (exit status $status); the start goes on and LinuxGSM says what is missing"
   else
+    put_resources_back
     rm -rf -- "$installing"
   fi
 fi

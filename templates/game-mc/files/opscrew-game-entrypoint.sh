@@ -39,10 +39,23 @@
 # - A mark, the folder /data/.opscrew-installing, is made before that install and removed once it
 #   succeeded, with exit status 0 or with 3, LinuxGSM's "completed with warnings". A start that finds
 #   it runs the install again, whatever serverfiles holds: the last one was cut off (a restart of the
-#   server, a full disk) or failed halfway. LinuxGSM's install then completes what is there: it
-#   copies a game's config only where there is none, and Steam and the other downloads write only the
-#   game's own files, so a file of the owner's stays. A game installed before this mark existed has
-#   none, and is left as it is.
+#   server) or failed halfway. LinuxGSM's install then completes what is there: it copies a game's
+#   config only where there is none, and Steam and the other downloads write only the game's own
+#   files, so a file of the owner's stays. A game installed before this mark existed has none, and is
+#   left as it is. An owner whose game is complete, though its install keeps failing, removes the
+#   mark to start it as it is. Three games need more:
+#   - FiveM: a resources folder that was cut off while it unpacked is set aside in
+#     /data/.opscrew-fivem-resources, because LinuxGSM keeps any it finds, and the owner's files are
+#     copied back from it;
+#   - Bedrock: LinuxGSM's install writes allowlist.json and permissions.json anew, so the ones there
+#     are kept in /data/.opscrew-bedrock-lists over it, then put back;
+#   - Minecraft and PaperMC: LinuxGSM doesn't notice when its copy of the server's jar breaks off on
+#     a full disk, so the jar is tested before the install counts as finished.
+#   What a full disk can still break: LinuxGSM copies a game's config without checking it, for every
+#   game. An empty or half one counts as there, so no later install writes it again, and the owner
+#   removes it.
+# - An update request that waits while the mark is there needs no update of its own, because the
+#   install fetches the latest build; its id is recorded once that install succeeded.
 # - Then the script runs as the game's user, through the image's gosu, as LinuxGSM's own commands
 #   run (LinuxGSM refuses root). It has ended before LinuxGSM's entrypoint changes that user.
 # - When it fails, the start stops (exit 1): the game never starts without its pinned mods. The
@@ -127,6 +140,8 @@ serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
 mods=$root/opt/gamesrv/mods.sh
 # There from before LinuxGSM's first install until it succeeded. FiveM's start step has the same.
 installing=$root/data/.opscrew-installing
+resources_aside=$root/data/.opscrew-fivem-resources
+lists_aside=$root/data/.opscrew-bedrock-lists
 # Written when a start failed: when that try began, in seconds. It goes with the container, and
 # only this script's user can write in its folder.
 failed=$root/var/opscrew-start-failed
@@ -247,12 +262,85 @@ note_build() {
   }
 }
 
+# FiveM's base resources. LinuxGSM (update_fivem.sh) fetches them only where there is no resources
+# folder, and writes its version file once they are complete. So an install cut off before that may
+# have left half a folder, which the next one would keep: it is set aside first, and what the new
+# folder lacks is copied back from it after the install. All as the game's user, whose files they
+# are. FiveM's start step has the same two functions.
+set_resources_aside() {
+  if [ ! -d "$serverfiles/resources" ]; then return 0; fi
+  if [ "$data_dir/$session-fivem-version" -nt "$installing" ]; then return 0; fi
+  # Into a folder an earlier try set aside, where there is one; a file it has stays unless this
+  # one is newer.
+  gosu "$game_user" sh -c 'if [ ! -d "$2" ]; then exec mv -T -- "$1" "$2"; fi
+cp -au -- "$1/." "$2/" && rm -rf -- "$1"' sh "$serverfiles/resources" "$resources_aside" && return 0
+  log "couldn't set FiveM's half-unpacked resources folder aside, so LinuxGSM can't fetch it again yet"
+  return 1
+}
+put_resources_back() {
+  if [ ! -d "$resources_aside" ]; then return 0; fi
+  # What cp says isn't used, because its exit status for a file it left alone differs by version:
+  # the folder goes only when the new one holds every file of it unchanged.
+  gosu "$game_user" sh -c 'cp -an -- "$1/." "$2/" 2>/dev/null
+(cd -- "$1" && find . ! -type d -exec sh -c "for file; do cmp -s -- \"\$file\" \"\$0/\$file\" || exit 1; done" "$2" {} +) &&
+  rm -rf -- "$1"' sh "$resources_aside" "$serverfiles/resources" ||
+    log "a file in the resources folder from before the install differs from the new one, so that folder stays in /data/.opscrew-fivem-resources: take what you need from it, then remove it"
+}
+
+# Bedrock's two lists, which LinuxGSM's install writes anew (its updates don't): kept in a folder
+# over an install that runs again, as the game's user. A folder an earlier try left there holds the
+# owner's lists still, as that try was cut off. An empty list, which a full disk leaves, isn't kept.
+set_lists_aside() {
+  if [ -d "$lists_aside" ]; then return 0; fi
+  gosu "$game_user" sh -c 'rm -rf -- "$2.new" && mkdir -- "$2.new" || exit 1
+for name in allowlist.json permissions.json; do
+  if [ -s "$1/$name" ]; then cp -p -- "$1/$name" "$2.new/" || exit 1; fi
+done
+mv -T -- "$2.new" "$2"' sh "$serverfiles" "$lists_aside" && return 0
+  log "couldn't keep a copy of allowlist.json and permissions.json, so LinuxGSM doesn't install over them yet"
+  return 1
+}
+put_lists_back() {
+  if [ ! -d "$lists_aside" ]; then return 0; fi
+  gosu "$game_user" sh -c 'for name in allowlist.json permissions.json; do
+  if [ -e "$2/$name" ]; then mv -f -- "$2/$name" "$1/$name" || exit 1; fi
+done
+rm -rf -- "$2"' sh "$serverfiles" "$lists_aside" && return 0
+  log "couldn't put allowlist.json and permissions.json back from /data/.opscrew-bedrock-lists"
+  return 1
+}
+
+# What to do before an install that runs again, for the games that need it.
+before_again() {
+  case $session in
+    fivemserver) set_resources_aside ;;
+    mcbserver) set_lists_aside ;;
+  esac
+}
+
+# Whether the server's jar is whole, for the two games whose install doesn't tell.
+jar_is_whole() {
+  case $session in
+    mcserver) jar=minecraft_server.jar ;;
+    pmcserver) jar=paper.jar ;;
+    *) return 0 ;;
+  esac
+  gosu "$game_user" unzip -tqq "$serverfiles/$jar" >/dev/null 2>&1 && return 0
+  log "the server's $jar is missing or incomplete after LinuxGSM's install (is the disk full?)"
+  return 1
+}
+
+# The id of an update request the install that runs again fulfils.
+pending=
 if [ -f "$request" ]; then
   id=$(read_short "$request")
   if ! is_request_id "$id"; then
     log "the update request doesn't hold a valid request id (1 to 128 letters, digits, '.', '_' or '-', starting with a letter or a digit), so it is ignored and the game starts without an update"
   elif [ -f "$applied" ] && [ "$id" = "$(read_short "$applied")" ]; then
     log "the update request $id was applied already"
+  elif [ -e "$installing" ]; then
+    log "the update request $id waits for the game's first install, which brings the latest build too"
+    pending=$id
   else
     log "running LinuxGSM's update for the update request $id"
     # At most 4 hours: a hung SteamCMD (a Steam outage, a stuck login) must not keep the game down.
@@ -281,15 +369,22 @@ if [ "$#" -eq 0 ]; then
       mkdir -- "$installing" ||
         log "couldn't mark the install as started, so one that is cut off isn't run again"
     fi
-    /bin/bash "$linuxgsm" auto-install
-    status=$?
-    if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
-      log "LinuxGSM's install failed (exit status $status), so the game didn't start; the next start installs it again"
+    status=1
+    if [ -z "$again" ] || before_again; then
+      /bin/bash "$linuxgsm" auto-install
+      status=$?
+    fi
+    if ! put_lists_back; then status=1; fi
+    if { [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; } || ! jar_is_whole; then
+      log "LinuxGSM's install failed (exit status $status), so the game didn't start; the next start installs it again. If the game is complete already, remove the folder /data/.opscrew-installing to start it as it is"
       start_failed
     fi
+    put_resources_back
     rm -rf -- "$installing"
   fi
   note_build
+  # Recorded after the build is written, as after an update.
+  if [ -n "$pending" ]; then record "$pending"; fi
   if ! gosu "$game_user" "$mods"; then
     log "the game didn't start because its mods didn't install (the mod install script's output above says why); it tries again at its next start"
     start_failed
