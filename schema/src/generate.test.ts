@@ -5,8 +5,8 @@ import { parse } from "yaml";
 import {
   CORE_TAG,
   coreCheck,
+  LATEST_CORE,
   LINUXGSM_CORE,
-  MAILCOW_CORE,
   NEXT_CORE,
 } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
@@ -660,7 +660,7 @@ describe("generate: services, workers and storage", () => {
       { kind: "postgres", memoryMb: 512, options: { extensions: ["vector", "pg_trgm"] } },
       { kind: "valkey", memoryMb: 256, options: { mode: "cache" } },
     ]);
-    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, MAILCOW_CORE] as const) {
+    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, LATEST_CORE] as const) {
       expect(coreCheck(file, core)).toEqual({ ok: true });
     }
   });
@@ -1313,7 +1313,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(declaredApp(generation.declared).companions).toEqual([
         { name: "broker", image: entryOf("paperless-ngx").template.images.broker, memoryMb: 64 },
       ]);
-      expect(generation.blockers).toEqual([]);
+      expect(codes(generation)).toEqual(["G11"]);
       fits(generation);
     });
 
@@ -1383,7 +1383,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
           envFrom: ["PAPERLESS_EMAIL_HOST"],
         },
       ]);
-      expect(generation.blockers).toEqual([]);
+      expect(codes(generation)).toEqual(["G11"]);
       fits(generation);
     });
 
@@ -1602,7 +1602,10 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(coreCheck(file, "0.2.17")).toEqual({ ok: true });
       expect(codes(generation)).toEqual(["G11"]);
       const probeOnly = at("paperless-ngx", "0.2.17", (t) => {
-        if (t.web !== undefined) t.web.probeRule = "root";
+        if (t.web !== undefined) {
+          delete t.web.single;
+          t.web.probeRule = "root";
+        }
       });
       expect(codes(probeOnly)).toEqual([]);
     });
@@ -1624,9 +1627,21 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       for (const f of t.storage ?? []) f.snapshot = f.image === "broker" ? "stopped" : "live";
     };
     const snapshots = (generation: Generation) => volumesOf(generation).map((v) => v.snapshot);
+    const own018 = () => {
+      const entry = entryOf("paperless-ngx");
+      const t = structuredClone(entry.template);
+      own(t);
+      return (target?: "server" | "portainer") =>
+        generate(t, entry.files, entry.sampleInputs, {
+          ...CATALOG,
+          coreVersion: "0.2.18",
+          ...(target && { target }),
+        });
+    };
+    const on = (target: "server" | "portainer") => ok(own018()(target));
 
     it("writes the core's fields", () => {
-      const generation = at("paperless-ngx", "0.2.18", own);
+      const generation = on("server");
       const { app, companions } = declaredApp(generation.declared);
       expect(app).toMatchObject({ healthTimeoutSeconds: 300, dependsOn: ["broker"] });
       expect(companions?.map((c) => c.shmSizeMb)).toEqual([128]);
@@ -1641,23 +1656,25 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
           if (t.web !== undefined) delete t.web.healthTimeoutSeconds;
         }).declared,
       );
-      expect(codes(older)).toEqual([]);
+      expect(codes(older)).toEqual(["G11"]);
     });
 
     it("copies nothing that needs a stop on a Portainer, which the core refuses there", () => {
       const entry = entryOf("paperless-ngx");
       const t = structuredClone(entry.template);
       own(t);
-      const on = (target: "server" | "portainer") =>
-        ok(
-          generate(t, entry.files, entry.sampleInputs, {
-            ...CATALOG,
-            coreVersion: "0.2.18",
-            target,
-          }),
-        );
       expect(snapshots(on("portainer"))).toEqual(["live", "none"]);
-      expect(on("server").sha256).toBe(at("paperless-ngx", "0.2.18", own).sha256);
+      // Either guess would be wrong on the other target, so a caller that forgets it is told.
+      expect(own018()()).toEqual({
+        ok: false,
+        problems: [
+          {
+            path: "target",
+            message:
+              "is missing: this template's snapshots differ by target. Give one of: server, portainer",
+          },
+        ],
+      });
       t.targets = ["server"];
       expect(
         generate(t, entry.files, entry.sampleInputs, { ...CATALOG, target: "portainer" }),

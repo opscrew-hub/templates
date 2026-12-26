@@ -23,6 +23,9 @@ id: wordpress
 name: WordPress
 summary: The open-source content management system for websites and blogs.
 category: cms
+# Offered with OpsCrew 0.2.18, whose edge lets the sign-in at `/wp-login.php` through behind
+# Cloudflare's proxy. Generation has no blocker for an older release, so this goes live only once
+# nothing generates for one.
 stage: available
 upstream:
   homepage: https://wordpress.org

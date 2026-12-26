@@ -77,7 +77,9 @@ web:
   maxBodyMb: 50
   # An n8n that starts takes every running execution for an unfinished one and recovers it as crashed
   # (`performStartupRecovery` in packages/cli/src/eventbus/message-event-bus/message-event-bus.ts), so
-  # the old copy stops first. Webhooks aren't answered for those seconds of a deploy.
+  # the old copy stops first. It gets about 30 seconds to end what runs: a longer execution is cut off
+  # and recovered as crashed, unless both `deploy.drainSeconds` in opscrew/plan.yaml and n8n's own
+  # `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` are raised. Webhooks aren't answered meanwhile.
   single: true
 # [image], [config]: stores instance config, binary execution files, SSH keys and community nodes.
 storage:

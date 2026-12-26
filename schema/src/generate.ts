@@ -400,9 +400,9 @@ export type GenerationResult =
  * Without it the output is the one every core since 0.2.14 takes. `gitHost` is where the project's
  * repository is, GitHub unless given: the files are the same on each, but where OpsCrew can't
  * reach the game's agent, the output has no {@link Generation.gameAgent} and says so in
- * {@link Generation.gitHostLimits}. `target` is where it is deployed, a server unless given: on a
- * Portainer a folder with `snapshot: stopped` gets `none`. A placeholder naming an image
- * the template lacks is a problem, and so is a malformed `coreVersion`.
+ * {@link Generation.gitHostLimits}. `target` is where it is deployed: on a Portainer a folder with
+ * `snapshot: stopped` gets `none`, so a template with such a folder that takes both targets needs it.
+ * A placeholder naming an image the template lacks is a problem, and so is a malformed `coreVersion`.
  */
 export function generate(
   template: Template,
@@ -436,6 +436,14 @@ export function generate(
     ...(catalog.target === undefined || template.targets.includes(catalog.target)
       ? []
       : [{ path: "target", message: `must be one of: ${template.targets.join(", ")}` }]),
+    ...(catalog.target === undefined && targetMatters(template, catalog.coreVersion)
+      ? [
+          {
+            path: "target",
+            message: `is missing: this template's snapshots differ by target. Give one of: ${template.targets.join(", ")}`,
+          },
+        ]
+      : []),
   ];
   if (!parsed.success || problems.length > 0) return { ok: false, problems };
   const given = parsed.data;
@@ -719,6 +727,16 @@ interface Parts {
   foldersLeft: Folder[];
   /** The images that would each run as a container of their own without a companion (G6). */
   imagesLeft: string[];
+}
+
+/** Whether the output of `template` for the core at `coreVersion` depends on its target. */
+function targetMatters(template: Template, coreVersion: string | undefined): boolean {
+  return (
+    coreDeploys("ownDatabase", coreVersion) &&
+    template.targets.includes("portainer") &&
+    template.targets.length > 1 &&
+    (template.storage ?? []).some((folder) => folder.snapshot === "stopped")
+  );
 }
 
 /** `snapshot` on `target`: the core refuses `stopped` on a Portainer, whose app it can't stop. */

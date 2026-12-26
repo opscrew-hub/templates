@@ -8,7 +8,7 @@ import {
   generate,
   validateCatalog,
 } from "../../schema/src/index";
-import { coreCheck, MAILCOW_CORE } from "../../scripts/core-check";
+import { coreCheck, LATEST_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -27,7 +27,7 @@ beforeAll(async () => {
 
   const generated = generate(entry.template, entry.files, entry.sampleInputs, {
     ...CATALOG,
-    coreVersion: MAILCOW_CORE,
+    coreVersion: LATEST_CORE,
   });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   generation = generated.generation;
@@ -96,7 +96,7 @@ describe("the mailcow template", () => {
   });
 
   it("passes the OpsCrew 0.2.18 core check and clears blockers at 0.2.18", () => {
-    expect(coreCheck(generation.declared, MAILCOW_CORE)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, LATEST_CORE)).toEqual({ ok: true });
     expect(generation.blockers).toEqual([]);
   });
 

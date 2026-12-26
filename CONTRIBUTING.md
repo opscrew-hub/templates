@@ -51,12 +51,15 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   on what an existing project must do to move to it).
 - **Images:** `images.app` is required. It is the image the starter `Dockerfile` runs. Each image
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
-- **Running:** `workdir`, `web` (port, health route, and optionally `maxBodyMb`, `single: true` when
-  two copies must never run at once, and `probeRule: root` when the app's own paths can hold a name
-  such as `.env`, and `healthTimeoutSeconds` when a start can take over a minute; the last three
-  need OpsCrew 0.2.18), other public
+- **Running:** `workdir`, `web` (port, health route and the options below), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
   memory, licence, `options`), `workers`, `resources` and an optional `releaseCommand`.
+  - `web` also takes `maxBodyMb`, and from OpsCrew 0.2.18:
+    - `single: true` when two copies must never run at once. It covers the web container, not the
+      `workers`. `opscrew retarget` then refuses to move the app while its server works: the owner
+      takes `app.single` out for the move and puts it back afterwards.
+    - `probeRule: root` when the app's own paths can hold a name such as `.env`.
+    - `healthTimeoutSeconds` when a start can take over a minute.
   - A service's `options`: `extensions` for PostgreSQL, and a `mode` (`cache` or `queue`), which
     Valkey, Redis and Dragonfly need.
   - An app without `web` passes when its container keeps running. When that isn't enough, give a
@@ -76,7 +79,8 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     on its folder, so a snapshot copies its files whole; its image under the template's `dependsOn`,
     so it is up before the release command; and `shmSizeMb` when it asks for more shared memory.
     In a Portainer OpsCrew can't stop it for a copy and leaves the folder out of snapshots, so say
-    how to back it up. Never rename such an image in an update.
+    how to back it up; `generate` therefore needs the `target` of such a template. Never rename such
+    an image in an update.
   - A companion runs its image, with the arguments `command` gives (exec form) if any, and no
     health check or extra capabilities of its own. If the product needs more, keep the image out
     of `companions`: it stays a blocker (G6).

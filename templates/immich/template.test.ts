@@ -11,7 +11,11 @@ import { coreCheck } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.18" };
+const CATALOG = {
+  commit: "0123456789abcdef0123456789abcdef01234567",
+  coreVersion: "0.2.18",
+  target: "server",
+} as const;
 const SERVER =
   "ghcr.io/immich-app/immich-server@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907";
 const COMPANIONS = ["database", "redis", "immich-machine-learning"];
