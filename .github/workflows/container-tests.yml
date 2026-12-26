@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-2
+  group: container-tests-minecraft-3
   cancel-in-progress: true
 
 jobs:
@@ -22,19 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Docker 29.4.2, which ubuntu-latest has now, blocks SteamCMD's network (moby/moby#52506).
-          - { name: "game-vh, #98", script: linuxgsm, template: game-vh, ref: refs/pull/98/head, os: ubuntu-24.04 }
-          - name: "Modrinth pack, #84"
-            script: minecraft
-            template: modrinth
-            ref: refs/pull/84/head
-            settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
-          - name: "Modrinth pack, #92"
-            script: minecraft
-            template: modrinth
-            ref: refs/pull/92/head
-            settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
-          - { name: "CurseForge pack without a key, #92", script: minecraft, template: curseforge, ref: refs/pull/92/head }
+          - { name: "Bedrock, which lines it needs", script: bedrock, template: none, ref: main }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
