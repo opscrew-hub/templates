@@ -1209,6 +1209,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   describe("a companion's variables", () => {
     const broker = (t: Template) => {
       t.companions = [{ image: "broker", memoryMb: 64, envFrom: ["PAPERLESS_EMAIL_HOST"] }];
+      t.storage = t.storage?.filter((folder) => folder.image === undefined);
     };
     const withoutSmtp = ({ smtp: _, ...rest }: GenerationInputs) => rest;
 
@@ -1270,6 +1271,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         t.companions = [
           { image: "broker", memoryMb: 64, envFrom: ["PAPERLESS_EMAIL_HOST"], command },
         ];
+        t.storage = t.storage?.filter((folder) => folder.image === undefined);
       };
     /** The declared companions as `opscrew/declared.yaml` holds them, keys in the file's order. */
     const companionsInFile = (generation: Generation) =>

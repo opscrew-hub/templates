@@ -209,6 +209,20 @@ describe("the Flarum template", () => {
     );
   });
 
+  it("changes nothing in a database that holds a forum, or part of one", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    const at = (text: string) => install.indexOf(text);
+    // Only a database without any table is new.
+    expect(install).toContain(
+      "if ( ! $stopped && ! $users && array() !== $db->select( 'SHOW TABLES' ) ) {",
+    );
+    expect(at("holds only part of a Flarum forum")).toBeLessThan(at("$schema->create("));
+    // More than a stopped install makes, or a finished one, is never emptied.
+    expect(at("$has( 'settings', 'key', '=', 'opscrew_release' )")).toBeGreaterThan(-1);
+    expect(at("$has( 'discussions', 'id', '>', 0 )")).toBeGreaterThan(-1);
+    expect(at("holds a forum beside a stopped install")).toBeLessThan(at("dropAllTables"));
+  });
+
   it("runs Flarum's own update steps, and again when one of them didn't finish", () => {
     const install = generation.files["opscrew-install.php"] ?? "";
     expect(install).toContain("array( 'migrate', 'assets:publish', 'cache:clear' )");
