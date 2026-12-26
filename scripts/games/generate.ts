@@ -342,13 +342,7 @@ const cite = (labels: readonly string[]) => labels.map((label) => `[${label}]`).
  * A game whose start step sets the mode of what that user owns gets `FOWNER` as well, from its
  * overlay's `fownerFor` ({@link capabilitiesFor}).
  */
-export const LINUXGSM_CAPABILITIES = [
-  "CHOWN",
-  "SETUID",
-  "SETGID",
-  "DAC_OVERRIDE",
-  "KILL",
-] as const;
+export const LINUXGSM_CAPABILITIES = ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "KILL"] as const;
 
 /** The capabilities of a game's container: the image's, and `FOWNER` where its start step needs it. */
 export function capabilitiesFor(overlay: Pick<Overlay, "fownerFor">) {

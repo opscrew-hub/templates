@@ -250,7 +250,9 @@ describe("the generated game templates", () => {
         });
         if (!current.ok) throw new Error(JSON.stringify(current.problems));
         expect(current.generation.blockers).toEqual([]);
-        expect(declaredApp(current.generation.declared).app.capAdd).toEqual(capabilitiesFor(overlay));
+        expect(declaredApp(current.generation.declared).app.capAdd).toEqual(
+          capabilitiesFor(overlay),
+        );
       });
 
       it("has a deploy wait until the game runs, from core 0.2.18", () => {
