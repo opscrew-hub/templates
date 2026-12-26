@@ -1,6 +1,14 @@
 # Jellyfin, the free and open-source media server, on its official multi-arch image.
 # Every fact below names the official page it comes from, as read on 2026-12-04.
 #
+# Jellyfin reads the visitor's address behind OpsCrew's proxies, on a server and on a Portainer
+# ([proxies]). Before you update, check Jellyfin's remote-connection settings: they now apply by each
+# visitor's own address. Behind your own proxy, let it set `X-Forwarded-For` to the visitor's address
+# instead of adding to it (nginx: `proxy_set_header X-Forwarded-For $remote_addr`).
+#
+# Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
+# count as one.
+#
 # Sources:
 # [release]   https://github.com/jellyfin/jellyfin/releases/tag/v12.4 (2026-10-26, latest)
 # [licence]   https://github.com/jellyfin/jellyfin/blob/v12.4/LICENSE (GPL-2.0-only)
@@ -20,11 +28,15 @@
 #             in `system.xml` and close the first-time setup policy)
 # [config]    https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Extensions/ConfigurationExtensions.cs
 #             (`AddressOverrideKey = "PublishedServerUrl"`, read via `JELLYFIN_PublishedServerUrl`)
+# [proxies]   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs#L171-L187
+#             (read on 2026-12-26: Jellyfin takes the visitor's address from `X-Forwarded-For` only
+#             with `KnownProxies` in `network.xml`; the release command lists the private ranges)
 id: jellyfin
 name: Jellyfin
 summary: Free and open-source media server for streaming movies, shows, music and photos.
 category: media
-# Not offered until a first deploy ends by itself (opscrew-hub/templates#67).
+# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): an update migrates the database as soon as it
+# starts, so the old copy has to stop before the new one starts (opscrew-hub/opscrew#623).
 stage: example
 upstream:
   homepage: https://jellyfin.org
@@ -47,13 +59,16 @@ web:
   # [image]: Jellyfin serves its web client and API on HTTP port 8096 behind OpsCrew's TLS edge.
   port: 8096
   # [health]: `GET /health` runs `DbContextFactoryHealthCheck<JellyfinDbContext>` and returns 200
-  # "Healthy" when the server and SQLite database are ready.
+  # "Healthy" when the SQLite database is ready. It answers 200 "Degraded" while the server starts
+  # and migrates, which lets an update take its time over a large library.
   healthPath: /health
   # Metadata, cover art and subtitle uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
 # [image]: keeps `config/` (SQLite database, XML settings, logs), `cache/` and `media/` together.
 # Note: the upstream image's `VOLUME /config /cache` declarations still create two empty unused
 # anonymous volumes at runtime; all persistent data is redirected under `/srv/jellyfin/data`.
+# A folder `config.stopped-<time>` in it holds a first setup that never finished. Nothing uses it; it
+# can go once Jellyfin works.
 storage:
   - path: /srv/jellyfin/data
     purpose: Jellyfin configuration, SQLite database, metadata, transcode cache, logs and media library.

@@ -97,7 +97,8 @@ beforeAll(async () => {
 describe("the Stalwart template", () => {
   it("validates as the catalog's only template here", () => {
     expect(entry.template.id).toBe("stalwart");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once it starts without capabilities (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("mail");
   });
 

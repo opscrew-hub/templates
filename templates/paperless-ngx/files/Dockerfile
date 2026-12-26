@@ -13,6 +13,7 @@ RUN chown -R root:root /usr/src/paperless/src \
       /usr/src/paperless/storage/media \
       /usr/src/paperless/storage/consume \
  && install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis
+COPY --chown=root:root --chmod=0644 opscrew_visitor.py /usr/src/paperless/src/opscrew_visitor.py
 # The image compiles its Python files at each start, but skips it for a container that isn't root's,
 # which then takes much longer to answer. Run that same step once, here.
 RUN PAPERLESS_SRC_DIR=/usr/src/paperless/src bash /etc/s6-overlay/s6-rc.d/init-compile-bytecode/run

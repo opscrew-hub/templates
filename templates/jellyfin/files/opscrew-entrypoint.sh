@@ -6,5 +6,8 @@ mkdir -p \
   "${JELLYFIN_CONFIG_DIR:-/srv/jellyfin/data/config/config}" \
   "${JELLYFIN_LOG_DIR:-/srv/jellyfin/data/config/log}" \
   "${JELLYFIN_CACHE_DIR:-/srv/jellyfin/data/cache}" \
-  "${JELLYFIN_MEDIA_DIR:-/srv/jellyfin/data/media}"
+  "${JELLYFIN_MEDIA_DIR:-/srv/jellyfin/data/media}" || {
+  echo "error: Jellyfin can't write to its data folder. Its files must belong to the user jellyfin (1000:1000)." >&2
+  exit 1
+}
 exec "$@"

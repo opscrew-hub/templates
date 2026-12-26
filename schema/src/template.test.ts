@@ -543,6 +543,12 @@ describe("TemplateSchema", () => {
       ["url", "enum", 6],
       ["dashboard", "hostname", 5],
       ["dashboard", "number", 2],
+      ["mail-domain", "email", 4],
+      ["email", "string", 0],
+      ["name", "email", 4],
+      ["first-name", "number", 2],
+      ["last-name", "number", 2],
+      ["timezone", "enum", 6],
     ])("refuses fill %s on a %s setting", (fill, _, index) => {
       const t = fixtureTemplate();
       t.settings[index].fill = fill;
@@ -556,9 +562,52 @@ describe("TemplateSchema", () => {
       ["domain", 0],
       ["domain", 5],
       ["dashboard", 0],
+      ["mail-domain", 5],
+      ["email", 4],
+      ["name", 0],
+      ["first-name", 0],
+      ["last-name", 0],
+      ["timezone", 0],
     ])("takes fill %s on setting %i", (fill, index) => {
       const t = fixtureTemplate();
       t.settings[index].fill = fill;
+      expect(problems(t)).toEqual([]);
+    });
+
+    it("takes a language only with the languages the app has, each by its web tag", () => {
+      const t = fixtureTemplate();
+      t.settings[0] = { ...t.settings[0], fill: "language", default: undefined };
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: is needed/)]);
+      t.settings[0].languages = { de: "deu", "pt-BR": "por" };
+      expect(problems(t)).toEqual([]);
+      t.settings[0].languages = { German: "deu" };
+      expect(problems(t)[0]).toMatch(/web tag/);
+      t.settings[0].languages = {};
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: must have/)]);
+      t.settings[0] = { ...t.settings[0], languages: { de: "deu", en: "eng" }, default: "eng" };
+      expect(problems(t)).toEqual([]);
+      t.settings[0].default = "en";
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.default: must be one/)]);
+      t.settings[0].default = undefined;
+      t.settings[0] = { ...t.settings[0], fill: undefined, languages: { de: "deu" } };
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.languages: is only/)]);
+    });
+
+    it("takes a module only for the dashboard's address", () => {
+      const t = fixtureTemplate();
+      t.settings[0] = { ...t.settings[0], fill: "dashboard", module: "gamesrv" };
+      expect(problems(t)).toEqual([]);
+      t.settings[0].fill = "url";
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.module: is only/)]);
+    });
+
+    it("takes an advanced setting only when it can stay unopened: with a default, or optional", () => {
+      const t = fixtureTemplate();
+      t.settings[0] = { ...t.settings[0], advanced: true, required: true, default: "a" };
+      expect(problems(t)).toEqual([]);
+      t.settings[0].default = undefined;
+      expect(problems(t)).toEqual([expect.stringMatching(/^settings\.0\.advanced: needs/)]);
+      t.settings[0].required = false;
       expect(problems(t)).toEqual([]);
     });
   });
