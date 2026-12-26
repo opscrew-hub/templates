@@ -315,6 +315,9 @@ CI runs on every pull request. It runs the four commands above and refuses the c
   speak Source RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
 - a game's entry there disagrees with OpsCrew's own list of games with RCON, which
   `pnpm rcon:sync` copies into `schema/src/core-rcon-games.ts`;
+- a control over a game's players is missing or differs from OpsCrew's own table of them, which the
+  same command copies into `schema/src/core-rcon-dialects.ts` (see
+  [`docs/game-controls.md`](docs/game-controls.md#which-games-have-controls-over-players));
 - a Docker game template has neither settings nor a reason in `catalog/game-settings.yaml`, or a
   file there has an unsafe path, two fields for one setting, a secret offered as a setting, or
   a format OpsCrew can't edit (see [`docs/game-settings.md`](docs/game-settings.md));

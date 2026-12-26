@@ -109,8 +109,9 @@ Control prerequisites are checked against the template's declared `game` context
 - **On bare metal (`runtime: linuxgsm`) RCON is each server's own**, set by `linuxgsm.console` and
   `linuxgsm.rconPort` (see [game-consoles.md](game-consoles.md)). Pass that server as the second
   argument, `gameControlContextFor(template, inputs.linuxgsm)`. RCON then counts with
-  `console: "rcon"`, and for a game with controls over its players beside its usual console. Without a server the template
-  alone has `hasRcon: false`, so its own `gameControls` can't list an RCON control.
+  `console: "rcon"`, and for a game with controls over its players beside its usual console. Without
+  a server the template alone has `hasRcon: false`, so its own `gameControls` can't list an RCON
+  control.
 - **Which moderation controls a game runs** is `controls` in `gameRconSupport()`'s answer
   ([below](#which-games-have-controls-over-players)).
 - **They require only `rcon`.** That is the one capability OpsCrew's agent announces for them; the
