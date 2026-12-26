@@ -6,9 +6,7 @@ import { parse } from "yaml";
 const TEMPLATES = fileURLToPath(new URL("../templates", import.meta.url));
 
 /** Templates that still lack the command, each with why that is known. An entry goes with its fix. */
-const NOT_FIXED_YET: Record<string, string> = {
-  "paperless-ngx": "Its image is still a blocker; the change that lifts it adds the command.",
-};
+const NOT_FIXED_YET: Record<string, string> = {};
 
 interface Template {
   id: string;

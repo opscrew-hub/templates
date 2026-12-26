@@ -3,8 +3,7 @@
 # Every fact below names the official page it comes from, as read on 2026-12-26.
 #
 # Nextcloud installs, upgrades and extends itself with the login it runs with, which OpsCrew's
-# PostgreSQL doesn't let make tables: `releaseCommand` gives it that right ([logins]). A restore keeps
-# those tables usable only from the OpsCrew release with opscrew-hub/opscrew#620 on.
+# PostgreSQL doesn't let make tables: `releaseCommand` gives it that right ([logins]).
 #
 # Sources:
 # [release]   https://github.com/nextcloud/server/releases/tag/v35.0.4 (2026-12-10, latest)
@@ -37,7 +36,11 @@ id: nextcloud
 name: Nextcloud
 summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL.
 category: files
-stage: available
+# Not offered until OpsCrew 0.2.18 is released, which this template needs for three things: a restore
+# that keeps Nextcloud's own tables usable (opscrew-hub/opscrew#620), a longer wait for the first
+# install (`deploy.healthTimeoutSeconds`) and an edge check that takes Nextcloud's answers
+# (`security.probeRule: root`, opscrew-hub/opscrew#629).
+stage: example
 upstream:
   homepage: https://nextcloud.com
   source: https://github.com/nextcloud/server
