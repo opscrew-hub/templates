@@ -16,12 +16,14 @@ RUN chown -R root:root /usr/src/paperless/src \
 # The image compiles its Python files at each start, but skips it for a container that isn't root's,
 # which then takes much longer to answer. Run that same step once, here.
 RUN PAPERLESS_SRC_DIR=/usr/src/paperless/src bash /etc/s6-overlay/s6-rc.d/init-compile-bytecode/run
-# `opscrew-release.sh` has done these three before a version starts. The build fails if a later image
-# names them otherwise.
+# `opscrew-release.sh` has done these three before a version starts, and `opscrew-init-index.sh` adds
+# a check of the database to the search index step. The build fails if a later image has other steps.
 RUN for step in init-migrations init-superuser init-system-checks; do \
       test -f "/etc/s6-overlay/s6-rc.d/$step/run" || exit 1; \
       printf '#!/bin/sh\nexit 0\n' > "/etc/s6-overlay/s6-rc.d/$step/run"; \
-    done
+    done \
+ && grep -q 'python3 manage.py document_index reindex --if-needed --no-progress-bar' /etc/s6-overlay/s6-rc.d/init-search-index/run
+COPY --chown=root:root --chmod=0755 opscrew-init-index.sh /etc/s6-overlay/s6-rc.d/init-search-index/run
 COPY --chown=root:root --chmod=0755 opscrew-env.sh opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/
 USER paperless
 

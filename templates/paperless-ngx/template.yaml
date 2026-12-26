@@ -19,6 +19,14 @@
 # and a number too high would let a visitor fake their address. So its limits on sign-ins and
 # API tokens may count all visitors as one.
 #
+# Known limits of a version update:
+# - The old version keeps working while the release command migrates the database, and not every
+#   Paperless-ngx migration is written for that (`0016_sha256_checksums` recalculates every
+#   document's checksum). Take a snapshot first and add no documents until the update is done.
+# - A version that changes the search index's format rebuilds the index at its first start. With many
+#   documents that can take longer than the 60 seconds a deploy waits ([core]), and the next deploy
+#   begins it again.
+#
 # Sources:
 # [release]    https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3 (2026-12-21,
 #              latest)
@@ -57,7 +65,7 @@
 #              and docker/rootfs/usr/local/bin/wait-for-redis.py (pings `PAPERLESS_REDIS` on boot
 #              and exits non-zero if unreachable)
 # [superuser]  https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/src/documents/management/commands/manage_superuser.py
-#              (creates initial superuser once on first boot from `PAPERLESS_ADMIN_USER`,
+#              (creates the initial superuser once from `PAPERLESS_ADMIN_USER`,
 #              `PAPERLESS_ADMIN_MAIL` and `PAPERLESS_ADMIN_PASSWORD`; skips if any superuser exists)
 # [health]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/src/paperless/urls.py and
 #              src/documents/context_processors.py (`GET /accounts/login/` returns HTTP 200 without
@@ -140,14 +148,16 @@ services:
     licence: PostgreSQL
 # Migrates the database before the new version starts, with the login that may change its schema
 # ([core]), checks it and makes the first administrator. The image repeats those steps at every start;
-# the starter Dockerfile turns that off, because a deploy waits 60 seconds for the app ([core]).
+# the starter Dockerfile turns that off, because a deploy waits 60 seconds for the app ([core]). A start
+# only checks that the database fits, which it doesn't after a restore from an older version until the
+# next deploy.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 resources:
   memoryMb:
     # Template's own judgement: s6-overlay runs Granian, Celery worker, Celery beat, consumer,
     # OCRmyPDF/Tesseract and Tantivy search inside the app container (1 GB minimum, 2 GB
     # recommended for concurrent OCR jobs). The schema has no CPU minimum, so the summary names it: with
-    # 1 CPU the app took 54 to 66 seconds to answer, and a deploy waits 60; with 2 it took 19 to 38.
+    # 1 CPU the app took 28 to 66 seconds to answer, and a deploy waits 60; with 2 it took 16 to 38.
     minimum: 1024
     recommended: 2048
   # Template's own judgement: 20 GB starting disk for archived PDFs, thumbnails, index and database.
@@ -161,7 +171,7 @@ settings:
     type: string
     fill: url
     required: true
-  # [superuser], [config]: initial Django superuser created once on first boot.
+  # [superuser], [config]: initial Django superuser, made once by the release command.
   - key: admin-user
     label: Admin username
     env: PAPERLESS_ADMIN_USER
@@ -195,8 +205,8 @@ secrets:
     label: Django secret key
     env: PAPERLESS_SECRET_KEY
     source: generated
-  # [superuser], [config]: initial superuser password sealed in the vault and applied once on
-  # first boot by the release command so no public first-install state is left unclaimed.
+  # [superuser], [config]: initial superuser password, sealed in the vault and applied once by the
+  # release command, which fails without it.
   - key: admin-password
     label: Admin password
     env: PAPERLESS_ADMIN_PASSWORD
@@ -218,6 +228,6 @@ smtp:
     implicit: implicit
     none: none
 targets: [server, portainer]
-# No `rollback`: Paperless-ngx runs forward-only Django database and Tantivy/LLM index migrations
-# on startup; restore a snapshot (`restore`) to roll back.
+# No `rollback`: Paperless-ngx has forward-only migrations of its database (run by the release
+# command) and of its search index (run at startup); restore a snapshot (`restore`) to roll back.
 actions: [deploy, upgrade, logs, restore, destroy]

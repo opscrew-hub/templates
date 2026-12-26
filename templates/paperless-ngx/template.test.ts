@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,8 @@ import { readTree } from "../../scripts/read-tree";
 const execFileAsync = promisify(execFile);
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const GIT_SH = "C:\\Program Files\\Git\\bin\\sh.exe";
+const SH = process.platform === "win32" && existsSync(GIT_SH) ? GIT_SH : "sh";
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.17" };
 const APP_IMAGE =
   "ghcr.io/paperless-ngx/paperless-ngx@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517";
@@ -76,6 +78,7 @@ describe("the paperless-ngx template", () => {
       "Dockerfile",
       "opscrew-entrypoint.sh",
       "opscrew-env.sh",
+      "opscrew-init-index.sh",
       "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
@@ -106,16 +109,55 @@ describe("the paperless-ngx template", () => {
       { kind: "postgres", memoryMb: 512 },
     ]);
     expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
-    // Only the release command's login may change the schema. Paperless's own checks come first: one
-    // refuses a skipped version. They and the administrator are no longer part of each start.
-    expect(generation.files["opscrew-release.sh"]?.match(/manage\.py .*$/gm)).toEqual([
-      "manage.py check",
-      "manage.py migrate --skip-checks --no-input",
-      "manage.py manage_superuser --skip-checks",
-    ]);
+    // Only the release command's login may change the schema, so a start no longer does these.
     expect(generation.files.Dockerfile).toContain(
       "for step in init-migrations init-superuser init-system-checks; do",
     );
+  });
+
+  it("checks the database's schema at each start, in the search index step", () => {
+    expect(generation.files.Dockerfile).toContain(
+      "opscrew-init-index.sh /etc/s6-overlay/s6-rc.d/init-search-index/run\n",
+    );
+    const step = generation.files["opscrew-init-index.sh"] ?? "";
+    expect(step).toMatch(/^#!\/command\/with-contenv \/usr\/bin\/bash\n/);
+    expect(step.indexOf('"migrate", "--check"')).toBeGreaterThan(0);
+    expect(step.indexOf('"document_index", "reindex", "--if-needed"')).toBeGreaterThan(
+      step.indexOf('"migrate", "--check"'),
+    );
+  });
+
+  // Paperless's own checks come first: one refuses a skipped version.
+  it.each([
+    ["nothing fails", "", "a password", ["check", "migrate", "shell"], true],
+    ["the checks fail", "check", "a password", ["check"], false],
+    ["a migration fails", "migrate", "a password", ["check", "migrate"], false],
+    ["no administrator exists", "shell", "a password", ["check", "migrate", "shell"], false],
+    ["the admin password is empty", "", "", [], false],
+  ])("the release command, when %s", (_case, failing, password, steps, passes) => {
+    const dir = mkdtempSync(join(tmpdir(), "paperless-release-")).replaceAll("\\", "/");
+    try {
+      writeFileSync(`${dir}/opscrew-env.sh`, "");
+      writeFileSync(`${dir}/python3`, '#!/bin/sh\necho "$2" >> steps\n[ "$2" != "$FAILING" ]\n', {
+        mode: 0o755,
+      });
+      const script = (generation.files["opscrew-release.sh"] ?? "").replace("/usr/local/bin", dir);
+      const ran = spawnSync(SH, ["-c", `PATH="$PWD:$PATH"\n${script}`], {
+        cwd: dir,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          FAILING: failing,
+          PAPERLESS_ADMIN_PASSWORD: password,
+          PAPERLESS_SRC_DIR: dir,
+        },
+      });
+      const done = existsSync(`${dir}/steps`) ? readFileSync(`${dir}/steps`, "utf8") : "";
+      expect(done.split("\n").filter(Boolean)).toEqual(steps);
+      expect(ran.status === 0).toBe(passes);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // A server passes the command to the image's entrypoint as it is, a Portainer stack inside `sh -c`.
@@ -212,11 +254,6 @@ describe("the paperless-ngx template", () => {
     const envScript = generation.files["opscrew-env.sh"] ?? "";
     expect(envScript).not.toMatch(/set\s+-[a-z]*x/);
 
-    const shBin =
-      process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
-        ? "C:\\Program Files\\Git\\bin\\sh.exe"
-        : "sh";
-
     const dir = mkdtempSync(join(tmpdir(), "paperless-env-"));
     try {
       const envPath = join(dir, "opscrew-env.sh");
@@ -226,7 +263,7 @@ describe("the paperless-ngx template", () => {
 
       const probe = (extraEnv: Record<string, string>) =>
         execFileAsync(
-          shBin,
+          SH,
           [
             "-c",
             `. "$1" && printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' "$PAPERLESS_DBENGINE" "$PAPERLESS_DBHOST" "$PAPERLESS_DBPORT" "$PAPERLESS_DBNAME" "$PAPERLESS_DBUSER" "$( [ "$PAPERLESS_DBPASS" = "$EXPECT_DB_PASS" ] && printf ok || printf bad )" "$( [ "$PAPERLESS_REDIS" = "$EXPECT_REDIS" ] && printf ok || printf bad )" "$PAPERLESS_EMAIL_USE_TLS" "$PAPERLESS_EMAIL_USE_SSL" "$PAPERLESS_DATA_DIR"`,
@@ -280,7 +317,7 @@ describe("the paperless-ngx template", () => {
       );
 
       await expect(
-        execFileAsync(shBin, ["-c", `. "$1"`, "--", envPath], {
+        execFileAsync(SH, ["-c", `. "$1"`, "--", envPath], {
           env: {
             ...process.env,
             PAPERLESS_EMAIL_HOST: "smtp.example.com",
