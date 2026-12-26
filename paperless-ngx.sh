@@ -35,7 +35,7 @@ begin;
 do \$\$
 declare ends timestamptz := clock_timestamp() + interval '60 seconds';
 begin
-  while to_regclass('public.django_migrations') is null and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
+  while not exists (select from pg_tables where tablename = 'django_migrations') and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
   while not ($1) and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
 end \$\$;
 lock table django_migrations in exclusive mode;
@@ -61,11 +61,13 @@ empty; stopped_at "$(recorded 1075_)"; starts_over "after the second migration"
 
 old_site() { # a version: its own image makes a site with an administrator and a correspondent
   empty
-  docker run --rm --network $id --entrypoint sh -e PAPERLESS_DBENGINE=postgresql -e PAPERLESS_DBHOST=db -e PAPERLESS_DBNAME=app \
+  docker run -d --name $id-old --network $id --network-alias old "$(image broker)" > /dev/null # these need it to make a site
+  docker run --rm --network $id --entrypoint sh -e PAPERLESS_REDIS=redis://old:6379 -e PAPERLESS_DBENGINE=postgresql -e PAPERLESS_DBHOST=db -e PAPERLESS_DBNAME=app \
     -e PAPERLESS_DBUSER=app -e PAPERLESS_DBPASS="$db" "${settings[@]}" ghcr.io/paperless-ngx/paperless-ngx:$1 -c 'cd /usr/src/paperless/src &&
     python3 manage.py migrate --no-input && python3 manage.py manage_superuser &&
     python3 manage.py shell -c "from documents.models import Correspondent as C; C.objects.bulk_create([C(name=\"kept\")])"' > "$work/a.log" 2>&1
   want "exit $?, $(site)" "exit 0, owner kept" "a site of $1"
+  docker rm -f -v $id-old > /dev/null
 }
 site() { echo "$(sq 'select username from auth_user where is_superuser') $(sq 'select name from documents_correspondent')"; }
 for v in 3.6.2 3.0.5 2.20.15; do
