@@ -17,7 +17,12 @@ const STEAM = [
   "-EACEnabled=false",
   "-ServerAllowCrossplay=false",
 ];
-const CROSSPLAY = ["-EACEnabled=true", "-ServerAllowCrossplay=true"];
+const CROSSPLAY = [
+  "-crossplatform=EOS",
+  "-serverplatforms=Steam,XBL,PSN,LAN",
+  "-EACEnabled=true",
+  "-ServerAllowCrossplay=true",
+];
 
 let root = "";
 beforeAll(() => {
@@ -67,9 +72,9 @@ describe("7 Days to Die's start step", { timeout: 60_000 }, () => {
     expect(launch("crossplay", "-quit")).toEqual(["-quit", ...CROSSPLAY]);
   });
 
-  it("leaves an option of the owner's as it is", () => {
-    expect(launch("steam", "-EACEnabled=true", "-serverplatforms=Steam")).toEqual([
-      "-EACEnabled=true",
+  it("leaves an option of the owner's as it is, in any letter case", () => {
+    expect(launch("steam", "-eacenabled=true", "-serverplatforms=Steam")).toEqual([
+      "-eacenabled=true",
       "-serverplatforms=Steam",
       "-crossplatform=None",
       "-ServerAllowCrossplay=false",
@@ -78,9 +83,30 @@ describe("7 Days to Die's start step", { timeout: 60_000 }, () => {
 
   it("hands over to the shared entrypoint without the agent's token, and says who can join", () => {
     expect(run("steam").stdout).toBe(
-      "OpsCrew: Steam players can join; Easy Anti-Cheat is off\nshared [] token=unset\n",
+      "OpsCrew: the project's choice is steam: Steam players can join; Easy Anti-Cheat is off\nshared [] token=unset\n",
     );
-    expect(run("crossplay").stdout).toContain("Steam and console players can join once Epic");
+    expect(run("crossplay").stdout).toMatch(
+      /the project's choice is crossplay: Steam and console players can join once Epic.* NoLoginTicket, Epic refused it\n/,
+    );
     expect(run("steam", "update").stdout).toBe("shared [update] token=unset\n");
+  });
+
+  it("drops the agent's variables before it starts the game", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR-word}`, in a script.
+    const game = run("steam", "--launch-game", SH, "-c", "echo token=${GAMESRV_AGENT_TOKEN-unset}");
+    expect(game.stdout).toBe("token=unset\n");
+  });
+
+  it("stops the start when LinuxGSM's config replaces it", () => {
+    const config = join(root, "data/config-lgsm/sdtdserver");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "sdtdserver.cfg"), 'preexecutable="nice"\n');
+    const started = run("steam");
+    rmSync(config, { recursive: true });
+    expect(started.status).toBe(1);
+    expect(started.stderr).toContain(
+      "7 Days to Die doesn't start: /data/config-lgsm/sdtdserver/sdtdserver.cfg sets preexecutable",
+    );
+    expect(started.stdout).toBe("");
   });
 });

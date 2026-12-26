@@ -1299,6 +1299,16 @@ describe("generateGames", () => {
       await expect(generateGames(input)).rejects.toThrow(
         "overlays/games/tg.yaml: `choices` needs the game's start step",
       );
+      const wrong = stringify(
+        overlay({ choices: [{ ...choice, default: "none", source: ["guide"] }] }),
+      );
+      await expect(
+        generateGames({
+          ...input,
+          overlays: new Map([["overlays/games/tg.yaml", wrong]]),
+          startSteps: new Map([["tg", STEP]]),
+        }),
+      ).rejects.toThrow("must be one of `values`");
     });
 
     it("copies the overlay's upgrade note", async () => {

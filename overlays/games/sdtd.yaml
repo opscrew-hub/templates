@@ -50,7 +50,10 @@ sources:
       2026-12-26 with the image as it is: the first start ended with "Failed creating DeviceId" and
       "NoLoginTicket", and with those four as start options the server started, answered Steam's
       query and restarted. The start options count over platform.cfg and the server's config, and
-      neither file changes.
+      neither file changes. On characters: "Players should leave their own game as it is. It still
+      shows the server the same ID, so they keep their characters"; a player who also sets
+      crossplatform=NONE in their own game "can start again at level 1". To go back to Epic:
+      crossplatform=EOS and serverplatforms=Steam,XBL,PSN,LAN, the game's own values.
   crossplay:
     url: https://7daystodie.com/crossplay-server-requirements/
     says: >-
@@ -60,7 +63,7 @@ sources:
   characters:
     url: https://store.steampowered.com/news/app/251570/view/689775938650508619
     says: >-
-      The Fun Pimps: without Epic's service a player's character is in a file with the Steam id,
+      The Fun Pimps, on builds older than V3.0: without Epic's service a player's character is in a file with the Steam id,
       Steam_<id>.ttp, and with it in EOS_<id>.ttp, in the save's Player folder; a server's owner can
       rename the file. Read through a web search's extract on 2026-12-26.
   lgsm-ports:
@@ -132,17 +135,20 @@ diskGb:
 choices:
   - key: players
     label: >-
-      Who can join: steam (Steam players only, Easy Anti-Cheat off) or crossplay (Steam and console
-      players through Epic Online Services, which since December 2026 refuses servers that are new to
-      it, and may refuse one moved with only its world backup). After a change, players may start
-      with a new character
+      Who can join: steam (Steam players only, no Easy Anti-Cheat) or crossplay (also console
+      players, at most 8 in all, through Epic, which may refuse a new server)
     env: SDTD_PLAYERS
     values: [steam, crossplay]
     default: steam
     source: [epic, crossplay, characters]
 launchThroughStep: true
 upgradeNote: >-
-  Who can join is now a setting of the project, and its default is Steam players only.
+  Who can join is now a setting. With steam, the default, console players can't join and Easy
+  Anti-Cheat is off. If Epic already accepts your server and you want either, choose crossplay.
+  EACEnabled and ServerAllowCrossplay in sdtdserver.xml no longer count; to change one, add it to
+  LinuxGSM's startparameters. If LinuxGSM's config sets preexecutable, remove that line, or the
+  server doesn't start. The world stays, and players keep their characters unless they turn Epic off
+  in their own game.
 saves:
   path: .local/share/7DaysToDie
   source: [saves, lgsm-image]
@@ -168,11 +174,13 @@ notes:
     each start (epic, crossplay), so a game update or Steam's check of the files doesn't undo it.
     An option the owner sets in LinuxGSM's own `startparameters` is used instead. With `crossplay`,
     the rest of the game's list for consoles (at most 8 players, sanctions not ignored) stays the
-    owner's, in the server's config.
+    owner's, in the server's config. Players keep their characters after a change, unless they turn
+    Epic off in their own game (epic); on builds older than V3.0 a character's file has the Steam id
+    without Epic (characters).
   - >-
     The world backup takes the one folder of `saves`. What the server needs to be known to Epic is in
     .local/share/.eos_sdk, beside it, which OpsCrew's snapshots of `/data` keep and that backup
-    doesn't: the setting's label says so.
+    doesn't, so with `crossplay` Epic may refuse a server moved with only its world backup.
   - >-
     The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by default,
     and telnet without a password listens only on the server itself.
