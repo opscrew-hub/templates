@@ -42,7 +42,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | not offered for now |
 | [`pterodactyl`](templates/pterodactyl) | Pterodactyl Panel, a web panel for game servers (Wings nodes are connected by hand: [docs/pterodactyl.md](docs/pterodactyl.md)) | automation | available |
 | [`dnssrv-node`](templates/dnssrv-node) | DNS node: PowerDNS Authoritative 4.9 behind dnsdist 2.0 on port 53, kept in sync by a pull agent | dns | available |
-| [`linuxgsm-game-server`](templates/linuxgsm-game-server) | LinuxGSM Game Server (148+ dedicated game servers on bare-metal Linux) | game | available |
+| [`linuxgsm-game-server`](templates/linuxgsm-game-server) | LinuxGSM Game Server (130 dedicated game servers on bare-metal Linux) | game | available |
 | [`game-ark`](templates/game-ark) | ARK: Survival Evolved dedicated server | game | available |
 | [`game-cs2`](templates/game-cs2) | Counter-Strike 2 dedicated server | game | available |
 | [`game-fivem`](templates/game-fivem) | FiveM (Grand Theft Auto V) dedicated server | game | available |

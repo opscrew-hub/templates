@@ -1,7 +1,8 @@
 # Sources, read on 2026-12-14:
 # [linuxgsm] https://github.com/GameServerManagers/LinuxGSM/tree/v26.6.0
 #   LinuxGSM v26.6.0 (commit 9ca2e951c6e15d4db7184a60e1fd8a831b2cdb0f): the command-line tool for
-#   deploying and managing 148+ dedicated Linux game servers directly on bare-metal Linux.
+#   deploying and managing dedicated Linux game servers directly on bare-metal Linux. OpsCrew can
+#   install about 130 of its games; the rest need a Steam login (opscrew-hub/opscrew#636).
 # [serverlist] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/data/serverlist.csv
 #   The authoritative list of supported games, their shortnames and server scripts.
 # [licence] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/LICENSE
@@ -22,7 +23,7 @@
 
 id: linuxgsm-game-server
 name: LinuxGSM Game Server
-summary: Deploy any of 148+ dedicated game servers directly on bare-metal Linux via LinuxGSM, with
+summary: Deploy any of 130 dedicated game servers directly on bare-metal Linux via LinuxGSM, with
   no Docker overhead, auto-configured firewall ports, and GameSrv Day-2 controls.
 category: game
 stage: available
