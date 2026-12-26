@@ -115,7 +115,9 @@ describe("the Nextcloud template", () => {
   });
 
   it("lets the login Nextcloud runs with make tables, before each version starts", () => {
-    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release");
+    expect(declaredApp(generation.declared).app.releaseCommand).toBe(
+      "/usr/local/bin/opscrew-release",
+    );
     expect(generation.files["opscrew-release"]).toContain(
       "GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;",
     );
