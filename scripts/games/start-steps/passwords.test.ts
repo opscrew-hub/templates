@@ -149,7 +149,7 @@ const launching = readdirSync(STEPS).filter(
 );
 
 describe("every start step that starts the game", { timeout: 60_000 }, () => {
-  it.each(launching)("drops the agent's variables before it does (%s)", (name) => {
+  it.each(launching)("starts it without the agent's variable (%s)", (name) => {
     const { status, stdout } = spawnSync(
       SH,
       // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
