@@ -1176,7 +1176,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("stay a G3 blocker below 0.2.15", () => {
       const generation = at("game-mcb", "0.2.14");
-      expect(codes(generation)).toEqual(["G3"]);
+      expect(codes(generation)).toEqual(["G3", "G8"]);
       expect(declaredApp(generation.declared).app).not.toHaveProperty("publicPorts");
     });
   });
@@ -1517,7 +1517,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     );
 
     it("reports today's blockers without a version", () => {
-      expect(codes(at("game-mcb", undefined))).toEqual(["G3"]);
+      expect(codes(at("game-mcb", undefined))).toEqual(["G3", "G8"]);
       expect(codes(at("immich", undefined))).toEqual(["G4", "G6"]);
       expect(codes(at("mail-stack", undefined, mailcow("all")))).toEqual(["G3", "G4", "G6"]);
     });

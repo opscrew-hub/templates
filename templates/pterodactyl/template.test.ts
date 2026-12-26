@@ -122,6 +122,42 @@ describe("the Pterodactyl template", () => {
     expect(run().sha256).toBe(generation.sha256);
   });
 
+  it("starts a stopped first install over, and leaves any other database as it is", () => {
+    const release = (generation.files["opscrew-panel.sh"] ?? "").split("\n  release)\n")[1] ?? "";
+    const steps = [
+      "flock 9",
+      "php opscrew-admin.php prepare",
+      "php artisan migrate --seed --force --no-interaction",
+      "exec php opscrew-admin.php administrator",
+    ].map((step) => release.indexOf(step));
+    expect(steps.every((at) => at >= 0)).toBe(true);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+
+    const script = generation.files["opscrew-admin.php"] ?? "";
+    const prepare = script.slice(
+      script.indexOf("function prepare"),
+      script.indexOf("function administrator"),
+    );
+    // Each check comes before anything is removed.
+    const wipe = prepare.indexOf("Schema::dropAllTables()");
+    const checks = [
+      "if ($tables === [])",
+      "! in_array(MARK, $tables, true)",
+      "$used && onlyOurs()",
+      "whereNotIn('author', SEEDED)",
+      "DB::table($table)->exists()",
+    ].map((check) => prepare.indexOf(check));
+    expect(checks.every((at) => at >= 0 && at < wipe)).toBe(true);
+  });
+
+  it("removes the mark only once an administrator exists, and ends a failed step with 1", () => {
+    const script = generation.files["opscrew-admin.php"] ?? "";
+    const checked = script.indexOf("User::query()->where('root_admin', true)->exists()");
+    expect(checked).toBeGreaterThan(script.indexOf("$users->create("));
+    expect(script.indexOf("Schema::dropIfExists(MARK);")).toBeGreaterThan(checked);
+    expect(script.slice(script.indexOf("catch (Throwable $exception)"))).toContain("exit(1);");
+  });
+
   it("generates without SMTP", () => {
     const without = run((inputs) => {
       delete inputs.smtp;
