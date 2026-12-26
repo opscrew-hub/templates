@@ -25,7 +25,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server | mail | available |
 | [`wordpress`](templates/wordpress) | WordPress, the content management system (new WordPress versions arrive through OpsCrew's upgrade, not from WordPress's dashboard) | cms | not offered for now |
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
-| [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | available |
+| [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
 | [`vaultwarden`](templates/vaultwarden) | Vaultwarden, a Bitwarden-compatible password manager | identity | available |
 | [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | not offered for now |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
