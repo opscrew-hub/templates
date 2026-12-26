@@ -45,9 +45,10 @@ upstream:
   # [licence]: MIT License; HAProxy in the image is GPL-2.0-or-later [haproxy-licence].
   licence: MIT AND GPL-2.0-or-later
 version: 0.40.21
-upgradeNote: "Every call to the API now needs the project's API key; only the health check at / is open.
+upgradeNote:
+  "Every call to the API now needs the project's API key; only the health check at / is open.
   OpsCrew generates the key: find it in the project's secrets as OLLAMA_PROXY_KEY.
-  Clients send it in the Authorization header, as Bearer and the key. OpenAI-compatible clients take
+  Clients send it in the Authorization header, after the word Bearer. OpenAI-compatible clients take
   it as their API key, and Open WebUI as the key of its Ollama connection. Give it to each client
   right after the deploy: calls without it are refused. The origins setting is gone, because web
   pages can't call the server directly: let your site's own server make the calls and keep the key."
