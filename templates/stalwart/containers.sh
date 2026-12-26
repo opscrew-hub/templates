@@ -30,7 +30,7 @@ echo "== behind the proxies"
 proxies $host /healthz/live
 want "$(visit 20 /jmap/session -u "$user:$first")" 200 "the administrator signs in at the https address"
 want "$(visit 20 /admin/ -L)" 200 "the admin page"
-visit 10 /wp-login.php > /dev/null # Stalwart bans this visitor's address.
+visit 10 /wp-login.php > /dev/null # From here on, 10 is a banned address.
 want "$(visit 10 /healthz/live)" 403 "a banned address"
 want "$(visit 20 /healthz/live)" 200 "another address"
 want "$(visit 10 /healthz/live -H 'X-Forwarded-For: 203.0.113.20')" 403 "a banned address that names another"
