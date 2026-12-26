@@ -106,8 +106,9 @@ workers:
     command: scheduler
     memoryMb: 256
 # Migrates and seeds the database ([image]: never done at start), then creates the first
-# administrator if there is no user yet.
-releaseCommand: release
+# administrator if there is no user yet. By full path, though the image's entrypoint knows `release`:
+# a Portainer stack runs it inside `sh -c`, where only a program's own name works.
+releaseCommand: /usr/local/bin/opscrew-panel release
 resources:
   memoryMb:
     # No official figure: this template's judgement, for the image's 9 PHP processes and OPcache.
