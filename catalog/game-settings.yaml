@@ -1124,8 +1124,7 @@ templates:
       - path: server.properties
         profile: minecraft-java
     source: [opscrew-agent, itzg-properties, itzg-definitions]
-  # The template's notes: until its list of allowed pack files is in place, a pack that carries its own
-  # server.properties may replace an edited one.
+  # The pack's install step leaves out a server.properties the pack carries.
   game-minecraft-modrinth:
     root: /data
     configFields:
