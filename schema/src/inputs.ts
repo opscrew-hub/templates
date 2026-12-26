@@ -293,6 +293,49 @@ const FqdnSchema = z
     { message: "must be a lower-case domain name such as `app.example.com`" },
   );
 
+/** Names under the mail domain that mail programs look up, each a record of its own. */
+const MAILCOW_CLIENT_NAMES = ["autodiscover", "autoconfig"] as const;
+
+/** True for an IANA time zone name as the system's database spells it, such as `Europe/Berlin` or `UTC`. */
+export function isTimeZone(name: string): boolean {
+  if (!/^[A-Z][A-Za-z_]*(?:\/[A-Za-z0-9_+-]+)*$/.test(name)) return false;
+  try {
+    const known = new Intl.DateTimeFormat("en", { timeZone: name }).resolvedOptions().timeZone;
+    return known === name || known.toLowerCase() !== name.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+/** Structured mailcow generation input (`inputs.mailcow`), matching OpsCrew 0.2.18's `mailServer`. */
+export const MailcowInputSchema = z
+  .strictObject({
+    /** The mail server's own name, under the mail domain, such as `mail.example.com`. */
+    hostname: FqdnSchema,
+    /** The first mail domain, the part after `@` in its addresses, such as `example.com`. */
+    domain: FqdnSchema,
+    /** The server's time zone, such as `Europe/Berlin` or `UTC`. */
+    timezone: z.string().refine(isTimeZone, {
+      message: "must be a time zone's name, such as `Europe/Berlin` or `UTC`",
+    }),
+  })
+  .superRefine(({ hostname, domain }, ctx) => {
+    if (!hostname.endsWith(`.${domain}`)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["hostname"],
+        message: `must be a name under the mail domain ${domain}, such as mail.${domain}`,
+      });
+    } else if (MAILCOW_CLIENT_NAMES.some((name) => hostname === `${name}.${domain}`)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["hostname"],
+        message: `can't be ${hostname}: mail programs look that name up to find the server; use another, such as mail.${domain}`,
+      });
+    }
+  });
+export type MailcowInput = z.infer<typeof MailcowInputSchema>;
+
 /** The inputs of one generation, before they are checked against a template. */
 export const GenerationInputsSchema = z.strictObject({
   /** The app's domain; settings with `fill: url` or `fill: domain` take their value from it. */
@@ -308,6 +351,8 @@ export const GenerationInputsSchema = z.strictObject({
   smtp: SmtpSettingsSchema.optional(),
   /** Bare-metal LinuxGSM game selection and port configuration (for `runtime: "linuxgsm"`). */
   linuxgsm: LinuxGsmInputSchema.optional(),
+  /** Dedicated mailcow server configuration (for `runtime: "mailcow"`). */
+  mailcow: MailcowInputSchema.optional(),
   /**
    * The owner's own UDP query port, for a game the template says answers a query: used over the
    * template's default, and needed where it has none. It publishes nothing. It must be this
@@ -329,7 +374,9 @@ export type GenerationInputs = z.infer<typeof GenerationInputsSchema>;
  */
 export function inputsSchemaFor(template: Template) {
   const settings = new Map((template.settings ?? []).map((setting) => [setting.key, setting]));
-  const isLinuxGsm = templateRuntime(template) === "linuxgsm";
+  const runtime = templateRuntime(template);
+  const isLinuxGsm = runtime === "linuxgsm";
+  const isMailcow = runtime === "mailcow";
   return GenerationInputsSchema.superRefine((inputs, ctx) => {
     for (const [key, value] of Object.entries(inputs.settings)) {
       const setting = settings.get(key);
@@ -381,6 +428,39 @@ export function inputsSchemaFor(template: Template) {
         path: ["smtp", "login"],
         message: `is not taken: ${template.name}'s app takes no SMTP login; remove it`,
       });
+    }
+    if (!isMailcow && inputs.mailcow !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mailcow"],
+        message: `is only for mailcow templates: ${template.name} doesn't use the mailcow runtime; remove \`mailcow\``,
+      });
+    }
+    if (isMailcow) {
+      if (inputs.linuxgsm !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["linuxgsm"],
+          message: `is only for bare-metal LinuxGSM templates: ${template.name} uses the mailcow runtime; remove \`linuxgsm\``,
+        });
+      }
+      if (inputs.domain !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["domain"],
+          message:
+            "is not used for mailcow templates: give `mailcow.hostname` and `mailcow.domain` instead",
+        });
+      }
+      if (inputs.mailcow === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["mailcow"],
+          message:
+            "is required for mailcow templates: provide `hostname`, `domain`, and `timezone`",
+        });
+      }
+      return;
     }
     if (!isLinuxGsm) {
       if (inputs.linuxgsm !== undefined) {

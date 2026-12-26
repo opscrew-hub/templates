@@ -369,6 +369,7 @@ function checkTemplate(
   }
 
   const isLinuxGsm = template !== undefined && templateRuntime(template) === "linuxgsm";
+  const isMailcow = template !== undefined && templateRuntime(template) === "mailcow";
   // Without a prototype, a starter file named `__proto__` is an ordinary entry.
   const starter: Record<string, string> = Object.create(null);
   for (const [name, text] of texts) {
@@ -385,12 +386,17 @@ function checkTemplate(
         `${base}/${name}`,
         "bare-metal LinuxGSM templates run without Docker and must not ship a Dockerfile; remove it",
       );
+    } else if (isMailcow && isDockerfile(file)) {
+      report(
+        `${base}/${name}`,
+        "mailcow templates use mailcow's own installer and must not ship a Dockerfile; remove it",
+      );
     } else {
       checkStarterFile(file, text, template, `${base}/${name}`, report);
     }
     starter[file] = text;
   }
-  if (template !== undefined && !isLinuxGsm && texts.has("files/Dockerfile")) {
+  if (template !== undefined && !isLinuxGsm && !isMailcow && texts.has("files/Dockerfile")) {
     checkWorkdir(template, texts.get("files/Dockerfile") ?? "", `${base}/files/Dockerfile`, report);
   }
 

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -71,15 +72,17 @@ describe("the Nextcloud template", () => {
   });
 
   it("serves port 80 with /status.php, pairs with PostgreSQL, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 80,
       healthPath: "/status.php",
       maxBodyMb: 512,
       memoryMb: 1024,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "html" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "html" } });
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });

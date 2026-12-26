@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
   type CatalogEntry,
+  declaredApp,
   findSecretShapes,
   type Generation,
   generate,
@@ -299,7 +300,7 @@ describe("the Stalwart template", () => {
 
     it("is a secret the member may leave empty, declared optional", () => {
       expect(entry.template.secrets?.find((s) => s.env === READ_KEY.env)).toEqual(READ_KEY);
-      expect(run(NEXT_CORE).declared.app.env).toContainEqual({
+      expect(declaredApp(run(NEXT_CORE).declared).app.env).toContainEqual({
         name: READ_KEY.env,
         secret: true,
         optional: true,
@@ -353,7 +354,7 @@ describe("the Stalwart template", () => {
       { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
     ]);
     for (const core of [undefined, NEXT_CORE]) {
-      expect(run(core).declared.processes.workers).toEqual([
+      expect(declaredApp(run(core).declared).processes.workers).toEqual([
         { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
       ]);
     }
@@ -366,7 +367,7 @@ describe("the Stalwart template", () => {
 
   it("gives the agent eight entries: five settings, one taken from the hostname, its token, the exporter's password and the optional read key", () => {
     const generation = run(NEXT_CORE);
-    expect(generation.declared.app.env).toEqual([
+    expect(declaredApp(generation.declared).app.env).toEqual([
       { name: "STALWART_HOSTNAME", secret: false },
       { name: "OPSCREW_MAILSRV_URL", secret: false },
       { name: "OPSCREW_MAIL_SERVER_ID", secret: false },
@@ -428,7 +429,7 @@ describe("the Stalwart template", () => {
 
   it("serves the plain HTTP listener behind the edge and keeps the data folder", () => {
     const generation = run();
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8080,
       healthPath: "/healthz/live",
       memoryMb: 2048,
@@ -436,7 +437,7 @@ describe("the Stalwart template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/lib");
-    expect(generation.declared.storage).toEqual({ files: { dir: "stalwart" } });
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "stalwart" } });
   });
 
   it("keeps the mail ports, what it provides and its mail needs for the preflight", () => {
