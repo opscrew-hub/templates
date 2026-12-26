@@ -361,9 +361,10 @@ extensions:
 # [base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container
 # hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which
 # belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and
-# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that
-# sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The
-# game itself keeps none.
+# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for two games' start
+# steps, which set the mode of what that user owns: FiveM's writes its licence key's file again
+# when the container restarts, and Project Zomboid's replaces its settings file; and `KILL` lets
+# the entrypoint end a stuck update of that user's. The game itself keeps none.
 app:
   capAdd:
     - CHOWN

@@ -336,7 +336,9 @@ const cite = (labels: readonly string[]) => labels.map((label) => `[${label}]`).
  * - `DAC_OVERRIDE`: root writes `/data/.machine-id` and OpsCrew's records of updates in it;
  * - `CHOWN`: the entrypoint hands `/data` and `/app` to the game's user;
  * - `SETUID`, `SETGID`: `gosu` runs the game as that user;
- * - `FOWNER`: FiveM's start step sets the mode of its licence key's folder;
+ * - `FOWNER`: root sets the mode of what the game's user owns. Without it, FiveM's start step can't
+ *   write the licence key's file again when its container restarts, and Project Zomboid's can't
+ *   replace its settings file, so neither game starts right (both tried in real containers);
  * - `KILL`: the entrypoint passes a signal on to a command of the game's user, so a stuck update
  *   ends at the start-up script's time limit.
  */
@@ -860,7 +862,7 @@ export function renderGame(input: {
 
   note(
     ["app"],
-    "[base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The game itself keeps none.",
+    "[base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for two games' start steps, which set the mode of what that user owns: FiveM's writes its licence key's file again when the container restarts, and Project Zomboid's replaces its settings file; and `KILL` lets the entrypoint end a stuck update of that user's. The game itself keeps none.",
   );
   note(
     ["game"],
