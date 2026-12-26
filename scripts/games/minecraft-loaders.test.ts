@@ -183,7 +183,7 @@ describe("native Minecraft loader templates", () => {
 
       it("pins the verified itzg/minecraft-server Java 21 OCI index digest, memory headroom, and STOP_DURATION < core default stop_grace_period", () => {
         const { template } = entry();
-        expect(template.stage).toBe("example");
+        expect(template.stage).toBe("available");
         expect(template.category).toBe("game");
         expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
         expect(template.images.node).toEqual(NODE_IMAGE);
@@ -495,7 +495,7 @@ describe("native Minecraft Modrinth modpack template", () => {
 
   it("pins the verified itzg/minecraft-server Java 21 OCI index digest, sizes memory and disk for modpacks, and pins STOP_DURATION < core default stop_grace_period", () => {
     const { template } = entry();
-    expect(template.stage).toBe("example");
+    expect(template.stage).toBe("available");
     expect(template.category).toBe("game");
     expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
     expect(template.images.node).toEqual(NODE_IMAGE);

@@ -137,7 +137,7 @@ name: Minecraft (CurseForge Modpack)
 summary: A dedicated server for Minecraft Java Edition running a modpack from CurseForge, pinned
   to one version and checked file by file, with your own CurseForge API key.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://www.curseforge.com/minecraft/modpacks
   source: https://github.com/itzg/docker-minecraft-server

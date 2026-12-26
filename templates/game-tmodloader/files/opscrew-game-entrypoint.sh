@@ -8,6 +8,10 @@
 # `/data`, so OpsCrew's config edits, made as the server's deploy user, and the game write the same
 # files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
 #
+# Players need a password to join: TML_SERVER_PASSWORD, or the one the owner set as `password` in
+# serverconfig.txt. The server doesn't start without one, and the game gets it as a start option,
+# not as a variable.
+#
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
 
@@ -64,9 +68,30 @@ EOF
   mv "$config.new" "$config"
 fi
 
+# After `-config`, so it counts: the file's own `password` is empty here.
+set --
+if [ -z "$(sed -n 's/^password=//p' "$config" | tr -d ' \r\n')" ]; then
+  password=${TML_SERVER_PASSWORD:-}
+  problem=$(
+    LC_ALL=C
+    case $password in
+      "") echo "isn't set" ;;
+      -* | *[![:graph:]]*) echo "has a space or another character that can't be used, or begins with '-'" ;;
+      ?????*) ;;
+      *) echo "is shorter than 5 characters" ;;
+    esac
+  )
+  if [ -n "$problem" ]; then
+    printf 'OpsCrew: %s\n' "the server doesn't start: the password players type to join (TML_SERVER_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
+    exit 1
+  fi
+  set -- -password "$password"
+fi
+unset TML_SERVER_PASSWORD
+
 # tModLoader finds its libraries through the folder it is started in. It reads its console from the
 # container's input, and saves the world before it ends when Docker stops the container (TERM).
 cd "$root/opt/tmodloader"
 export HOME="$data" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_EnableDiagnostics=0
 export LD_LIBRARY_PATH="$root/opt/tmodloader/Libraries/Native/Linux"
-exec dotnet tModLoader.dll -server -config "$config" -tmlsavedirectory "$data" -nosteam -noupnp
+exec dotnet tModLoader.dll -server -config "$config" -tmlsavedirectory "$data" -nosteam -noupnp "$@"

@@ -127,7 +127,7 @@ name: Minecraft (Modrinth Modpack)
 summary: A dedicated server for Minecraft Java Edition running a modpack from Modrinth, pinned
   to one version and checked file by file.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://modrinth.com/modpacks
   source: https://github.com/itzg/docker-minecraft-server

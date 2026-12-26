@@ -108,7 +108,7 @@ name: Minecraft (Fabric)
 summary: A dedicated server for Minecraft Java Edition on the Fabric mod loader, with pinned mods
   from Modrinth.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://fabricmc.net
   source: https://github.com/itzg/docker-minecraft-server

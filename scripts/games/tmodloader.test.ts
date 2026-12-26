@@ -43,9 +43,9 @@ beforeAll(async () => {
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe(ID, () => {
-  it("stays an example until its live check, and pins both images", () => {
+  it("is offered, and pins both images", () => {
     const { template } = entry;
-    expect(template.stage).toBe("example");
+    expect(template.stage).toBe("available");
     expect(template.images.app).toMatchObject({
       repository: "mcr.microsoft.com/dotnet/runtime",
       tag: "8.0.34-bookworm-slim",
@@ -130,7 +130,8 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     .replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
   const config = join(root, "data/serverconfig.txt");
   // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion
-  const token = 'echo "token ${GAMESRV_AGENT_TOKEN-UNSET}"';
+  const token = 'echo "token ${GAMESRV_AGENT_TOKEN-UNSET}${TML_SERVER_PASSWORD+ and password}"';
+  const PASSWORD = "fixture-join-password";
 
   const run = (args: string[] = [], env: Record<string, string> = {}) =>
     spawnSync(
@@ -142,6 +143,7 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
           ...process.env,
           OPSCREW_GAME_ROOT: posix,
           GAMESRV_AGENT_TOKEN: "placeholder",
+          TML_SERVER_PASSWORD: PASSWORD,
           ...env,
         },
         input: "say hi\n",
@@ -165,8 +167,8 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
   it("gives the agent's token to the agent's own command only", () => {
     const node = `${posix}/opt/opscrew-game-agent/node`;
     const agent = `${posix}/opt/opscrew-game-agent/opscrew-game-agent.mjs`;
-    expect(run([node, agent]).stdout).toBe(`token placeholder\nargs ${agent}\n`);
-    expect(run([node, "-e", "1"]).stdout).toBe("token UNSET\nargs -e 1\n");
+    expect(run([node, agent]).stdout).toBe(`token placeholder and password\nargs ${agent}\n`);
+    expect(run([node, "-e", "1"]).stdout).toBe("token UNSET and password\nargs -e 1\n");
     expect(existsSync(config)).toBe(false);
   });
 
@@ -176,7 +178,7 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     expect(game.stdout).toContain("token UNSET\n");
     expect(game.stdout).toMatch(/^in .*\/opt\/tmodloader$/m);
     expect(game.stdout).toContain(
-      `args tModLoader.dll -server -config ${posix}/data/serverconfig.txt -tmlsavedirectory ${posix}/data -nosteam -noupnp\n`,
+      `args tModLoader.dll -server -config ${posix}/data/serverconfig.txt -tmlsavedirectory ${posix}/data -nosteam -noupnp -password ${PASSWORD}\n`,
     );
     expect(game.stdout).toContain("say hi\n");
     expect(game.status).toBe(7);
@@ -184,6 +186,28 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
       expect.arrayContaining(["autocreate=3", "difficulty=1", "port=7777", "upnp=0", "password="]),
     );
     expect(existsSync(`${config}.new`)).toBe(false);
+  });
+
+  it("starts with the owner's own password from the settings file", () => {
+    writeFileSync(config, "password=owners\r\n");
+    const game = run([], { TML_SERVER_PASSWORD: "" });
+    expect(game.stdout).toMatch(/-nosteam -noupnp\n/);
+    expect(game.status).toBe(7);
+  });
+
+  it.each([
+    ["", "isn't set"],
+    ["abcd", "is shorter than 5 characters"],
+    ["two words", "has a space"],
+    ["pässword", "or another character"],
+    ["-password", "begins with '-'"],
+  ])("doesn't start with the password %j", (password, reason) => {
+    writeFileSync(config, "password=\n");
+    const game = run([], { TML_SERVER_PASSWORD: password });
+    expect(game.status).toBe(1);
+    expect(game.stdout).toBe("");
+    expect(game.stderr).toContain("(TML_SERVER_PASSWORD)");
+    expect(game.stderr).toContain(reason);
   });
 
   it("never writes the settings file again", () => {
