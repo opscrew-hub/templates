@@ -17,7 +17,11 @@
 // What it never touches: a file it didn't write itself, or one that changed since. It knows its own
 // by the SHA-512 it keeps in `.opscrew-pack.json`, written before the first file is placed. So a
 // start that was stopped halfway begins again, and a finished one needs no network. Every download
-// is checked before the first file is placed, so a refused pack changes nothing.
+// is checked before the first file is placed, so a refused pack changes nothing. Until the pack is
+// installed, what was downloaded stays in `.opscrew-pack`, so the next start fetches only the rest.
+//
+// When only the owner can solve what stops it, it says so and waits before it ends: Docker starts the
+// container again at once, and each try asks the pack's source again.
 import { createHash } from "node:crypto";
 import {
   createReadStream,
@@ -41,6 +45,7 @@ const CURSEFORGE_HOSTS = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const HEADERS = { "user-agent": "opscrew-hub/templates" };
 const RECORD = ".opscrew-pack.json";
 const WORK = ".opscrew-pack";
+const OWNERS_WAIT = 10 * 60_000;
 const MAX_FILE = 1024 ** 3;
 const MAX_UNPACKED = 4 * 1024 ** 3;
 const TRIES = 4;
@@ -76,8 +81,10 @@ const NOT_THE_PACKS = new Set([
   "world",
 ]);
 
-/** A refusal: its message is all the log gets. */
-export class PackError extends Error {}
+/** A refusal: its message is all the log gets. `later` when trying again may be enough. */
+export class PackError extends Error {
+  later = false;
+}
 
 function fail(message) {
   throw new PackError(message);
@@ -127,9 +134,10 @@ async function retried(what, attempt, pause) {
     } catch (error) {
       if (error instanceof PackError) throw error;
       if (n === TRIES) {
-        fail(
-          `couldn't get ${what}: ${error.cause?.message ?? error.message}. Start it again later.`,
-        );
+        const reason = error.cause?.message ?? error.message;
+        const refusal = new PackError(`couldn't get ${what}: ${reason}. Start it again later.`);
+        refusal.later = true;
+        throw refusal;
       }
       await pause(1000 * 2 ** n);
     }
@@ -180,15 +188,17 @@ async function follow(url, hosts, what, fetch) {
 
 /**
  * Downloads `url` to `to`, refused unless its size and hash are the ones named, and answers with its
- * SHA-512.
+ * SHA-512. An earlier start may have left the file there; it is used only when its hash is right.
  */
-function download({ url, hosts, hash: [algorithm, hash], size, what, to }, { fetch, pause }) {
+async function download({ url, hosts, hash: [algorithm, hash], size, what, to }, { fetch, pause }) {
   if (hash?.length !== HASHES[algorithm] || !/^[0-9a-f]+$/.test(hash)) {
     fail(`${what} has no hash to check it by.`);
   }
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE) {
     fail(`${what} has no size, or is over 1 GB.`);
   }
+  if (kindOf(to) === "file" && (await hashOfFile(to, algorithm)) === hash) return hashOfFile(to);
+  rmSync(to, { recursive: true, force: true });
   return retried(
     what,
     async () => {
@@ -468,12 +478,13 @@ function curseforge({ file: pinned, key, leaveOut, known }) {
         }
       }
       const mods = listed.filter(({ required }) => required !== false);
+      const optional = listed.filter(({ required }) => required === false);
       const found = await filesOf(
         mods.map(({ fileID }) => fileID),
         "the pack's files",
         net,
       );
-      const ids = [...new Set([packProject, ...mods.map(({ projectID }) => projectID)])];
+      const ids = [...new Set([packProject, ...listed.map(({ projectID }) => projectID)])];
       const projects = await get("/mods", "modIds", ids, "the pack's mods", net);
       // A name from CurseForge goes to the log and into an address only when it is a plain one.
       const slugOf = (id) => {
@@ -484,6 +495,11 @@ function curseforge({ file: pinned, key, leaveOut, known }) {
       const needed = new Set([...(known?.globalForceIncludes ?? []), ...(own.forceIncludes ?? [])]);
       const unfit = new Set([...(known?.globalExcludes ?? []), ...(own.excludes ?? [])]);
 
+      for (const { projectID } of optional) {
+        log(
+          `left out ${slugOf(projectID) ?? `project ${projectID}`}: the pack says it's optional.`,
+        );
+      }
       const plan = new Map();
       for (const { projectID, fileID } of mods) {
         const slug = slugOf(projectID);
@@ -556,112 +572,129 @@ export async function install({ data, type, minecraft, fetch, log, pause = wait,
   const recordFile = join(data, RECORD);
   const wanted = JSON.stringify([...source.wanted, type, minecraft]);
   const old = readRecord(recordFile);
-  if (old.done && old.wanted === wanted && Array.isArray(old.lines)) return old.lines;
+  const work = join(data, WORK);
+  const dropWork = () => rmSync(work, { recursive: true, force: true });
+  if (old.done && old.wanted === wanted && Array.isArray(old.lines)) {
+    dropWork();
+    return old.lines;
+  }
 
+  // The downloads of an earlier start that didn't get to its end, unless another pack is wanted now.
+  const workFor = join(work, "wanted");
+  if (
+    kindOf(work) !== "folder" ||
+    kindOf(workFor) !== "file" ||
+    readFileSync(workFor, "utf8") !== wanted
+  ) {
+    dropWork();
+    mkdirSync(work);
+    writeFileSync(workFor, wanted);
+  }
   const net = { fetch, pause };
   const { hosts } = source;
-  const work = join(data, WORK);
-  rmSync(work, { recursive: true, force: true });
-  mkdirSync(work);
-  try {
-    log(`getting ${source.title}.`);
-    const { url, ...archive } = await source.archive(net);
-    const zip = join(work, "pack");
-    const from = { url: urlOn(hosts, [url], "the pack"), hosts, what: "the pack", to: zip };
-    await download({ ...from, ...archive }, net);
-    const files = readZip(readFileSync(zip));
-    const { name, lines, plan } = await source.read(files, { type, minecraft }, log, net);
+  log(`getting ${source.title}.`);
+  const { url, ...archive } = await source.archive(net);
+  const zip = join(work, "pack");
+  const from = { url: urlOn(hosts, [url], "the pack"), hosts, what: "the pack", to: zip };
+  await download({ ...from, ...archive }, net);
+  const files = readZip(readFileSync(zip));
+  const { name, lines, plan } = await source.read(files, { type, minecraft }, log, net);
 
-    // Everything is downloaded and checked before anything in the server's folder changes.
-    const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
-    const isThere = async (path, [algorithm, hash]) =>
-      checkPlace(data, path) === "file" && (await hashOfFile(join(data, path), algorithm)) === hash;
-    const missing = [];
-    const byOwner = new Set();
-    for (const [path, { byHand, hash }] of plan) {
-      if (byHand === undefined) continue;
-      if (!(await isThere(path, hash))) missing.push(byHand);
-      // The owner puts it there, so it stays theirs.
-      byOwner.add(path);
-      plan.delete(path);
-    }
-    if (missing.length > 0) {
-      fail(
-        `the authors of ${missing.length} of its mods allow downloads only on CurseForge itself. Download each file there and put it in the server's mods folder, in place of an older file of the same mod, or name the mod in the setting of mods to leave out. Then start the server again.\n${missing.join("\n")}`,
-      );
-    }
-    const place = [];
-    let downloaded = 0;
-    const record = { wanted, lines, done: false, files: { ...old.files } };
-    for (const [path, file] of plan) {
-      const kind = checkPlace(data, path);
-      const there = kind === "file" ? await hashOfFile(join(data, path)) : null;
-      const same = await isThere(path, file.hash);
-      if (there !== null && !same && !ours(path).includes(there)) {
-        log(`kept ${path} as it is on the server: it isn't the pack's, or was changed.`);
-        delete record.files[path];
-        continue;
-      }
-      if (same) file.placed = there;
-      else {
-        const staged = join(work, String(place.length));
-        place.push([staged, path]);
-        if (file.unpack) {
-          writeFileSync(staged, file.unpack());
-          file.placed = file.hash[1];
-        } else {
-          file.placed = await download({ ...file, hosts, what: path, to: staged }, net);
-          if (++downloaded % 25 === 0) log(`${downloaded} files downloaded.`);
-        }
-      }
-      record.files[path] = [...new Set([...ours(path), file.placed])];
-    }
-
-    // Which files are the pack's own is kept before the first one is placed.
-    const save = () => {
-      writeFileSync(join(work, "record"), `${JSON.stringify(record)}\n`);
-      renameSync(join(work, "record"), recordFile);
-    };
-    save();
-    for (const path of Object.keys(old.files)) {
-      if (plan.has(path)) continue;
-      const file = join(data, path);
-      if (kindOf(file) === "file" && ours(path).includes(await hashOfFile(file))) {
-        if (!byOwner.has(path)) rmSync(file);
-      }
-      delete record.files[path];
-    }
-    for (const [staged, path] of place) {
-      mkdirSync(join(data, dirname(path)), { recursive: true });
-      renameSync(staged, join(data, path));
-    }
-    for (const [path, file] of plan) {
-      if (Object.hasOwn(record.files, path)) record.files[path] = [file.placed];
-    }
-    record.done = true;
-    save();
-    log(`installed ${name}: ${place.length} files placed.`);
-    return lines;
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+  // Everything is downloaded and checked before anything in the server's folder changes.
+  const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
+  const isThere = async (path, [algorithm, hash]) =>
+    checkPlace(data, path) === "file" && (await hashOfFile(join(data, path), algorithm)) === hash;
+  const missing = [];
+  const byOwner = new Set();
+  for (const [path, { byHand, hash }] of plan) {
+    if (byHand === undefined) continue;
+    if (!(await isThere(path, hash))) missing.push(byHand);
+    // The owner puts it there, so it stays theirs.
+    byOwner.add(path);
+    plan.delete(path);
   }
+  if (missing.length > 0) {
+    fail(
+      `the authors of ${missing.length} of its mods allow downloads only on CurseForge itself. Download each file there and put it in the server's mods folder, in place of an older file of the same mod. Create the folder if it isn't there yet, and let the game's user read the file. Or name the mod in the setting of mods to leave out. Then start the server again.\n${missing.join("\n")}`,
+    );
+  }
+  const place = [];
+  let downloaded = 0;
+  const record = { wanted, lines, done: false, files: { ...old.files } };
+  for (const [path, file] of plan) {
+    const kind = checkPlace(data, path);
+    const there = kind === "file" ? await hashOfFile(join(data, path)) : null;
+    const same = await isThere(path, file.hash);
+    if (there !== null && !same && !ours(path).includes(there)) {
+      log(`kept ${path} as it is on the server: it isn't the pack's, or was changed.`);
+      delete record.files[path];
+      continue;
+    }
+    if (same) file.placed = there;
+    else {
+      // By its place, since a pack may put one file in two.
+      const staged = join(work, sha512(path));
+      place.push([staged, path]);
+      if (file.unpack) {
+        rmSync(staged, { recursive: true, force: true });
+        writeFileSync(staged, file.unpack());
+        file.placed = file.hash[1];
+      } else {
+        file.placed = await download({ ...file, hosts, what: path, to: staged }, net);
+        if (++downloaded % 25 === 0) log(`${downloaded} files downloaded.`);
+      }
+    }
+    record.files[path] = [...new Set([...ours(path), file.placed])];
+  }
+
+  // Which files are the pack's own is kept before the first one is placed.
+  const save = () => {
+    writeFileSync(join(work, "record"), `${JSON.stringify(record)}\n`);
+    renameSync(join(work, "record"), recordFile);
+  };
+  save();
+  for (const path of Object.keys(old.files)) {
+    if (plan.has(path)) continue;
+    const file = join(data, path);
+    if (kindOf(file) === "file" && ours(path).includes(await hashOfFile(file))) {
+      if (!byOwner.has(path)) rmSync(file);
+    }
+    delete record.files[path];
+  }
+  for (const [staged, path] of place) {
+    mkdirSync(join(data, dirname(path)), { recursive: true });
+    renameSync(staged, join(data, path));
+  }
+  for (const [path, file] of plan) {
+    if (Object.hasOwn(record.files, path)) record.files[path] = [file.placed];
+  }
+  record.done = true;
+  save();
+  log(`installed ${name}: ${place.length} files placed.`);
+  dropWork();
+  return lines;
 }
 
 /** The image's own list of CurseForge mods that don't belong on a server, or none. */
-function knownMods(root) {
+function knownMods(root, log) {
   try {
     return JSON.parse(readFileSync(`${root}/image/cf-exclude-include.json`, "utf8"));
   } catch {
+    log(
+      "couldn't read the image's list of mods that are only for players, so only those CurseForge marks are left out.",
+    );
     return {};
   }
 }
 
-// Run by the entrypoint, not imported by a test.
-if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
-  const { env } = process;
+/**
+ * The step as the entrypoint runs it: prints the lines for the image and answers 0, or says why there
+ * are none and answers 1.
+ */
+export async function main({ env, fetch, print, say, pause = wait }) {
   const root = env.OPSCREW_GAME_ROOT ?? "";
   const onCurseforge = env.GAMESRV_CURSEFORGE_FILE !== undefined;
-  const label = onCurseforge ? "CurseForge pack" : "Modrinth pack";
+  const log = (line) => say(`${onCurseforge ? "CurseForge pack" : "Modrinth pack"}: ${line}`);
   try {
     const lines = await install({
       ...(onCurseforge
@@ -669,20 +702,33 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
             file: env.GAMESRV_CURSEFORGE_FILE,
             key: env.CURSEFORGE_API_KEY,
             leaveOut: env.GAMESRV_CURSEFORGE_LEAVE_OUT,
-            known: knownMods(root),
+            known: knownMods(root, log),
           }
         : { pack: env.GAMESRV_MODRINTH_PACK, version: env.GAMESRV_MODRINTH_VERSION }),
       data: `${root}/data`,
       type: env.TYPE,
       minecraft: env.VERSION,
       fetch,
-      log: (line) => console.error(`${label}: ${line}`),
+      log,
+      pause,
     });
-    console.log(lines.join("\n"));
+    print(lines.join("\n"));
+    return 0;
   } catch (error) {
-    console.error(
-      `${label}: ${error instanceof PackError ? error.message : `couldn't install it (${error.code ?? error.name}).`}`,
-    );
-    process.exitCode = 1;
+    const known = error instanceof PackError;
+    log(known ? error.message : `couldn't install it (${error.code ?? error.name}).`);
+    if (known && !error.later) {
+      log(
+        "the next try is in 10 minutes. Once this is solved, start the server again to go on at once.",
+      );
+      await pause(OWNERS_WAIT);
+    }
+    return 1;
   }
+}
+
+// Run by the entrypoint, not imported by a test.
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
+  const { env } = process;
+  process.exitCode = await main({ env, fetch, print: console.log, say: console.error });
 }

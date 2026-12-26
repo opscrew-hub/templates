@@ -60,8 +60,7 @@
 # [node-licence] https://github.com/nodejs/node/blob/v26.14.0/LICENSE
 #   MIT.
 # [agent] files/opscrew-game-agent.mjs
-#   GameSrv's read-only game agent built from `gamesrv` commit
-#   `5536a625efa7c6c02c3362b47bb34737a2ac569d` (with `GAMESRV_PING_PORT`), pinned by
+#   GameSrv's read-only game agent (with `GAMESRV_PING_PORT`), pinned by
 #   SHA-256 `efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef`. It pings `app:25565`
 #   with Minecraft Server List Ping to report status, players and version, and reads `/data`'s mod
 #   install records read-only. When the ping does not answer, GameSrv's health job reads container

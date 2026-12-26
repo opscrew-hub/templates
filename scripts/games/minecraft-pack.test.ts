@@ -27,9 +27,19 @@ interface Options {
   minecraft?: string;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   log: (line: string) => void;
-  pause: () => Promise<void>;
+  pause: (ms: number) => Promise<void>;
 }
-const { install } = (await import(SCRIPT)) as { install: (o: Options) => Promise<string[]> };
+interface Step {
+  env: Record<string, string | undefined>;
+  fetch: Options["fetch"];
+  print: (line: string) => void;
+  say: (line: string) => void;
+  pause: Options["pause"];
+}
+const { install, main } = (await import(SCRIPT)) as {
+  install: (o: Options) => Promise<string[]>;
+  main: (step: Step) => Promise<number>;
+};
 
 const CDN = "https://cdn.modrinth.com/data/PROJECT1";
 const sha512 = (bytes: Buffer | string) => createHash("sha512").update(bytes).digest("hex");
@@ -178,11 +188,12 @@ const start = (more: Partial<Options> = {}) =>
     ...more,
   });
 
-/** Every file in the server's folder but the record, with what it holds. */
+/** Every file in the server's folder but the record and the kept downloads, with what it holds. */
 function files(): Record<string, string> {
   const found = readdirSync(data, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name !== ".opscrew-pack.json")
-    .map((entry) => join(entry.parentPath, entry.name));
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => !path.startsWith(join(data, ".opscrew-pack")));
   return Object.fromEntries(
     found
       .map((path) => [
@@ -324,7 +335,7 @@ describe("what it refuses, changing nothing", () => {
     releases = { AAAAAAAA: release };
     await expect(start(more)).rejects.toThrow(message);
     expect(files()).toEqual({ "mods/own.jar": "mine" });
-    expect(readdirSync(data)).toEqual(["mods"]);
+    expect(readdirSync(data).filter((name) => name !== ".opscrew-pack")).toEqual(["mods"]);
   });
 
   it("a folder that is a link to outside", async () => {
@@ -364,6 +375,50 @@ describe("a start that was stopped or failed", () => {
       "world/level.dat": "my world",
     });
     expect(existsSync(join(data, ".opscrew-pack"))).toBe(false);
+  });
+
+  it("fetches only what is missing when a start failed on one file", async () => {
+    const mods = [1, 2, 3, 4].map((n) => ({ path: `mods/${n}.jar`, body: `mod ${n}` }));
+    // One file in two places, which the pack may do.
+    releases = { AAAAAAAA: { mods: [...mods, { path: "mods/again.jar", body: "mod 1" }] } };
+    failing = { "mods/3.jar": 9 };
+    await expect(start()).rejects.toThrow(/couldn't get mods\/3\.jar/);
+    expect(files()).toEqual({});
+
+    // The first is kept, and the second isn't what was checked any more, so it is fetched again.
+    const work = join(data, ".opscrew-pack");
+    writeFileSync(join(work, sha512("mods/2.jar")), "mod X");
+    failing = {};
+    asked = [];
+    await start();
+    expect(asked.filter((url) => url.startsWith(CDN)).map((url) => url.split("/").at(-1))).toEqual([
+      "2.jar",
+      "3.jar",
+      "4.jar",
+      "again.jar",
+    ]);
+    expect(files()).toEqual({
+      "config/lithium.properties": "fast=true",
+      "mods/1.jar": "mod 1",
+      "mods/2.jar": "mod 2",
+      "mods/3.jar": "mod 3",
+      "mods/4.jar": "mod 4",
+      "mods/again.jar": "mod 1",
+    });
+    expect(existsSync(work)).toBe(false);
+  });
+
+  it("keeps no download of a pack that isn't wanted any more", async () => {
+    releases = { AAAAAAAA: { dependencies: { minecraft: "1.20.1" } }, BBBBBBBB: {} };
+    await expect(start()).rejects.toThrow(/is for Minecraft 1\.20\.1/);
+    asked = [];
+    await expect(start()).rejects.toThrow(/is for Minecraft 1\.20\.1/);
+    expect(asked).not.toContain(`${CDN}/AAAAAAAA/pack.mrpack`);
+    writeFileSync(join(data, ".opscrew-pack", "left"), "x");
+    await expect(start({ version: "BBBBBBBB", minecraft: "1.21.4" })).rejects.toThrow(/1\.21\.4/);
+    expect(existsSync(join(data, ".opscrew-pack", "left"))).toBe(false);
+    await start({ version: "BBBBBBBB" });
+    expect(files()).toEqual(INSTALLED);
   });
 
   it("starts over when its record is cut off", async () => {
@@ -615,6 +670,7 @@ describe("a CurseForge pack", () => {
       expect(log).toContain(`left out ${slug}: it's only for players.`);
     }
     expect(log).toContain("left out textures: it isn't a mod.");
+    expect(log).toContain("left out optional: the pack says it's optional.");
     expect(log).toContain("left out by-name: the server's settings say so.");
     expect(log).toContain("left out by-number: the server's settings say so.");
 
@@ -772,7 +828,57 @@ describe("a CurseForge pack", () => {
     arrange();
     await expect(startCf(more)).rejects.toThrow(message);
     expect(files()).toEqual({ "mods/own.jar": "mine" });
-    expect(readdirSync(data)).toEqual(["mods"]);
+    expect(readdirSync(data).filter((name) => name !== ".opscrew-pack")).toEqual(["mods"]);
+  });
+
+  /** The step as the entrypoint runs it, with how long it waited and what it printed. */
+  const step = async (fetch: Options["fetch"] = curse) => {
+    const root = join(data, "root");
+    mkdirSync(join(root, "data"), { recursive: true });
+    const waits: number[] = [];
+    const printed: string[] = [];
+    const code = await main({
+      env: {
+        OPSCREW_GAME_ROOT: root,
+        GAMESRV_CURSEFORGE_FILE: String(PACK),
+        CURSEFORGE_API_KEY: KEY,
+        TYPE: "FABRIC",
+        VERSION: "1.21.1",
+      },
+      fetch,
+      print: (line) => printed.push(line),
+      say: (line) => logs.push(line),
+      pause: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    return { code, waits, printed };
+  };
+
+  it("waits before it ends when only the owner can go on, and fetches the pack once", async () => {
+    mods = [LITHIUM, blocked];
+    expect(await step()).toEqual({ code: 1, waits: [600_000], printed: [] });
+    expect(await step()).toEqual({ code: 1, waits: [600_000], printed: [] });
+    expect(requests.filter(({ url }) => url.endsWith("/pack.zip"))).toHaveLength(1);
+    const log = logs.join("\n");
+    expect(log).toContain("CurseForge pack: the authors of 1 of its mods allow downloads only");
+    expect(log).toContain("Create the folder if it isn't there yet");
+    expect(log).toContain("couldn't read the image's list of mods that are only for players");
+    expect(log).not.toContain(KEY);
+
+    put("root/data/mods/blocked.jar", "by hand");
+    expect(await step()).toEqual({
+      code: 0,
+      waits: [],
+      printed: ["FABRIC_LOADER_VERSION=0.16.2\nFABRIC_LAUNCHER_VERSION=1.1.2"],
+    });
+    expect(requests.filter(({ url }) => url.endsWith("/pack.zip"))).toHaveLength(1);
+  });
+
+  it("ends at once when CurseForge doesn't answer, so the next start tries again", async () => {
+    const { code, waits } = await step(async () => new Response("", { status: 503 }));
+    expect(code).toBe(1);
+    expect(waits).not.toContain(600_000);
   });
 
   it("says so when CurseForge refuses the key, without it", async () => {
