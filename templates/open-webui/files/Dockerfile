@@ -5,9 +5,10 @@ USER root
 RUN groupadd --system --gid 1000 openwebui \
  && useradd --system --uid 1000 --gid 1000 --home-dir /tmp --shell /usr/sbin/nologin openwebui \
  && install -d -o openwebui -g openwebui -m 0750 /app/backend/data
-# Lets the release command, not the running app, make the table of document vectors.
-COPY --chown=root:root --chmod=0644 opscrew-pgvector.py /usr/local/lib/opscrew-pgvector.py
-RUN python3 /usr/local/lib/opscrew-pgvector.py
+# Lets the release command, not the running app, make the table of document vectors, and keeps the
+# site closed while it has no administrator.
+COPY --chown=root:root --chmod=0644 opscrew-pgvector.py opscrew-admin.py /usr/local/lib/
+RUN python3 /usr/local/lib/opscrew-pgvector.py && python3 /usr/local/lib/opscrew-admin.py
 # The image ships its Python code uncompiled and this user can't save the compiled files, so every
 # start would compile it again. A file that doesn't compile is no reason to stop: it only starts slower.
 RUN set -eu; \
@@ -35,4 +36,5 @@ ENV HOME=/tmp \
 
 # OpsCrew keeps `/app/backend/data` relative to `WORKDIR /app/backend`, never `WORKDIR` itself.
 WORKDIR /app/backend
-CMD ["bash", "start.sh"]
+# Accepts browser requests from the site's own address only.
+CMD ["sh", "-c", "export CORS_ALLOW_ORIGIN=\"${CORS_ALLOW_ORIGIN:-${WEBUI_URL%/}}\"; exec bash start.sh"]

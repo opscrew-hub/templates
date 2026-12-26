@@ -8,4 +8,6 @@ python3 -c 'import open_webui.config'
 # The table of document vectors, which Open WebUI's migrations leave to its first use. Python looks
 # for `open_webui` beside a script it runs, not in this folder.
 export PYTHONPATH=/app/backend
-exec python3 /usr/local/lib/opscrew-pgvector.py release
+python3 /usr/local/lib/opscrew-pgvector.py release
+# The administrator, before the site opens.
+exec python3 /usr/local/lib/opscrew-admin.py release

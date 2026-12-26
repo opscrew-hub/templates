@@ -14,8 +14,8 @@ CHANGE = """            from open_webui.env import ENABLE_DB_MIGRATIONS
             if not ENABLE_DB_MIGRATIONS:
                 if self.session.execute(text("SELECT to_regclass('document_chunk')")).scalar() is None:
                     raise RuntimeError(
-                        "This site's database can't search in documents yet: "
-                        "it has no `vector` extension. Ask the site's owner."
+                        "This site's database isn't ready to search in documents: it has no "
+                        "`vector` extension, or the site has to be deployed once more."
                     )
                 self.iterative_scan_sql = self._iterative_scan_setting(self._vector_index_configuration()[0])
                 self.session.commit()

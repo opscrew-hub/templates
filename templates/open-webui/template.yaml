@@ -3,9 +3,15 @@
 #
 # Searching in documents, and memories: the vectors live in PostgreSQL's `vector` extension [vector],
 # and are made by a provider the site's administrator picks under Admin Settings, Documents (an
-# OpenAI-compatible one or Ollama), because the slim image has no model of its own [slim]. Until then
-# a document attached to a chat is given to the model whole (`BYPASS_EMBEDDING_AND_RETRIEVAL`), web
-# pages and web search the same way, and saving a memory says that an embedding engine is missing.
+# OpenAI-compatible one or Ollama), because the slim image has no model of its own [slim]. To turn
+# search on, the administrator picks a provider and turns off "Bypass Embedding and Retrieval" there.
+# Until then a document attached to a chat is given to the model whole
+# (`BYPASS_EMBEDDING_AND_RETRIEVAL`), web pages and web search the same way, and saving a memory says
+# that an embedding engine is missing. After you turn search on, run Reindex once for knowledge bases
+# and memories. Attach long documents in older chats again.
+#
+# The site accepts browser requests from its own address only (`CORS_ALLOW_ORIGIN` [env]), and the
+# release command makes the administrator before the site opens [admin].
 #
 # During an update that changes the database, the version still running can show errors until the new
 # one takes over: Open WebUI's old and new versions aren't made to share one database.
@@ -56,7 +62,7 @@ version: 0.14.3
 upgradeNote: Searching in documents needs PostgreSQL's vector extension, which an existing database
   doesn't have. On one server (not in a Portainer), OpsCrew can move the database to an image that has
   it, as its guide "Add vector to an existing database" says; the site is down for a while and needs
-  free disk space of five times the database. To keep the database as it is, remove `options` from the
+  free disk space of five times the database plus 1 GiB. Deploy once more after the move. To keep the database as it is, remove `options` from the
   postgres service in opscrew/declared.yaml before you deploy; everything else works without it.
 images:
   app:
@@ -106,14 +112,14 @@ settings:
     type: string
     fill: url
     required: true
-  # [env], [admin]: initial administrator email created once on first boot when no users exist.
+  # [env], [admin]: the administrator's email, used once, when the first release makes the account.
   - key: admin-email
     label: Admin email
     env: WEBUI_ADMIN_EMAIL
     type: email
     required: true
   # [env], [admin]: display name of the initial administrator account. Public signup is closed
-  # automatically when the first admin is created and managed from Open WebUI's admin panel.
+  # when the account is made, and managed from Open WebUI's admin panel.
   - key: admin-name
     label: Admin name
     env: WEBUI_ADMIN_NAME
@@ -126,8 +132,8 @@ secrets:
     label: Session and encryption secret key
     env: WEBUI_SECRET_KEY
     source: generated
-  # [admin]: initial administrator password sealed in the member's vault and applied once on first
-  # boot so no open registration wizard is exposed.
+  # [admin]: initial administrator password sealed in the member's vault and used once, when
+  # the first release makes the account.
   - key: admin-password
     label: Admin password
     env: WEBUI_ADMIN_PASSWORD
