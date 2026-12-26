@@ -21,7 +21,9 @@
 #
 # What it changes: only that setting, and only when it's missing, empty, or still the one this step
 # wrote. It knows its own by a SHA-256 of it in /data/.opscrew-admin-password. Any other password
-# is the owner's and stays. The file is replaced in one step, with its other settings, encoding and
+# is the owner's and stays. The setting's line begins with a space, which the game ignores:
+# LinuxGSM then doesn't find it, and doesn't print the password in the container's log at each
+# start (`fn_info_game_ini` in its info_game.sh). The file is replaced in one step, with its other settings, encoding and
 # mode. When the password can't be written and there is none, the server doesn't start and the log
 # says why.
 #
@@ -130,7 +132,7 @@ function setPassword(text) {
     lines.push(line);
     if (inside && section && at < 0) at = lines.length;
   }
-  const line = `ServerAdminPassword=${password}`;
+  const line = ` ServerAdminPassword=${password}`;
   if (at >= 0) lines.splice(at, 0, line);
   else lines.push("[ServerSettings]", line, "");
   return { found, changed: lines.join(eol) };
@@ -141,18 +143,21 @@ try {
   // Latin-1 keeps every byte of any other encoding as it is.
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "latin1";
   const text = bytes.toString(encoding);
+  // Begins the setting's line with a space: LinuxGSM prints the password of a line without one.
+  const unprinted = (settings) => settings.replace(/^ServerAdminPassword(?=\s*=)/gim, " $&");
   const { found, changed } = setPassword(text);
   const own = read(written, "utf8")?.trim();
-  if (found.some((value) => value !== "" && value !== password && hash(value) !== own)) {
-    say("the admin password is the one set in the server's settings");
-  } else {
-    if (found.length !== 1 || found[0] !== password) {
-      if (bytes.length > 0 && lstatSync(file).isSymbolicLink()) throw new Error("it is a link");
-      mkdirSync(dirname(file), { recursive: true });
-      write(file, Buffer.from(changed, encoding), bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640);
-    }
-    if (own !== hash(password)) write(written, `${hash(password)}\n`, 0o600);
+  const owners = found.some((value) => value !== "" && value !== password && hash(value) !== own);
+  const isSet = owners || (found.length === 1 && found[0] === password);
+  const link = bytes.length > 0 && lstatSync(file).isSymbolicLink();
+  if (!isSet && link) throw new Error("it is a link");
+  const next = unprinted(isSet ? text : changed);
+  if (next !== text && !link) {
+    mkdirSync(dirname(file), { recursive: true });
+    write(file, Buffer.from(next, encoding), bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640);
   }
+  if (owners) say("the admin password is the one set in the server's settings");
+  else if (own !== hash(password)) write(written, `${hash(password)}\n`, 0o600);
 } catch (error) {
   say(`the server doesn't start without an admin password, and it can't be written to ${file}: ${error.message}`);
   process.exitCode = 1;
