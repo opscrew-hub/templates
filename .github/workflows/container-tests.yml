@@ -23,20 +23,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        templates: [stalwart]
+        templates: [wordpress icecast, n8n, forgejo jellyfin, uptime-kuma, paperless-ngx, stalwart, pterodactyl]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/pull/93/head
+          ref: claude/container-scripts
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: tests
           persist-credentials: false
-      - run: |
-          git log -1 --format=%H
-          sed -i 's|^visit 10 /wp-login.*|. "$T/browser.sh"\n&|' templates/stalwart/containers.sh
-          grep -c browser.sh templates/stalwart/containers.sh
+      - run: git log -1 --format=%H
       - run: |
           bad=0
           for t in $TEMPLATES; do
