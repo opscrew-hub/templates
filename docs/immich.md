@@ -7,6 +7,10 @@ and a server with 8 GB of memory (Immich's minimum is 6 GB).
 
 ## After the first deploy
 
+**If the first deploy fails its health check, deploy again.** The first start prepares the database
+and registers the administrator, which can take longer than a deploy waits on a small server. The
+next deploy goes on from there. If it fails a second time, read the app's log.
+
 1. **Sign in** with the administrator email you chose and the generated password
    (`IMMICH_ADMIN_PASSWORD`), then change it under **Account Settings → Password**. That account is
    made before the site opens, and nobody can register: you add the others under **Administration →

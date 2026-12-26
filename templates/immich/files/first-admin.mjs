@@ -89,7 +89,7 @@ await ended;
 // 400 for an address Immich doesn't accept. Its answer isn't shown: it could repeat what was sent.
 if (response.status !== 201) {
   stop(
-    `Immich refused to register the administrator (${response.status}). Check the email address.`,
+    `Immich refused to register the administrator (${response.status}). Check the email address; if it is right, start the app again.`,
   );
 }
 console.log("OpsCrew: the administrator is registered; setup is closed.");
