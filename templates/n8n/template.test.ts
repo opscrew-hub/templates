@@ -210,7 +210,7 @@ describe("the n8n template", () => {
   }, 15_000);
 
   describe("opscrew-bootstrap.mjs", () => {
-    const password = `Pass${randomBytes(8).toString("hex")}9`;
+    const password = `Pass"%${randomBytes(8).toString("hex")}9`;
     let dir: string;
     let server: Server;
     let posted: unknown[];
@@ -226,7 +226,9 @@ describe("the n8n template", () => {
         "n8n.cjs": `const args = process.argv.slice(2).join(" ");
           require("node:fs").appendFileSync(process.env.LOG, "n8n " + args + "\\n");
           if (args !== "") {
-            if (process.env.BROKEN) console.log("migration X failed", process.env.DB_POSTGRESDB_PASSWORD);
+            const secret = process.env.DB_POSTGRESDB_PASSWORD;
+            if (process.env.BROKEN)
+              console.log("migration X failed", secret, encodeURIComponent(secret), JSON.stringify(secret));
             process.exit(process.env.BROKEN ? 1 : 0);
           }
           setInterval(() => {}, 1000);`,
@@ -301,7 +303,7 @@ describe("the n8n template", () => {
     it("stops with n8n's own reason, without its secrets, when the migration fails", async () => {
       const failed = await release({ ...OWNER, BROKEN: "1" });
       expect(failed).toMatchObject({ code: 1, steps: [MIGRATES] });
-      expect(failed.printed).toContain("migration X failed ***");
+      expect(failed.printed).toContain('migration X failed *** *** "***"');
     }, 30_000);
 
     it("asks for the owner's details on the first deploy", async () => {

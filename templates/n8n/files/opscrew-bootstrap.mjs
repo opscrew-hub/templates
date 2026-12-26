@@ -3,7 +3,8 @@
 //
 // The version before still serves while this runs. A second full n8n beside it would mark its running
 // executions as crashed and start every schedule twice, so n8n itself starts here only while there is
-// no owner yet, bound to 127.0.0.1.
+// no owner yet, bound to 127.0.0.1. After `n8n user-management:reset` there is none again: the next
+// release then does run one beside the version that serves.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 
@@ -42,7 +43,9 @@ function startN8n(args, extra = {}) {
   });
   let output = "";
   const keep = (chunk) => {
-    output = (output + chunk).slice(-20_000);
+    output += chunk;
+    // Cut at a line's start, so that no half of a secret is left there.
+    if (output.length > 20_000) output = output.slice(-20_000).replace(/^.*\n/, "");
   };
   child.stdout.on("data", keep);
   child.stderr.on("data", keep);
@@ -61,12 +64,14 @@ function startN8n(args, extra = {}) {
   return run;
 }
 
-/** `text`'s last lines, with every secret of this environment replaced. */
+/** `text`'s last lines, with every secret of this environment replaced, also as part of a URL or of
+ * JSON. */
 function withoutSecrets(text) {
   let clean = text;
   for (const [name, value] of Object.entries(env))
     if (value && value.length > 3 && /PASS|SECRET|KEY|TOKEN|DATABASE_URL/.test(name))
-      clean = clean.replaceAll(value, "***");
+      for (const form of [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)])
+        clean = clean.replaceAll(form, "***");
   return clean.trim().split("\n").slice(-40).join("\n");
 }
 
@@ -74,8 +79,9 @@ function fail(message, run) {
   throw new Error(`${message}. n8n wrote:\n${run.output()}`);
 }
 
-/** Every n8n command migrates first; this one then only reads, and starts nothing. No time limit: a
- * large database's migration must not be cut off. */
+/** Every n8n command migrates first; this one then only reads, and starts nothing. It loads every
+ * workflow, so thousands of large ones need that much more memory. No time limit: a large
+ * database's migration must not be cut off. */
 async function migrate() {
   const run = startN8n(["list:workflow", "--onlyId"]);
   await run.ended;
