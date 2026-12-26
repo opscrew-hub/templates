@@ -10,23 +10,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-linuxgsm
+  group: container-tests-minecraft-2
   cancel-in-progress: true
 
 jobs:
   deploy:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-pmc", template: game-pmc, caps: "1" }
-          - { name: "game-mc", template: game-mc }
-          - { name: "game-vh", template: game-vh }
-          - { name: "game-mcb", template: game-mcb }
-          - { name: "game-fivem", template: game-fivem }
+          # Docker 29.4.2, which ubuntu-latest has now, blocks SteamCMD's network (moby/moby#52506).
+          - { name: "game-vh, #98", script: linuxgsm, template: game-vh, ref: refs/pull/98/head, os: ubuntu-24.04 }
+          - name: "Modrinth pack, #84"
+            script: minecraft
+            template: modrinth
+            ref: refs/pull/84/head
+            settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
+          - name: "Modrinth pack, #92"
+            script: minecraft
+            template: modrinth
+            ref: refs/pull/92/head
+            settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
+          - { name: "CurseForge pack without a key, #92", script: minecraft, template: curseforge, ref: refs/pull/92/head }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
@@ -39,7 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: catalog
-          ref: refs/pull/98/head
+          ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +65,9 @@ jobs:
         working-directory: core
       - run: node "$T/bundle.mjs"
       - run: |
-          bash "$T/linuxgsm.sh" "$TEMPLATE"
+          bash "$T/$SCRIPT.sh" "$TEMPLATE"
         env:
           TEMPLATE: ${{ matrix.template }}
+          SCRIPT: ${{ matrix.script }}
+          TPL_SETTINGS: ${{ matrix.settings }}
           CAPS: ${{ matrix.caps }}

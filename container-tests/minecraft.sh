@@ -73,9 +73,13 @@ secrets() { # what the game, and so a mod, can read
 curseforge() { # up to where it needs the member's key, then a start from a finished install's record
   say "no key"; sed -i.bak 's/^CURSEFORGE_API_KEY=.*/CURSEFORGE_API_KEY=/' app.env; up; sleep 15
   docker logs $C 2>&1 | grep "CurseForge pack:" | sort | uniq -c; docker logs $C 2>&1 | grep -q "there is no CurseForge API key" && ok "refused, and says why" || bad "no refusal"
+  is "$(state | cut -d" " -f1,3,4)" "running restarts 1" "it ends the first time, then waits for the owner"
+  S=$(date +%s); docker stop -t 35 $C > /dev/null; e=$(($(date +%s)-S)); [ $e -lt 10 ] && ok "a stop ends the wait after $e s, exit $(docker inspect $C --format '{{.State.ExitCode}}')" || bad "a stop took $e s"
   mv app.env.bak app.env; docker compose down -v > /dev/null 2>&1
   say "a key CurseForge doesn't know"; up; sleep 15
   docker logs $C 2>&1 | grep "CurseForge pack:" | sort | uniq -c; docker logs $C 2>&1 | grep -q "CurseForge refused the API key" && ok "refused, and says why" || bad "no refusal"
+  is "$(state | cut -d" " -f1,3,4)" "running restarts 1" "it ends the first time, then waits for the owner"
+  S=$(date +%s); docker stop -t 35 $C > /dev/null; e=$(($(date +%s)-S)); [ $e -lt 10 ] && ok "a stop ends the wait after $e s, exit $(docker inspect $C --format '{{.State.ExitCode}}')" || bad "a stop took $e s"
   docker logs $C 2>&1 | grep -q -e "$(sed -n 's/^CURSEFORGE_API_KEY=//p' app.env)" && bad "the key is in the log" || ok "the key isn't in the log"
   docker kill $C > /dev/null 2>&1; is "$(data '' 'ls -A /d | grep -v "^.opscrew-pack.json$" | wc -l')" 0 "nothing was put in the server's folder"
   docker compose rm -sf app > /dev/null 2>&1
@@ -93,6 +97,7 @@ test_it() {
   say "first deploy"; up; ready "first start" || return; ping
   docker compose up -d --no-deps agent > up.log 2>&1 || cat up.log; stats; secrets "" 0
   access 'first start'
+  mine test -e /data/.opscrew-pack && bad "the pack's downloads are still there" || ok "no download of a pack is left"
   case $l in modrinth) is "$(docker logs $C 2>&1 | grep -c "Modrinth pack: installed")" 1 "the pack was installed"
     n=$(mine sh -c 'ls /data/mods/*.jar | wc -l'); [ "$n" -gt 0 ] && ok "$n mods of the pack are there" || bad "no mods of the pack"; mine ls /data/mods;; esac
   mine ls -lnd /data /data/world /data/mods /data/server.properties; docker logs $C 2>&1 | grep -iE "Modrinth pack|Loading [0-9]+ mods|loader|Done \(" | cut -c1-200 | head -12
