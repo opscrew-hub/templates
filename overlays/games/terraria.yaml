@@ -2,6 +2,8 @@
 # scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-terraria from it.
 shortname: terraria
 summary: A dedicated server for Terraria, the 2D sandbox adventure game, where friends dig and build together.
+# The install needs a Steam login, which OpsCrew can't use yet (opscrew-hub/opscrew#636).
+offered: false
 homepage: https://terraria.org
 licence:
   id: LicenseRef-Terraria-Terms
@@ -103,10 +105,10 @@ notes:
     the server's join password (lgsm-servercfg). GameSrv's config editor shows and writes the whole file, so the passwords come from the vault and
     its single settings that aren't secret are edited through GameSrv's settings editor.
   - >-
-    LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser and steampass,
-    lgsm-config), so the install needs a Steam account that owns the game. The template carries no
-    such login: it goes in LinuxGSM's instance config, config-lgsm/terrariaserver/terrariaserver.cfg,
-    which is left out of the editable configs because it holds that password.
+    Not offered yet. LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser and
+    steampass, lgsm-config), so the install needs a Steam account that owns the game, and OpsCrew has
+    no way to give it one: the first deploy would stop at the install (opscrew-hub/opscrew#636).
+    tModLoader's own template needs no login.
   - >-
     Only TCP 7777 is published, the port LinuxGSM and the wiki name; the wiki's advice to open UDP
     7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game uses
