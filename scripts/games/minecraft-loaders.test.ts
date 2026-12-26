@@ -252,7 +252,7 @@ describe("native Minecraft loader templates", () => {
         ]);
         expect(template.game).toEqual({
           console: "rcon",
-          rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
         });
         const declaredEnvs = [
           ...(template.settings ?? []).map((s) => s.env),
@@ -281,7 +281,7 @@ describe("native Minecraft loader templates", () => {
         expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
         expect(declaredApp(next.generation.declared).game).toEqual({
           console: "rcon",
-          rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
         });
         expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
       });
@@ -653,7 +653,7 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(template.app).toEqual({ capAdd: CAPABILITIES });
     expect(template.game).toEqual({
       console: "rcon",
-      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
     });
 
     const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
@@ -681,7 +681,7 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
     expect(declaredApp(next.generation.declared).game).toEqual({
       console: "rcon",
-      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
     });
     expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
