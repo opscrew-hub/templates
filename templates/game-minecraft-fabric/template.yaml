@@ -37,6 +37,8 @@
 #   `1.18.0` (`2fc432bd2870e82adf0f2b041f6f2fa9a0d3985a`). On `SIGTERM`, `terminate()` sends `stop`
 #   via RCON (falling back to stdin if RCON fails) and waits `STOP_DURATION` seconds before killing
 #   the JVM.
+# [itzg-health] https://github.com/itzg/docker-minecraft-server/blob/2ad126f9cd9cabe39ae4c1f8b272b0cc712f9d5b/scripts/shims/mc-health
+#   The image's own health check runs `mc-monitor status`, which it ships, against the server's port.
 # [core-drain] https://github.com/opscrew-hub/opscrew/blob/164e0de09261ba64929085c9c8694b1d5f33b83f/packages/plan-schema/src/plan.ts#L2592
 #   Core defaults `deploy.drainSeconds` to `30`, and `packages/iac-templates/src/runtime/index.ts:362`
 #   sets Compose `stop_grace_period: 35s` (`drainSeconds + 5`). `STOP_DURATION` is pinned to `30`
@@ -129,7 +131,12 @@ images:
 # Required by OpsCrew's `storage` relative-to-workdir rule (`/data` is `data` under `/`);
 # itzg's `scripts/start-configuration` line 161 runs `cd /data || exit 1` [itzg-start].
 workdir: /
-# No `web`: process health check. Publishes 25565/tcp only; RCON 25575/tcp stays internal.
+# No `web`: up once the game answers a Server List Ping inside the container [itzg-health]. The first
+# start installs the loader and makes the world, so a deploy waits up to 10 minutes for the answer.
+healthCheck:
+  command: mc-monitor status --host 127.0.0.1 --port 25565
+  startPeriodSeconds: 600
+# Publishes 25565/tcp only; RCON 25575/tcp stays internal.
 ports:
   - port: 25565
     protocol: tcp

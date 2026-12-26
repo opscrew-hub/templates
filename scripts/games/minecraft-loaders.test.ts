@@ -593,7 +593,7 @@ describe("native Minecraft Modrinth modpack template", () => {
     ]);
   });
 
-  it("publishes 25565/tcp only, keeps RCON internal, uses process healthCheck, and clears G3 + G8 on core 0.2.15", () => {
+  it("publishes 25565/tcp only, keeps RCON internal, is up once the game answers a ping, and clears G3 + G8 on core 0.2.15", () => {
     const { template, files, sampleInputs } = entry();
     expect(template.ports).toEqual([
       { port: 25565, protocol: "tcp", purpose: "Game traffic from players." },
@@ -616,7 +616,14 @@ describe("native Minecraft Modrinth modpack template", () => {
     });
     if (!next.ok) throw new Error(JSON.stringify(next.problems));
     expect(next.generation.blockers).toEqual([]);
-    expect(declaredApp(next.generation.declared).app.healthCheck).toEqual({ kind: "process" });
+    // Before 0.2.15 (above) the core takes no start period, so it only checks that the game runs.
+    const { command = "", startPeriodSeconds } = template.healthCheck ?? {};
+    expect(command).toBe("mc-monitor status --host 127.0.0.1 --port 25565");
+    expect(declaredApp(next.generation.declared).app.healthCheck).toEqual({
+      kind: "command",
+      command,
+      startPeriodSeconds,
+    });
     expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
     expect(declaredApp(next.generation.declared).game).toEqual({
       console: "rcon",
