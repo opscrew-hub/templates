@@ -1007,11 +1007,11 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         volumes: [
           { name: "data", dir: "data", purpose: purposes?.[0] },
           { name: "cache", dir: "cache", purpose: purposes?.[1] },
-          { name: "postgresql-data", dir: "var/lib/postgresql/data", purpose: purposes?.[2] },
+          { name: "model-cache", dir: "model-cache", purpose: purposes?.[2] },
+          { name: "postgresql-data", dir: "var/lib/postgresql/data", purpose: purposes?.[3] },
         ],
       });
-      // Its other images have no companions yet.
-      expect(codes(generation)).toEqual(["G6"]);
+      expect(codes(generation)).toEqual([]);
       fits(generation);
     });
 
