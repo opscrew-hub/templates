@@ -94,7 +94,7 @@ describe("the paperless-ngx template", () => {
   });
 
   it("serves port 8000 with /accounts/login/ and pairs with PostgreSQL, migrated by the release command", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8000,
       healthPath: "/accounts/login/",
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
@@ -102,7 +102,9 @@ describe("the paperless-ngx template", () => {
       memoryMb: 2048,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
     expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
     // Only the release command's login may change the schema. Paperless's own checks come first: one
     // refuses a skipped version. They and the administrator are no longer part of each start.
@@ -127,7 +129,7 @@ describe("the paperless-ngx template", () => {
   });
 
   it("runs Valkey as a private companion and keeps its queue beside the documents", () => {
-    expect(generation.declared.storage).toMatchObject({
+    expect(declaredApp(generation.declared).storage).toMatchObject({
       volumes: [
         { name: "storage", dir: "storage" },
         { name: "redis", dir: "redis" },
