@@ -111,7 +111,8 @@ configured() {
 # The worker `jobs`: Nextcloud's background jobs every 5 minutes, as its manual asks. It waits while
 # Nextcloud isn't installed yet or is being upgraded.
 if [ "${1:-}" = jobs ]; then
-  trap 'exit 0' TERM INT
+  # The image asks its containers to stop with WINCH, as Apache wants it.
+  trap 'exit 0' TERM INT WINCH
   while :; do
     if [ ! -e config/opscrew-upgrading ] && configured; then
       php -f cron.php &
