@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: claude/container-scripts
+          ref: claude/paperless-stopped-install
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,9 +36,6 @@ jobs:
           persist-credentials: false
       - run: |
           git log -1 --format=%H
-          git log -1 --format=%H origin/claude/paperless-stopped-install
-          git checkout -q origin/claude/paperless-stopped-install -- templates/paperless-ngx/files
-          cp tests/paperless-ngx.sh templates/paperless-ngx/containers.sh
       - run: |
           bad=0
           for t in $TEMPLATES; do
