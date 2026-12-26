@@ -206,7 +206,7 @@ targets: [server, portainer]
 # kept folders are made there first and get the owners the starter Dockerfile gives them. Without
 # it, the database's and machine learning's containers make their own folders, as root, and can't
 # write to them.
-releaseCommand: "true"
+releaseCommand: /bin/true
 # No `rollback`: Immich changes its database one way when a new version starts. Restore instead
 # (docs/immich.md).
 actions: [deploy, upgrade, logs, restore, destroy]
