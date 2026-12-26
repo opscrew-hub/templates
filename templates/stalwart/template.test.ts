@@ -52,6 +52,14 @@ const AGENT_TOKEN = {
   module: "mailsrv",
 };
 
+/** The first administrator's password: generated, and read by the first setup only. */
+const ADMIN_PASSWORD = {
+  key: "admin-password",
+  label: "Password of the first administrator, admin@<your mail domain>",
+  env: "STALWART_ADMIN_PASSWORD",
+  source: "generated",
+};
+
 /** The exporter's password: generated, then read by Stalwart and the agent from the environment. */
 const METRICS_PASSWORD = {
   key: "metrics-password",
@@ -71,9 +79,9 @@ const READ_KEY = {
   optional: true,
 };
 
-/** The Dockerfile's command: Stalwart, without the agent's token and the read key. */
+/** The Dockerfile's command: Stalwart, without the first password, the agent's token and the read key. */
 const CMD =
-  'CMD ["/usr/bin/env", "-u", "OPSCREW_MAIL_AGENT_TOKEN", "-u", "OPSCREW_MAIL_STALWART_KEY", "/usr/local/bin/stalwart", "--config", "/etc/stalwart/config.json"]';
+  'CMD ["/bin/sh", "-c", "unset STALWART_ADMIN_PASSWORD OPSCREW_MAIL_AGENT_TOKEN OPSCREW_MAIL_STALWART_KEY; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"]';
 
 let entry: CatalogEntry;
 
@@ -129,15 +137,39 @@ describe("the Stalwart template", () => {
       "    && rm -rf /var/lib/apt/lists/* \\",
       "    && install -d -o root -g root -m 0755 /opt/opscrew-mail-agent \\",
       // OpsCrew drops every capability, and the kernel runs no file that asks for one there.
-      "    && setcap -r /usr/local/bin/stalwart",
+      "    && setcap -r /usr/local/bin/stalwart \\",
+      '    && test -z "$(getcap /usr/local/bin/stalwart)"',
       `COPY --from=${pinned("node")} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-mail-agent/node`,
       `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-mail-agent/${AGENT}`,
+      "COPY --chown=root:root --chmod=0644 opscrew-setup.mjs /opt/opscrew-mail-agent/opscrew-setup.mjs",
       "USER stalwart",
       "ENTRYPOINT []",
       CMD,
       "WORKDIR /var/lib",
     ]);
-    expect(Object.keys(run().files).sort()).toEqual(["Dockerfile", AGENT, "opscrew/declared.yaml"]);
+    expect(Object.keys(run().files).sort()).toEqual([
+      "Dockerfile",
+      AGENT,
+      "opscrew-setup.mjs",
+      "opscrew/declared.yaml",
+    ]);
+  });
+
+  describe("the release command", () => {
+    const setup = readFileSync(new URL("./files/opscrew-setup.mjs", import.meta.url), "utf8");
+
+    it("does the first setup, one release at a time", () => {
+      expect(declaredApp(run().declared).app.releaseCommand).toBe(
+        "flock /var/lib/stalwart/.opscrew-setup.lock /opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/opscrew-setup.mjs",
+      );
+    });
+
+    // containers.sh proves both with OpsCrew's proxies in front.
+    it("listens on 127.0.0.1 and takes the visitor's address behind two proxies", () => {
+      expect(setup).toContain('STALWART_RECOVERY_MODE_BIND: "127.0.0.1"');
+      expect(setup).toContain("const PROXIES = 2;");
+      expect(setup).toContain('clientIpSource: "xForwardedFor",\n    forwardedHops: PROXIES,');
+    });
   });
 
   describe("the mail agent's file", () => {
@@ -210,7 +242,7 @@ describe("the Stalwart template", () => {
       expect(comments).toContain(`${source}/store/src/registry/local.rs#L91-L128`);
       expect(comments).toContain(`${source}/common/src/config/telemetry.rs#L331-L399`);
       expect(comments).toContain("no environment variable sets one");
-      // The setup wizard's Screen 4 writes it, a Log file with ANSI on by default.
+      // The setup writes it, a Log file with ANSI on by default.
       expect(comments).toContain(`${source}/jmap/src/registry/mapping/bootstrap.rs#L740-L761`);
       expect(comments).toContain("Screen 4");
       expect(comments).toContain("https://stalw.art/docs/install/platform/docker/");
@@ -218,7 +250,7 @@ describe("the Stalwart template", () => {
       expect(comments).toContain(`${source}/common/src/manager/defaults.rs#L540-L552`);
     });
 
-    it("gives the Console tracer's settings", () => {
+    it("gives the Console tracer's settings, which the setup makes", () => {
       expect(comments).toContain(
         '{"@type":"Stdout","level":"info","ansi":false,"multiline":false}',
       );
@@ -260,7 +292,7 @@ describe("the Stalwart template", () => {
       expect(entry.template.workers?.map((worker) => worker.name)).toEqual(["agent"]);
       // Stalwart reads the password from its own environment, so its command keeps it.
       const cmd = (run().files.Dockerfile ?? "").split("\n").find((line) => line.startsWith("CMD"));
-      expect(cmd).toContain('"-u", "OPSCREW_MAIL_AGENT_TOKEN"');
+      expect(cmd).toMatch(/unset .*OPSCREW_MAIL_AGENT_TOKEN/);
       expect(cmd).not.toContain("METRICS");
     });
 
@@ -272,7 +304,7 @@ describe("the Stalwart template", () => {
       expect(comments).toContain(`${source}/store/src/registry/local.rs#L54-L81`);
     });
 
-    it("gives the member's one-time step in Stalwart's WebUI", () => {
+    it("is turned on by the first setup, and says where to change it", () => {
       expect(comments).toContain("Settings > Telemetry > Metrics > Prometheus");
       expect(comments).toMatch(/user name `opscrew`/);
       expect(comments).toMatch(/environment variable named OPSCREW_MAIL_METRICS_PASS/);
@@ -367,7 +399,7 @@ describe("the Stalwart template", () => {
     expect(run().files.Dockerfile).toMatch(/^ENTRYPOINT \[\]$/m);
   });
 
-  it("gives the agent eight entries: five settings, one taken from the hostname, its token, the exporter's password and the optional read key", () => {
+  it("gives the app nine entries: five settings, one taken from the hostname, the first password, the agent's token, the exporter's password and the optional read key", () => {
     const generation = run(NEXT_CORE);
     expect(declaredApp(generation.declared).app.env).toEqual([
       { name: "STALWART_HOSTNAME", secret: false },
@@ -375,6 +407,7 @@ describe("the Stalwart template", () => {
       { name: "OPSCREW_MAIL_SERVER_ID", secret: false },
       { name: "OPSCREW_MAIL_DOMAIN", secret: false },
       { name: "OPSCREW_MAIL_METRICS_USER", secret: false },
+      { name: "STALWART_ADMIN_PASSWORD", secret: true },
       { name: "OPSCREW_MAIL_AGENT_TOKEN", secret: true },
       { name: "OPSCREW_MAIL_METRICS_PASS", secret: true },
       { name: "OPSCREW_MAIL_STALWART_KEY", secret: true, optional: true },
@@ -401,11 +434,19 @@ describe("the Stalwart template", () => {
       default: "opscrew",
       required: true,
     });
-    expect(entry.template.secrets).toEqual([AGENT_TOKEN, METRICS_PASSWORD, READ_KEY]);
+    expect(entry.template.secrets).toEqual([
+      ADMIN_PASSWORD,
+      AGENT_TOKEN,
+      METRICS_PASSWORD,
+      READ_KEY,
+    ]);
     expect(generation.agentSecrets).toEqual([
       { env: "OPSCREW_MAIL_AGENT_TOKEN", module: "mailsrv" },
     ]);
-    expect(generation.generatedSecrets).toEqual(["OPSCREW_MAIL_METRICS_PASS"]);
+    expect(generation.generatedSecrets).toEqual([
+      "STALWART_ADMIN_PASSWORD",
+      "OPSCREW_MAIL_METRICS_PASS",
+    ]);
   });
 
   it("holds no secret in a setting: no default, sample value or variable is one", () => {
@@ -417,7 +458,12 @@ describe("the Stalwart template", () => {
         expect(findSecretShapes(String(setting.default))).toEqual([]);
       }
     }
-    expect(secretKeys).toEqual([AGENT_TOKEN.key, METRICS_PASSWORD.key, READ_KEY.key]);
+    expect(secretKeys).toEqual([
+      ADMIN_PASSWORD.key,
+      AGENT_TOKEN.key,
+      METRICS_PASSWORD.key,
+      READ_KEY.key,
+    ]);
     for (const key of secretKeys) {
       expect(Object.keys(entry.sampleInputs.settings)).not.toContain(key);
     }
