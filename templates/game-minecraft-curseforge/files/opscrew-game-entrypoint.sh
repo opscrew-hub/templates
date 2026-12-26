@@ -54,9 +54,27 @@ export HOME="$data"
 # Only the modpack templates set a pack and have this script. It installs the pack, and prints the
 # variables that tell the image which mod loader the pack needs. When it refuses the pack, or can't
 # run, the start ends here: never a server without the pack's mods.
+#
+# The step ends with 78 when only the owner can solve it. Docker starts the container again at once,
+# and each try asks the pack's source again, so then the start waits before it ends. Not the first
+# time in a container: a deploy whose new container ends soon goes back to the release before it.
+refused() {
+  unset CURSEFORGE_API_KEY
+  met=$root/tmp/opscrew-pack-refused
+  if [ "$1" -eq 78 ] && [ -e "$met" ]; then
+    echo "OpsCrew: the next try is in 10 minutes. Once this is solved, start the server again to go on at once." >&2
+    trap 'kill "$!" 2>/dev/null; exit 143' TERM INT
+    sleep 600 &
+    wait "$!"
+  elif [ "$1" -eq 78 ]; then
+    echo "OpsCrew: once this is solved, start the server again, or deploy again if the deploy failed." >&2
+    touch "$met" || :
+  fi
+  exit 1
+}
 pack=$root/opt/opscrew-minecraft/opscrew-minecraft-pack.mjs
 if [ -n "${GAMESRV_MODRINTH_PACK+set}${GAMESRV_CURSEFORGE_FILE+set}" ]; then
-  loader=$("$agent_bin" "$pack")
+  loader=$("$agent_bin" "$pack") || refused "$?"
   for line in $loader; do
     export "$line"
   done

@@ -19,11 +19,14 @@
 // start that was stopped halfway begins again, and a finished one needs no network. Every download
 // is checked before the first file is placed, so a refused pack changes nothing. Until the pack is
 // installed, what was downloaded stays in `.opscrew-pack`, so the next start fetches only the rest.
+// On a full disk it goes: the server's other apps use the same disk.
 //
-// When only the owner can solve what stops it, it says so and waits before it ends: Docker starts the
-// container again at once, and each try asks the pack's source again.
+// When only the owner can solve what stops it, it ends with 78 instead of 1, and the entrypoint may
+// wait: Docker starts the container again at once, and each try asks the pack's source again.
 import { createHash } from "node:crypto";
 import {
+  accessSync,
+  constants,
   createReadStream,
   createWriteStream,
   lstatSync,
@@ -34,7 +37,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
@@ -45,7 +48,7 @@ const CURSEFORGE_HOSTS = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const HEADERS = { "user-agent": "opscrew-hub/templates" };
 const RECORD = ".opscrew-pack.json";
 const WORK = ".opscrew-pack";
-const OWNERS_WAIT = 10 * 60_000;
+const OWNERS_TO_SOLVE = 78;
 const MAX_FILE = 1024 ** 3;
 const MAX_UNPACKED = 4 * 1024 ** 3;
 const TRIES = 4;
@@ -90,6 +93,9 @@ function fail(message) {
   throw new PackError(message);
 }
 
+/** Whether `error` says that the disk, or this user's share of it, is full. */
+const isFull = (error) => error?.code === "ENOSPC" || error?.code === "EDQUOT";
+
 const sha512 = (bytes) => createHash("sha512").update(bytes).digest("hex");
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -126,13 +132,16 @@ async function hashOfFile(path, algorithm = "sha512") {
   return hash.digest("hex");
 }
 
-/** Runs `attempt` again when the network or the pack's source fails, never after a refusal. */
+/**
+ * Runs `attempt` again when the network or the pack's source fails, never after a refusal or on a
+ * full disk.
+ */
 async function retried(what, attempt, pause) {
   for (let n = 1; ; n++) {
     try {
       return await attempt();
     } catch (error) {
-      if (error instanceof PackError) throw error;
+      if (error instanceof PackError || isFull(error)) throw error;
       if (n === TRIES) {
         const reason = error.cause?.message ?? error.message;
         const refusal = new PackError(`couldn't get ${what}: ${reason}. Start it again later.`);
@@ -190,7 +199,8 @@ async function follow(url, hosts, what, fetch) {
  * Downloads `url` to `to`, refused unless its size and hash are the ones named, and answers with its
  * SHA-512. An earlier start may have left the file there; it is used only when its hash is right.
  */
-async function download({ url, hosts, hash: [algorithm, hash], size, what, to }, { fetch, pause }) {
+async function download({ url, hosts, hash: [algorithm, hash], size, what, to }, net) {
+  const { fetch, pause, open } = net;
   if (hash?.length !== HASHES[algorithm] || !/^[0-9a-f]+$/.test(hash)) {
     fail(`${what} has no hash to check it by.`);
   }
@@ -208,7 +218,7 @@ async function download({ url, hosts, hash: [algorithm, hash], size, what, to },
       }
       const named = createHash(algorithm);
       const own = createHash("sha512");
-      const file = createWriteStream(to, { flags: "w" });
+      const file = open(to, { flags: "w" });
       const closed = new Promise((done, broken) => file.on("close", done).on("error", broken));
       closed.catch(() => {});
       let got = 0;
@@ -318,7 +328,10 @@ function addOverrides(plan, files, folder, log) {
     if (!name.startsWith(`${folder}/`)) continue;
     const path = safePath(name.slice(folder.length + 1));
     if (reserved(path)) log(`left out ${path}: it isn't a pack's to set.`);
-    else plan.set(path, { unpack, hash: ["sha512", sha512(unpack())] });
+    else {
+      const bytes = unpack();
+      plan.set(path, { unpack, hash: ["sha512", sha512(bytes)], size: bytes.length });
+    }
   }
 }
 
@@ -563,11 +576,46 @@ function checkPlace(data, path) {
   return kind;
 }
 
+/** Fails when the game's user can't put a file at `path`: its nearest folder that is there says so. */
+function checkWritable(data, path) {
+  let folder = dirname(path);
+  while (kindOf(join(data, folder)) === "nothing") folder = dirname(folder);
+  accessSync(join(data, folder), constants.W_OK | constants.X_OK);
+}
+
 /**
  * Installs the pack into `data` when it isn't there yet, and returns the lines for the image. A
  * CurseForge pack is named by `file`, a Modrinth one by `pack` and `version`.
  */
-export async function install({ data, type, minecraft, fetch, log, pause = wait, ...pinned }) {
+export async function install(options) {
+  const { data } = options;
+  // What the pack takes on the disk, in bytes, once it is known.
+  const needs = { pack: 0, files: 0 };
+  try {
+    return await installPack(options, needs);
+  } catch (error) {
+    if (isFull(error)) {
+      rmSync(join(data, WORK), { recursive: true, force: true });
+      const size = Math.ceil((needs.pack + needs.files) / 1024 ** 2);
+      const room = needs.files > 0 ? `The pack needs about ${size} MB of free space. ` : "";
+      fail(
+        `the server's disk is full, so the pack's downloads were removed again. ${room}Free some space, then start the server again.`,
+      );
+    }
+    const path = error.dest ?? error.path;
+    if (["EACCES", "EPERM"].includes(error.code) && path !== undefined) {
+      fail(
+        `the game's user isn't allowed to use ${relative(data, path) || "the server's folder"}. That user must be able to read the files in the server's folder and to write in its folders: give it to user ${lstatSync(data).uid}, then start the server again.`,
+      );
+    }
+    throw error;
+  }
+}
+
+async function installPack(
+  { data, type, minecraft, fetch, log, pause = wait, open = createWriteStream, ...pinned },
+  needs,
+) {
   const source = Object.hasOwn(pinned, "file") ? curseforge(pinned) : modrinth(pinned);
   const recordFile = join(data, RECORD);
   const wanted = JSON.stringify([...source.wanted, type, minecraft]);
@@ -590,7 +638,7 @@ export async function install({ data, type, minecraft, fetch, log, pause = wait,
     mkdirSync(work);
     writeFileSync(workFor, wanted);
   }
-  const net = { fetch, pause };
+  const net = { fetch, pause, open };
   const { hosts } = source;
   log(`getting ${source.title}.`);
   const { url, ...archive } = await source.archive(net);
@@ -599,6 +647,7 @@ export async function install({ data, type, minecraft, fetch, log, pause = wait,
   await download({ ...from, ...archive }, net);
   const files = readZip(readFileSync(zip));
   const { name, lines, plan } = await source.read(files, { type, minecraft }, log, net);
+  needs.pack = archive.size;
 
   // Everything is downloaded and checked before anything in the server's folder changes.
   const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
@@ -615,8 +664,13 @@ export async function install({ data, type, minecraft, fetch, log, pause = wait,
   }
   if (missing.length > 0) {
     fail(
-      `the authors of ${missing.length} of its mods allow downloads only on CurseForge itself. Download each file there and put it in the server's mods folder, in place of an older file of the same mod. Create the folder if it isn't there yet, and let the game's user read the file. Or name the mod in the setting of mods to leave out. Then start the server again.\n${missing.join("\n")}`,
+      `the authors of ${missing.length} of its mods allow downloads only on CurseForge itself. Download each file there and put it in the server's mods folder, in place of an older file of the same mod. The game's user must be able to read the file, and a new mods folder must belong to that user. Or name the mod in the setting of mods to leave out. Then start the server again.\n${missing.join("\n")}`,
     );
+  }
+  for (const [path, { size }] of plan) {
+    needs.files += Number.isSafeInteger(size) ? size : 0;
+    checkPlace(data, path);
+    checkWritable(data, path);
   }
   const place = [];
   let downloaded = 0;
@@ -689,9 +743,9 @@ function knownMods(root, log) {
 
 /**
  * The step as the entrypoint runs it: prints the lines for the image and answers 0, or says why there
- * are none and answers 1.
+ * are none and answers 1, or 78 when only the owner can solve it.
  */
-export async function main({ env, fetch, print, say, pause = wait }) {
+export async function main({ env, fetch, print, say, pause }) {
   const root = env.OPSCREW_GAME_ROOT ?? "";
   const onCurseforge = env.GAMESRV_CURSEFORGE_FILE !== undefined;
   const log = (line) => say(`${onCurseforge ? "CurseForge pack" : "Modrinth pack"}: ${line}`);
@@ -717,13 +771,7 @@ export async function main({ env, fetch, print, say, pause = wait }) {
   } catch (error) {
     const known = error instanceof PackError;
     log(known ? error.message : `couldn't install it (${error.code ?? error.name}).`);
-    if (known && !error.later) {
-      log(
-        "the next try is in 10 minutes. Once this is solved, start the server again to go on at once.",
-      );
-      await pause(OWNERS_WAIT);
-    }
-    return 1;
+    return known && !error.later ? OWNERS_TO_SOLVE : 1;
   }
 }
 

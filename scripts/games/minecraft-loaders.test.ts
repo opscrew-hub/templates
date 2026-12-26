@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
@@ -950,6 +950,57 @@ describe("native Minecraft CurseForge modpack template", () => {
     expect(generated.generation.variables).not.toHaveProperty("GAMESRV_MODRINTH_PACK");
     expect(coreCheck(generated.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
+
+  it("waits when only the owner can go on, but not the first time in a container, and stops at once", () => {
+    if (SH === undefined) throw new Error("POSIX `sh` is required to run the entrypoint.");
+    const root = join(tmp, "curseforge-wait");
+    const put = (path: string, text: string) => {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), text, "utf8");
+      chmodSync(join(root, path), 0o755);
+    };
+    put("entrypoint.sh", entry().files["opscrew-game-entrypoint.sh"] ?? "");
+    put("opt/opscrew-minecraft/opscrew-minecraft-pack.mjs", "");
+    put("opt/opscrew-game-agent/node", '#!/bin/sh\nexit "$STEP"\n');
+    // Stands for the ten minutes. STOP: the server is stopped meanwhile.
+    put(
+      "bin/sleep",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+      '#!/bin/sh\necho "sleep $1 key=${CURSEFORGE_API_KEY-UNSET}" >&2\n[ -z "$STOP" ] || { kill -TERM "$PPID"; exec tail -f /dev/null; }\n',
+    );
+    mkdirSync(join(root, "data"), { recursive: true });
+    mkdirSync(join(root, "tmp"), { recursive: true });
+    const path = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+    const run = (step: number, stop = "") => {
+      const { status, stderr } = spawnSync(SH, [join(root, "entrypoint.sh")], {
+        env: {
+          ...process.env,
+          [path]: `${join(root, "bin")}${delimiter}${process.env[path]}`,
+          OPSCREW_GAME_ROOT: root.replaceAll("\\", "/"),
+          GAMESRV_CURSEFORGE_FILE: "1234567",
+          CURSEFORGE_API_KEY: randomUUID(),
+          STEP: String(step),
+          STOP: stop,
+        },
+        encoding: "utf8",
+        timeout: 20_000,
+      });
+      return { status, stderr };
+    };
+    // A failure that may pass by itself never waits.
+    expect(run(1)).toEqual({ status: 1, stderr: "" });
+    expect(run(1)).toEqual({ status: 1, stderr: "" });
+
+    const first = run(78);
+    expect(first.status).toBe(1);
+    expect(first.stderr).toContain("or deploy again if the deploy failed");
+    expect(first.stderr).not.toContain("sleep");
+    const second = run(78);
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("the next try is in 10 minutes");
+    expect(second.stderr).toContain("sleep 600 key=UNSET");
+    expect(run(78, "yes").status).toBe(143);
+  }, 60_000);
 
   it("gives the key to the pack's install step alone, never to the game, a worker or a log", () => {
     if (SH === undefined) throw new Error("POSIX `sh` is required to run the entrypoint.");

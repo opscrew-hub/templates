@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  chmodSync,
+  createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Writable } from "node:stream";
 import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -27,14 +30,16 @@ interface Options {
   minecraft?: string;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   log: (line: string) => void;
-  pause: (ms: number) => Promise<void>;
+  pause: () => Promise<void>;
+  /** Opens a file to write a download to. */
+  open?: (path: string) => Writable;
 }
 interface Step {
   env: Record<string, string | undefined>;
   fetch: Options["fetch"];
   print: (line: string) => void;
   say: (line: string) => void;
-  pause: Options["pause"];
+  pause: () => Promise<void>;
 }
 const { install, main } = (await import(SCRIPT)) as {
   install: (o: Options) => Promise<string[]>;
@@ -419,6 +424,26 @@ describe("a start that was stopped or failed", () => {
     expect(existsSync(join(data, ".opscrew-pack", "left"))).toBe(false);
     await start({ version: "BBBBBBBB" });
     expect(files()).toEqual(INSTALLED);
+  });
+
+  it.each(["ENOSPC", "EDQUOT"])("gives the space back on a full disk (%s)", async (code) => {
+    const MB = 1024 ** 2;
+    const mods = [1, 2, 3].map((n) => ({ path: `mods/${n}.jar`, body: String(n).repeat(MB) }));
+    releases = { AAAAAAAA: { mods } };
+    // The pack and the first mod fit.
+    let opened = 0;
+    const open = (path: string) =>
+      ++opened <= 2
+        ? createWriteStream(path)
+        : new Writable({
+            write: (_chunk, _encoding, done) =>
+              done(Object.assign(new Error(`${code}: no space left on device, write`), { code })),
+          });
+    await expect(start({ open })).rejects.toThrow(
+      /the server's disk is full.* needs about 4 MB of free space/,
+    );
+    expect(opened).toBe(3);
+    expect(readdirSync(data)).toEqual([]);
   });
 
   it("starts over when its record is cut off", async () => {
@@ -831,11 +856,10 @@ describe("a CurseForge pack", () => {
     expect(readdirSync(data).filter((name) => name !== ".opscrew-pack")).toEqual(["mods"]);
   });
 
-  /** The step as the entrypoint runs it, with how long it waited and what it printed. */
+  /** The step as the entrypoint runs it: how it ends and what it prints. */
   const step = async (fetch: Options["fetch"] = curse) => {
     const root = join(data, "root");
     mkdirSync(join(root, "data"), { recursive: true });
-    const waits: number[] = [];
     const printed: string[] = [];
     const code = await main({
       env: {
@@ -848,38 +872,59 @@ describe("a CurseForge pack", () => {
       fetch,
       print: (line) => printed.push(line),
       say: (line) => logs.push(line),
-      pause: async (ms) => {
-        waits.push(ms);
-      },
+      pause: async () => {},
     });
-    return { code, waits, printed };
+    return { code, printed };
   };
+  /** What only the owner can solve, so the entrypoint may wait. */
+  const OWNERS = { code: 78, printed: [] };
+  const packDownloads = () => requests.filter(({ url }) => url.endsWith("/pack.zip")).length;
 
-  it("waits before it ends when only the owner can go on, and fetches the pack once", async () => {
+  it("says when only the owner can go on, and fetches the pack once", async () => {
     mods = [LITHIUM, blocked];
-    expect(await step()).toEqual({ code: 1, waits: [600_000], printed: [] });
-    expect(await step()).toEqual({ code: 1, waits: [600_000], printed: [] });
-    expect(requests.filter(({ url }) => url.endsWith("/pack.zip"))).toHaveLength(1);
+    expect(await step()).toEqual(OWNERS);
+    expect(await step()).toEqual(OWNERS);
+    expect(packDownloads()).toBe(1);
     const log = logs.join("\n");
     expect(log).toContain("CurseForge pack: the authors of 1 of its mods allow downloads only");
-    expect(log).toContain("Create the folder if it isn't there yet");
+    expect(log).toContain("a new mods folder must belong to that user");
     expect(log).toContain("couldn't read the image's list of mods that are only for players");
     expect(log).not.toContain(KEY);
 
     put("root/data/mods/blocked.jar", "by hand");
     expect(await step()).toEqual({
       code: 0,
-      waits: [],
       printed: ["FABRIC_LOADER_VERSION=0.16.2\nFABRIC_LAUNCHER_VERSION=1.1.2"],
     });
-    expect(requests.filter(({ url }) => url.endsWith("/pack.zip"))).toHaveLength(1);
+    expect(packDownloads()).toBe(1);
   });
 
-  it("ends at once when CurseForge doesn't answer, so the next start tries again", async () => {
-    const { code, waits } = await step(async () => new Response("", { status: 503 }));
-    expect(code).toBe(1);
-    expect(waits).not.toContain(600_000);
+  it("ends as something to try again when CurseForge doesn't answer", async () => {
+    expect((await step(async () => new Response("", { status: 503 }))).code).toBe(1);
   });
+
+  // Windows has no such modes, and root may read and write everything.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names a file or a folder the game's user may not use, before it downloads a mod",
+    async () => {
+      mods = [LITHIUM, blocked];
+      put("root/data/mods/blocked.jar", "by hand");
+      const file = join(data, "root/data/mods/blocked.jar");
+      const folder = join(data, "root/data/mods");
+      chmodSync(file, 0o000);
+      expect(await step()).toEqual(OWNERS);
+      expect(logs.at(-1)).toContain("isn't allowed to use mods/blocked.jar.");
+      chmodSync(file, 0o644);
+
+      chmodSync(folder, 0o555);
+      expect(await step()).toEqual(OWNERS);
+      expect(logs.at(-1)).toContain("isn't allowed to use mods.");
+      chmodSync(folder, 0o755);
+      expect(requests.map(({ url }) => url)).not.toContain(address(LITHIUM));
+
+      expect((await step()).code).toBe(0);
+    },
+  );
 
   it("says so when CurseForge refuses the key, without it", async () => {
     const fetch = async () => new Response(`no ${KEY}`, { status: 403 });
