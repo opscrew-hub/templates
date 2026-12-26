@@ -49,7 +49,7 @@
 #             release `v2` carries the same file: upstream replaces it with each WebUI release.
 #
 # [log]       Where Stalwart's log goes, read in its source at the pinned tag on 2026-12-11. No
-#             file of this template sets it, and it can't be preset:
+#             setting of the image or the environment presets it, so the setup does [setup]:
 #             - config.json holds only the data store's connection:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/store/src/registry/local.rs#L91-L128
 #             - Tracers are `Tracer` objects in the data store, read at every start, and outside
@@ -57,23 +57,23 @@
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/config/telemetry.rs#L331-L399
 #               What a member sets in the WebUI (Settings > Telemetry > Tracers) is that stored
 #               object, so nothing in this template's files or image competes with it.
-#             - On a fresh deploy the setup wizard's Screen 4 writes the tracer. Its default is a
-#               Log file in `/var/log/stalwart/` with ANSI colours on:
+#             - On a fresh deploy the setup writes the tracer (Screen 4 of Stalwart's wizard, which
+#               the release command takes the place of, [setup]). Its default is a Log file in
+#               `/var/log/stalwart/` with ANSI colours on:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/jmap/src/registry/mapping/bootstrap.rs#L740-L761
 #               A normal start adds the same Log tracer only when the store holds none, as in a
 #               declarative deployment:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/manager/defaults.rs#L540-L552
 #             - For `logs` to show it, Stalwart's Docker page says to pick Console with "Use ANSI
-#               colors" off (https://stalw.art/docs/install/platform/docker/). That is the Console
-#               tracer {"@type":"Stdout","level":"info","ansi":false,"multiline":false}: one line
-#               per event, no colour.
+#               colors" off (https://stalw.art/docs/install/platform/docker/). The release command
+#               sets it: the Console tracer
+#               {"@type":"Stdout","level":"info","ansi":false,"multiline":false}: one line per event,
+#               no colour.
 #             - The default Log tracer writes nothing in this image. It creates only its file,
 #               never its folder, and the image has no `/var/log/stalwart`, which the `stalwart`
 #               user can't create. It isn't pointed into the data folder: rotation starts new
 #               files and never deletes old ones, so the folder would grow without limit:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/telemetry/tracers/log.rs#L170-L200
-#             - Adding the tracer through Stalwart's API at start would need a full-access
-#               recovery administrator, so the template doesn't.
 #
 # [metrics]   Where Stalwart reads its Prometheus exporter's user name and password, read in its
 #             source at the pinned tag on 2026-12-11:
@@ -89,15 +89,12 @@
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/config/telemetry.rs#L167-L190
 #             - Outside recovery and bootstrap mode no environment variable sets the object itself:
 #               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/store/src/registry/local.rs#L54-L81
-#               So the template supplies the password, which OpsCrew generates, and the user name,
-#               and the member turns the exporter on once.
-#             - The one-time step, in the WebUI: Settings > Telemetry > Metrics > Prometheus
-#               (https://stalw.art/docs/ref/object/metrics/): Enabled, user name `opscrew` (the
-#               setting OPSCREW_MAIL_METRICS_USER, changed in both places together), and the secret
-#               as an environment variable named OPSCREW_MAIL_METRICS_PASS. Nobody types or pastes
-#               the password: Stalwart and the mail agent both read it from the container's
-#               environment. The form's exact labels, and whether the change applies without a
-#               restart, are not yet checked on a live server.
+#               So the release command turns the exporter on in the first setup [setup]
+#               (https://stalw.art/docs/ref/object/metrics/), with the user name `opscrew` (the
+#               setting OPSCREW_MAIL_METRICS_USER) and the secret as an environment variable named
+#               OPSCREW_MAIL_METRICS_PASS. Nobody types the password: Stalwart and the mail agent
+#               both read it from the container's environment. To change the user name later,
+#               change it in the WebUI too (Settings > Telemetry > Metrics > Prometheus).
 #             - The exporter then answers `GET /metrics/prometheus` on the HTTP listener
 #               (https://stalw.art/docs/telemetry/metrics/prometheus/), which the mail agent reads
 #               at `app`. This credential opens nothing else in Stalwart.
@@ -105,13 +102,28 @@
 #               and the worker `agent` gets the app's variables [core-env]. The template has no
 #               companions, which get only the variables they name, so nothing else does.
 #
+# [setup]     files/opscrew-setup.mjs, the release command, does the first setup, so nobody has to
+#             finish it on a page. Read in Stalwart's source at the pinned tag on 2026-12-26:
+#             - Without a config.json Stalwart starts in setup mode and takes only the object
+#               `Bootstrap`, which makes the domain, the settings and the administrator:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/jmap/src/registry/mapping/bootstrap.rs
+#             - The visitor's address is `clientIpSource` and `forwardedHops` of the object `Http`,
+#               which is in the data store, so it is set in recovery mode, before the app's first
+#               start: https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/network/forwarded.rs
+#               https://stalw.art/docs/server/reverse-proxy/
+#             - The number of proxies is two: OpsCrew's edge sets `X-Forwarded-For` to the
+#               visitor's address (what a visitor sent there is dropped), and kamal-proxy adds the
+#               edge's: https://github.com/basecamp/kamal-proxy/blob/v0.10.4/internal/server/target.go#L344-L359
+#             - In both modes the release listens on 127.0.0.1 only (STALWART_RECOVERY_MODE_BIND)
+#               and signs in with a random administrator that ends with it:
+#               https://github.com/stalwartlabs/stalwart/blob/v1.2.4/crates/common/src/config/server/listener.rs#L35-L64
+#
 # [read-key]  The optional read key, OPSCREW_MAIL_STALWART_KEY: a Stalwart API key the member
 #             makes, for the DKIM keys and the queued messages, which the exporter doesn't show.
 #             Read on 2026-12-11: https://stalw.art/docs/auth/authentication/api-key/ and
 #             https://stalw.art/docs/ref/object/api-key/
-#             - No template can make it: making a key takes an account's credential, and at first
-#               start the only one a template could use is the recovery administrator's, which
-#               holds full access. So the member makes it once, in the WebUI under Account >
+#             - The template doesn't make it: Stalwart lets no recovery administrator make a key.
+#               So the member makes it once, in the WebUI under Account >
 #               Credentials > API Keys, and adds it to the vault. Left empty, the app deploys
 #               without it and the mail agent reports what it reads without it [metrics].
 #             - What it holds: permissions `Replace` (a key left at `Inherit` holds every
@@ -169,9 +181,9 @@
 #             app's variables.
 id: stalwart
 name: Stalwart
-summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail.
+summary: An all-in-one mail and collaboration server that sends, receives and stores your domain's mail. Its DNS records and mail certificate need a few steps.
 category: mail
-# Not offered until the server starts in a container without capabilities (opscrew-hub/templates#67).
+# Offered again with OpsCrew 0.2.18 (opscrew-hub/templates#67).
 stage: example
 upstream:
   homepage: https://stalw.art
@@ -191,12 +203,12 @@ upstream:
 version: 1.2.4
 releaseNotes: https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4
 # [release], [roles].
-upgradeNote: Stalwart 1.2.4 needs WebUI 2.2.0, which the server fetches itself. Default roles made
-  by an earlier release lack its new branding and messaging gateway permissions (sysBrandingGet,
-  sysBrandingUpdate and sysMessagingGateway*). Add them to the administrator role in the WebUI or
-  with the recovery administrator, or start the server once with
-  STALWART_UPDATE_ROLE_PERMISSIONS=true and then remove it. Plans or API calls that use
-  archiveDeletedItemsFor or emailAlert need their new names, archiveDeletedEmailsFor and channel.
+upgradeNote: Default roles made by a release before 1.2.4 lack its branding and messaging gateway
+  permissions (sysBrandingGet, sysBrandingUpdate, sysMessagingGateway*). Add them to the administrator
+  role, or start the server once with STALWART_UPDATE_ROLE_PERMISSIONS=true and then remove it. API
+  calls must use archiveDeletedEmailsFor and channel, not archiveDeletedItemsFor and emailAlert. A
+  server already set up keeps its settings. In /admin, check that the client IP source is
+  X-Forwarded-For with 2 forwarded hops, and that the Prometheus exporter has a password.
 images:
   app:
     # [docker]: the official image, `stalwartlabs/stalwart`; [release]: v1.2.4; [registry]: digest.
@@ -219,7 +231,7 @@ web:
   # [proxy]: a proxy that ends TLS forwards plain HTTP to an HTTP listener such as it.
   port: 8080
   # [docker]: the image's health check asks `/healthz/live`, which 8080 answers, during the
-  # setup wizard too.
+  # setup too.
   healthPath: /healthz/live
 # Public mail ports, besides the web one: the default listeners [listeners] and the ports the
 # official `docker run` publishes [docker]. No 587: the image exposes it [registry], but the default
@@ -264,7 +276,7 @@ resources:
   # [reqs]: RocksDB uses about 0.95 GB of disk per GB of mail. 10 GB is a starting size.
   diskGb: 10
 settings:
-  # [env]: the node's name, which the setup wizard proposes as the server's hostname. A mail
+  # [env]: the node's name, which the setup [setup] makes the server's hostname. A mail
   # server's hostname is the domain it is deployed at, such as `mail.example.com`. [agent],
   # [core-env]: the mail agent reads it too, for the TLS certificate expiry, so the member gives
   # the hostname once.
@@ -288,16 +300,16 @@ settings:
     env: OPSCREW_MAIL_SERVER_ID
     type: string
     required: true
-  # The domain the server handles mail for, such as `example.com`, which MailSrv reads; the
-  # hostname above is the server's own name within it.
+  # The domain the server handles mail for, such as `example.com`, which MailSrv reads and the setup
+  # makes [setup]; the hostname above is the server's own name within it.
   - key: mail-domain
     label: The mail domain, such as example.com
     env: OPSCREW_MAIL_DOMAIN
     type: hostname
     fill: mail-domain
     required: true
-  # [metrics]: the exporter's user name, which the member gives Stalwart's Metrics object once and
-  # the mail agent sends with the password. Not a secret.
+  # [metrics]: the exporter's user name, which the setup gives Stalwart and the mail agent sends
+  # with the password. Not a secret.
   - key: metrics-user
     label: The user name the mail agent signs in to Stalwart's Prometheus exporter with
     env: OPSCREW_MAIL_METRICS_USER
@@ -305,11 +317,14 @@ settings:
     default: opscrew
     advanced: true
     required: true
-# Stalwart takes no secret at start: on its first start it prints a temporary administrator's
-# random password once to its output [docker], which the member reads with `logs`. Every other
-# setting lives in its data store and is set in its WebUI [env]; the exporter's password is read
-# from the environment once the member points the Metrics object at it [metrics].
+# Every other setting lives in Stalwart's data store and is set in its WebUI [env].
 secrets:
+  # [setup]: the password of the first administrator, `admin@<the mail domain>`. Only the first
+  # setup reads it: change it in the WebUI, not here.
+  - key: admin-password
+    label: Password of the first administrator, admin@<your mail domain>
+    env: STALWART_ADMIN_PASSWORD
+    source: generated
   # [agent]: the member's browser makes a token of the project's agents for MailSrv, registers it
   # and seals it into the vault, which fills OPSCREW_MAIL_AGENT_TOKEN in the app, so the worker
   # gets it too [core-env].
@@ -320,8 +335,8 @@ secrets:
     source: agent
     module: mailsrv
   # [metrics]: the exporter's password, which OpsCrew generates and the vault fills in the app.
-  # Stalwart reads it by its name once the member turns the exporter on, and the worker gets it
-  # too [core-env]; the Dockerfile's command keeps it for Stalwart.
+  # Stalwart reads it by its name [setup], and the worker gets it too [core-env]; the Dockerfile's
+  # command keeps it for Stalwart.
   - key: metrics-password
     label: The password of Stalwart's Prometheus exporter, which the mail agent reads Stalwart's
       figures with
@@ -345,7 +360,10 @@ mail:
   inbound: true
   outbound: true
   records: [mx, spf, dkim, dmarc, ptr]
-targets: [server, portainer]
+# No Portainer: OpsCrew opens no public port there.
+targets: [server]
+# [setup]. `flock`: a second release at the same time waits, then finds the setup done.
+releaseCommand: flock /var/lib/stalwart/.opscrew-setup.lock /opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/opscrew-setup.mjs
 # No `rollback`: a newer release can write data an older one can't read, so a backup is the only
 # way back [upgrade]; `restore` is that way.
 actions: [deploy, upgrade, logs, restore, destroy]
