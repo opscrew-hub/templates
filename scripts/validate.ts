@@ -101,11 +101,13 @@ export function validateTree(
         ? [...CHECKS, { coreVersion: LINUXGSM_CORE, core: LINUXGSM_CORE }]
         : [
             ...CHECKS,
-            ...template.targets.map((target): Check => ({
-              coreVersion: LATEST_CORE,
-              core: LATEST_CORE,
-              target,
-            })),
+            ...template.targets.map(
+              (target): Check => ({
+                coreVersion: LATEST_CORE,
+                core: LATEST_CORE,
+                target,
+              }),
+            ),
           ];
     for (const { coreVersion, core, target } of checks) {
       const result = generate(template, starter, sampleInputs, { commit, coreVersion, target });

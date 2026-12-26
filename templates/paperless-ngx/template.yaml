@@ -94,7 +94,8 @@ upstream:
   licence: GPL-3.0-only
 version: 3.6.3
 releaseNotes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3
-upgradeNote: Let Paperless-ngx finish its documents before the update, and add none until it is done.
+upgradeNote:
+  Let Paperless-ngx finish its documents before the update, and add none until it is done.
   One it is still reading when the new version takes over has to be uploaded again, and those waiting
   behind it are read about an hour later.
 images:
