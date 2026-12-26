@@ -48,6 +48,11 @@ export const OVERLAY_DIR = "overlays/games";
  */
 export const ENTRYPOINT_FILE = "scripts/games/opscrew-game-entrypoint.sh";
 const ENTRYPOINT_NAME = "opscrew-game-entrypoint.sh";
+/** What every Bash script in the image runs first, LinuxGSM's own among them. */
+const BASH_ENV_LINES = [
+  "RUN echo 'unset GAMESRV_AGENT_TOKEN' > /usr/local/lib/opscrew-bash-env.sh",
+  "ENV BASH_ENV=/usr/local/lib/opscrew-bash-env.sh",
+];
 
 /**
  * A game's own start step, `<shortname>.sh` in this folder, when it needs one (such as FiveM's,
@@ -564,6 +569,11 @@ export function renderGame(input: {
               required: true,
             },
           ]),
+      ...overlay.choices.map(({ source: _source, ...choice }) => ({
+        ...choice,
+        type: "enum",
+        required: true,
+      })),
       {
         key: "agent-gamesrv-url",
         label: "GameSrv's https address on the OpsCrew dashboard, which the game agent reports to",
@@ -728,6 +738,12 @@ export function renderGame(input: {
     );
   }
   const settingAt = (key: string) => template.settings.findIndex((setting) => setting.key === key);
+  for (const choice of overlay.choices) {
+    note(
+      ["settings", settingAt(choice.key)],
+      `${cite(choice.source)}: the owner's choice, which the start step gives the game at each start.`,
+    );
+  }
   note(
     ["settings", settingAt("agent-gamesrv-url")],
     "[agent]: where the game agent posts the heartbeat and the console, and the id of the game server it reports as. GameSrv fills in both when a member creates the game server in its tab.",
@@ -844,6 +860,11 @@ export function renderGame(input: {
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;
   const first = startStep === undefined ? ENTRYPOINT_NAME : START_STEP_NAME;
+  if (overlay.choices.length > 0 && startStep === undefined) {
+    throw new Error(
+      `${overlayPath}: \`choices\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,
+    );
+  }
   if (overlay.launchThroughStep && startStep === undefined) {
     throw new Error(
       `${overlayPath}: \`launchThroughStep\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,
@@ -884,6 +905,11 @@ export function renderGame(input: {
           `ENV preexecutable="/usr/local/bin/${START_STEP_NAME} --launch-game"`,
         ]
       : []),
+    "",
+    hash(
+      "LinuxGSM's scripts drop the agent's variables before they start the game: Bash reads this file as each of them starts.",
+    ),
+    ...BASH_ENV_LINES,
     "",
     hash(
       `GameSrv's mod install script, which ${ENTRYPOINT_NAME} runs as the game's user at each start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root and outside \`/data\`, so neither the game nor a mod can change it.`,

@@ -142,8 +142,8 @@ sources:
   sdtd-start:
     url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/sdtdserver/_default.cfg
     says: >-
-      The file is sdtdserver.xml in the server's folder, given with -configfile. No start
-      parameter sets one of its settings.
+      The file is sdtdserver.xml in the server's folder, given with -configfile. The start step's
+      parameters set EACEnabled and ServerAllowCrossplay, which aren't offered here.
   sdtd-default:
     url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/sdtd/serverconfig.xml
     says: >-
