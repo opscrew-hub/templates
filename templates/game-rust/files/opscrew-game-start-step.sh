@@ -96,6 +96,13 @@ LINES
   printf 'OpsCrew: %s\n' "couldn't write to ${last#"$root"}" >&2
 }
 
+# Says $1 in the game's console log. LinuxGSM starts that log just after it starts the game, so an
+# earlier line would be lost.
+log_launch() {
+  sleep 1
+  printf 'OpsCrew: %s\n' "$1"
+}
+
 if [ "${1:-}" = --launch-game ]; then
   shift
   (check_password) || exit 1
@@ -123,7 +130,7 @@ if [ "${1:-}" = --launch-game ]; then
   setting=rconpassword
   default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$config/_default.cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "$configured" != "$default" ]; then
-    printf 'OpsCrew: %s\n' "the RCON password is the one set in LinuxGSM's config"
+    log_launch "the RCON password is the one set in LinuxGSM's config"
     password=$configured
   fi
   exec "$@" +rcon.password "$password"

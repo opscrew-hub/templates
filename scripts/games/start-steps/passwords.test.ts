@@ -67,7 +67,7 @@ function container(): string {
   write(
     root,
     "game",
-    "#!/bin/sh\nprintf '<%s>\\n' \"$@\"\nenv | grep -i password\nexit 0\n",
+    `#!/bin/sh\nprintf '<%s>\\n' "$@"\nenv | grep -e '^[A-Z_]*PASSWORD=' -e '${PASSWORD}'\nexit 0\n`,
     0o755,
   );
   return root;
@@ -172,10 +172,13 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
   it("is the owner's when LinuxGSM's config sets one", () => {
     const root = container();
     config(root, `rconpassword="${SETTING}" # a note`);
+    const at = Date.now();
     const started = launch("rust", root, options("owners"));
     expect(started.output).toBe(
       `OpsCrew: the RCON password is the one set in LinuxGSM's config\n${given("owners")}`,
     );
+    // LinuxGSM starts the console log just after the game, so the line waits for it.
+    expect(Date.now() - at).toBeGreaterThanOrEqual(1_000);
   });
 
   it("is random in LinuxGSM's own setting, unless the owner set one", () => {

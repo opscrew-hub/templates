@@ -78,6 +78,13 @@ check_password() {
   exit 1
 }
 
+# Says $1 in the game's console log. LinuxGSM starts that log just after it starts the game, so an
+# earlier line would be lost.
+log_launch() {
+  sleep 1
+  printf 'OpsCrew: %s\n' "$1"
+}
+
 if [ "${1:-}" = --launch-game ]; then
   shift
   (check_password) || exit 1
@@ -118,12 +125,12 @@ if [ "${1:-}" = --launch-game ]; then
   setting=serverpassword
   default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/found \1/p" "$default_cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "found $configured" != "$default" ]; then
-    printf 'OpsCrew: %s\n' "the password players type is the one set in LinuxGSM's config"
+    log_launch "the password players type is the one set in LinuxGSM's config"
     password=$configured
   fi
   case $world in
     *"$password"*)
-      printf 'OpsCrew: %s\n' "Valheim doesn't start: its password (VH_SERVER_PASSWORD) is a part of the world's name. Set another in the project's secrets, then deploy again." >&2
+      log_launch "Valheim doesn't start: its password (VH_SERVER_PASSWORD) is a part of the world's name. Set another in the project's secrets, then deploy again."
       exit 1
       ;;
   esac
@@ -133,7 +140,7 @@ if [ "${1:-}" = --launch-game ]; then
   preloader=$bepinex/core/BepInEx.Preloader.dll
   if [ -f "$preloader" ] && [ ! -L "$bepinex" ] && [ ! -L "$bepinex/core" ] &&
     [ ! -L "$preloader" ]; then
-    printf 'OpsCrew: %s\n' "BepInEx is in the server's folder, so Valheim starts with it"
+    log_launch "BepInEx is in the server's folder, so Valheim starts with it"
     export DOORSTOP_ENABLED=1
     export DOORSTOP_TARGET_ASSEMBLY=./BepInEx/core/BepInEx.Preloader.dll
     export LD_LIBRARY_PATH="./doorstop_libs:${LD_LIBRARY_PATH:-}"
