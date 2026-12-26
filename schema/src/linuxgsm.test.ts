@@ -20,7 +20,7 @@ function linuxgsmTemplateRaw(changes: Record<string, unknown> = {}): Record<stri
   return {
     id: "linuxgsm-game-server",
     name: "LinuxGSM Game Server",
-    summary: "Universal bare-metal LinuxGSM dedicated game server (148+ games).",
+    summary: "Universal bare-metal LinuxGSM dedicated game server (130 games).",
     category: "game",
     stage: "available",
     runtime: "linuxgsm",
