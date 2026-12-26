@@ -249,20 +249,24 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
   });
 });
 
+/** The line without which ARK puts its own defaults in place of the file. */
+const VERSION = "[/Script/ShooterGame.ShooterGameUserSettings]\nVersion=5\n";
+
 const FILES = {
   ark: {
     path: "data/serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini",
-    created: (password: string) => `[ServerSettings]\nServerAdminPassword=${password}\n`,
-    without: "[ServerSettings]\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n",
-    empty:
-      "[ServerSettings]\nServerAdminPassword=\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n",
+    created: (password: string) =>
+      `[ServerSettings]\nServerAdminPassword=${password}\n\n${VERSION}`,
+    without: `[ServerSettings]\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
+    empty: `[ServerSettings]\nServerAdminPassword=\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
     // Other ways an owner may write it.
     others: [
-      "\u00EF\u00BB\u00BF[ServerSettings]\nServerAdminPassword=owners\n",
-      "[ServerSettings] ; mine\nserveradminpassword = owners\n",
+      `\u00EF\u00BB\u00BF[ServerSettings]\nServerAdminPassword=owners\n${VERSION}`,
+      `[serversettings]\nserveradminpassword = owners\n${VERSION}`,
+      `[ServerSettings]\nRCONPort=27020\n${VERSION}[ServerSettings]\nServerAdminPassword=owners\n`,
     ],
     with: (password: string) =>
-      `[ServerSettings]\nServerAdminPassword=${password}\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n`,
+      `[ServerSettings]\nServerAdminPassword=${password}\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
   },
   pw: {
     path: "data/serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini",
@@ -385,4 +389,39 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
       expect(launch(game, root)).toEqual({ status: 0, output: `${OWNERS}<>\n` });
     },
   );
+});
+
+describe("ARK's settings, as the game reads them", { timeout: 60_000 }, () => {
+  const { path } = FILES.ark;
+  const started = (text: string) => {
+    const root = container();
+    write(root, path, text);
+    const game = launch("ark", root);
+    expect(game.status).toBe(0);
+    return readFileSync(join(root, path), "utf8");
+  };
+  const mine = `ServerAdminPassword=${PASSWORD}\n`;
+
+  it("begin no section with text after its name", () => {
+    const text = `[ServerSettings] ; mine\nServerAdminPassword=owners\n${VERSION}`;
+    expect(started(text)).toBe(`${text}\n[ServerSettings]\n${mine}`);
+  });
+
+  it("count the last of several passwords", () => {
+    const two = (first: string, last: string) =>
+      `[ServerSettings]\nServerAdminPassword=${first}\n${VERSION}[ServerSettings]\nServerAdminPassword=${last}\n`;
+    expect(started(two("one", "owners"))).toBe(two("one", "owners"));
+    expect(started(two("one", ""))).toBe(`[ServerSettings]\n${mine}${VERSION}[ServerSettings]\n`);
+  });
+
+  it("get the game's version line when they have none, so the game keeps them", () => {
+    expect(started("[ServerSettings]\nRCONEnabled=True\n")).toBe(
+      `[ServerSettings]\n${mine}RCONEnabled=True\n\n${VERSION}`,
+    );
+    expect(started("[ServerSettings]\nServerAdminPassword=owners\n")).toBe(
+      `[ServerSettings]\nServerAdminPassword=owners\n\n${VERSION}`,
+    );
+    // Another section's line isn't the game's.
+    expect(started("[Other]\nVersion=5\n")).toContain(VERSION);
+  });
 });

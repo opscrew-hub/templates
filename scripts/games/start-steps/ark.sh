@@ -21,9 +21,10 @@
 #
 # What it changes: only that setting, and only when it's missing, empty, or still the one this step
 # wrote. It knows its own by a SHA-256 of it in /data/.opscrew-admin-password. Any other password
-# is the owner's and stays. The file is replaced in one step, with its other settings, encoding and
-# mode. When the password can't be written and there is none, the server doesn't start and the log
-# says why.
+# is the owner's and stays; of several, the last one counts, as in the game. A file without the
+# game's `Version` line gets it too, as ARK puts its own defaults in place of such a file. The file
+# is replaced in one step, with its other settings, encoding and mode. When the password can't be
+# written and there is none, the server doesn't start and the log says why.
 #
 # It writes with the Node.js binary the image carries for the game agent, as Unreal Engine saves
 # this file as UTF-16 once a setting has a letter outside ASCII, which sed and awk can't read.
@@ -94,6 +95,8 @@ import { dirname } from "node:path";
 const [file, written] = process.argv.slice(2);
 const password = process.env.OPSCREW_PASSWORD;
 const hash = (text) => createHash("sha256").update(text).digest("hex");
+// ARK puts its defaults in place of a file without this line, so of every setting in it.
+const VERSION_SECTION = "/Script/ShooterGame.ShooterGameUserSettings";
 const say = (text) => console.log(`OpsCrew: ${text}`);
 
 /** The text of `path`, `undefined` when it doesn't exist. */
@@ -113,50 +116,74 @@ const write = (path, data, mode) => {
   renameSync(part, path);
 };
 
-/** The passwords `text` has, and `text` with this one in their place, in [ServerSettings]. */
-function setPassword(text) {
+/**
+ * What ARK reads in `text`: `last`, the password that counts (of several, the last one; "" for
+ * none), whether it is there `once`, and whether the game takes the file as its own (`versioned`).
+ * `text` again with this password in place of any (`withPassword`), and with the version
+ * (`withVersion`).
+ */
+function parse(text) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const found = [];
-  const lines = [];
-  let inside = false;
-  let at = -1;
-  for (const line of text === "" ? [] : text.split(/\r?\n/)) {
-    // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it.
-    const section = /^(?:\xEF\xBB\xBF)?\s*\[([^\]]*)\]/.exec(line);
-    const setting = /^\s*ServerAdminPassword\s*=(.*)$/i.exec(line);
-    if (section) inside = section[1].toLowerCase() === "serversettings";
-    if (inside && setting) {
-      if (at < 0) at = lines.length;
-      found.push(setting[1].trim());
-      continue;
+  const lines = text === "" ? [] : text.split(/\r?\n/);
+  const passwords = [];
+  let section = "";
+  let start = -1;
+  let last = "";
+  let versioned = false;
+  lines.forEach((line, index) => {
+    // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it. A name with
+    // text after it, such as a comment, begins no section for ARK.
+    const name = /^(?:\xEF\xBB\xBF)?\s*\[(.*)\]\s*$/.exec(line);
+    if (name) section = name[1].toLowerCase();
+    if (section === "serversettings") {
+      if (name && start < 0) start = index + 1;
+      const setting = /^\s*ServerAdminPassword\s*=(.*)$/i.exec(line);
+      if (setting) {
+        passwords.push(index);
+        last = setting[1].trim();
+      }
     }
-    lines.push(line);
-    if (inside && section && at < 0) at = lines.length;
-  }
-  const line = `ServerAdminPassword=${password}`;
-  if (at >= 0) lines.splice(at, 0, line);
-  else lines.push("[ServerSettings]", line, "");
-  return { found, changed: lines.join(eol) };
+    if (section === VERSION_SECTION.toLowerCase() && /^\s*Version\s*=/i.test(line)) versioned = true;
+  });
+  const setting = `ServerAdminPassword=${password}`;
+  const withPassword = () => {
+    const others = lines.filter((_, index) => !passwords.includes(index));
+    const at = passwords[0] ?? start;
+    if (at >= 0) others.splice(at, 0, setting);
+    else others.push("[ServerSettings]", setting, "");
+    return others;
+  };
+  const withVersion = (some) =>
+    versioned ? some : [...some, `[${VERSION_SECTION}]`, "Version=5", ""];
+  return {
+    last,
+    once: passwords.length === 1,
+    versioned,
+    withPassword: () => withVersion(withPassword()).join(eol),
+    withVersion: () => withVersion(lines).join(eol),
+  };
 }
 
 try {
   const bytes = read(file) ?? Buffer.alloc(0);
   // Latin-1 keeps every byte of any other encoding as it is.
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "latin1";
-  const text = bytes.toString(encoding);
-  const { found, changed } = setPassword(text);
+  const { last, once, versioned, withPassword, withVersion } = parse(bytes.toString(encoding));
+  const linked = bytes.length > 0 && lstatSync(file).isSymbolicLink();
+  const mode = bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640;
   const own = (read(written, "utf8") ?? "").split("\n").filter(Boolean);
   const mark = (hashes) => write(written, `${hashes.join("\n")}\n`, 0o600);
-  if (found.some((value) => value !== "" && value !== password && !own.includes(hash(value)))) {
+  if (last !== "" && last !== password && !own.includes(hash(last))) {
+    if (!versioned && !linked) write(file, Buffer.from(withVersion(), encoding), mode);
     say("the admin password is the one set in the server's settings");
   } else {
-    if (found.length !== 1 || found[0] !== password) {
-      if (bytes.length > 0 && lstatSync(file).isSymbolicLink()) throw new Error("it is a link");
+    if (!once || last !== password || !versioned) {
+      if (linked) throw new Error("it is a link");
       // The mark has the new password beside the old one first, so either is this step's if this
       // ends in between.
       mark([...new Set([hash(password), ...own])]);
       mkdirSync(dirname(file), { recursive: true });
-      write(file, Buffer.from(changed, encoding), bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640);
+      write(file, Buffer.from(withPassword(), encoding), mode);
     }
     if (own.length !== 1 || own[0] !== hash(password)) mark([hash(password)]);
   }
