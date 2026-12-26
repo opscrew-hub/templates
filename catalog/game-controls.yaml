@@ -32,11 +32,10 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that number, so a number that changed hands is refused.
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
         required: true
-        minLength: 1
         maxLength: 64
-        pattern: "^\\P{Cc}+$"
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
     requires:
       capabilities: [rcon]
     confirmation:
@@ -58,11 +57,10 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that number, so a number that changed hands is refused.
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
         required: true
-        minLength: 1
         maxLength: 64
-        pattern: "^\\P{Cc}+$"
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
       - key: durationSeconds
         type: integer
         label: Length in seconds
@@ -91,11 +89,10 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that number, so a number that changed hands is refused.
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
         required: true
-        minLength: 1
         maxLength: 64
-        pattern: "^\\P{Cc}+$"
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
     requires:
       capabilities: [rcon]
     confirmation:
