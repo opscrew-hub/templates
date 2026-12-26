@@ -29,7 +29,8 @@ done
 hit
 # Between two records of its migrations, which are too close for a time: the database itself picks the
 # moment. Once the condition on a table is true, it takes no write to one until the release is killed.
-# It looks without keeping a lock, which would stop the migrations.
+# It looks without keeping a lock, which would stop the migrations. At the end it drops the killed
+# release's connections, or a write that waits would still go through.
 stopped_at() { # a condition, its table, the table to hold (not given: the migrations' records), what to wait for then
   local on=${2:-django_migrations} hold=${3:-django_migrations} then=${4:-true}
   my psql -h 127.0.0.1 -U app -d app -qAt > "$work/held" << SQL &
@@ -47,13 +48,13 @@ begin
 end \$\$;
 select 'held';
 select pg_sleep(5);
+select pg_terminate_backend(pid) from pg_stat_activity where datname = 'app' and pid <> pg_backend_pid();
 commit;
 SQL
   local lock=$! p
   release b & p=$!
   for _ in $(seq 700); do grep -q held "$work/held" && break; sleep 0.1; done
   docker kill $id-b > /dev/null 2>&1; wait $p; ended=$?; wait $lock
-  # A write that waited can still go through once the database takes writes again.
   for _ in $(seq 30); do [ "$(sq "select count(*) from pg_stat_activity where datname = 'app' and pid <> pg_backend_pid()")" = 0 ] && break; sleep 1; done
 }
 starts_over() { # what
