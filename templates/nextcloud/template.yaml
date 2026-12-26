@@ -58,7 +58,7 @@ version: 35.0.4
 upgradeNote:
   Nextcloud upgrades one major version at a time, so a site on 33 goes to 34 first and then
   to 35. A larger jump is refused, and the version that runs stays. Keep your own files in
-  Nextcloud's data folder, never beside it: an upgrade doesn't start while it would delete one.
+  Nextcloud's data folder, never beside it; an upgrade doesn't start while it would delete one.
 images:
   app:
     # [image], [release], [registry]: official multi-arch Nextcloud Apache image (amd64 + arm64).
