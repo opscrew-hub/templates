@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -24,7 +25,8 @@ function run(catalog: { commit: string; coreVersion?: string } = CATALOG): Gener
   return generated.generation;
 }
 
-const companion = (name: string) => generation.declared.companions?.find((c) => c.name === name);
+const companion = (name: string) =>
+  declaredApp(generation.declared).companions?.find((c) => c.name === name);
 
 beforeAll(async () => {
   const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/immich"]));
@@ -59,8 +61,9 @@ describe("the immich template", () => {
 
   it("names its companions as the server looks for them by default", () => {
     // DB_HOSTNAME, REDIS_HOSTNAME and the machine learning address keep Immich's own defaults.
-    expect(generation.declared.companions?.map((c) => c.name)).toEqual(COMPANIONS);
-    for (const c of generation.declared.companions ?? []) expect(c.publicPorts).toBeUndefined();
+    const declared = declaredApp(generation.declared);
+    expect(declared.companions?.map((c) => c.name)).toEqual(COMPANIONS);
+    for (const c of declared.companions ?? []) expect(c.publicPorts).toBeUndefined();
   });
 
   it("runs every container without root, each owning the folders it writes", () => {
@@ -77,11 +80,11 @@ describe("the immich template", () => {
 
   it("makes the kept folders in the app's image, before the companions start", () => {
     // Without a release command each companion makes its own folder, as root, and can't write to it.
-    expect(generation.declared.app.releaseCommand).toBe("/bin/true");
+    expect(declaredApp(generation.declared).app.releaseCommand).toBe("/bin/true");
   });
 
   it("keeps the uploads, the cache, the models and the database across deploys", () => {
-    expect(generation.declared.storage).toMatchObject({
+    expect(declaredApp(generation.declared).storage).toMatchObject({
       volumes: [
         { name: "data", dir: "data" },
         { name: "cache", dir: "cache" },
@@ -137,7 +140,7 @@ describe("the immich template", () => {
 
   it("gives the database password to the server and the database only, as a reference", () => {
     expect(generation.generatedSecrets).toEqual(["DB_PASSWORD", "IMMICH_ADMIN_PASSWORD"]);
-    expect(generation.declared.app.env).toEqual([
+    expect(declaredApp(generation.declared).app.env).toEqual([
       { name: "TZ", secret: false },
       { name: "DB_USERNAME", secret: false },
       { name: "DB_DATABASE_NAME", secret: false },
@@ -156,7 +159,7 @@ describe("the immich template", () => {
   });
 
   it("serves port 2283 with the largest upload OpsCrew allows", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 2283,
       healthPath: "/api/server/ping",
       maxBodyMb: 2048,

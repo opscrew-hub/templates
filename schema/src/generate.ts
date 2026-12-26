@@ -82,6 +82,8 @@ export const CORE_DEPLOYS = {
   gameQuery: "0.2.18",
   /** The plan's `gameServer.agent.rcon` with a protocol and a dialect: RCON for approved controls. */
   gameRcon: "0.2.18",
+  /** `mailServer` with `runtime: "mailcow"`: dedicated mailcow mail server (G10). */
+  mailcow: "0.2.18",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -146,7 +148,46 @@ export type Blocker =
        */
       code: "G9";
       message: string;
+    }
+  | {
+      /**
+       * Dedicated mailcow mail server requires OpsCrew Core `>= 0.2.18`.
+       * Omits `targets` because mailcow only targets `server`.
+       */
+      code: "G10";
+      message: string;
     };
+
+/** Dedicated mail server declaration (`mailServer` in `opscrew/declared.yaml`, Core 0.2.18). */
+export interface DeclaredMailServer {
+  schemaVersion: 1;
+  mailServer: {
+    runtime: "mailcow";
+    hostname: string;
+    domain: string;
+    timezone: string;
+  };
+  app?: never;
+}
+
+/** What a generation writes to `opscrew/declared.yaml`: a declared app, or a dedicated mail server. */
+export type Declared = DeclaredApp | DeclaredMailServer;
+
+/** Whether `declared` is a dedicated mail server declaration (`runtime: "mailcow"`). */
+export function isDeclaredMailServer(declared: Declared): declared is DeclaredMailServer {
+  return "mailServer" in declared && declared.mailServer !== undefined;
+}
+
+/**
+ * Returns `declared` as a {@link DeclaredApp}, throwing when `declared` is a dedicated mail server
+ * declaration instead.
+ */
+export function declaredApp(declared: Declared): DeclaredApp {
+  if (isDeclaredMailServer(declared) || !("app" in declared) || declared.app === undefined) {
+    throw new Error("Expected a declared app, got a dedicated mailServer declaration.");
+  }
+  return declared;
+}
 
 /** Bare-metal LinuxGSM configuration emitted under `game.linuxgsm` (Core 0.2.16). */
 export interface DeclaredLinuxGsm {
@@ -219,6 +260,7 @@ export interface DeclaredApp {
   companions?: DeclaredCompanion[];
   /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
   game?: DeclaredGame;
+  mailServer?: never;
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -269,8 +311,8 @@ export interface Generation {
    * `opscrew/declared.yaml`: {@link Generation.declared} as YAML.
    */
   files: Record<string, string>;
-  /** The core's declared app: what the template decides about the app. */
-  declared: DeclaredApp;
+  /** The core's declared output: a declared app, or a dedicated mail server. */
+  declared: Declared;
   /** The value of each non-secret variable that has one, by name: settings and SMTP. */
   variables: Record<string, string>;
   /**
@@ -337,6 +379,9 @@ export function generate(
 ): GenerationResult {
   if (templateRuntime(template) === "linuxgsm") {
     return generateLinuxGsm(template, files, inputs, catalog);
+  }
+  if (templateRuntime(template) === "mailcow") {
+    return generateMailcow(template, files, inputs, catalog);
   }
   const parsed = inputsSchemaFor(template).safeParse(inputs);
   const problems = [
@@ -604,7 +649,7 @@ interface Parts {
   /** The app's public ports. */
   appPorts: DeclaredPublicPort[];
   /** The app's added capabilities, for a core that takes them. */
-  capAdd: DeclaredApp["app"]["capAdd"];
+  capAdd: NonNullable<DeclaredApp["app"]>["capAdd"];
   /** The kept folders: one as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
@@ -636,6 +681,7 @@ function parts(
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),
     gameRcon: coreDeploys("gameRcon", coreVersion),
+    mailcow: coreDeploys("mailcow", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -771,7 +817,132 @@ export function blockers(
     }
     return [];
   }
+  if (templateRuntime(template) === "mailcow") {
+    if (!coreDeploys("mailcow", options.coreVersion)) {
+      return [
+        {
+          code: "G10",
+          message: `Deploying mailcow on a server of its own needs OpsCrew ${CORE_DEPLOYS.mailcow}; a later release will deploy it.`,
+        },
+      ];
+    }
+    return [];
+  }
   return blockersOf(template, parts(template, files, options.coreVersion));
+}
+
+/** Generates a dedicated mailcow template (`runtime: "mailcow"`), emitting no Dockerfile. */
+function generateMailcow(
+  template: Template,
+  files: Readonly<Record<string, string>>,
+  inputs: unknown,
+  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost },
+): GenerationResult {
+  const parsed = inputsSchemaFor(template).safeParse(inputs);
+  const problems: { path: string; message: string }[] = [
+    ...(parsed.error?.issues ?? []).map((issue) => ({
+      path: fieldName(issue.path),
+      message: issue.message,
+    })),
+    ...(catalog.coreVersion === undefined || CORE_VERSION.test(catalog.coreVersion)
+      ? []
+      : [
+          {
+            path: "coreVersion",
+            message: "must be an OpsCrew release's version such as `0.2.18`",
+          },
+        ]),
+    ...gitHostProblems(catalog.gitHost),
+  ];
+  if (!parsed.success || problems.length > 0) return { ok: false, problems };
+  const given = parsed.data;
+  const mailcow = given.mailcow;
+  if (mailcow === undefined) {
+    return {
+      ok: false,
+      problems: [
+        {
+          path: "mailcow",
+          message:
+            "is required for mailcow templates: provide `hostname`, `domain`, and `timezone`",
+        },
+      ],
+    };
+  }
+
+  const declared: DeclaredMailServer = {
+    schemaVersion: 1,
+    mailServer: {
+      runtime: "mailcow",
+      hostname: mailcow.hostname,
+      domain: mailcow.domain,
+      timezone: mailcow.timezone,
+    },
+  };
+
+  const outFiles: Record<string, string> = Object.create(null);
+  for (const path of Object.keys(files).sort()) {
+    if (path.toLowerCase() === "dockerfile") continue;
+    outFiles[path] = (files[path] ?? "").replace(/\r\n?/g, "\n");
+  }
+  if (!Object.hasOwn(outFiles, "README.md")) {
+    outFiles["README.md"] = [
+      `# ${template.name} (${mailcow.hostname})`,
+      "",
+      `Dedicated mailcow mail server for **${mailcow.domain}** at \`${mailcow.hostname}\` (time zone \`${mailcow.timezone}\`), installed by OpsCrew using mailcow's own pinned installer.`,
+      "",
+      "## Before you deploy",
+      "",
+      "- **A server of its own:** mailcow runs no other apps or containers beside it, because three of its containers can control the whole server.",
+      "- **Memory:** at least 6 GB of memory (8 GB recommended for 5 to 10 users) and 1 GB of swap.",
+      "- **Disk:** at least 20 GB of free disk before any mail.",
+      "- **Outgoing port 25 and reverse DNS:** check outgoing TCP port 25 with your provider before creating the server — some providers keep port 25 closed until you ask, and some never open it. Set reverse DNS (PTR) on the server's address to " +
+        `\`${mailcow.hostname}\`. Even when everything is set up, mail delivery isn't guaranteed because receiving mail servers judge your IP's reputation.`,
+      "",
+      "## First login",
+      "",
+      `After provisioning, open \`https://${mailcow.hostname}/admin\` and sign in as \`admin\` using the \`adminPassword\` from \`mailcow_secrets.json\` (or your encrypted recovery copy). Add mailboxes and further mail domains on mailcow's own web page.`,
+      "",
+    ].join("\n");
+  }
+  outFiles[DECLARED_FILE] = stringify(declared, { lineWidth: 0 }).replace(/\r\n?/g, "\n");
+
+  for (const [path, text] of Object.entries(outFiles)) {
+    if (findSecretShapes(text).length > 0) {
+      return {
+        ok: false,
+        problems: [
+          {
+            path,
+            message: "Generated output contained a secret-shaped literal and was refused.",
+          },
+        ],
+      };
+    }
+  }
+
+  const output: Omit<Generation, "sha256"> = {
+    source: { commit: catalog.commit, template: template.id, version: template.version },
+    files: outFiles,
+    declared,
+    variables: {},
+    generatedSecrets: [],
+    blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
+    requirements: {
+      ...(template.ports && { ports: template.ports }),
+      ...(template.mail && { mail: template.mail }),
+      resources: template.resources,
+      ...(template.provides && { provides: template.provides }),
+    },
+    pins: template.images,
+    inputsRecorded: withoutLogin(given),
+  };
+
+  const canonical = sortKeys(output) as Omit<Generation, "sha256">;
+  return {
+    ok: true,
+    generation: { ...canonical, sha256: sha256Hex(JSON.stringify(canonical)) },
+  };
 }
 
 /** Generates a bare-metal LinuxGSM template (`runtime: "linuxgsm"`), emitting no Dockerfile. */

@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -132,7 +133,7 @@ describe("the paperless-ngx template", () => {
         { name: "redis", dir: "redis" },
       ],
     });
-    const [broker, ...others] = generation.declared.companions ?? [];
+    const [broker, ...others] = declaredApp(generation.declared).companions ?? [];
     expect(others).toEqual([]);
     expect(broker).toMatchObject({
       name: "broker",
@@ -159,7 +160,11 @@ describe("the paperless-ngx template", () => {
       "PAPERLESS_ADMIN_PASSWORD",
       "PAPERLESS_SECRET_KEY",
     ]);
-    expect(generation.declared.app.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
+    expect(
+      declaredApp(generation.declared)
+        .app.env.filter((v) => v.secret)
+        .map((v) => v.name),
+    ).toEqual([
       "PAPERLESS_SECRET_KEY",
       "PAPERLESS_ADMIN_PASSWORD",
       "PAPERLESS_EMAIL_HOST_USER",

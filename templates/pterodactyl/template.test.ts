@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   blockers,
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   TemplateSchema,
@@ -46,18 +47,18 @@ describe("the Pterodactyl template", () => {
     expect(dockerfile.match(/^FROM .*$/gm)).toEqual([`FROM ${PANEL}`]);
     expect(dockerfile.match(/^USER .*$/gm)).toEqual(["USER nginx"]);
     expect(dockerfile).toContain("WORKDIR /app\n");
-    expect(generation.declared.app.capAdd).toBeUndefined();
+    expect(declaredApp(generation.declared).app.capAdd).toBeUndefined();
   });
 
   it("declares the web process, MySQL, the worker, the scheduler and the release command", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8000,
       healthPath: "/opscrew-health.php",
       releaseCommand: "/usr/local/bin/opscrew-panel release",
       maxBodyMb: 100,
     });
-    expect(generation.declared.services).toEqual([{ kind: "mysql", memoryMb: 512 }]);
-    expect(generation.declared.processes.workers).toEqual([
+    expect(declaredApp(generation.declared).services).toEqual([{ kind: "mysql", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).processes.workers).toEqual([
       { name: "worker", command: "worker", memoryMb: 256 },
       { name: "scheduler", command: "scheduler", memoryMb: 256 },
     ]);
@@ -70,7 +71,7 @@ describe("the Pterodactyl template", () => {
   });
 
   it("runs Redis as a private companion with its password from the vault", () => {
-    const [cache, ...others] = generation.declared.companions ?? [];
+    const [cache, ...others] = declaredApp(generation.declared).companions ?? [];
     expect(others).toEqual([]);
     expect(cache).toMatchObject({ name: "cache", envFrom: ["REDIS_PASSWORD"] });
     expect(cache?.publicPorts).toBeUndefined();
@@ -79,20 +80,22 @@ describe("the Pterodactyl template", () => {
   });
 
   it("keeps uploads and Redis's data across deploys", () => {
-    expect(generation.declared.storage).toMatchObject({
+    expect(declaredApp(generation.declared).storage).toMatchObject({
       volumes: [
         { name: "app", dir: "storage/app" },
         { name: "redis", dir: "redis" },
       ],
     });
-    expect(generation.declared.companions?.[0]?.volumes).toEqual([
+    expect(declaredApp(generation.declared).companions?.[0]?.volumes).toEqual([
       { volume: "redis", target: "/app/redis" },
     ]);
   });
 
   it("names every credential as a secret reference and gives none a value", () => {
     expect(generation.generatedSecrets).toEqual(SECRETS);
-    const secret = generation.declared.app.env.filter((v) => v.secret).map((v) => v.name);
+    const secret = declaredApp(generation.declared)
+      .app.env.filter((v) => v.secret)
+      .map((v) => v.name);
     expect(secret.sort()).toEqual([...SECRETS, "MAIL_PASSWORD", "MAIL_USERNAME"].sort());
     expect(generation.variables).toEqual({
       APP_URL: "https://panel.example.com",

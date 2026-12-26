@@ -202,6 +202,7 @@ CI accepts a template with blockers, and `pnpm validate` lists them for each tem
 | G6 | Run a container from another image | An image other than `app` isn't built into the app's image |
 | G8 | Give the app's container back a Linux capability | The template has `app.capAdd` |
 | G9 | Run a bare-metal LinuxGSM game server on Linux (needs OpsCrew 0.2.16) | The template has `runtime: linuxgsm` |
+| G10 | Run mailcow on a server of its own (needs OpsCrew 0.2.18) | The template has `runtime: mailcow` |
 
 (`G1`, taking a declared app as design input, and `G7`, running an app without a web process, both shipped in OpsCrew `v0.2.14`.)
 
