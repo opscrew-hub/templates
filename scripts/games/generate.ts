@@ -564,6 +564,11 @@ export function renderGame(input: {
               required: true,
             },
           ]),
+      ...overlay.choices.map(({ source: _source, ...choice }) => ({
+        ...choice,
+        type: "enum",
+        required: true,
+      })),
       {
         key: "agent-gamesrv-url",
         label: "GameSrv's https address on the OpsCrew dashboard, which the game agent reports to",
@@ -728,6 +733,12 @@ export function renderGame(input: {
     );
   }
   const settingAt = (key: string) => template.settings.findIndex((setting) => setting.key === key);
+  for (const choice of overlay.choices) {
+    note(
+      ["settings", settingAt(choice.key)],
+      `${cite(choice.source)}: the owner's choice, which the start step gives the game at each start.`,
+    );
+  }
   note(
     ["settings", settingAt("agent-gamesrv-url")],
     "[agent]: where the game agent posts the heartbeat and the console, and the id of the game server it reports as. GameSrv fills in both when a member creates the game server in its tab.",
@@ -844,6 +855,11 @@ export function renderGame(input: {
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;
   const first = startStep === undefined ? ENTRYPOINT_NAME : START_STEP_NAME;
+  if (overlay.choices.length > 0 && startStep === undefined) {
+    throw new Error(
+      `${overlayPath}: \`choices\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,
+    );
+  }
   if (overlay.launchThroughStep && startStep === undefined) {
     throw new Error(
       `${overlayPath}: \`launchThroughStep\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,

@@ -57,7 +57,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
 | [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
-| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | not offered for now |
+| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
 | [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |

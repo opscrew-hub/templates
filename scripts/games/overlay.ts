@@ -246,6 +246,32 @@ export const OverlaySchema = z
       )
       .default([]),
     /**
+     * Choices the game's start step reads, such as who can join: the template asks for each as an
+     * `enum` setting with a default. `label` says what each value does.
+     */
+    choices: z
+      .array(
+        z
+          .strictObject({
+            key: z.string().regex(/^[a-z][a-z0-9-]*$/, {
+              message: "must be a key such as `players`: lower-case letters, digits and `-`",
+            }),
+            label: z.string().min(1),
+            env: z.string().regex(/^[A-Z][A-Z0-9_]*$/, {
+              message:
+                "must be a variable such as `GAME_PLAYERS`: upper-case letters, digits and `_`",
+            }),
+            values: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).min(2),
+            default: z.string(),
+            source: CitesSchema,
+          })
+          .refine((choice) => choice.values.includes(choice.default), {
+            path: ["default"],
+            message: "must be one of `values`",
+          }),
+      )
+      .default([]),
+    /**
      * The game's start step also starts the game process itself: the image sets LinuxGSM's
      * `preexecutable` to the step with `--launch-game`, for every LinuxGSM command run in the
      * container, one run with `docker exec` included.
@@ -366,6 +392,7 @@ export const OverlaySchema = z
     for (const [i, folder] of overlay.modFolders.entries()) cites(["modFolders", i], folder.source);
     if (overlay.eula !== undefined) cites(["eula"], overlay.eula.source);
     for (const [i, secret] of overlay.secrets.entries()) cites(["secrets", i], secret.source);
+    for (const [i, choice] of overlay.choices.entries()) cites(["choices", i], choice.source);
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }
