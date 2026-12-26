@@ -2,12 +2,13 @@
 # multi-arch OCI index digest, with OpsCrew's game agent and the modpack's install step.
 FROM {{image:app}}
 
-# The game agent's folder, readable by every user, and `libatomic1`, which the official Node binary
-# links (template.yaml's [node-image]), from the image's own distribution.
+# The game agent's folder and the pack step's, readable by every user (a folder that `COPY --chmod`
+# makes gets the file's mode, which lets nobody but root in), and `libatomic1`, which the official
+# Node binary links (template.yaml's [node-image]), from the image's own distribution.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -o root -g root -m 0755 /opt/opscrew-game-agent
+    && install -d -o root -g root -m 0755 /opt/opscrew-game-agent /opt/opscrew-minecraft
 
 # The one Node binary the game agent runs on, from the official Node.js image ([node-image]), and
 # the agent ([agent]), in their own folder, owned by root and read-only to the game's user.

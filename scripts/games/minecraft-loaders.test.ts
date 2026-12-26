@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,6 +147,17 @@ describe("native Minecraft loader templates", () => {
     expect(scripts[0]).toBeTruthy();
     for (const script of scripts.slice(1)) {
       expect(script).toBe(scripts[0]);
+    }
+  });
+
+  it("makes each folder of its own readable to the game's user before it copies a file there", () => {
+    for (const id of ALL_NATIVE_MC_IDS) {
+      const dockerfile = entries.get(id)?.files.Dockerfile ?? "";
+      const made = /install -d -o root -g root -m 0755 (.+)$/m.exec(dockerfile)?.[1]?.split(" ");
+      // `COPY --chmod=0644` gives a folder it makes the same mode, and then only root gets in.
+      const folders = [...dockerfile.matchAll(/^COPY .*--chmod=0644 \S+ (\S+)\/[^/\s]+$/gm)];
+      expect(folders.length, id).toBeGreaterThan(0);
+      for (const [, folder] of folders) expect(made, id).toContain(folder);
     }
   });
 
@@ -349,6 +361,7 @@ describe("native Minecraft loader templates", () => {
         mkdirSync(agentDir, { recursive: true });
         mkdirSync(imgDir, { recursive: true });
         mkdirSync(binDir, { recursive: true });
+        mkdirSync(join(root, "data"), { recursive: true });
 
         const epPath = join(binDir, "opscrew-game-entrypoint.sh");
         const modsPath = join(optDir, "mods.sh");
@@ -679,6 +692,8 @@ describe("native Minecraft Modrinth modpack template", () => {
     mkdirSync(agentDir, { recursive: true });
     mkdirSync(imgDir, { recursive: true });
     mkdirSync(binDir, { recursive: true });
+    mkdirSync(join(root, "data"), { recursive: true });
+    chmodSync(join(root, "data"), 0o750);
     mkdirSync(join(root, "opt", "opscrew-minecraft"), { recursive: true });
     writeFileSync(join(root, "opt", "opscrew-minecraft", "opscrew-minecraft-pack.mjs"), "", "utf8");
 
@@ -776,20 +791,27 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(nodeEvalRun.status).toBe(0);
     expect(nodeEvalRun.stdout).toBe("AGENT_TOKEN=UNSET ARGS=-e console.log(1)");
 
-    // 3. A refused pack ends the start before the image runs.
-    const refused = spawnSync(SH, [epPath], {
-      env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot, REFUSED: "yes" },
-      encoding: "utf8",
-    });
-    expect(refused.status).toBe(1);
-    expect(refused.stdout).toBe("");
-    expect(existsSync(startedMarker)).toBe(false);
+    // 3. A refused pack, or a step that can't run, ends the start before the image runs.
+    const pack = { GAMESRV_MODRINTH_PACK: "example-server-pack" };
+    const step = join(root, "opt", "opscrew-minecraft", "opscrew-minecraft-pack.mjs");
+    for (const missing of [false, true]) {
+      if (missing) rmSync(step);
+      const refused = spawnSync(SH, [epPath], {
+        env: { ...process.env, ...pack, OPSCREW_GAME_ROOT: posixRoot, REFUSED: "yes" },
+        encoding: "utf8",
+      });
+      expect(refused.status).toBe(1);
+      expect(refused.stdout).toBe("");
+      expect(existsSync(startedMarker)).toBe(false);
+    }
+    writeFileSync(step, "", "utf8");
 
     // 4. The image starts with the pack's loader, and without its own mod and pack downloads.
     const unsetRun = spawnSync(SH, [epPath], {
       env: {
         ...process.env,
         OPSCREW_GAME_ROOT: posixRoot,
+        ...pack,
         GAMESRV_AGENT_TOKEN: "should-not-leak",
         MODRINTH_MODPACK: "example-server-pack",
         MODRINTH_VERSION: "AbCd1234",
@@ -820,6 +842,10 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(unsetRun.stdout).toContain("FORGE_INSTALLER=UNSET\n");
     expect(unsetRun.stdout).toContain("NEOFORGE_INSTALLER=UNSET\n");
     expect(unsetRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
+    // The agent, another user, can read the data folder. Windows has no such modes.
+    if (process.platform !== "win32") {
+      expect(statSync(join(root, "data")).mode & 0o777).toBe(0o755);
+    }
 
     // 5. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.
     const preStartRun = spawnSync(SH, [modsPath], {
@@ -926,10 +952,16 @@ describe("native Minecraft CurseForge modpack template", () => {
     put("opt/opscrew-minecraft/opscrew-minecraft-pack.mjs", "");
     put("opt/opscrew-game-agent/node", `#!/bin/sh\n${show("node")}\n`);
     put("image/scripts/start", `#!/bin/sh\n${show("image")}\n`);
+    mkdirSync(join(root, "data"), { recursive: true });
     const key = randomUUID();
     const run = (...args: string[]) => {
       const done = spawnSync(SH, [join(root, "entrypoint.sh"), ...args], {
-        env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot, CURSEFORGE_API_KEY: key },
+        env: {
+          ...process.env,
+          OPSCREW_GAME_ROOT: posixRoot,
+          GAMESRV_CURSEFORGE_FILE: "1234567",
+          CURSEFORGE_API_KEY: key,
+        },
         encoding: "utf8",
       });
       expect(done.status).toBe(0);

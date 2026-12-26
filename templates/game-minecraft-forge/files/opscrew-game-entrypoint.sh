@@ -37,13 +37,18 @@ if [ "$(id -u)" -eq 0 ]; then
   exec setpriv --reuid="$(stat -c %u "$data")" --regid="$(stat -c %g "$data")" --clear-groups "$0"
 fi
 
+# The image makes this folder for its own user alone. The game agent runs beside the game as a root
+# without rights over others' files, and reads here which mods were installed.
+chmod a+rx "$data"
+
 # Where the image keeps its RCON settings for the `rcon-cli` command.
 export HOME="$data"
 
-# Only the modpack templates have this script. It installs the pack, and prints the variables that
-# tell the image which mod loader the pack needs. When it refuses the pack, the start ends here.
+# Only the modpack templates set a pack and have this script. It installs the pack, and prints the
+# variables that tell the image which mod loader the pack needs. When it refuses the pack, or can't
+# run, the start ends here: never a server without the pack's mods.
 pack=$root/opt/opscrew-minecraft/opscrew-minecraft-pack.mjs
-if [ -f "$pack" ]; then
+if [ -n "${GAMESRV_MODRINTH_PACK+set}${GAMESRV_CURSEFORGE_FILE+set}" ]; then
   loader=$("$agent_bin" "$pack")
   for line in $loader; do
     export "$line"
