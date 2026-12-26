@@ -694,6 +694,11 @@ describe("native Minecraft Modrinth modpack template", () => {
     mkdirSync(binDir, { recursive: true });
     mkdirSync(join(root, "data"), { recursive: true });
     chmodSync(join(root, "data"), 0o750);
+    const secretFiles = ["server.properties", ".rcon-cli.env", ".rcon-cli.yaml"];
+    for (const file of secretFiles) {
+      writeFileSync(join(root, "data", file), "", "utf8");
+      chmodSync(join(root, "data", file), 0o664);
+    }
     mkdirSync(join(root, "opt", "opscrew-minecraft"), { recursive: true });
     writeFileSync(join(root, "opt", "opscrew-minecraft", "opscrew-minecraft-pack.mjs"), "", "utf8");
 
@@ -729,6 +734,12 @@ describe("native Minecraft Modrinth modpack template", () => {
       [
         "#!/bin/sh",
         `touch "${posixRoot}/image-start-ran"`,
+        // As the image's own start script sets it.
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'umask "${UMASK:=0002}"',
+        `touch "${posixRoot}/data/made-by-image"`,
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
+        'printf "UMASK=%s\\n" "${UMASK-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
         'printf "TOKEN=%s\\n" "${GAMESRV_AGENT_TOKEN-UNSET}"',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
@@ -842,9 +853,14 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(unsetRun.stdout).toContain("FORGE_INSTALLER=UNSET\n");
     expect(unsetRun.stdout).toContain("NEOFORGE_INSTALLER=UNSET\n");
     expect(unsetRun.stdout).toContain(`PRE_START=${posixRoot}/opt/gamesrv/mods.sh\n`);
-    // The agent, another user, can read the data folder. Windows has no such modes.
+    // The agent, another user, can enter the data folder, but the RCON password stays closed to it, in
+    // files already there and in new ones. Windows has no such modes.
+    expect(unsetRun.stdout).toContain("UMASK=0027\n");
     if (process.platform !== "win32") {
-      expect(statSync(join(root, "data")).mode & 0o777).toBe(0o755);
+      const mode = (path: string) => statSync(join(root, "data", path)).mode & 0o777;
+      expect(mode("")).toBe(0o755);
+      for (const file of secretFiles) expect(mode(file), file).toBe(0o660);
+      expect(mode("made-by-image")).toBe(0o640);
     }
 
     // 5. Starter mods.sh with no args (PRE_START_SCRIPT) exits 0 cleanly.

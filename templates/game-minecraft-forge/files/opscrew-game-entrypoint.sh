@@ -38,7 +38,14 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 # The image makes this folder for its own user alone. The game agent runs beside the game as a root
-# without rights over others' files, and reads here which mods were installed.
+# without rights over others' files, and reads GameSrv's record of the installed mods here, so the
+# folder itself opens. What the game, the image and a pack write in it stays closed to others, and so
+# do the files with the RCON password, whatever wrote them. The image sets its umask from UMASK.
+umask 027
+export UMASK=0027
+for file in server.properties .rcon-cli.env .rcon-cli.yaml; do
+  [ ! -f "$data/$file" ] || chmod o-rwx "$data/$file"
+done
 chmod a+rx "$data"
 
 # Where the image keeps its RCON settings for the `rcon-cli` command.
