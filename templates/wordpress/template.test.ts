@@ -25,6 +25,13 @@ const KEYS = [
   "WORDPRESS_NONCE_SALT",
 ];
 
+/** The site's address and first administrator, from the sample inputs. */
+const SITE = {
+  WORDPRESS_SITE_URL: "https://blog.example.com",
+  WORDPRESS_ADMIN_USERNAME: "admin",
+  WORDPRESS_ADMIN_EMAIL: "admin@example.com",
+};
+
 let entry: CatalogEntry;
 let generation: Generation;
 
@@ -54,8 +61,7 @@ beforeAll(async () => {
 describe("the WordPress template", () => {
   it("validates as the catalog's only template here", () => {
     expect(entry.template.id).toBe("wordpress");
-    // Offered again once its first deploy works (opscrew-hub/templates#67).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("cms");
     expect(entry.template.smtp?.need).toBe("optional");
   });
@@ -69,17 +75,22 @@ describe("the WordPress template", () => {
       "WORKDIR /usr/src/wordpress",
       "RUN set -eux; \\",
       `\tfind /etc/apache2 -name '*.conf' -type f -exec sed -ri -e "s!/var/www/html!$PWD!g" -e "s!Directory /var/www/!Directory $PWD!g" '{}' +; \\`,
-      "\trm -f wp-config-docker.php",
-      "COPY wp-config.php opscrew-health.php ./",
+      "\trm -f wp-config-docker.php wp-admin/install.php; \\",
+      "\tchown -R root:root .; \\",
+      "\tchown -R www-data:www-data wp-content",
+      "COPY wp-config.php opscrew-health.php opscrew-install.php ./",
       "COPY opscrew-smtp.php /usr/src/opscrew-smtp.php",
       "COPY uploads.ini /usr/local/etc/php/conf.d/opscrew-uploads.ini",
       "COPY apache-workers.conf /etc/apache2/conf-available/opscrew-workers.conf",
       "RUN a2enconf opscrew-workers",
+      // Without capabilities, a root Apache couldn't write www-data's wp-content.
+      "USER www-data",
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "apache-workers.conf",
       "opscrew-health.php",
+      "opscrew-install.php",
       "opscrew-smtp.php",
       "opscrew/declared.yaml",
       "uploads.ini",
@@ -94,7 +105,7 @@ describe("the WordPress template", () => {
     });
   });
 
-  it("serves port 80 with a health route that answers before the install wizard, keeping wp-content", () => {
+  it("serves port 80, installs WordPress in its release command and keeps wp-content", () => {
     expect(generation.declared.app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
@@ -108,7 +119,14 @@ describe("the WordPress template", () => {
     const health = generation.files["opscrew-health.php"] ?? "";
     expect(health).toContain("define( 'SHORTINIT', true );");
     expect(health).toContain("require __DIR__ . '/wp-load.php';");
+    // 200 only for an installed site that can write its files.
+    expect(health).toContain('"SELECT ID FROM {$wpdb->users} LIMIT 1"');
+    expect(health).toContain("is_writable( $opscrew_folder )");
+    expect(health).toContain("http_response_code( 503 );");
     expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
+    expect(generation.declared.app.releaseCommand).toBe(
+      "/usr/local/bin/php /usr/src/wordpress/opscrew-install.php",
+    );
     expect(generation.declared.services).toEqual([
       {
         kind: "mariadb",
@@ -119,7 +137,11 @@ describe("the WordPress template", () => {
 
   it("takes the authentication keys and salts as generated secrets and SMTP from the relay", () => {
     expect(generation.declared.app.env).toEqual([
+      { name: "WORDPRESS_SITE_URL", secret: false },
+      { name: "WORDPRESS_ADMIN_USERNAME", secret: false },
+      { name: "WORDPRESS_ADMIN_EMAIL", secret: false },
       ...KEYS.map((name) => ({ name, secret: true })),
+      { name: "WORDPRESS_ADMIN_PASSWORD", secret: true },
       { name: "SMTP_HOST", secret: false },
       { name: "SMTP_PORT", secret: false },
       { name: "SMTP_SECURE", secret: false },
@@ -128,13 +150,14 @@ describe("the WordPress template", () => {
       { name: "SMTP_PASSWORD", secret: true, optional: true },
     ]);
     expect(generation.variables).toEqual({
+      ...SITE,
       SMTP_HOST: "smtp.example.com",
       SMTP_PORT: "587",
       SMTP_SECURE: "tls",
       SMTP_FROM: "wordpress@example.com",
     });
     expect(generation.inputsRecorded.smtp).not.toHaveProperty("login");
-    expect(generation.generatedSecrets).toEqual([...KEYS].sort());
+    expect(generation.generatedSecrets).toEqual([...KEYS, "WORDPRESS_ADMIN_PASSWORD"].sort());
   });
 
   it("maps STARTTLS, implicit TLS and none through tlsValues to what PHPMailer reads", () => {
@@ -154,8 +177,26 @@ describe("the WordPress template", () => {
     const without = run((inputs) => {
       delete inputs.smtp;
     });
-    expect(without.declared.app.env.map((variable) => variable.name)).toEqual(KEYS);
-    expect(without.variables).toEqual({});
+    expect(without.declared.app.env.map((variable) => variable.name)).toEqual([
+      ...Object.keys(SITE),
+      ...KEYS,
+      "WORDPRESS_ADMIN_PASSWORD",
+    ]);
+    expect(without.variables).toEqual(SITE);
+  });
+
+  it("creates the first administrator while the site has no user, never printing the password", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    expect([...new Set(reads(install))].sort()).toEqual(
+      [...Object.keys(SITE), "WORDPRESS_ADMIN_PASSWORD"].sort(),
+    );
+    // Only from the command line: the file is in the served folder.
+    expect(install).toMatch(/\*\/\n\nif \( 'cli' !== PHP_SAPI \) \{\n\texit;\n\}\n/);
+    // A site that is set up keeps its administrator: the first wp_install() comes after that check.
+    expect(install).toContain("if ( $opscrew_users ) {");
+    expect(install.indexOf("\nwp_install( ")).toBeGreaterThan(install.indexOf("\twp_upgrade();"));
+    for (const [line] of install.matchAll(/^.*(?:\becho\b|fwrite|opscrew_fail\().*$/gm))
+      expect(line).not.toMatch(/\$opscrew_password|getenv/);
   });
 
   it("reads the core's database names and the SMTP and key variables, and nothing else", () => {
@@ -169,6 +210,8 @@ describe("the WordPress template", () => {
       /if \( '' !== \(string\) getenv\( 'DB_HOST' \) \) \{[^}]*\} else \{[^}]*'DATABASE_URL'/,
     );
     expect(config).toContain("define( 'WP_AUTO_UPDATE_CORE', false );");
+    // The code is root's, so WordPress's own test would ask for an FTP login.
+    expect(config).toContain("define( 'FS_METHOD', 'direct' );");
     expect(config).toMatch(/\nunset\( \$opscrew_db, /);
     for (const name of KEYS) expect(config).toMatch(new RegExp(`=> '${name}',\\n`));
     expect(config).not.toMatch(/'WORDPRESS_DB_/);

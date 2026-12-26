@@ -64,6 +64,10 @@ $table_prefix = 'wp_';
 // WP_AUTO_UPDATE_CORE).
 define( 'WP_AUTO_UPDATE_CORE', false );
 
+// Plugins, themes and languages are written to wp-content directly. WordPress tests that by the
+// owner of its own code, which is root here, and would ask for an FTP login instead.
+define( 'FS_METHOD', 'direct' );
+
 // OpsCrew's edge ends TLS and forwards plain HTTP with X-Forwarded-Proto, as the image's own
 // configuration expects (https://developer.wordpress.org/advanced-administration/security/https/#using-a-reverse-proxy).
 // The header is only compared, never written out.

@@ -23,7 +23,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | Template | Product | Category | Stage |
 |---|---|---|---|
 | [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server | mail | available |
-| [`wordpress`](templates/wordpress) | WordPress, the content management system | cms | not offered for now |
+| [`wordpress`](templates/wordpress) | WordPress, the content management system | cms | available |
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | not offered for now |
 | [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | available |
 | [`vaultwarden`](templates/vaultwarden) | Vaultwarden, a Bitwarden-compatible password manager | identity | available |
