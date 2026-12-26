@@ -236,7 +236,8 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
       expect(run().stderr).not.toContain("10 minutes");
     } finally {
       writeFileSync(mods, starter);
-      run();
+      // The tests below begin before the first start.
+      rmSync(config, { force: true });
     }
   });
 
