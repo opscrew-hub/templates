@@ -14,10 +14,8 @@
 # `docker-compose.postgres-tika.yml` adds to read Office documents and e-mail files. Without them
 # Paperless-ngx takes PDFs, images and plain text.
 #
-# Known limit: Paperless-ngx isn't told how many proxies are in front of it
-# (`PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT`), because that differs between a server and a Portainer,
-# and a number too high would let a visitor fake their address. So its limits on sign-ins and
-# API tokens may count all visitors as one.
+# Paperless-ngx limits sign-ins and API tokens by the visitor's address, which files/opscrew_visitor.py
+# reads the same way on a server and on a Portainer.
 #
 # Known limits of a version update:
 # - The old version keeps working while the release command migrates the database, and not every

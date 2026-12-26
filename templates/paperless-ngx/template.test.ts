@@ -73,6 +73,10 @@ describe("the paperless-ngx template", () => {
     expect(dockerfile).toContain("PAPERLESS_MEDIA_ROOT=/usr/src/paperless/storage/media");
     expect(dockerfile).toContain("PAPERLESS_CONSUMPTION_DIR=/usr/src/paperless/storage/consume");
     expect(dockerfile).toContain("PAPERLESS_ACCOUNT_ALLOW_SIGNUPS=false");
+    // The visitor's address: its own settings for that refuse sign-ins without the header they name.
+    expect(dockerfile).toContain("opscrew_visitor.py /usr/src/paperless/src/opscrew_visitor.py");
+    expect(dockerfile).not.toContain("PAPERLESS_ALLAUTH_TRUSTED");
+    expect(generation.files["opscrew-env.sh"]).toContain("opscrew_visitor.VisitorConfig");
     expect(dockerfile).toContain("PAPERLESS_ENABLE_UPDATE_CHECK=false");
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
@@ -81,6 +85,7 @@ describe("the paperless-ngx template", () => {
       "opscrew-init-index.sh",
       "opscrew-release.sh",
       "opscrew/declared.yaml",
+      "opscrew_visitor.py",
     ]);
     expect(generation.pins).toEqual({
       app: {
