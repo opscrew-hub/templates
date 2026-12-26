@@ -14,6 +14,11 @@ as_root() { docker run --rm --user 0 --entrypoint sh -v $id:$kept $id -c "$1"; }
 
 release a; want "exit $?, $(state)" "$good" "a new folder"
 release a; want "exit $?, $(state)" "$good" "a second release"
+# As a site from before: its list of proxies is empty, and the next release fills it. The visitors'
+# addresses below prove that Jellyfin takes the list.
+network=$kept/config/config/network.xml
+want "$(files "sed -zi 's#<KnownProxies>.*</KnownProxies>#<KnownProxies />#' $network && grep -c '<KnownProxies />' $network")" 1 "its list of proxies, emptied"
+release a; want "exit $?, $(files "grep -c '<string>172.16.0.0/12</string>' $network")" "exit 0, 1" "an update fills it"
 app web -d > /dev/null; want "$(healthy web /health 60)" healthy "the app"
 # /health answers while Jellyfin still starts; until it's done, nothing else does.
 for _ in $(seq 60); do case $(status web /Startup/FirstUser) in 000 | 503) sleep 1 ;; *) break ;; esac; done
