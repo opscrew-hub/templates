@@ -22,18 +22,23 @@ def web():
     s = socket.create_connection((host, port), 10); s.settimeout(10)
     key = base64.b64encode(os.urandom(16)).decode()
     s.sendall(f"GET /{pw} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
-    if b" 101 " not in s.recv(4096).split(b"\r\n")[0]: return False
+    head = s.recv(4096).split(b"\r\n")[0]
+    if b" 101 " not in head: why.append(head[:60]); return False
     body = b'{"Identifier":77,"Message":"playerlist","Name":"t"}'; mask = os.urandom(4)
     s.sendall(bytes([0x81, 0x80 | len(body)]) + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(body)))
     end = time.time() + 10; got = b""
     while time.time() < end:
         c = s.recv(65536)
-        if not c: return False
+        if not c: why.append(b"closed after " + str(len(got)).encode() + b" bytes, opcode " + got[:1].hex().encode()); return False
         got += c
         if b'"Identifier": 77' in got or b'"Identifier":77' in got: return True
     return False
 
-for i in range(int(os.environ.get("TRIES", "1"))):
-    try: print("taken" if (web if kind == "web" else source)() else "refused"); break
+why = []; tries = int(os.environ.get("TRIES", "1")); last = None
+for i in range(tries):
+    try:
+        if (web if kind == "web" else source)(): print("taken"); break
+        if kind != "web" or i + 1 == tries: print("refused", why[-1:]); break
+        time.sleep(10)
     except OSError as e: last = e; time.sleep(10)
-else: print("no console:", last)
+else: print("no console:", last, why[-1:])

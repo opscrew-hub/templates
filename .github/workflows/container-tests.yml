@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-14
+  group: container-tests-minecraft-15
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-sdtd, first start", script: console, template: game-sdtd, ref: main, os: ubuntu-24.04 }
+          - { name: "game-rust, password setting", script: passwords, template: game-rust, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "game-vh, password setting", script: passwords, template: game-vh, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog

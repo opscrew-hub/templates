@@ -34,7 +34,7 @@ f() {
     sleep 200; echo "after 200 s: $(state), processes: $(docker exec $C pgrep -c valheim_server)"; tailit | grep -aiE "error|bad|quit|connected" | head; holds "$(now)"
     say "the game's own check"; world() { docker exec -i -u 1000 $C sh -c "cat >> $CFG"; T0=$(date +%s); docker compose restart app > /dev/null 2>&1; sleep 100; echo "$1: $(docker exec $C sh -c "pgrep -c valheim_server; grep -aiE 'bad pass|password|DungeonDB|Game server connected' /data/log/console/vhserver-console.log | cut -c1-160 | head -4" 2>&1 | tr '\n' '|')"; }
     printf 'preexecutable="env"\nservername="Opencourt"\nserverpassword="ncour"\n' | world "a part of the server's name"
-    printf 'servername="Opencourt"\nserverpassword="Dedic"\n' | world "a part of the world's name"
+    printf 'servername="Opencourt"\nserverpassword="vhser"\n' | world "a part of the world's name"
     printf 'serverpassword="Zq81x"\n' | world "neither, 5 characters"
     say "with the step again"; printf 'preexecutable="/usr/local/bin/opscrew-game-start-step.sh --launch-game"\n' | world "the owner's own in LinuxGSM's config"; docker logs $C 2>&1 | grep -a "OpsCrew:" | tail -3; docker exec $C sh -c 'tr "\0" " " < /proc/$(pgrep -o valheim_server)/cmdline' | grep -c -- "-password Zq81x"
     say "$t end"; return; fi
@@ -42,6 +42,7 @@ f() {
     sleep 60; docker compose stop -t 120 app > /dev/null 2>&1; echo "stopped: $(state)"; docker cp $C:$([ $t = game-ark ] && echo $ARK || echo $PAL) s.ini
     [ $t = game-ark ] && sed -i 's/^\(\[ServerSettings\]\)\r*$/\1\nRCONEnabled=True/' s.ini || sed -i 's/RCONEnabled=False/RCONEnabled=True/' s.ini
     docker cp -a s.ini $C:$([ $t = game-ark ] && echo $ARK || echo $PAL); T0=$(date +%s); docker compose start app > /dev/null 2>&1; docker exec $C chown 1000:1000 $([ $t = game-ark ] && echo $ARK || echo $PAL); runs "with the remote console" $T0 || return; ini; fi
+  [ $t = game-rust ] && { for i in $(seq 1 60); do docker exec $C sh -c "grep -aqi 'startup complete' /data/log/console/$CON-console.log /data/log/server/* 2>/dev/null" && break; sleep 10; done; echo "ready after $((i*10)) s"; docker exec $C sh -c 'grep -ahi "rcon" /data/log/console/*console.log /data/log/server/* 2>/dev/null' | sed "s/$(now)/<it>/g" | cut -c1-200 | sort -u | head; docker exec $C sh -c 'tr "\0" "\n" < /proc/$(pgrep -o RustDedicated)/cmdline' | grep -a "^+rcon" ; docker exec $C cat /data/config-lgsm/rustserver/common.cfg; }
   a=$(now); echo "the project's: $(try "$a" 90); another: $(try "not-$a"); none: $(try "")"
   holds "$a"
   say "a new value"; b=$(openssl rand -hex 16); echo "::add-mask::$b"; sed -i "s/^$V=.*/$V=$b/" app.env; again "a new value" --force-recreate || return
