@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-11
+  group: container-tests-minecraft-12
   cancel-in-progress: true
 
 jobs:
@@ -22,12 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-ark, first start", script: first, template: game-ark, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
-          - { name: "game-cs2, first start", script: first, template: game-cs2, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
-          - { name: "game-pw, first start", script: first, template: game-pw, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
-          - { name: "game-rust, first start", script: first, template: game-rust, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
-          - { name: "game-sdtd, first start", script: first, template: game-sdtd, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
-          - { name: "game-terraria, first start", script: first, template: game-terraria, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-rust, password setting", script: passwords, template: game-rust, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "game-vh, password setting", script: passwords, template: game-vh, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "game-ark, password setting", script: passwords, template: game-ark, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "game-pw, password setting", script: passwords, template: game-pw, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "game-mcb, address and joins", script: linuxgsm, template: game-mcb, ref: claude/bedrock-answers, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
@@ -41,6 +40,7 @@ jobs:
         with:
           path: catalog
           ref: ${{ matrix.ref }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +51,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      # With the shared start-up script as it is on its own branch.
+      - run: |
+          git fetch -q origin claude/linuxgsm-start
+          git -c user.name=test -c user.email=test@example.invalid merge -q --no-edit FETCH_HEAD
+        working-directory: catalog
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
         working-directory: catalog
