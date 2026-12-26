@@ -6,12 +6,14 @@
  * only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-game-agent.mjs`. Its settings come from the
- * environment: GAMESRV_URL, GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_DATA_DIR,
- * GAMESRV_INSTANCE, GAMESRV_QUERY_PORT and GAMESRV_QUERY_HOST.
+ * environment: GAMESRV_URL, GAMESRV_AGENT_TOKEN, GAMESRV_SERVER_ID, GAMESRV_RUNTIME,
+ * GAMESRV_DATA_DIR, GAMESRV_INSTANCE, GAMESRV_QUERY_PROTOCOL, GAMESRV_QUERY_PORT,
+ * GAMESRV_PING_PORT and GAMESRV_QUERY_HOST.
  */
 import { createSocket } from "node:dgram";
 import { constants } from "node:fs";
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, open, readFile, readdir, readlink, realpath } from "node:fs/promises";
+import { Socket } from "node:net";
 import { setTimeout } from "node:timers/promises";
 // src/a2s.ts
 const SIMPLE = [
@@ -119,6 +121,32 @@ async function queryInfo(deps, host, port) {
 	const second = await queryOnce(deps, host, port);
 	return second.kind === "info" ? second.info : null;
 }
+function hasPathTraversal(path) {
+	return path.includes("\0") || /(^|[\\/])\.\.([\\/]|$)/.test(path);
+}
+function sepOf(path) {
+	return !path.startsWith("/") && path.includes("\\") ? "\\" : "/";
+}
+function trimSep(path, sep) {
+	if (path === sep) return path;
+	let end = path.length;
+	while (end > 1 && path[end - 1] === sep) end -= 1;
+	return path.slice(0, end);
+}
+function isInsideRoot(root, real) {
+	const sep = sepOf(root);
+	const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+	return real.startsWith(prefix);
+}
+function relativeSegments(base, target) {
+	const sep = sepOf(base);
+	const normBase = trimSep(base, sep);
+	const normTarget = trimSep(target, sep);
+	if (normTarget === normBase) return [];
+	const prefix = normBase.endsWith(sep) ? normBase : `${normBase}${sep}`;
+	if (!normTarget.startsWith(prefix)) return null;
+	return normTarget.slice(prefix.length).split(/[\\/]/).filter(Boolean);
+}
 var Files = class {
 	fs;
 	dataDir;
@@ -129,18 +157,77 @@ var Files = class {
 		this.dataDir = dataDir;
 		this.warn = warn;
 	}
+	async listConfined(dir) {
+		const skip = () => {
+			this.once(dir, `Skipped ${dir}: it isn't a folder inside ${this.dataDir}.`);
+			return null;
+		};
+		if (hasPathTraversal(dir)) return skip();
+		const segments = relativeSegments(this.dataDir, dir);
+		if (!segments) return skip();
+		const [root, real] = await Promise.all([this.fs.realpath(this.dataDir), this.fs.realpath(dir)]);
+		if (!root) return null;
+		if (!real) return (await this.fs.lstat(dir))?.isSymbolicLink ? skip() : null;
+		if (real !== root && !isInsideRoot(root, real)) return skip();
+		const walked = await this.walkNoSymlinks(root, segments);
+		if (!walked || walked.expectedPath !== real || !walked.stat.isDirectory) return skip();
+		let entries;
+		if (this.fs.openDir) {
+			const dirHandle = await this.fs.openDir(real);
+			if (!dirHandle) return skip();
+			try {
+				const openedPath = await dirHandle.resolvedPath();
+				if (!openedPath || openedPath !== real || openedPath !== root && !isInsideRoot(root, openedPath)) return skip();
+				entries = await dirHandle.list();
+			} finally {
+				await dirHandle.close().catch(() => {});
+			}
+		} else entries = await this.fs.list(real);
+		if (!entries) return null;
+		const [postReal, postStat] = await Promise.all([this.fs.realpath(dir), this.fs.lstat(real)]);
+		if (postReal !== real || !postStat || postStat.isSymbolicLink || !postStat.isDirectory || postStat.dev !== walked.stat.dev || postStat.ino !== walked.stat.ino) return skip();
+		return entries;
+	}
 	async openConfined(path) {
+		const skip = () => {
+			this.once(path, `Skipped ${path}: it isn't a regular file inside ${this.dataDir}.`);
+			return null;
+		};
+		if (hasPathTraversal(path)) return skip();
+		const segments = relativeSegments(this.dataDir, path);
+		if (!segments || segments.length === 0) return skip();
 		const [root, real] = await Promise.all([this.fs.realpath(this.dataDir), this.fs.realpath(path)]);
-		if (!root || !real) return null;
-		const inside = real.startsWith(root.endsWith("/") ? root : `${root}/`);
+		if (!root) return null;
+		if (!real) return (await this.fs.lstat(path))?.isSymbolicLink ? skip() : null;
+		if (!isInsideRoot(root, real)) return skip();
+		const walked = await this.walkNoSymlinks(root, segments);
+		if (!walked || walked.expectedPath !== real || !walked.stat.isFile) return skip();
 		let handle = null;
 		try {
-			handle = inside ? await this.fs.open(path) : null;
-			if (handle && (await handle.stat()).isFile) return handle;
-		} catch {}
-		await handle?.close();
-		this.once(path, `Skipped ${path}: it isn't a regular file inside ${this.dataDir}.`);
-		return null;
+			handle = await this.fs.open(real);
+			if (!handle) return skip();
+			if (handle.resolvedPath) {
+				const openedPath = await handle.resolvedPath();
+				if (!openedPath || openedPath !== real) {
+					await handle.close();
+					return skip();
+				}
+			}
+			const opened = await handle.stat();
+			if (!opened.isFile || opened.dev !== walked.stat.dev || opened.ino !== walked.stat.ino) {
+				await handle.close();
+				return skip();
+			}
+			const [postReal, postStat] = await Promise.all([this.fs.realpath(path), this.fs.lstat(real)]);
+			if (postReal !== real || !postStat || postStat.isSymbolicLink || postStat.dev !== opened.dev || postStat.ino !== opened.ino) {
+				await handle.close();
+				return skip();
+			}
+			return handle;
+		} catch {
+			await handle?.close().catch(() => {});
+			return skip();
+		}
 	}
 	async readConfined(path, max) {
 		return (await this.readConfinedFile(path, max))?.text ?? null;
@@ -171,6 +258,29 @@ var Files = class {
 			await handle.close();
 		}
 	}
+	async walkNoSymlinks(root, segments) {
+		const sep = sepOf(root);
+		let current = trimSep(root, sep);
+		if (segments.length === 0) {
+			const info = await this.fs.lstat(current);
+			if (!info || info.isSymbolicLink) return null;
+			return {
+				expectedPath: current,
+				stat: info
+			};
+		}
+		let lastInfo = null;
+		for (const segment of segments) {
+			current = current.endsWith(sep) ? `${current}${segment}` : `${current}${sep}${segment}`;
+			const info = await this.fs.lstat(current);
+			if (!info || info.isSymbolicLink) return null;
+			lastInfo = info;
+		}
+		return lastInfo ? {
+			expectedPath: current,
+			stat: lastInfo
+		} : null;
+	}
 	once(path, message) {
 		if (this.warned.has(path)) return;
 		this.warned.add(path);
@@ -194,22 +304,154 @@ async function readMods(files, dataDir, redact) {
 	};
 	return mods.applied || mods.failed ? mods : null;
 }
+// src/slp.ts
+const SLP_TIMEOUT_MS = 2e3;
+const MAX_VARINT_BYTES = 5;
+const MAX_RESPONSE = 98310;
+const MAX_PLAYERS = 1e4;
+const MAX_VERSION$1 = 80;
+function varInt(value) {
+	const out = [];
+	let rest = value >>> 0;
+	do {
+		const low = rest & 127;
+		rest >>>= 7;
+		out.push(rest === 0 ? low : low | 128);
+	} while (rest !== 0);
+	return out;
+}
+function statusRequest(host, port) {
+	const address = new TextEncoder().encode(host);
+	const handshake = [
+		0,
+		...varInt(-1),
+		...varInt(address.length),
+		...address,
+		port >> 8 & 255,
+		port & 255,
+		1
+	];
+	return Uint8Array.from([
+		...varInt(handshake.length),
+		...handshake,
+		1,
+		0
+	]);
+}
+function readVarInt(data, at) {
+	let value = 0;
+	for (let i = 0; i < MAX_VARINT_BYTES; i++) {
+		const byte = data[at + i];
+		if (byte === void 0) return { kind: "more" };
+		value |= (byte & 127) << 7 * i;
+		if ((byte & 128) === 0) return {
+			kind: "ok",
+			value,
+			next: at + i + 1
+		};
+	}
+	return { kind: "invalid" };
+}
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const isCount = (value) => Number.isInteger(value) && value >= 0 && value <= MAX_PLAYERS;
+function statusOf(json) {
+	const status = {};
+	const players = isObject(json.players) ? json.players : {};
+	if (isCount(players.online) && isCount(players.max)) status.players = {
+		online: players.online,
+		max: players.max
+	};
+	const name = isObject(json.version) ? json.version.name : void 0;
+	if (typeof name === "string") {
+		const version = name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+		if (version) status.version = version.slice(0, MAX_VERSION$1);
+	}
+	return status;
+}
+function parseResponse(data) {
+	const length = readVarInt(data, 0);
+	if (length.kind !== "ok") return length;
+	if (length.value < 1 || length.value > 98305) return { kind: "invalid" };
+	const end = length.next + length.value;
+	if (data.length < end) return { kind: "more" };
+	const packet = data.subarray(length.next, end);
+	const id = readVarInt(packet, 0);
+	if (id.kind !== "ok" || id.value !== 0) return { kind: "invalid" };
+	const size = readVarInt(packet, id.next);
+	if (size.kind !== "ok" || size.value < 0 || size.next + size.value !== packet.length) return { kind: "invalid" };
+	let json;
+	try {
+		json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(packet.subarray(size.next)));
+	} catch {
+		return { kind: "invalid" };
+	}
+	return isObject(json) ? {
+		kind: "status",
+		status: statusOf(json)
+	} : { kind: "invalid" };
+}
+async function queryStatus(deps, host, port) {
+	const socket = deps.tcp();
+	const received = new Uint8Array(MAX_RESPONSE);
+	let length = 0;
+	let parsed = { kind: "more" };
+	let finish = () => {};
+	const finished = new Promise((resolve) => {
+		finish = resolve;
+	});
+	socket.onData((chunk) => {
+		if (parsed.kind !== "more") return;
+		if (length + chunk.length > 98310) parsed = { kind: "invalid" };
+		else {
+			received.set(chunk, length);
+			length += chunk.length;
+			parsed = parseResponse(received.subarray(0, length));
+		}
+		if (parsed.kind !== "more") finish();
+	});
+	socket.onClose(finish);
+	try {
+		const exchange = socket.connect(port, host).then(() => {
+			socket.write(statusRequest(host, port));
+			return finished;
+		});
+		await Promise.race([exchange, deps.after(SLP_TIMEOUT_MS)]);
+	} catch {
+		return null;
+	} finally {
+		socket.close();
+	}
+	return parsed.kind === "status" ? parsed.status : null;
+}
 // src/status.ts
+const AGENT_RUNTIMES = ["docker", "linuxgsm"];
 const CONTROL_DIR = "/opscrew-control";
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const CRASH_AFTER_MS = 9e4;
-async function readState(files, control, source, now) {
+function bootTimeFrom(procStat) {
+	const seconds = /^btime (\d{1,12})$/m.exec(procStat)?.[1];
+	return seconds === void 0 ? null : Number(seconds) * 1e3;
+}
+async function readState(files, control, source, now, bootAt = null) {
 	if (!source.instance) return "unknown";
 	if (await updatePending(files, control, source.dataDir)) return "updating";
 	const lockDir = `${source.dataDir}/lgsm/lock`;
-	const locks = await files.fs.list(lockDir);
+	const locks = await files.listConfined(lockDir);
 	if (!locks) return "unknown";
-	if (locks.includes(`${source.instance}-starting.lock`)) return "starting";
-	const startedAt = await files.modifiedAt(`${lockDir}/${source.instance}-started.lock`);
+	const startingLock = `${source.instance}-starting.lock`;
+	if (locks.includes(startingLock) && await files.modifiedAt(`${lockDir}/${startingLock}`) !== null) return "starting";
+	const startedLock = `${source.instance}-started.lock`;
+	let startedAt = locks.includes(startedLock) ? await files.modifiedAt(`${lockDir}/${startedLock}`) : null;
+	if (startedAt === null && source.runtime === "linuxgsm") {
+		const bareMetalLock = `${source.instance}.lock`;
+		if (locks.includes(bareMetalLock)) startedAt = await files.modifiedAt(`${lockDir}/${bareMetalLock}`);
+	}
 	if (startedAt === null) return "stopped";
-	const aliveAt = await files.modifiedAt(`${source.dataDir}/.opscrew-alive`) ?? -1e400;
+	if (source.runtime === "linuxgsm" && bootAt !== null && startedAt < bootAt) return "unknown";
+	const aliveAt = await files.modifiedAt(`${source.dataDir}/.opscrew-alive`);
+	if (aliveAt === null && source.runtime === "linuxgsm") return "running";
 	const quiet = (at) => now - at > CRASH_AFTER_MS;
-	return quiet(startedAt) && quiet(aliveAt) ? "crashed" : "running";
+	return quiet(startedAt) && quiet(aliveAt ?? -1e400) ? "crashed" : "running";
 }
 async function updatePending(files, control, dataDir) {
 	const idIn = async (from, path) => (await from.readConfined(path, 1024))?.replace(/\n+$/, "") ?? null;
@@ -219,7 +461,7 @@ async function updatePending(files, control, dataDir) {
 }
 async function readBuild(files, dataDir) {
 	const dir = `${dataDir}/serverfiles/steamapps`;
-	const manifest = (await files.fs.list(dir) ?? []).find((name) => /^appmanifest_\d+\.acf$/.test(name));
+	const manifest = (await files.listConfined(dir) ?? []).find((name) => /^appmanifest_\d+\.acf$/.test(name));
 	if (!manifest) return null;
 	const text = await files.readConfined(`${dir}/${manifest}`, 65536) ?? "";
 	return /"buildid"\s+"(\d{1,20})"/.exec(text)?.[1] ?? null;
@@ -250,12 +492,16 @@ var ConsoleTail = class {
 		if (!this.handle) {
 			const first = this.first;
 			this.first = false;
-			const identity = await this.files.fs.identity(this.path);
-			if (identity === null) return lines;
-			this.handle = await this.files.openConfined(this.path);
-			if (!this.handle) return lines;
-			this.identity = identity;
-			this.offset = first ? (await this.handle.stat()).size : 0;
+			const handle = await this.files.openConfined(this.path);
+			if (!handle) return lines;
+			const info = await handle.stat();
+			if (info.dev === "" || info.ino === "") {
+				await handle.close();
+				return lines;
+			}
+			this.handle = handle;
+			this.identity = `${info.dev}:${info.ino}`;
+			this.offset = first ? info.size : 0;
 		}
 		const { size } = await this.handle.stat();
 		if (size < this.offset) {
@@ -268,9 +514,12 @@ var ConsoleTail = class {
 			this.offset += chunk.length;
 			this.collect(this.decoder.decode(chunk, { stream: true }), lines);
 		}
-		if (this.offset >= size && await this.files.fs.identity(this.path) !== this.identity) {
-			if (this.partial) lines.push(cleanLine(this.partial));
-			await this.close();
+		if (this.offset >= size) {
+			const current = await this.files.fs.lstat(this.path);
+			if ((current && !current.isSymbolicLink ? `${current.dev}:${current.ino}` : null) !== this.identity) {
+				if (this.partial) lines.push(cleanLine(this.partial));
+				await this.close();
+			}
 		}
 		return lines.filter((line) => line.length > 0);
 	}
@@ -295,6 +544,17 @@ var ConsoleTail = class {
 const HEARTBEAT_MS = 3e4;
 const CONSOLE_MS = 1e3;
 const MAX_QUEUE = 1e3;
+const MAX_VERSION = 80;
+const ALLOWED_QUERY_HOSTS = [
+	"app",
+	"127.0.0.1",
+	"::1"
+];
+const QUERY_PROTOCOLS = [
+	"a2s",
+	"slp",
+	"none"
+];
 const ENV_PREFIX = "GAMESRV";
 function configFrom(env) {
 	const need = (name) => {
@@ -308,21 +568,40 @@ function configFrom(env) {
 	if (!parsed || !(parsed.protocol === "https:" || local && parsed.protocol === "http:")) throw new Error(`${ENV_PREFIX}_URL must be an https:// address of GameSrv's agent routes.`);
 	const serverId = need(`${ENV_PREFIX}_SERVER_ID`);
 	if (!/^[0-9a-f-]{36}$/i.test(serverId)) throw new Error(`${ENV_PREFIX}_SERVER_ID must be the game server's id from GameSrv.`);
-	const port = env[`${ENV_PREFIX}_QUERY_PORT`]?.trim();
-	const queryPort = port ? Number(port) : null;
-	if (queryPort !== null && !(Number.isInteger(queryPort) && queryPort > 0 && queryPort < 65536)) throw new Error(`${ENV_PREFIX}_QUERY_PORT must be a port number between 1 and 65535.`);
+	const runtimeRaw = env[`${ENV_PREFIX}_RUNTIME`]?.trim() || "docker";
+	if (!AGENT_RUNTIMES.includes(runtimeRaw)) throw new Error(`${ENV_PREFIX}_RUNTIME must be docker or linuxgsm.`);
+	const runtime = runtimeRaw;
+	const protocolRaw = env[`${ENV_PREFIX}_QUERY_PROTOCOL`]?.trim() || null;
+	if (protocolRaw !== null && !QUERY_PROTOCOLS.includes(protocolRaw)) throw new Error(`${ENV_PREFIX}_QUERY_PROTOCOL must be a2s, slp, or none.`);
+	const queryProtocol = protocolRaw;
+	const portFrom = (name) => {
+		const text = env[name]?.trim();
+		const port = text ? Number(text) : null;
+		if (port !== null && !(Number.isInteger(port) && port > 0 && port < 65536)) throw new Error(`${name} must be a port number between 1 and 65535.`);
+		return port;
+	};
+	const queryPort = portFrom(`${ENV_PREFIX}_QUERY_PORT`);
+	const pingPort = portFrom(`${ENV_PREFIX}_PING_PORT`);
 	const instance = env[`${ENV_PREFIX}_INSTANCE`]?.trim() || env.GAMESERVER?.trim() || null;
 	if (instance && !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(instance)) throw new Error(`${ENV_PREFIX}_INSTANCE must be LinuxGSM's instance name, such as vhserver.`);
-	const queryHost = env[`${ENV_PREFIX}_QUERY_HOST`]?.trim() || "app";
-	if (queryHost !== "app" && queryHost !== "127.0.0.1" && queryHost !== "::1") throw new Error(`${ENV_PREFIX}_QUERY_HOST must be app, 127.0.0.1, or ::1.`);
+	const defaultQueryHost = runtime === "linuxgsm" ? "127.0.0.1" : "app";
+	const queryHostRaw = env[`${ENV_PREFIX}_QUERY_HOST`]?.trim() || defaultQueryHost;
+	if (!ALLOWED_QUERY_HOSTS.includes(queryHostRaw)) throw new Error(`${ENV_PREFIX}_QUERY_HOST must be app, 127.0.0.1, or ::1.`);
+	const rawDataDir = env[`${ENV_PREFIX}_DATA_DIR`]?.trim() || "/data";
+	if (hasPathTraversal(rawDataDir)) throw new Error(`${ENV_PREFIX}_DATA_DIR must not contain ".." or NUL characters.`);
+	if (runtime === "linuxgsm" && !rawDataDir.startsWith("/")) throw new Error(`${ENV_PREFIX}_DATA_DIR must be an absolute path when ${ENV_PREFIX}_RUNTIME is linuxgsm.`);
+	const dataDir = rawDataDir.replace(/\/+$/, "") || "/";
 	return {
 		url,
 		token: need(`${ENV_PREFIX}_AGENT_TOKEN`),
 		serverId,
-		dataDir: env[`${ENV_PREFIX}_DATA_DIR`]?.trim() || "/data",
+		runtime,
+		dataDir,
 		instance,
-		queryHost,
-		queryPort
+		queryHost: queryHostRaw,
+		queryPort,
+		pingPort,
+		queryProtocol
 	};
 }
 function createAgent(config, deps, redact) {
@@ -378,17 +657,34 @@ function createAgent(config, deps, redact) {
 		const body = {
 			v: 1,
 			type: "heartbeat",
-			status: await readState(files, control, config, deps.now())
+			status: await readState(files, control, config, deps.now(), await deps.bootAt())
 		};
 		const build = await readBuild(files, config.dataDir);
 		if (build) body.gameVersion = build;
 		const mods = await readMods(files, config.dataDir, redact);
 		if (mods) body.mods = mods;
-		if (config.queryPort) {
+		const protocol = config.queryProtocol ?? null;
+		if (protocol === "none") {
+			await post("heartbeat", body);
+			return;
+		}
+		if ((protocol === "a2s" || protocol === null) && config.queryPort !== null && config.queryPort !== null) {
 			const info = await queryInfo(deps, config.queryHost, config.queryPort);
 			if (info) {
 				body.playersOnline = info.players;
 				body.playersMax = info.maxPlayers;
+			}
+		}
+		const slpPort = protocol === "slp" ? config.pingPort ?? config.queryPort : protocol === null && !config.instance ? config.pingPort : null;
+		if (slpPort !== null) {
+			const answer = await queryStatus(deps, config.queryHost, slpPort);
+			if (answer) {
+				if (!config.instance || body.status === "unknown") body.status = "running";
+				if (answer.version) body.gameVersion = redact(answer.version).slice(0, MAX_VERSION);
+				if (answer.players) {
+					body.playersOnline = answer.players.online;
+					body.playersMax = answer.players.max;
+				}
 			}
 		}
 		await post("heartbeat", body);
@@ -576,6 +872,7 @@ const log = (message) => process.stderr.write(`opscrew-game-agent: ${message}\n`
 function createDeps(udpFamily) {
 	return {
 		now: () => Date.now(),
+		bootAt: async () => bootTimeFrom(await orNull(() => readFile("/proc/stat", "utf8")) ?? ""),
 		fetch: (url, init) => fetch(url, {
 			...init,
 			signal: AbortSignal.timeout(1e4)
@@ -607,21 +904,84 @@ function createDeps(udpFamily) {
 				}
 			};
 		},
+		tcp: () => {
+			const socket = new Socket();
+			const closes = [];
+			socket.on("error", () => {});
+			socket.on("close", () => {
+				for (const listener of closes) listener();
+			});
+			return {
+				connect: (port, host) => new Promise((resolve, reject) => {
+					socket.once("error", reject);
+					socket.connect(port, host, () => {
+						socket.off("error", reject);
+						resolve();
+					});
+				}),
+				write: (data) => {
+					socket.write(data);
+				},
+				onData: (listener) => socket.on("data", (chunk) => listener(chunk)),
+				onClose: (listener) => closes.push(listener),
+				close: () => {
+					socket.destroy();
+				}
+			};
+		},
 		fs: {
 			list: (dir) => orNull(() => readdir(dir)),
+			...process.platform === "linux" ? { openDir: async (dir) => {
+				const flags = constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0);
+				const handle = await orNull(() => open(dir, flags));
+				if (!handle) return null;
+				const fdPath = `/proc/self/fd/${handle.fd}`;
+				return {
+					resolvedPath: () => orNull(() => readlink(fdPath)),
+					list: () => orNull(() => readdir(fdPath)),
+					close: () => handle.close()
+				};
+			} } : {},
 			realpath: (path) => orNull(() => realpath(path)),
-			identity: async (path) => (await orNull(() => stat(path)))?.ino ?? null,
+			lstat: async (path) => {
+				const info = await orNull(() => lstat(path, { bigint: true }));
+				if (!info) return null;
+				return {
+					isSymbolicLink: info.isSymbolicLink(),
+					isDirectory: info.isDirectory(),
+					isFile: info.isFile(),
+					dev: String(info.dev),
+					ino: String(info.ino)
+				};
+			},
 			open: async (path) => {
-				const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+				const noFollow = constants.O_NOFOLLOW;
+				let pre = null;
+				if (noFollow === void 0) {
+					pre = await orNull(() => lstat(path, { bigint: true }));
+					if (!pre || pre.isSymbolicLink()) return null;
+				}
+				const file = await orNull(() => open(path, constants.O_RDONLY | (noFollow ?? 0) | (constants.O_NONBLOCK ?? 0)));
+				if (!file) return null;
+				if (pre) {
+					const opened = await orNull(() => file.stat({ bigint: true }));
+					if (!opened || opened.dev !== pre.dev || opened.ino !== pre.ino) {
+						await file.close().catch(() => {});
+						return null;
+					}
+				}
 				return {
 					stat: async () => {
-						const info = await file.stat();
+						const info = await file.stat({ bigint: true });
 						return {
-							size: info.size,
+							size: Number(info.size),
 							isFile: info.isFile(),
-							mtimeMs: info.mtimeMs
+							mtimeMs: Number(info.mtimeMs),
+							dev: String(info.dev),
+							ino: String(info.ino)
 						};
 					},
+					...process.platform === "linux" ? { resolvedPath: () => orNull(() => readlink(`/proc/self/fd/${file.fd}`)) } : {},
 					read: async (position, length) => {
 						const buffer = new Uint8Array(length);
 						const { bytesRead } = await file.read(buffer, 0, length, position);

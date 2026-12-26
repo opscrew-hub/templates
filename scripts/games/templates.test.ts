@@ -73,6 +73,7 @@ const DOCKER_NATIVE_GAMES = [
   "game-minecraft-forge",
   "game-minecraft-modrinth",
   "game-minecraft-neoforge",
+  "game-terraria",
   "game-tmodloader",
 ] as const;
 
@@ -310,14 +311,6 @@ describe("the generated games' published ports", () => {
       ).toEqual(ports);
     });
   }
-});
-
-describe("Terraria's Docker template", () => {
-  // LinuxGSM's install needs a Steam login, which OpsCrew can't use yet (opscrew-hub/opscrew#636).
-  it("isn't offered", () => {
-    const text = readFileSync(`${ROOT}/templates/game-terraria/template.yaml`, "utf8");
-    expect(parse(text).stage).toBe("example");
-  });
 });
 
 describe("7 Days to Die's Docker template", () => {

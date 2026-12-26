@@ -149,10 +149,11 @@ sources:
     says: >-
       LinuxGSM's default file, whose comments give each setting's meaning and range.
   terraria-start:
-    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/config-default/config-lgsm/terrariaserver/_default.cfg
+    url: https://github.com/opscrew-hub/templates/blob/main/templates/game-terraria/files/opscrew-game-entrypoint.sh
     says: >-
-      The file is terrariaserver.txt in the server's folder, given with -config, the only start
-      parameter.
+      The first start writes serverconfig.txt in /data, and nothing writes the file again. Every
+      start gives the server its settings with -config: a copy with the project's password, or the
+      file itself when it has a password. Read on 2026-12-26.
   terraria-default:
     url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/terraria/serverconfig.txt
     says: >-
@@ -1182,9 +1183,9 @@ templates:
   game-terraria:
     root: /data
     configFields:
-      - path: serverfiles/terrariaserver.txt
+      - path: serverconfig.txt
         profile: terraria
-    source: [opscrew-agent, lgsm-image, terraria-start]
+    source: [opscrew-agent, terraria-start]
   game-tmodloader:
     root: /data
     configFields:
