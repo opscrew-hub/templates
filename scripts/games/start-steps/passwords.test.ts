@@ -221,12 +221,12 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
 const FILES = {
   ark: {
     path: "data/serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini",
-    created: (password: string) => `[ServerSettings]\n ServerAdminPassword=${password}\n`,
+    created: (password: string) => `[ServerSettings]\nServerAdminPassword=${password}\n`,
     without: "[ServerSettings]\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n",
     empty:
       "[ServerSettings]\nServerAdminPassword=\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n",
     with: (password: string) =>
-      `[ServerSettings]\n ServerAdminPassword=${password}\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n`,
+      `[ServerSettings]\nServerAdminPassword=${password}\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n`,
   },
   pw: {
     path: "data/serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini",
@@ -241,24 +241,22 @@ const FILES = {
   },
 };
 
-describe("the password LinuxGSM would print from ARK's settings", () => {
-  // LinuxGSM's own expression (`fn_info_game_ini` in info_game.sh): the setting at a line's start.
-  const printed = (text: string) => /^ServerAdminPassword\b.*$/m.exec(text)?.[0];
-  const { path, with: settings } = FILES.ark;
-
-  it.each([
-    ["the project's", PASSWORD],
-    ["the owner's", "owners"],
-  ])("isn't found when it is %s", { timeout: 60_000 }, (_whose, password) => {
+describe("the container's log of ARK", { timeout: 60_000 }, () => {
+  it("hides the admin password in LinuxGSM's details, and keeps the rest and the exit code", () => {
     const root = container();
-    // As the game saves the file when it stops.
-    const saved = settings(password).replace("\n Server", "\nServer");
-    expect(printed(saved)).toBe(`ServerAdminPassword=${password}`);
-    write(root, path, saved, 0o600);
-    expect(launch("ark", root).status).toBe(0);
-    const text = readFileSync(join(root, path), "utf8");
-    expect(text).toBe(settings(password));
-    expect(printed(text)).toBeUndefined();
+    write(
+      root,
+      "usr/local/bin/opscrew-game-entrypoint.sh",
+      // As fn_info_messages_password prints it, with LinuxGSM's colours.
+      `#!/bin/sh\nprintf '%b\\n' '\\033[94mMaxplayers:\\t\\033[0m70' '\\033[94mAdmin password:\\t\\033[0m${PASSWORD}' last\necho failed >&2\nexit 7\n`,
+      0o755,
+    );
+    const started = run("ark", root, [], PASSWORD);
+    expect(started.status).toBe(7);
+    expect(started.output).toMatch(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: LinuxGSM's colours.
+      /\n\u001b\[94mMaxplayers:\t\u001b\[0m70\n\u001b\[94mAdmin password: \[hidden\]\nlast\nfailed\n$/,
+    );
   });
 });
 
