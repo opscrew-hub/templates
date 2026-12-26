@@ -32,7 +32,8 @@ id: ollama
 name: Ollama
 summary: Local large language model inference server with OpenAI-compatible HTTP API (CPU on standard servers, GPU on hosts with passthrough).
 category: ai
-stage: available
+# Not offered for now: its access needs work first (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://ollama.com
   source: https://github.com/ollama/ollama
