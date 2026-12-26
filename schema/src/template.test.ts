@@ -1164,7 +1164,8 @@ describe("TemplateSchema: the health check of an app without `web`", () => {
     [{ kind: "linuxgsm", command: "a" }, /^healthCheck: .*command/],
     [{ command: "a", installSeconds: 1800 }, /^healthCheck: .*installSeconds/],
   ])("refuses %j", (healthCheck, why) => {
-    expect(problems(withCheck(healthCheck))).toEqual([expect.stringMatching(why)]);
+    const game = { console: "linuxgsm" };
+    expect(problems({ ...withCheck(healthCheck), game })).toEqual([expect.stringMatching(why)]);
   });
 
   it("takes LinuxGSM's own check for a game whose console is LinuxGSM's, and no other", () => {

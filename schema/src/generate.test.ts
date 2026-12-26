@@ -1169,6 +1169,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       // The game templates target a server only; the ports are a game's all the same.
       const generation = at("game-mcb", "0.2.15", (t) => {
         t.targets = ["server", "portainer"];
+        delete t.healthCheck;
       });
       expect(declaredApp(generation.declared).app.publicPorts).toHaveLength(2);
       expect(generation.blockers).toEqual([
@@ -1465,7 +1466,9 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     const linuxgsm = (t: Template) => {
       t.game = { console: "linuxgsm" };
     };
+    // LinuxGSM's own check needs its console.
     const rcon = (t: Template) => {
+      delete t.healthCheck;
       t.game = { console: "rcon", rcon: { port: 25575, passwordVar: "RCON_PASSWORD" } };
     };
 
@@ -1502,6 +1505,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("is left out of a template without one", () => {
       const generation = at("game-mcb", "0.2.15", (t) => {
+        delete t.healthCheck;
         delete t.game;
       });
       expect(generation.declared).not.toHaveProperty("game");
@@ -1517,6 +1521,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("changes the output's SHA-256", () => {
       const attach = at("game-mcb", "0.2.15", (t) => {
+        delete t.healthCheck;
         t.game = { console: "attach" };
       });
       expect(attach.sha256).not.toBe(at("game-mcb", "0.2.15", linuxgsm).sha256);
