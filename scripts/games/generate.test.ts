@@ -1278,6 +1278,47 @@ describe("generateGames", () => {
       );
     });
 
+    it("asks for the overlay's choices as settings the start step reads", async () => {
+      const choice = {
+        key: "players",
+        label: "Who can join: friends or all",
+        env: "GAME_PLAYERS",
+        values: ["friends", "all"],
+        default: "friends",
+      };
+      const input = {
+        tag: TAG,
+        overlays: new Map([
+          [
+            "overlays/games/tg.yaml",
+            stringify(overlay({ choices: [{ ...choice, source: ["guide"] }] })),
+          ],
+        ]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      };
+      const files = await generateGames({ ...input, startSteps: new Map([["tg", STEP]]) });
+      expect(parse(files.get("templates/game-tg/template.yaml") ?? "").settings).toContainEqual({
+        ...choice,
+        type: "enum",
+        required: true,
+      });
+      await expect(generateGames(input)).rejects.toThrow(
+        "overlays/games/tg.yaml: `choices` needs the game's start step",
+      );
+      const wrong = stringify(
+        overlay({ choices: [{ ...choice, default: "none", source: ["guide"] }] }),
+      );
+      await expect(
+        generateGames({
+          ...input,
+          overlays: new Map([["overlays/games/tg.yaml", wrong]]),
+          startSteps: new Map([["tg", STEP]]),
+        }),
+      ).rejects.toThrow("must be one of `values`");
+    });
+
     it("copies the overlay's upgrade note", async () => {
       const upgradeNote = "The admin password is now a setting of the project.";
       const files = await generateGames({
