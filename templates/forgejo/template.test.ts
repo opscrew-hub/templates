@@ -48,7 +48,7 @@ beforeAll(async () => {
 describe("the Forgejo template", () => {
   it("validates as an available git template with optional SMTP", () => {
     expect(entry.template.id).toBe("forgejo");
-    // Offered again once its first deploy works (opscrew-hub/templates#67).
+    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("git");
     expect(entry.template.smtp?.need).toBe("optional");
@@ -104,7 +104,7 @@ describe("the Forgejo template", () => {
       FORGEJO__server__DOMAIN: "git.example.com",
       FORGEJO__server__ROOT_URL: "https://git.example.com",
       FORGEJO__service__DISABLE_REGISTRATION: "true",
-      FORGEJO_ADMIN_USERNAME: "admin",
+      FORGEJO_ADMIN_USERNAME: "forgejo-admin",
       FORGEJO_ADMIN_EMAIL: "admin@example.com",
       SMTP_HOST: "smtp.example.com",
       SMTP_PORT: "587",
@@ -127,7 +127,7 @@ describe("the Forgejo template", () => {
       .filter((line) => !line.trimStart().startsWith("#"))
       .join("\n");
     expect(releaseCode).not.toMatch(/set\s+-[a-z]*x/);
-    expect(releaseCode).not.toMatch(/--password\b|\s-p\b/);
+    expect(releaseCode).not.toMatch(/--password\b|(?<!mkdir)\s-p\b/);
     expect(envScript).not.toMatch(/set\s+-[a-z]*x/);
 
     const bootstrapToken = `tok_${randomBytes(16).toString("hex")}`;
@@ -135,6 +135,9 @@ describe("the Forgejo template", () => {
     const secretValue = `pw-a\\b\t\n"${randomBytes(12).toString("hex")}`;
 
     const httpCalls: { method: string; url: string; auth?: string; body?: string }[] = [];
+    // The user's own token, and a stopped release's beside this one's.
+    const tokens = ["laptop", "opscrew-bootstrap-1700000001", "opscrew-bootstrap-1700000000"];
+    let lastLogin = "1970-01-01T00:00:00Z";
     let failPatch = false;
     let failDelete = false;
 
@@ -152,17 +155,27 @@ describe("the Forgejo template", () => {
           res.end('{"status":"pass"}');
           return;
         }
-        if (method === "PATCH" && url === "/api/v1/admin/users/admin") {
+        if (method === "PATCH" && url === "/api/v1/admin/users/forgejo-admin") {
           if (failPatch) {
             res.writeHead(500);
             res.end("boom");
             return;
           }
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end('{"username":"admin"}');
+          res.end('{"username":"forgejo-admin"}');
           return;
         }
-        if (method === "DELETE" && url === "/api/v1/admin/users/admin/tokens/opscrew-bootstrap") {
+        if (method === "GET" && url === "/api/v1/users/forgejo-admin") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ login: "forgejo-admin", last_login: lastLogin }));
+          return;
+        }
+        if (method === "GET" && url === "/api/v1/admin/users/forgejo-admin/tokens?limit=50") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(tokens.map((name) => ({ id: 1, name }))));
+          return;
+        }
+        if (method === "DELETE" && url.startsWith("/api/v1/admin/users/forgejo-admin/tokens/")) {
           if (failDelete) {
             res.writeHead(500);
             res.end("boom");
@@ -196,7 +209,7 @@ describe("the Forgejo template", () => {
       writeFileSync(releasePath, releaseScript, "utf8");
       writeFileSync(
         setupPath,
-        '#!/bin/sh\necho setup >> "$CALLS_LOG"\nprintf "[server]\\nHTTP_PORT = 3000\\n" > "$GITEA_APP_INI"\n',
+        '#!/bin/sh\necho setup >> "$CALLS_LOG"\nprintf "[database]\\nUSER = $DB_USER\\n" >> "$GITEA_APP_INI"\n',
         "utf8",
       );
       writeFileSync(
@@ -209,8 +222,8 @@ describe("the Forgejo template", () => {
         ].join("\n"),
         "utf8",
       );
-      // Stub Forgejo CLI: records every argv, returns a bootstrap token on create, supports
-      // delete on rollback, and keeps `web` alive until SIGTERM.
+      // Stub Forgejo CLI: records every argv, makes a bootstrap token,
+      // and keeps `web` alive until SIGTERM.
       writeFileSync(
         forgejoPath,
         [
@@ -231,15 +244,14 @@ describe("the Forgejo template", () => {
           "fi",
           'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "create" ]; then',
           '  echo "create" >> "$CALLS_LOG"',
-          '  printf "1\\tadmin\\tadmin@example.com\\ttrue\\ttrue\\tfalse\\n" > "$ADMINS_STATE"',
+          '  printf "1\\tforgejo-admin\\tadmin@example.com\\ttrue\\ttrue\\tfalse\\n" > "$ADMINS_STATE"',
           '  printf "generated random password is \'%s\'\\n" "$FAKE_RANDOM_PW"',
-          "  echo \"New user 'admin' has been successfully created!\"",
-          '  printf "Access token was successfully created... %s\\n" "$FAKE_BOOTSTRAP_TOKEN"',
+          "  echo \"New user 'forgejo-admin' has been successfully created!\"",
           "  exit 0",
           "fi",
-          'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "delete" ]; then',
-          '  echo "delete" >> "$CALLS_LOG"',
-          '  rm -f "$ADMINS_STATE"',
+          'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "generate-access-token" ]; then',
+          '  echo "token" >> "$CALLS_LOG"',
+          '  printf "%s\\n" "$FAKE_BOOTSTRAP_TOKEN"',
           "  exit 0",
           "fi",
           'if [ "$cmd" = "web" ]; then',
@@ -282,7 +294,8 @@ describe("the Forgejo template", () => {
         ARGV_LOG: argvLogPath,
         FAKE_RANDOM_PW: discardedRandom,
         FAKE_BOOTSTRAP_TOKEN: bootstrapToken,
-        FORGEJO_ADMIN_USERNAME: "admin",
+        DB_USER: "the_owner",
+        FORGEJO_ADMIN_USERNAME: "forgejo-admin",
         FORGEJO_ADMIN_EMAIL: "admin@example.com",
         FORGEJO_ADMIN_PASSWORD: secretValue,
       };
@@ -296,7 +309,7 @@ describe("the Forgejo template", () => {
         env: runEnv,
         encoding: "utf8",
       });
-      expect(first.stdout).toContain("Created initial Forgejo admin user: admin");
+      expect(first.stdout).toContain("Created initial Forgejo admin user: forgejo-admin");
       for (const leaked of [secretValue, discardedRandom, bootstrapToken]) {
         expect(first.stdout + first.stderr).not.toContain(leaked);
       }
@@ -312,19 +325,25 @@ describe("the Forgejo template", () => {
       // The script's character-by-character awk loop was written for and verified against BusyBox
       // awk in codeberg.org/forgejo/forgejo:17 (avoiding gawk-only gsub(/\\/, "\\\\", s)).
       const patchCall = httpCalls.find(
-        (call) => call.method === "PATCH" && call.url === "/api/v1/admin/users/admin",
+        (call) => call.method === "PATCH" && call.url === "/api/v1/admin/users/forgejo-admin",
       );
       expect(patchCall?.auth).toBe(`token ${bootstrapToken}`);
       expect(JSON.parse(patchCall?.body ?? "{}")).toEqual({
         password: secretValue,
         must_change_password: false,
       });
-      const deleteCall = httpCalls.find(
-        (call) =>
-          call.method === "DELETE" &&
-          call.url === "/api/v1/admin/users/admin/tokens/opscrew-bootstrap",
-      );
-      expect(deleteCall?.auth).toBe(`token ${bootstrapToken}`);
+      const deleteCalls = httpCalls.filter((call) => call.method === "DELETE");
+      expect(deleteCalls.map((call) => call.url)).toEqual([
+        "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap-1700000000",
+        "/api/v1/admin/users/forgejo-admin/tokens/opscrew-bootstrap-1700000001",
+      ]);
+      expect(deleteCalls[0]?.auth).toBe(`token ${bootstrapToken}`);
+
+      // The release's settings are never in the app's own app.ini, whether it's there or not.
+      const kept = join(dir, "app.ini");
+      const appIni = "[server]\nHTTP_PORT = 3000\n";
+      expect(existsSync(kept)).toBe(false);
+      writeFileSync(kept, appIni, "utf8");
 
       // Second run is idempotent: skips user creation and temporary web server.
       const second = await execFileAsync(shBin, [releasePath], {
@@ -340,6 +359,7 @@ describe("the Forgejo template", () => {
         "migrate",
         "list",
         "create",
+        "token",
         "env-to-ini:127.0.0.1",
         "web",
         "setup",
@@ -347,28 +367,62 @@ describe("the Forgejo template", () => {
         "list",
       ]);
 
-      // Failure rollback: if setting the password fails, the partially-bootstrapped admin is deleted.
+      // A release that stops before the password is set: the next one sets it, for the same account.
+      const mark = join(dir, "opscrew-first-admin");
       rmSync(statePath, { force: true });
       failPatch = true;
       await expect(
         execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" }),
       ).rejects.toThrow();
-      expect(existsSync(statePath)).toBe(false);
-      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("delete");
-
-      // Token revocation failure: prints manual cleanup instructions and keeps the admin account.
-      failPatch = false;
-      failDelete = true;
-      let deleteErr: { stderr?: string } | undefined;
-      try {
-        await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
-      } catch (err) {
-        deleteErr = err as { stderr?: string };
-      }
-      expect(deleteErr).toBeDefined();
-      expect(deleteErr?.stderr).toContain("opscrew-bootstrap");
-      expect(deleteErr?.stderr).toMatch(/delete.*manually/i);
       expect(existsSync(statePath)).toBe(true);
+      expect(existsSync(mark)).toBe(true);
+      failPatch = false;
+      const third = await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+      expect(third.stdout).toContain("Created initial Forgejo admin user: forgejo-admin");
+      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).slice(-4)).toEqual([
+        "list",
+        "token",
+        "env-to-ini:127.0.0.1",
+        "web",
+      ]);
+      expect(existsSync(mark)).toBe(false);
+      rmSync(statePath, { force: true });
+
+      // A token that couldn't be revoked: the release fails, and the next one revokes it.
+      const fails = async () => {
+        const error = await execFileAsync(shBin, [releasePath], {
+          env: runEnv,
+          encoding: "utf8",
+        }).then(
+          () => undefined,
+          (err: { stderr?: string }) => err,
+        );
+        expect(error).toBeDefined();
+        expect(existsSync(mark)).toBe(true);
+        return error?.stderr ?? "";
+      };
+      failDelete = true;
+      expect(await fails()).toMatch(/could not be revoked.*Deploy again/);
+      expect(existsSync(statePath)).toBe(true);
+      failDelete = false;
+      await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+      expect(existsSync(mark)).toBe(false);
+
+      // A site imported over a stopped install: its administrators keep their passwords.
+      const patches = () => httpCalls.filter((call) => call.method === "PATCH").length;
+      writeFileSync(mark, "", "utf8");
+      lastLogin = "2026-12-01T10:00:00Z";
+      httpCalls.length = 0;
+      expect(await fails()).toContain("beside a stopped install");
+      expect(httpCalls.filter((call) => call.method === "DELETE")).toHaveLength(2);
+      lastLogin = "1970-01-01T00:00:00Z";
+      writeFileSync(statePath, "1\towner\towner@example.com\ttrue\ttrue\tfalse\n", "utf8");
+      expect(await fails()).toContain("beside a stopped install");
+      expect(await fails()).toContain("change it back instead");
+      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("list");
+      expect(patches()).toBe(0);
+
+      expect(readFileSync(kept, "utf8")).toBe(appIni);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
@@ -427,7 +481,7 @@ describe("the Forgejo template", () => {
       FORGEJO__server__DOMAIN: "git.example.com",
       FORGEJO__server__ROOT_URL: "https://git.example.com",
       FORGEJO__service__DISABLE_REGISTRATION: "true",
-      FORGEJO_ADMIN_USERNAME: "admin",
+      FORGEJO_ADMIN_USERNAME: "forgejo-admin",
       FORGEJO_ADMIN_EMAIL: "admin@example.com",
     });
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
