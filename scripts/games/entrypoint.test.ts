@@ -657,14 +657,15 @@ describe("the game templates' build file", { timeout: 120_000 }, () => {
     }
   });
 
-  it("says so, and starts the game, when the file can't be written", () => {
+  it("says so, starts the game, and keeps no old build when the file can't be written", () => {
     const root = container();
-    put(root, { "serverfiles/build.txt": "1.21.8-133\n" });
+    put(root, { "serverfiles/build.txt": "1.21.8-133\n", "opscrew-build.txt": "1.21.8-132\n" });
     // A folder where the temporary file goes
     mkdirSync(join(root, "data", "opscrew-build.txt.new"));
     const started = start(root, { env: env("pmcserver") });
     expect(started).toMatchObject({ status: 0, calls: [MODS, "start [applied: ]"] });
     expect(started.output).toContain("OpsCrew: couldn't write the game's installed build");
+    expect(written(root)).toBeUndefined();
   });
 });
 

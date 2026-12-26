@@ -51,8 +51,9 @@
 # build none of them names (Minecraft Bedrock: LinuxGSM reads it from the console's log) has no such
 # file. A build is 1 to 64 letters, digits, `.`, `_`, `+` or `-`, starting with a letter or a digit;
 # anything else counts as unknown, and the file is removed rather than left with an old build. It is
-# all done as the game's user, through gosu, so it reads and writes nothing the game couldn't, and a
-# failure only leaves the build unknown: it never stops a start.
+# all done as the game's user, through gosu, so it reads and writes nothing the game couldn't. When
+# that fails or takes over a minute, this script removes the file: a failure only leaves the build
+# unknown, and never stops a start.
 #
 # The liveness file: OpsCrew's game agent runs in a container of its own and can't see the game's
 # processes, so it tells a running game from a crashed one by the time /data/.opscrew-alive was
@@ -167,8 +168,10 @@ fi'
 
 note_build() {
   timeout 60 gosu "$game_user" sh -c "$write_build" sh "$build_file" "$session" "$serverfiles" \
-    "$data_dir" "$config_dir" "$alnum" </dev/null >/dev/null 2>&1 ||
+    "$data_dir" "$config_dir" "$alnum" </dev/null >/dev/null 2>&1 || {
+    rm -f -- "$build_file"
     log "couldn't write the game's installed build to its data folder, so GameSrv may not show it"
+  }
 }
 
 if [ -f "$request" ]; then
