@@ -384,6 +384,30 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
     }
   });
 
+  it.each([
+    ["takes its mark back when it is stopped while it waits for the background jobs", false],
+    ["keeps the mark of an upgrade that had begun when it is stopped", true],
+  ])("%s", (_case, marked) => {
+    const { dir, script, path } = finishedSite('case "$2" in *version_compare*) exit 0 ;; esac');
+    const mark = `${dir}/site/config/opscrew-upgrading`;
+    try {
+      // The jobs' lock is taken.
+      writeFileSync(`${dir}/bin/flock`, `#!/bin/sh\n: > ${dir}/waits\nexec sleep 20\n`, {
+        mode: 0o755,
+      });
+      if (marked) writeFileSync(mark, "");
+      const ran = spawnSync(SH, [
+        "-c",
+        `${path}\nsh ${script} apache2-foreground &\nstart=$!\nuntil [ -e ${dir}/waits ]; do sleep 0.1; done\n[ -e ${mark} ] && echo marked\nkill -TERM "$start"\nwait "$start"\necho "exit $?"`,
+      ]).stdout.toString();
+      expect(ran).toBe("marked\nexit 143\n");
+      expect(existsSync(mark)).toBe(marked);
+      expect(existsSync(`${dir}/ran`)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   // With the real php, rsync and flock, as the image has them; Windows doesn't.
   it.skipIf(process.platform === "win32").each([
     ["upgrades a site whose old files the new version dropped", {}, undefined],

@@ -238,16 +238,26 @@ upgrades() {
     exit(version_compare(implode(".", $new), implode(".", $kept), ">") && $new[0] <= $kept[0] + 1 ? 0 : 1);'
 }
 if [ -f version.php ] && upgrades; then
-  # With the mark there, an upgrade has begun and the folder holds files of both versions. If this
-  # copy is removed before the image changes anything, the mark stays, and the version that runs
-  # starts no background jobs until the next deploy.
+  # With the mark there, an upgrade has begun and the folder holds files of both versions. A stop
+  # while this copy still waits below takes back the mark it made. A forced kill leaves it: then the
+  # version that runs starts no background jobs until the next deploy, which doesn't look for
+  # someone's own files.
+  marked=""
+  waiting=""
+  trap '[ -z "$waiting" ] || kill "$waiting" 2> /dev/null || :
+    [ -z "$marked" ] || rm -f config/opscrew-upgrading
+    exit 143' TERM INT WINCH
   if [ ! -e config/opscrew-upgrading ]; then
     keep_foreign_files
+    marked=1
     touch config/opscrew-upgrading
   fi
   # No new background jobs start now; the ones that run get two minutes.
-  flock --timeout 120 config/opscrew-jobs.lock true ||
+  flock --timeout 120 config/opscrew-jobs.lock true &
+  waiting=$!
+  wait "$waiting" ||
     echo "OpsCrew: background jobs still run after 2 minutes; upgrading anyway." >&2
+  trap - TERM INT WINCH
 fi
 
 exec /entrypoint.sh "$@"
