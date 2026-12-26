@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -51,8 +51,7 @@ beforeAll(async () => {
 describe("the Uptime Kuma template", () => {
   it("validates as an available monitoring template with MIT licence", () => {
     expect(entry.template.id).toBe("uptime-kuma");
-    // Offered again once its first deploy works (opscrew-hub/templates#67).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("monitoring");
     expect(entry.template.version).toBe("2.5.13");
     expect(entry.template.upstream.licence).toBe("MIT");
@@ -128,9 +127,14 @@ describe("the Uptime Kuma template", () => {
       const appDir = join(dir, "app");
       mkdirSync(join(appDir, "server"), { recursive: true });
       mkdirSync(join(appDir, "node_modules", "redbean-node"), { recursive: true });
+      mkdirSync(join(appDir, "node_modules", "mysql2"), { recursive: true });
 
       const statePath = join(dir, "state.json");
-      writeFileSync(statePath, JSON.stringify({ users: [], settings: {}, dbCalls: [] }), "utf8");
+      writeFileSync(
+        statePath,
+        JSON.stringify({ tables: [], users: [], settings: {}, dbCalls: [] }),
+        "utf8",
+      );
 
       const stateHelper = `
 const fs = require("node:fs");
@@ -163,7 +167,12 @@ exports.SetupDatabase = class {
         `const st = require("./_state");
 module.exports = {
   initDataDir() { const s = st.read(); s.dbCalls.push("initDataDir"); st.write(s); },
-  async connect() { const s = st.read(); s.dbCalls.push("connect"); st.write(s); },
+  async connect() {
+    const s = st.read();
+    s.dbCalls.push("connect");
+    if (!s.tables.includes("user")) s.tables.push("heartbeat", "user");
+    st.write(s);
+  },
   async patch() { const s = st.read(); s.dbCalls.push("patch"); st.write(s); },
   async close() { const s = st.read(); s.dbCalls.push("close"); st.write(s); },
 };`,
@@ -171,14 +180,20 @@ module.exports = {
       );
       writeFileSync(
         join(appDir, "server", "password-hash.js"),
-        `exports.generate = async (pw) => "hashed:" + pw.length;`,
+        `exports.generate = async (pw) => "hashed:" + pw.length;
+exports.verify = (pw, hash) => hash === "hashed:" + pw.length;`,
         "utf8",
       );
       writeFileSync(
         join(appDir, "server", "settings.js"),
         `const st = require("./_state");
 exports.Settings = {
-  async get(k) { const s = st.read(); return k in s.settings ? s.settings[k] : null; },
+  async get(k) {
+    // As the real one does; the release command must end all the same.
+    setInterval(() => {}, 60_000);
+    const s = st.read();
+    return k in s.settings ? s.settings[k] : null;
+  },
   async set(k, v) { const s = st.read(); s.settings[k] = v; st.write(s); },
 };`,
         "utf8",
@@ -189,8 +204,37 @@ exports.Settings = {
 exports.R = {
   knex() { return { count() { return { async first() { return { count: st.read().users.length }; } }; } }; },
   dispense() { return {}; },
-  async store(u) { const s = st.read(); s.users.push(u); st.write(s); },
+  async store(u) {
+    const s = st.read();
+    if (s.failStore) throw Object.assign(new Error("insert into user " + u.password), { code: "ER_TEST" });
+    s.users.push(u);
+    st.write(s);
+  },
+  async exec(sql) {
+    const s = st.read();
+    s.tables = s.tables.filter((table) => sql !== "DROP TABLE " + table);
+    st.write(s);
+  },
 };`,
+        "utf8",
+      );
+      writeFileSync(
+        join(appDir, "node_modules", "mysql2", "promise.js"),
+        `const st = require("../../server/_state");
+exports.createConnection = async () => ({
+  async query(sql, [table] = []) {
+    const s = st.read();
+    if (sql.startsWith("SELECT")) return [table === "user" ? s.users : (s.rows?.[table] ?? [])];
+    if (sql.startsWith("CREATE")) s.tables.push(table);
+    if (sql.startsWith("DROP")) {
+      s.tables = s.tables.filter((name) => name !== table);
+      if (table === "user") s.users = [];
+    }
+    st.write(s);
+    return [s.tables.map((name) => ({ Tables_in_kuma: name }))];
+  },
+  async end() {},
+});`,
         "utf8",
       );
 
@@ -224,6 +268,7 @@ exports.R = {
         env: runEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
+        timeout: 20_000,
       });
       expect(firstOut).toContain("Created initial Uptime Kuma admin user: admin");
       expect(firstOut).not.toContain(secretValue);
@@ -233,11 +278,13 @@ exports.R = {
         env: runEnv,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
+        timeout: 20_000,
       });
       expect(secondOut).toBe("");
       expect(secondOut).not.toContain(secretValue);
 
       const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+        tables: string[];
         users: { username: string; password: string }[];
         settings: Record<string, unknown>;
         dbEnv: Record<string, unknown>;
@@ -247,6 +294,7 @@ exports.R = {
         { username: "admin", password: `hashed:${secretValue.length}` },
       ]);
       expect(state.settings).toEqual({ trustProxy: true });
+      expect(state.tables).toEqual(["heartbeat", "user"]);
       expect(state.dbEnv).toEqual({
         type: "mariadb",
         host: "db",
@@ -265,8 +313,59 @@ exports.R = {
         "patch",
         "close",
       ]);
+
+      // A first install that stopped halfway starts over.
+      const stopped = {
+        ...state,
+        tables: ["opscrew_install", "user"],
+      };
+      writeFileSync(statePath, JSON.stringify(stopped), "utf8");
+      const thirdOut = execFileSync(shBin, [releasePath], {
+        env: runEnv,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 20_000,
+      });
+      expect(thirdOut).toContain("starting over");
+      const after = JSON.parse(readFileSync(statePath, "utf8")) as typeof state;
+      expect(after.users).toEqual(state.users);
+      expect(after.tables).toEqual(["heartbeat", "user"]);
+
+      // What a stopped install didn't make stays, and so does a part of a site.
+      const refused = (before: object, message: string) => {
+        writeFileSync(statePath, JSON.stringify(before), "utf8");
+        const result = spawnSync(shBin, [releasePath], {
+          env: runEnv,
+          encoding: "utf8",
+          timeout: 20_000,
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(message);
+        return result.stderr;
+      };
+      const beside = "beside a stopped install";
+      const own = state.users[0];
+      for (const site of [
+        { ...stopped, users: [{ username: "someone", password: own?.password }] },
+        { ...stopped, users: [own && { ...own, password: `${own.password}0` }] },
+        { ...stopped, users: [own, own && { ...own, username: "second" }] },
+        { ...stopped, tables: ["opscrew_install", "status_page"], rows: { status_page: [{}] } },
+      ]) {
+        refused(site, beside);
+        expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(site);
+      }
+      const part = { ...state, tables: ["monitor", "user"], users: [], rows: { monitor: [{}] } };
+      refused(part, "only part of a site");
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(part);
+
+      // A failed insert names no value.
+      const failed = refused(
+        { ...state, tables: [], users: [], failStore: true },
+        "could not be saved (ER_TEST)",
+      );
+      expect(failed).not.toContain("hashed:");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 45_000);
 });

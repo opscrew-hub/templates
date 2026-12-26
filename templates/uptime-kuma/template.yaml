@@ -25,9 +25,7 @@ id: uptime-kuma
 name: Uptime Kuma
 summary: Self-hosted uptime monitoring tool with public status pages and alerting backed by MariaDB.
 category: monitoring
-# Not offered for now: the release command of its first deploy never ends
-# (opscrew-hub/templates#67).
-stage: example
+stage: available
 upstream:
   homepage: https://uptime.kuma.pet
   source: https://github.com/louislam/uptime-kuma
