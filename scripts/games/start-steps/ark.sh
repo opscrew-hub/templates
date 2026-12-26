@@ -119,8 +119,8 @@ const write = (path, data, mode) => {
 /**
  * What ARK reads in `text`: `last`, the password that counts (of several, the last one; "" for
  * none), whether it is there `once`, and whether the game takes the file as its own (`versioned`).
- * `text` again with this password in place of any (`withPassword`), and with the version
- * (`withVersion`).
+ * `text` again with this password in place of any (`complete`), and with the version
+ * (`kept`).
  */
 function parse(text) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
@@ -146,21 +146,21 @@ function parse(text) {
     if (section === VERSION_SECTION.toLowerCase() && /^\s*Version\s*=/i.test(line)) versioned = true;
   });
   const setting = `ServerAdminPassword=${password}`;
-  const withPassword = () => {
+  const complete = () => {
     const others = lines.filter((_, index) => !passwords.includes(index));
     const at = passwords[0] ?? start;
     if (at >= 0) others.splice(at, 0, setting);
     else others.push("[ServerSettings]", setting, "");
     return others;
   };
-  const withVersion = (some) =>
+  const kept = (some) =>
     versioned ? some : [...some, `[${VERSION_SECTION}]`, "Version=5", ""];
   return {
     last,
     once: passwords.length === 1,
     versioned,
-    withPassword: () => withVersion(withPassword()).join(eol),
-    withVersion: () => withVersion(lines).join(eol),
+    complete: () => kept(complete()).join(eol),
+    kept: () => kept(lines).join(eol),
   };
 }
 
@@ -168,13 +168,13 @@ try {
   const bytes = read(file) ?? Buffer.alloc(0);
   // Latin-1 keeps every byte of any other encoding as it is.
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "latin1";
-  const { last, once, versioned, withPassword, withVersion } = parse(bytes.toString(encoding));
+  const { last, once, versioned, complete, kept } = parse(bytes.toString(encoding));
   const linked = bytes.length > 0 && lstatSync(file).isSymbolicLink();
   const mode = bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640;
   const own = (read(written, "utf8") ?? "").split("\n").filter(Boolean);
   const mark = (hashes) => write(written, `${hashes.join("\n")}\n`, 0o600);
   if (last !== "" && last !== password && !own.includes(hash(last))) {
-    if (!versioned && !linked) write(file, Buffer.from(withVersion(), encoding), mode);
+    if (!versioned && !linked) write(file, Buffer.from(kept(), encoding), mode);
     say("the admin password is the one set in the server's settings");
   } else {
     if (!once || last !== password || !versioned) {
@@ -183,7 +183,7 @@ try {
       // ends in between.
       mark([...new Set([hash(password), ...own])]);
       mkdirSync(dirname(file), { recursive: true });
-      write(file, Buffer.from(withPassword(), encoding), mode);
+      write(file, Buffer.from(complete(), encoding), mode);
     }
     if (own.length !== 1 || own[0] !== hash(password)) mark([hash(password)]);
   }
