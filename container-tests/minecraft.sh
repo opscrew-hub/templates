@@ -55,6 +55,15 @@ checks() { # after every start
   is "$(mine cat /data/mods/owner.txt)" mine "$1: the owner's own file in mods is there"
   rcon "whitelist list" | grep -q "1 whitelisted" && ok "$1: the whitelist is there" || bad "$1: whitelist: $(rcon 'whitelist list')"
 }
+access() { # what the game agent, root without rights over others' files, reads: the record, no password
+  mine sh -c 'rm -f /data/.opscrew-mods-applied; echo record > /data/.opscrew-mods-applied; chmod 644 /data/.opscrew-mods-applied' # as GameSrv's script leaves it
+  is "$(docker exec $APP-agent-1 cat /data/.opscrew-mods-applied 2>&1)" record "$1: the game agent reads the record of the mods"
+  for f in server.properties .rcon-cli.env .rcon-cli.yaml; do
+    mine test -s /data/$f || { bad "$1: there is no $f"; continue; }
+    docker exec $APP-agent-1 cat /data/$f > /dev/null 2>&1 && bad "$1: the game agent can read $f" || ok "$1: $f is closed to it, $(mine stat -c '%a %u' /data/$f)"; done
+  is "$(mine stat -c %a /data)" 755 "$1: the data folder's mode"
+  echo "files others may read: $(mine sh -c 'find /data -type f -perm -004 | wc -l') of $(mine sh -c 'find /data -type f | wc -l')"; mine sh -c 'find /data -maxdepth 2 -type f -perm -004 | head -12'
+}
 secrets() { # what the game, and so a mod, can read
   for v in GAMESRV_AGENT_TOKEN CURSEFORGE_API_KEY; do x=$(sed -n "s/^$v=//p" app.env); [ -n "$x" ] || continue
     n=$(docker exec -u "$(uid)" -e $v= $C sh -c "cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n' | grep -c -e '$x'")
@@ -83,7 +92,7 @@ test_it() {
   [ $l != curseforge ] || curseforge
   say "first deploy"; up; ready "first start" || return; ping
   docker compose up -d --no-deps agent > up.log 2>&1 || cat up.log; stats; secrets "" 0
-  is "$(docker exec $APP-agent-1 sh -c 'test -r /data/server.properties && ls /data/mods > /dev/null && echo yes')" yes "the game agent can read the data folder"
+  access 'first start'
   case $l in modrinth) is "$(docker logs $C 2>&1 | grep -c "Modrinth pack: installed")" 1 "the pack was installed"
     n=$(mine sh -c 'ls /data/mods/*.jar | wc -l'); [ "$n" -gt 0 ] && ok "$n mods of the pack are there" || bad "no mods of the pack"; mine ls /data/mods;; esac
   mine ls -lnd /data /data/world /data/mods /data/server.properties; docker logs $C 2>&1 | grep -iE "Modrinth pack|Loading [0-9]+ mods|loader|Done \(" | cut -c1-200 | head -12
@@ -94,13 +103,13 @@ test_it() {
   say "restart"; at=$(date -u +%FT%TZ); docker compose restart app > /dev/null 2>&1; ready restart || return; checks restart
   docker logs --since "$at" $C 2>&1 | grep "pack: getting" && bad "the pack was downloaded again" || ok "nothing of a pack was downloaded again"
   say "second release"; { echo "FROM $APP:base"; echo "LABEL second=release"; tail -n +2 "$P.seal"; } | docker build -q -t $APP:test - > /dev/null
-  up --force-recreate; ready "second release" || return; checks "second release"; ping
+  up --force-recreate; ready "second release" || return; checks "second release"; ping; docker compose up -d --no-deps --force-recreate agent > /dev/null 2>&1; access "second release"
   [ -z "$changed" ] || is "$(mine sha256sum "/data/$changed")" "$sum" "the owner's change to $changed stays"
   say "OpsCrew's snapshot, a change, and its restore"; sh snapshot.sh take manual 2>&1 | tail -3; is "${PIPESTATUS[0]}" 0 "snapshot taken"; ready "after the snapshot" || return
   id=$(ls .snapshots | grep -v '\.log$\|\.partial$\|\.taking$' | tail -1); du -sh ".snapshots/$id" 2>/dev/null
   rcon "setblock 0 200 0 minecraft:dirt"; mine rm /data/mods/owner.txt
   echo "$id - $(($(date +%s)+600))" > .restore-snapshot # what `opscrew restore` writes once its owner approves
-  sh snapshot.sh restore "$id" 2>&1 | tail -4; is "${PIPESTATUS[0]}" 0 "restored"; ready "after the restore" || { tail -20 .snapshots/snapshot.log; return; }; checks "after the restore"
+  sh snapshot.sh restore "$id" 2>&1 | tail -4; is "${PIPESTATUS[0]}" 0 "restored"; ready "after the restore" || { tail -20 .snapshots/snapshot.log; return; }; checks "after the restore"; access "after the restore"
   say "agent"; docker inspect $APP-agent-1 --format '{{.State.Status}} restarts {{.RestartCount}}'; docker logs $APP-agent-1 2>&1 | cut -c1-200 | sort | uniq -c | sort -rn | head -4
   say "the data folder belongs to another user, 1002"; docker compose down > /dev/null 2>&1; data '' 'chown -R 1002:1002 /d'; up; ready "as user 1002" && { is "$(docker exec $C sh -c 'stat -c %u /proc/1')" 1002 "the game runs as 1002"; checks "as user 1002"; is "$(data '' 'find /d ! -user 1002 | wc -l')" 0 "every file is 1002's"; }
   say "denied or failed lines"; docker logs $C 2>&1 | grep -i "denied\|not permitted\|exception\|error" | cut -c1-200 | sort | uniq -c | sort -rn | head -8

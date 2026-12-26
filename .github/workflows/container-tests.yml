@@ -30,6 +30,8 @@ jobs:
             ref: refs/pull/84/head
             settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
           - { name: "CurseForge pack without a key, #92", loader: curseforge, ref: refs/pull/92/head }
+          - { name: "Game agent of game-mc, main", template: game-mc, ref: main }
+          - { name: "Game agent of game-pmc, main", template: game-pmc, ref: main }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
@@ -59,7 +61,9 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
         working-directory: core
       - run: node "$T/bundle.mjs"
-      - run: bash "$T/minecraft.sh" "$LOADER"
+      - run: |
+          if [ -n "$LOADER" ]; then bash "$T/minecraft.sh" "$LOADER"; else bash "$T/agent.sh" "$TEMPLATE"; fi
         env:
           LOADER: ${{ matrix.loader }}
+          TEMPLATE: ${{ matrix.template }}
           TPL_SETTINGS: ${{ matrix.settings }}
