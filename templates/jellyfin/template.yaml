@@ -24,7 +24,8 @@ id: jellyfin
 name: Jellyfin
 summary: Free and open-source media server for streaming movies, shows, music and photos.
 category: media
-stage: available
+# Not offered until a first deploy ends by itself (opscrew-hub/templates#67).
+stage: example
 upstream:
   homepage: https://jellyfin.org
   source: https://github.com/jellyfin/jellyfin
