@@ -7,6 +7,10 @@ export PAPERLESS_DATA_DIR="${PAPERLESS_DATA_DIR:-/usr/src/paperless/storage/data
 export PAPERLESS_MEDIA_ROOT="${PAPERLESS_MEDIA_ROOT:-/usr/src/paperless/storage/media}"
 export PAPERLESS_CONSUMPTION_DIR="${PAPERLESS_CONSUMPTION_DIR:-/usr/src/paperless/storage/consume}"
 
+# The visitor's address (opscrew_visitor.py), besides the apps somebody added, such as a sign-in
+# provider's.
+export PAPERLESS_APPS="${PAPERLESS_APPS:+${PAPERLESS_APPS},}opscrew_visitor.VisitorConfig"
+
 # Bridge OpsCrew's PostgreSQL variables (discrete DB_* take precedence over DATABASE_URL).
 if [ -n "${DB_HOST:-}" ]; then
   export PAPERLESS_DBENGINE=postgresql
