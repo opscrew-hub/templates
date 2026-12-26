@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-17
+  group: container-tests-minecraft-18
   cancel-in-progress: true
 
 jobs:
@@ -22,10 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-mcb, a failed lookup", script: around, template: game-mcb, ref: claude/bedrock-answers, os: ubuntu-24.04 }
-          - { name: "game-pz, starts around the step", script: around, template: game-pz, ref: claude/pz-admin-password, os: ubuntu-24.04 }
-          - { name: "game-rust, starts around the step", script: around, template: game-rust, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
-          - { name: "game-ark, password setting", script: passwords, template: game-ark, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "game-sdtd, Steam only", script: sdtd, template: game-sdtd, ref: main, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
