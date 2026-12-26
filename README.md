@@ -68,6 +68,9 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 `available` templates are offered in the dashboard. `example` templates are checked by CI but
 never offered: they prove the schema fits other kinds of apps.
 
+Project Zomboid uses an admin password you set in LinuxGSM's own config instead of the project's
+secret; OpsCrew doesn't check that one's length, and LinuxGSM prints it in the container's log.
+
 Some templates need features OpsCrew's plan doesn't have yet. Generation reports these as
 blockers, and such a template can't be deployed until OpsCrew supports them.
 [CONTRIBUTING.md](CONTRIBUTING.md#blockers) lists them.

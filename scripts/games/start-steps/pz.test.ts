@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,9 +20,9 @@ const SH =
     ? "C:\\Program Files\\Git\\bin\\sh.exe"
     : "sh";
 
-/** The project's admin password, and the one LinuxGSM's _default.cfg gives in these tests. */
+/** The project's admin password, and another in LinuxGSM's settings. */
 const PASSWORD = "fixture-admin-password";
-const LINUXGSM_PASSWORD = "fixture-from-linuxgsm";
+const SETTING = "fixture-other-password";
 
 /** Stands in for the shared entrypoint the step hands over to: logs its call and the variables. */
 const FAKE_SHARED = [
@@ -48,9 +56,7 @@ afterEach(() => {
 });
 
 /** A container's root; `config` is LinuxGSM's _default.cfg, or `null` without one. */
-function container(
-  config: string | null = `adminpassword="${LINUXGSM_PASSWORD}"\nmaxbackups="4"\n`,
-): string {
+function container(config: string | null = `adminpassword="${SETTING}"\nmaxbackups="4"\n`): string {
   const root = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "pz-start-step-"));
   roots.push(root);
   mkdirSync(join(root, "usr/local/bin"), { recursive: true });
@@ -110,7 +116,9 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
     const started = run(root, []);
     expect(started.status).toBe(0);
     expect(lines(root, "calls.log")).toEqual(["shared ", "token "]);
-    expect(started.output).toContain("the admin password is the project's secret");
+    expect(started.output).toContain(
+      "the admin password is the project's secret PZ_ADMIN_PASSWORD\n",
+    );
     expect(started.output).not.toContain(PASSWORD);
   });
 
@@ -138,16 +146,85 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
     expect(lines(root, "calls.log")).toEqual(["shared update", "token "]);
   });
 
+  it("has LinuxGSM's own setting be random, once, and leaves the rest of common.cfg as it was", () => {
+    const root = container();
+    const common = join(root, "data/config-lgsm/pzserver/common.cfg");
+    writeFileSync(common, 'maxbackups="2"');
+    for (const args of [[], ["update"], []]) expect(run(root, args).status).toBe(0);
+    const written = readFileSync(common, "utf8");
+    expect(written.startsWith('maxbackups="2"\n# The admin password is')).toBe(true);
+    expect(written.match(/adminpassword=/g)).toHaveLength(1);
+    // LinuxGSM's scripts read the file as shell code, each time they run.
+    const read = () =>
+      spawnSync(SH, ["-c", '. ./common.cfg; printf %s "$adminpassword"'], {
+        cwd: join(root, "data/config-lgsm/pzserver"),
+        encoding: "utf8",
+      }).stdout;
+    const values = [read(), read()];
+    for (const value of values) expect(value).toMatch(/^not-used-[0-9a-f]{32}$/);
+    expect(values[0]).not.toBe(values[1]);
+    const game = launch(root, ["-adminpassword", values[0] as string]);
+    expect(game.args).toEqual(["-adminpassword", PASSWORD]);
+  });
+
+  it("makes common.cfg before LinuxGSM's first start", () => {
+    const root = container(null);
+    rmSync(join(root, "data/config-lgsm"), { recursive: true });
+    expect(run(root, []).status).toBe(0);
+    expect(lines(root, "data/config-lgsm/pzserver/common.cfg")).toContain(
+      "# The admin password is the project's secret PZ_ADMIN_PASSWORD. This one isn't used.",
+    );
+  });
+
+  it.each(["common.cfg", "secrets-common.cfg", "pzserver.cfg", "secrets-pzserver.cfg"])(
+    "leaves a password the owner set in %s alone",
+    (name) => {
+      const root = container();
+      const file = join(root, "data/config-lgsm/pzserver", name);
+      writeFileSync(file, ' adminpassword="owners"\n');
+      expect(run(root, []).status).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(' adminpassword="owners"\n');
+      if (name !== "common.cfg") {
+        expect(existsSync(join(root, "data/config-lgsm/pzserver/common.cfg"))).toBe(false);
+      }
+    },
+  );
+
+  // Windows needs a privilege for symbolic links.
+  it.skipIf(process.platform === "win32")("leaves a link alone, and starts", () => {
+    const root = container();
+    writeFileSync(join(root, "other.cfg"), "other\n");
+    symlinkSync(join(root, "other.cfg"), join(root, "data/config-lgsm/pzserver/common.cfg"));
+    const started = run(root, []);
+    expect(started.status).toBe(0);
+    expect(started.output).toContain("couldn't write to /data/config-lgsm/pzserver/common.cfg");
+    expect(readFileSync(join(root, "other.cfg"), "utf8")).toBe("other\n");
+  });
+
+  it("doesn't start when LinuxGSM's config sets another preexecutable", () => {
+    const root = container();
+    const file = join(root, "data/config-lgsm/pzserver/pzserver.cfg");
+    writeFileSync(file, '# preexecutable="nice"\n');
+    expect(run(root, []).status).toBe(0);
+    writeFileSync(file, 'preexecutable="nice"\n');
+    const started = run(root, []);
+    expect(started.status).toBe(1);
+    expect(started.output).toContain(
+      "/data/config-lgsm/pzserver/pzserver.cfg sets preexecutable, so the game would start without the project's admin password",
+    );
+    expect(lines(root, "calls.log")).toEqual(["shared ", "token "]);
+  });
+
   it("gives the game the project's password in the option's place, and not the variable", () => {
     const root = container();
-    const game = launch(root, ["-servername", "my server", "-adminpassword", LINUXGSM_PASSWORD]);
+    const game = launch(root, ["-servername", "my server", "-adminpassword", SETTING]);
     expect(game.status).toBe(0);
     expect(game.args).toEqual(["-servername", "my server", "-adminpassword", PASSWORD]);
     expect(lines(root, "game.env")).toEqual(["variable "]);
   });
 
   it("keeps the password out of the game's output, and the output and the console as they are", () => {
-    const game = launch(container(), ["-port", "1", "-adminpassword", LINUXGSM_PASSWORD]);
+    const game = launch(container(), ["-port", "1", "-adminpassword", SETTING]);
     expect(game.output.split("\n")).toEqual([
       "pzexe: arg: -port",
       "pzexe: arg: 1",
@@ -168,14 +245,11 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
   });
 
   it.each<[string, string[], string[]]>([
+    ["LinuxGSM's setting is empty", ["-adminpassword", "NOT", "SET", "-a"], ["-a"]],
     ["the option is empty at the end", ["-a", "-adminpassword"], ["-a"]],
     ["the option is empty before another", ["-adminpassword", "-port", "1"], ["-port", "1"]],
     ["the option isn't there", ["-port", "1"], ["-port", "1"]],
-    [
-      "the option is there twice",
-      ["-adminpassword", LINUXGSM_PASSWORD, "-adminpassword", LINUXGSM_PASSWORD],
-      [],
-    ],
+    ["the option is there twice", ["-adminpassword", SETTING, "-adminpassword", SETTING], []],
   ])("gives the game the project's password when %s", (_name, args, kept) => {
     const game = launch(container(), args);
     expect(game.args).toEqual([...kept, "-adminpassword", PASSWORD]);
@@ -192,9 +266,9 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
 
   it.each<[string, string | null]>([
     ["is missing", null],
-    ["doesn't give the setting as expected", "adminpassword='fixture-from-linuxgsm'\n"],
+    ["doesn't give the setting as expected", "adminpassword='fixture-other-password'\n"],
   ])("gives the game the project's password when _default.cfg %s", (_name, config) => {
-    const game = launch(container(config), ["-adminpassword", LINUXGSM_PASSWORD]);
+    const game = launch(container(config), ["-adminpassword", SETTING]);
     expect(game.args).toEqual(["-adminpassword", PASSWORD]);
   });
 });
