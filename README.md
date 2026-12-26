@@ -57,7 +57,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
 | [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | not offered for now |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
-| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
+| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | not offered for now |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
 | [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
@@ -71,6 +71,10 @@ never offered: they prove the schema fits other kinds of apps.
 Some templates need features OpsCrew's plan doesn't have yet. Generation reports these as
 blockers, and such a template can't be deployed until OpsCrew supports them.
 [CONTRIBUTING.md](CONTRIBUTING.md#blockers) lists them.
+
+The games that install through Steam (ARK, Counter-Strike 2, Palworld, Project Zomboid, Rust,
+7 Days to Die, Terraria and Valheim) can't be installed on a server with Docker 29.4.2, where
+SteamCMD [can't reach the network](https://github.com/moby/moby/issues/52506): use 29.4.3 or later.
 
 ## What's here
 
