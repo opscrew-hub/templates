@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-3
+  group: container-tests-minecraft-4
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Bedrock, which lines it needs", script: bedrock, template: none, ref: main }
+          - { name: "game-mcb, its fix", script: linuxgsm, template: game-mcb, ref: claude/bedrock-answers }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog

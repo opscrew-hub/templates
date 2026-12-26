@@ -32,8 +32,24 @@ Y
 answers() {
   case $t in
   game-mc | game-pmc) for i in $(seq 1 40); do (ping) > ping.log 2>&1; grep '^ok' ping.log && return; sleep 5; done; tail -2 ping.log; bad "no answer on the published port";;
-  game-vh) query steam 2457;; game-mcb) query bedrock 19132;;
+  game-vh) query steam 2457;; game-mcb) bedrock;;
   game-fivem) echo "note: FXServer needs a real Cfx.re key, so it isn't asked";; esac
+}
+IP=$(hostname -I | cut -d' ' -f1); F=/data/serverfiles/server.properties
+address() { docker exec -u 1000 $C sed -n 's/^server-public-ip=//p' $F; }
+bedrock() { # the runner's public address isn't reachable, so the join uses one the owner sets
+  docker exec -u 1000 $C grep -E '^server-(ip|port|public-ip|udp-ports)=' $F | sed 's/\(public-ip=[0-9]*\).*/\1.…/'
+  docker exec $C sh -c 'cat /proc/net/tcp /proc/net/tcp6 | grep -c ":4ABC .* 0A "; cat /proc/net/udp /proc/net/udp6 | grep -c ":4ABC "' | tr '\n' ' '; echo "listeners on 19132, TCP and UDP"
+  [ -d "$T/venv" ] || { python3 -m venv "$T/venv" && "$T/venv/bin/pip" -q install aiortc; }
+  for i in 1 2 3 4 5 6; do curl -fsS -m 5 "http://$IP:19132/v1/join" > /dev/null 2>&1 && break; sleep 10; done
+  if [ -z "$OWN" ]; then
+    seen=$(docker exec $C sed -n 's/^{"ip":"\([^"]*\)".*/\1/p' /app/lgsm/tmp/publicip.json)
+    [ -n "$seen" ] && [ "$(address)" = "$seen" ] && ok "server-public-ip is the address LinuxGSM looked up" || bad "server-public-ip isn't the address LinuxGSM looked up"
+    curl -fsS -m 5 "http://$IP:19132/v1/join" && ok "answers from outside" || bad "no answer on TCP 19132"
+    OWN=1; docker exec -u 1000 $C sed -i "s/^server-public-ip=.*/server-public-ip=$IP/" $F; return
+  fi
+  [ "$(address)" = "$IP" ] && ok "the owner's address stays" || bad "the owner's address was replaced"
+  "$T/venv/bin/python" -I "$T/bedrock-join.py" "$IP" && ok "joins from outside, over UDP" || bad "no join from outside"
 }
 alive() { # <what> <since>: LinuxGSM's own check saw the game run after <since>, without a restart
   S=$(date +%s)
