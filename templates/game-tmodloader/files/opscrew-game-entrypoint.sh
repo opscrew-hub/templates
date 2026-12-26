@@ -16,7 +16,7 @@
 #
 # Before the game starts, GameSrv's mod install script puts the mods it pinned in place
 # (/opt/gamesrv/mods.sh, which the image bakes in from the repository's gamesrv-mods.sh). When it
-# fails, the game doesn't start: it says why.
+# fails, the game doesn't start: it says why, and from the second time on it waits 10 minutes.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
@@ -108,10 +108,24 @@ if [ -z "$(lines | LC_ALL=C sed -n "s/$key//p" | LC_ALL=C tr -d '[:space:]')" ];
 fi
 unset TML_SERVER_PASSWORD
 
-"$root/opt/gamesrv/mods.sh" || {
+# Docker starts the container again at once, and each try asks Steam again, which limits a server that
+# asks too often. So a start whose mods couldn't be installed waits before it ends. Not the first time
+# in a container: a deploy whose new container ends soon goes back to the release before it.
+met=$root/tmp/opscrew-mods-failed
+if ! "$root/opt/gamesrv/mods.sh"; then
   printf 'OpsCrew: %s\n' "the server doesn't start, because its mods couldn't be installed; the line above says why." >&2
+  if [ -e "$met" ]; then
+    echo "OpsCrew: the next try is in 10 minutes. Once this is solved, start the server again to go on at once." >&2
+    trap 'kill "$!" 2>/dev/null; exit 143' TERM INT
+    sleep 600 &
+    wait "$!"
+  else
+    echo "OpsCrew: once this is solved, start the server again, or deploy again if the deploy failed." >&2
+    touch "$met" || :
+  fi
   exit 1
-}
+fi
+rm -f "$met"
 
 # tModLoader finds its libraries through the folder it is started in. It reads its console from the
 # container's input, and saves the world before it ends when Docker stops the container (TERM).

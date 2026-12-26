@@ -77,6 +77,13 @@ describe(ID, () => {
     expect(dockerfile).toContain(
       "\nCOPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh\n",
     );
+    // What the script and SteamCMD need is in the image that runs, not only where it's built.
+    const last = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+    expect(last).toMatch(/apt-get install[^\n]* ca-certificates curl lib32gcc-s1 /);
+    expect(last).toContain("\nCOPY --from=release --chown=root:root /opt/steamcmd /opt/steamcmd\n");
+    expect(last).toContain(
+      "\nCOPY --chown=root:root --chmod=0755 opscrew-steamcmd.sh /usr/local/bin/steamcmd\n",
+    );
     // The year and month of the release, which the script picks a mod's build by.
     const [, month] = /^v(\d{4}\.\d{1,2})\./.exec(entry.template.version) ?? [];
     expect(dockerfile).toContain(`\nENV TMODLOADER_VERSION=${month}\n`);
@@ -190,13 +197,18 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     };
     script("bin/dotnet", `${token}; echo "in $(pwd)"; echo "args $*"; cat "$4"; cat; exit 7`);
     script("opt/opscrew-game-agent/node", `${token}; echo "args $*"`);
+    // Stands for the ten minutes. STOP: the server is stopped meanwhile.
+    script(
+      "bin/sleep",
+      'echo "sleep $1" >&2; [ -z "$STOP" ] || { kill -TERM "$PPID"; exec tail -f /dev/null; }',
+    );
     writeFileSync(join(root, "opt/gamesrv/mods.sh"), entry.files["gamesrv-mods.sh"] ?? "");
     chmodSync(join(root, "opt/gamesrv/mods.sh"), 0o755);
     writeFileSync(join(root, "steamcmd.sh"), entry.files["opscrew-steamcmd.sh"] ?? "");
     script("opt/steamcmd/steamcmd.sh", 'echo "from $0 args $*"; echo updated >> "$0.log"; exit 5');
   });
 
-  it("installs the mods before the game, without the password, and stops when that fails", () => {
+  it("installs the mods before the game, without the password, and waits when that fails again", () => {
     const mods = join(root, "opt/gamesrv/mods.sh");
     const starter = readFileSync(mods, "utf8");
     try {
@@ -209,8 +221,22 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
       expect(failed.status).toBe(1);
       expect(failed.stdout).toBe("");
       expect(failed.stderr).toMatch(/^GameSrv mods: no space\nOpsCrew: the server doesn't start/);
+      expect(failed.stderr).toContain("or deploy again if the deploy failed");
+      expect(failed.stderr).not.toContain("sleep");
+      const again = run();
+      expect(again.status).toBe(1);
+      expect(again.stderr).toContain("the next try is in 10 minutes");
+      expect(again.stderr).toContain("sleep 600\n");
+      // A stop ends the wait.
+      expect(run([], { STOP: "yes" }).status).toBe(143);
+      // Once the mods are in, the next failure is a first one again.
+      writeFileSync(mods, starter);
+      expect(run().status).toBe(7);
+      writeFileSync(mods, "#!/bin/sh\nexit 3\n");
+      expect(run().stderr).not.toContain("10 minutes");
     } finally {
       writeFileSync(mods, starter);
+      run();
     }
   });
 

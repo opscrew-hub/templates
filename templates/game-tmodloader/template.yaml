@@ -129,9 +129,8 @@ ports:
     purpose: Game traffic from players.
 storage:
   - path: /data
-    purpose: "Worlds, `serverconfig.txt`, logs and mods. GameSrv installs mods from the Steam
-      Workshop. For a mod of your own, put its `.tmod` file in `Mods` and its name in
-      `Mods/enabled.json`, then restart the server."
+    purpose: "Worlds, `serverconfig.txt`, logs and mods. For a mod of your own, put its `.tmod` file
+      in `Mods` and its name in `Mods/enabled.json`, then restart."
 workers:
   - name: agent
     command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
