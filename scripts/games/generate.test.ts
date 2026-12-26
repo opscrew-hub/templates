@@ -680,7 +680,7 @@ describe("generateGames", () => {
       ...AGENT_VARIABLES,
     });
     expect(declaredApp(result.generation.declared).storage).toEqual({ files: { dir: "data" } });
-    expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
+    expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G8"]);
     expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
   });
 

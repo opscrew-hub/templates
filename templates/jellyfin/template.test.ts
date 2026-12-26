@@ -230,6 +230,41 @@ describe("the Jellyfin template", () => {
       });
       expect(secondOut).toBe("");
       expect(secondOut + secondErr).not.toContain(secretValue);
+
+      // Requests from OpsCrew's proxies carry the visitor's address; a list with entries stays.
+      const networkXml = join(configDir, "network.xml");
+      const known = (list: string) =>
+        `<KnownProxies>${list
+          .split(" ")
+          .map((range) => `<string>${range}</string>`)
+          .join("")}</KnownProxies>`;
+      const ranges = known("10.0.0.0/8 172.16.0.0/12 192.168.0.0/16");
+      expect(readFileSync(networkXml, "utf8")).toContain(ranges);
+      const file = (list: string) => `<NetworkConfiguration>\n  ${list}</NetworkConfiguration>\n`;
+      for (const [before, after] of [
+        ["<KnownProxies />", ranges],
+        ["<KnownProxies></KnownProxies>", ranges],
+        ["<KnownProxies>\n  </KnownProxies>", ranges],
+        ["<EnableIPv4>true</EnableIPv4>", `<EnableIPv4>true</EnableIPv4>${ranges}`],
+        [known("192.0.2.7"), known("192.0.2.7")],
+      ] as const) {
+        writeFileSync(networkXml, file(before), "utf8");
+        await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+        expect(readFileSync(networkXml, "utf8")).toBe(file(after));
+      }
+      // An empty file is a missing one. One without settings stays, with a warning.
+      for (const [before, after, warning] of [
+        ["", ranges, ""],
+        ["<NetworkConfiguration />\n", "<NetworkConfiguration />\n", "warning: "],
+      ] as const) {
+        writeFileSync(networkXml, before, "utf8");
+        const { stderr } = await execFileAsync(shBin, [releasePath], {
+          env: runEnv,
+          encoding: "utf8",
+        });
+        expect(readFileSync(networkXml, "utf8")).toContain(after);
+        expect(stderr.slice(0, 9)).toBe(warning);
+      }
       expect(calls).toHaveLength(5);
       expect(readFileSync(join(configDir, "system.xml"), "utf8")).toContain(
         "<IsStartupWizardCompleted>true</IsStartupWizardCompleted>",
@@ -237,6 +272,7 @@ describe("the Jellyfin template", () => {
 
       // A server that never gets ready and ignores the request to stop: the release still ends.
       rmSync(join(configDir, "system.xml"));
+      rmSync(networkXml);
       starting = 1000;
       writeFileSync(fakeBin, "#!/bin/sh\ntrap '' TERM INT\nwhile :; do sleep 1; done\n", "utf8");
       await expect(

@@ -1,19 +1,12 @@
 #!/bin/sh
-# GameSrv replaces this file: the mod and loader install script for minecraft-neoforge. No mod or
-# loader installer is pinned yet, so this starter is a safe no-op until GameSrv rewrites it with
-# opscrew/game/minecraft-neoforge/mods.yaml in a pull request to this repository. Change the mods
-# in GameSrv, not here.
+# GameSrv replaces this file: the mod and loader install script for minecraft-neoforge. No mod or loader
+# installer is pinned yet, so the image installs the loader version of the settings, until GameSrv
+# writes this script from opscrew/game/minecraft-neoforge/mods.yaml in a pull request to this
+# repository. Change the mods in GameSrv, not here.
 #
-# Contract with `opscrew-game-entrypoint.sh` and `itzg/minecraft-server` (G221d):
-# - `mods.sh start [...]`: runs before `/image/scripts/start` as `root` under `cap_drop: [ALL]`
-#   with `app.capAdd: [SETUID, SETGID]` (no `CAP_CHOWN`, no `CAP_DAC_OVERRIDE`). When rewritten by
-#   GameSrv, the `start` phase MUST drop privileges via `gosu minecraft:minecraft` (or
-#   `setpriv --reuid=1000 --regid=1000 --clear-groups`, both permitted by `SETUID`/`SETGID`) for
-#   ALL download, verify, and `/data` write work; `root` ONLY unsets itzg's own download variables
-#   (as of `2026.12.0`), exports `PRE_START_SCRIPT` and the installer path env var, and `exec`s
-#   `/image/scripts/start`.
-# - `mods.sh` (no arguments): runs as `PRE_START_SCRIPT` after itzg drops to `minecraft`
-#   (`1000:1000`), right before the JVM starts.
+# `opscrew-game-entrypoint.sh` runs `mods.sh start` as the game's user, the owner of `/data`. It takes
+# away the image's own download settings, so nothing unchecked is installed, and starts the image,
+# which runs this script again, without arguments, right before the game (`PRE_START_SCRIPT`).
 set -eu
 
 root=${OPSCREW_GAME_ROOT:-}
