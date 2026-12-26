@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type CatalogEntry, generate, validateCatalog } from "../../schema/src/index";
+import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
 import { coreCheck, NEXT_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import { AGENT_COMMAND, NODE_IMAGE } from "./generate";
@@ -104,8 +104,12 @@ describe(ID, () => {
     });
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
     expect(result.generation.blockers).toEqual([]);
-    expect(result.generation.declared.app?.capAdd).toEqual(["CHOWN", "SETUID", "SETGID"]);
-    expect(result.generation.declared.game).toEqual({ console: "attach" });
+    expect(declaredApp(result.generation.declared).app.capAdd).toEqual([
+      "CHOWN",
+      "SETUID",
+      "SETGID",
+    ]);
+    expect(declaredApp(result.generation.declared).game).toEqual({ console: "attach" });
     expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
     expect(result.generation.agentSecrets).toEqual([
       { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },

@@ -27,8 +27,7 @@ id: flarum
 name: Flarum
 summary: The open-source forum software for online communities.
 category: forum
-# Not offered for now: nothing installs it, so every page answers 500 (opscrew-hub/templates#67).
-stage: example
+stage: available
 upstream:
   homepage: https://flarum.org
   source: https://github.com/flarum/framework
@@ -55,10 +54,9 @@ workdir: /var/www/flarum
 web:
   # [php]: Apache on 80; the edge forwards plain HTTP to it.
   port: 80
-  # Flarum has no health route, and every page fails until its install has filled the database
-  # ([source] InstalledApp::needsUpdate() reads the settings table first). The starter
-  # opscrew-health.php checks Flarum's code and asks the database for `SELECT 1` without booting
-  # Flarum: 200 before the install and after, 503 while the database is down.
+  # Flarum has no health route. The starter opscrew-health.php answers 200 once the database holds an
+  # installed forum and Flarum can write its folders; 503 otherwise. The release command installs
+  # Flarum before the app starts.
   healthPath: /opscrew-health.php
   # PHP's production settings take requests of up to 8 MB (the starter Dockerfile); Flarum's largest
   # upload is a 2048 KB image ([source] Foundation/AbstractImageValidator.php).
@@ -95,15 +93,34 @@ settings:
     type: string
     fill: url
     required: true
+  # [source] Install/AdminUser.php: letters, numbers, underscores and dashes.
+  - key: admin-username
+    label: Admin username
+    env: FLARUM_ADMIN_USERNAME
+    type: string
+    default: admin
+    required: true
+  - key: admin-email
+    label: Admin email
+    env: FLARUM_ADMIN_EMAIL
+    type: email
+    required: true
+secrets:
+  # Used once, when the release command installs Flarum.
+  - key: admin-password
+    label: First admin password
+    env: FLARUM_ADMIN_PASSWORD
+    source: generated
 # No `smtp`: Flarum reads its mail settings (mail_driver, mail_host, mail_port, mail_encryption,
 # mail_username, mail_password, mail_from) only from its settings repository, which is its database
 # ([source] Mail/MailServiceProvider.php and Settings/SettingsServiceProvider.php), and its installer
 # writes `mail_driver: mail` there (Install/Steps/WriteSettings.php). Mail is set on the admin
 # dashboard's Mail page (https://docs.flarum.org/mail).
 targets: [server, portainer]
-# No `upgrade` yet: a new Flarum needs `php flarum migrate`, `php flarum assets:publish` and
-# `php flarum cache:clear` (https://docs.flarum.org/update), which a release command runs once the
-# template installs Flarum in one (spec open question 11); `migrate` fails on a database Flarum
-# hasn't installed. No `rollback`: migrations change the database one way, so a backup is the way
-# back; `restore` is that way.
-actions: [deploy, logs, restore, destroy]
+# Installs Flarum on an empty database with the steps of its own `php flarum install` ([source]
+# Install/Installation.php) and creates the first administrator. After an update it runs `migrate`,
+# `assets:publish` and `cache:clear` (https://docs.flarum.org/update).
+releaseCommand: /usr/local/bin/php /var/www/flarum/opscrew-install.php
+# No `rollback`: migrations change the database one way, so a backup is the way back; `restore` is
+# that way.
+actions: [deploy, upgrade, logs, restore, destroy]

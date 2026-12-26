@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { generate, validateCatalog } from "../../schema/src/index";
+import { declaredApp, generate, validateCatalog } from "../../schema/src/index";
 import { coreCheck, NEXT_CORE } from "../core-check";
 import {
   AGENT_COMMAND,
@@ -667,7 +667,7 @@ describe("generateGames", () => {
       UPDATE_ON_START: "false",
       ...AGENT_VARIABLES,
     });
-    expect(result.generation.declared.storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(result.generation.declared).storage).toEqual({ files: { dir: "data" } });
     expect(result.generation.blockers.map((blocker) => blocker.code)).toEqual(["G3"]);
     expect(coreCheck(result.generation.declared)).toEqual({ ok: true });
   });
@@ -766,7 +766,7 @@ describe("generateGames", () => {
       coreVersion: NEXT_CORE,
     });
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
-    expect(result.generation.declared.game).toEqual({ console: "linuxgsm" });
+    expect(declaredApp(result.generation.declared).game).toEqual({ console: "linuxgsm" });
     expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
 
@@ -852,7 +852,7 @@ describe("generateGames", () => {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      expect(result.generation.declared.processes?.workers).toEqual([
+      expect(declaredApp(result.generation.declared).processes.workers).toEqual([
         { name: "agent", command: AGENT_COMMAND, memoryMb: 128 },
       ]);
     });
@@ -942,7 +942,7 @@ describe("generateGames", () => {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      expect(result.generation.declared.app?.env).toContainEqual({
+      expect(declaredApp(result.generation.declared).app.env).toContainEqual({
         name: "GAMESRV_AGENT_TOKEN",
         secret: true,
       });
@@ -1098,7 +1098,7 @@ describe("generateGames", () => {
         commit: "0".repeat(40),
       });
       if (!result.ok) throw new Error(JSON.stringify(result.problems));
-      expect(result.generation.declared.app?.env).toContainEqual({
+      expect(declaredApp(result.generation.declared).app.env).toContainEqual({
         name: "TG_LICENSE_KEY",
         secret: true,
       });

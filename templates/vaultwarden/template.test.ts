@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -62,19 +63,23 @@ describe("the Vaultwarden template", () => {
   });
 
   it("serves port 80 with /alive, persists /data, and pairs with PostgreSQL", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 80,
       healthPath: "/alive",
       maxBodyMb: 100,
       memoryMb: 256,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
   });
 
   it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
-    expect(generation.declared.app?.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    expect(declaredApp(generation.declared).app.releaseCommand).toBe(
+      "/usr/local/bin/opscrew-release.sh",
+    );
     const script = generation.files["opscrew-release.sh"] ?? "";
     expect(script).not.toMatch(/set\s+-[a-z]*x/);
     expect(script).toContain("GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;");

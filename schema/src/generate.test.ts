@@ -8,6 +8,7 @@ import { fixtureTree } from "./__fixtures__/catalog";
 import {
   blockers,
   CORE_DEPLOYS,
+  declaredApp,
   type Generation,
   type GenerationResult,
   generate,
@@ -57,7 +58,7 @@ function run(
 }
 
 function envOf(generation: Generation, name: string) {
-  return generation.declared.app?.env.find((entry) => entry.name === name);
+  return declaredApp(generation.declared).app.env.find((entry) => entry.name === name);
 }
 
 describe("generate: the starter files", () => {
@@ -199,15 +200,15 @@ describe("generate: the declared app's web process", () => {
     const t = changed((t) => {
       if (t.web !== undefined) delete t.web.maxBodyMb;
     });
-    expect(run(t).declared.app).not.toHaveProperty("maxBodyMb");
+    expect(declaredApp(run(t).declared).app).not.toHaveProperty("maxBodyMb");
   });
 
   it("gives the app the recommended memory", () => {
-    expect(run().declared.app?.memoryMb).toBe(1024);
+    expect(declaredApp(run().declared).app.memoryMb).toBe(1024);
   });
 
   it("builds from the starter Dockerfile, whose last stage's WORKDIR gives the core the workdir", () => {
-    expect(run().declared.app?.build).toEqual({
+    expect(declaredApp(run().declared).app.build).toEqual({
       builder: "own-dockerfile",
       runtime: { language: "other" },
       probe: "none",
@@ -215,11 +216,11 @@ describe("generate: the declared app's web process", () => {
   });
 
   it("maps the release command", () => {
-    expect(run().declared.app?.releaseCommand).toBe("php migrate.php");
+    expect(declaredApp(run().declared).app.releaseCommand).toBe("php migrate.php");
     const t = changed((t) => {
       delete t.releaseCommand;
     });
-    expect(run(t).declared.app).not.toHaveProperty("releaseCommand");
+    expect(declaredApp(run(t).declared).app).not.toHaveProperty("releaseCommand");
   });
 });
 
@@ -312,7 +313,7 @@ describe("generate: the variables", () => {
   it("lists an optional secret the member gives as optional, and only that one", () => {
     // No secret of the fixture's template is optional, so its only optional secrets are the SMTP
     // login's, and its hash stays as it was.
-    expect(run().declared.app?.env.filter((v) => v.secret && v.optional)).toEqual([
+    expect(declaredApp(run().declared).app.env.filter((v) => v.secret && v.optional)).toEqual([
       { name: "SMTP_USER", secret: true, optional: true },
       { name: "SMTP_PASSWORD", secret: true, optional: true },
     ]);
@@ -378,7 +379,7 @@ describe("generate: the variables", () => {
   });
 
   it("lists the variables in the template's order: settings, secrets, then SMTP", () => {
-    expect(run().declared.app?.env.map((entry) => entry.name)).toEqual([
+    expect(declaredApp(run().declared).app.env.map((entry) => entry.name)).toEqual([
       "SITE_TITLE",
       "SITE_URL",
       "PAGE_SIZE",
@@ -548,7 +549,7 @@ describe("generate: SMTP", () => {
       delete t.smtp?.env.password;
     });
     const generation = run(t, { ...sampleInputs, smtp: relay });
-    expect(generation.declared.app?.env.map((entry) => entry.name)).toEqual(
+    expect(declaredApp(generation.declared).app.env.map((entry) => entry.name)).toEqual(
       expect.not.arrayContaining(["SMTP_USER", "SMTP_PASSWORD"]),
     );
   });
@@ -556,7 +557,9 @@ describe("generate: SMTP", () => {
   it("leaves SMTP out when the app's need is optional and no SMTP is given", () => {
     const { smtp: _, ...inputs } = sampleInputs;
     const generation = run(template, inputs);
-    expect(generation.declared.app?.env.map((entry) => entry.name)).not.toContain("SMTP_HOST");
+    expect(declaredApp(generation.declared).app.env.map((entry) => entry.name)).not.toContain(
+      "SMTP_HOST",
+    );
     expect(generation.variables).not.toHaveProperty("SMTP_HOST");
   });
 
@@ -590,11 +593,11 @@ describe("generate: SMTP", () => {
 
 describe("generate: services, workers and storage", () => {
   it("maps each service to its kind and memory: the core picks its version", () => {
-    expect(run().declared.services).toEqual([{ kind: "mariadb", memoryMb: 512 }]);
+    expect(declaredApp(run().declared).services).toEqual([{ kind: "mariadb", memoryMb: 512 }]);
   });
 
   it("maps each worker", () => {
-    expect(run().declared.processes?.workers).toEqual([
+    expect(declaredApp(run().declared).processes.workers).toEqual([
       { name: "queue", command: "php worker.php", memoryMb: 256 },
     ]);
   });
@@ -604,12 +607,12 @@ describe("generate: services, workers and storage", () => {
       delete t.services;
       delete t.workers;
     });
-    expect(run(t).declared.services).toEqual([]);
-    expect(run(t).declared.processes?.workers).toEqual([]);
+    expect(declaredApp(run(t).declared).services).toEqual([]);
+    expect(declaredApp(run(t).declared).processes.workers).toEqual([]);
   });
 
   it("maps the storage folder relative to the working folder", () => {
-    expect(run().declared.storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(run().declared).storage).toEqual({ files: { dir: "data" } });
     const t = changed((t) => {
       delete t.storage;
     });
@@ -647,7 +650,7 @@ describe("generate: blockers", () => {
       message: expect.any(String),
       folders: ["/srv/app/data", "/srv/app/cache"],
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
   });
 
   describe("G6", () => {
@@ -733,10 +736,10 @@ describe("generate: blockers", () => {
     });
     const generation = run(t);
     expect(codes(generation)).toEqual(["G3"]);
-    expect(generation.declared.app?.healthCheck).toEqual({ kind: "process" });
-    expect(generation.declared.app).not.toHaveProperty("port");
-    expect(generation.declared.app).not.toHaveProperty("healthPath");
-    expect(run().declared.app).not.toHaveProperty("healthCheck");
+    expect(declaredApp(generation.declared).app.healthCheck).toEqual({ kind: "process" });
+    expect(declaredApp(generation.declared).app).not.toHaveProperty("port");
+    expect(declaredApp(generation.declared).app).not.toHaveProperty("healthPath");
+    expect(declaredApp(run().declared).app).not.toHaveProperty("healthCheck");
   });
 });
 
@@ -983,8 +986,10 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   const codes = (generation: Generation) => generation.blockers.map((blocker) => blocker.code);
 
   /** The declared app's named volumes, or none. */
-  const volumesOf = ({ declared }: Generation) =>
-    declared.storage !== undefined && "volumes" in declared.storage ? declared.storage.volumes : [];
+  const volumesOf = ({ declared }: Generation) => {
+    const { storage } = declaredApp(declared);
+    return storage !== undefined && "volumes" in storage ? storage.volumes : [];
+  };
 
   /** mailcow's other images, by which container listens on each port and keeps each folder. */
   const MAILCOW_PORTS: Record<number, string> = {
@@ -1027,7 +1032,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         t.targets = ["server"];
       });
       const purposes = entryOf("game-mcb").template.ports?.map((p) => p.purpose);
-      expect(generation.declared.app?.publicPorts).toEqual([
+      expect(declaredApp(generation.declared).app.publicPorts).toEqual([
         { port: 19132, protocol: "tcp", purpose: purposes?.[0] },
         { port: 19132, protocol: "udp", purpose: purposes?.[1] },
       ]);
@@ -1040,7 +1045,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       const generation = at("game-mcb", "0.2.15", (t) => {
         t.targets = ["server", "portainer"];
       });
-      expect(generation.declared.app?.publicPorts).toHaveLength(2);
+      expect(declaredApp(generation.declared).app.publicPorts).toHaveLength(2);
       expect(generation.blockers).toEqual([
         {
           code: "G3",
@@ -1079,7 +1084,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     it("stay a G3 blocker below 0.2.15", () => {
       const generation = at("game-mcb", "0.2.14");
       expect(codes(generation)).toEqual(["G3"]);
-      expect(generation.declared.app).not.toHaveProperty("publicPorts");
+      expect(declaredApp(generation.declared).app).not.toHaveProperty("publicPorts");
     });
   });
 
@@ -1087,20 +1092,20 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     it("become named volumes relative to the working folder, and G4 isn't reported", () => {
       const generation = at("immich", "0.2.15");
       const purposes = entryOf("immich").template.storage?.map((s) => s.purpose);
-      expect(generation.declared.storage).toEqual({
+      expect(declaredApp(generation.declared).storage).toEqual({
         volumes: [
           { name: "data", dir: "data", purpose: purposes?.[0] },
           { name: "cache", dir: "cache", purpose: purposes?.[1] },
-          { name: "postgresql-data", dir: "var/lib/postgresql/data", purpose: purposes?.[2] },
+          { name: "model-cache", dir: "model-cache", purpose: purposes?.[2] },
+          { name: "postgresql-data", dir: "var/lib/postgresql/data", purpose: purposes?.[3] },
         ],
       });
-      // Its other images have no companions yet.
-      expect(codes(generation)).toEqual(["G6"]);
+      expect(codes(generation)).toEqual([]);
       fits(generation);
     });
 
     it("keep one folder as the kept folder, as below 0.2.15", () => {
-      expect(run(template).declared.storage).toEqual({ files: { dir: "data" } });
+      expect(declaredApp(run(template).declared).storage).toEqual({ files: { dir: "data" } });
       expect(
         ok(generate(template, files, sampleInputs, { ...CATALOG, coreVersion: "0.2.15" })),
       ).toMatchObject({ declared: { storage: { files: { dir: "data" } } } });
@@ -1118,13 +1123,13 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         folders: ["/srv/app/data"],
       });
       // Below 0.2.15 the folder's image isn't read: the first folder is kept as before.
-      expect(run(t).declared.storage).toEqual({ files: { dir: "data" } });
+      expect(declaredApp(run(t).declared).storage).toEqual({ files: { dir: "data" } });
     });
 
     it("stay a G4 blocker below 0.2.15, keeping the first", () => {
       const generation = at("immich", "0.2.14");
       expect(codes(generation)).toEqual(["G4", "G6"]);
-      expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
+      expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
     });
   });
 
@@ -1132,10 +1137,10 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     it("run each other image with its memory, variables, ports and folders, and no blocker is left", () => {
       const generation = at("mail-stack", "0.2.15", mailcow("all"));
       expect(generation.blockers).toEqual([]);
-      expect(generation.declared.app).not.toHaveProperty("publicPorts");
-      expect(generation.declared.companions).toHaveLength(17);
+      expect(declaredApp(generation.declared).app).not.toHaveProperty("publicPorts");
+      expect(declaredApp(generation.declared).companions).toHaveLength(17);
       const companion = (name: string) =>
-        generation.declared.companions?.find((c) => c.name === name);
+        declaredApp(generation.declared).companions?.find((c) => c.name === name);
       const pin = entryOf("mail-stack").template.images.postfix;
       expect(companion("postfix")).toEqual({
         name: "postfix",
@@ -1163,10 +1168,12 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       });
       // The core's rules between the parts, which its JSON schema can't carry.
       const volumes = new Set(volumesOf(generation).map((v) => v.name));
-      const mounts = generation.declared.companions?.flatMap((c) => c.volumes ?? []) ?? [];
+      const mounts =
+        declaredApp(generation.declared).companions?.flatMap((c) => c.volumes ?? []) ?? [];
       expect(mounts.every((mount) => volumes.has(mount.volume))).toBe(true);
-      const env = new Set((generation.declared.app?.env ?? []).map((v) => v.name));
-      const envFrom = generation.declared.companions?.flatMap((c) => c.envFrom ?? []) ?? [];
+      const env = new Set(declaredApp(generation.declared).app.env.map((v) => v.name));
+      const envFrom =
+        declaredApp(generation.declared).companions?.flatMap((c) => c.envFrom ?? []) ?? [];
       expect(envFrom.every((name) => env.has(name))).toBe(true);
       fits(generation);
     });
@@ -1182,16 +1189,16 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       });
       expect(g6).toMatchObject({ images: expect.not.arrayContaining(["postfix"]) });
       expect(g6?.code === "G6" && g6.images).toHaveLength(16);
-      expect(generation.declared.storage).toEqual({
+      expect(declaredApp(generation.declared).storage).toEqual({
         volumes: [{ name: "postfix", dir: "var/spool/postfix", purpose: expect.any(String) }],
       });
-      expect(generation.declared.companions?.map((c) => c.name)).toEqual(["postfix"]);
+      expect(declaredApp(generation.declared).companions?.map((c) => c.name)).toEqual(["postfix"]);
       fits(generation);
     });
 
     it("put a port or folder without a container on the app", () => {
       const generation = at("mail-stack", "0.2.15");
-      expect(generation.declared.app?.publicPorts).toHaveLength(8);
+      expect(declaredApp(generation.declared).app.publicPorts).toHaveLength(8);
       expect(volumesOf(generation)).toHaveLength(6);
       expect(generation.declared).not.toHaveProperty("companions");
       expect(codes(generation)).toEqual(["G6"]);
@@ -1207,9 +1214,9 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("leave out an SMTP variable the app doesn't get, so the core finds each in app.env", () => {
       const generation = at("paperless-ngx", "0.2.15", broker, withoutSmtp);
-      const env = generation.declared.app?.env.map((v) => v.name);
+      const env = declaredApp(generation.declared).app.env.map((v) => v.name);
       expect(env).not.toContain("PAPERLESS_EMAIL_HOST");
-      expect(generation.declared.companions).toEqual([
+      expect(declaredApp(generation.declared).companions).toEqual([
         { name: "broker", image: entryOf("paperless-ngx").template.images.broker, memoryMb: 64 },
       ]);
       expect(generation.blockers).toEqual([]);
@@ -1218,7 +1225,9 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("keep it when the app gets it", () => {
       const generation = at("paperless-ngx", "0.2.15", broker);
-      expect(generation.declared.companions?.[0]?.envFrom).toEqual(["PAPERLESS_EMAIL_HOST"]);
+      expect(declaredApp(generation.declared).companions?.[0]?.envFrom).toEqual([
+        "PAPERLESS_EMAIL_HOST",
+      ]);
       fits(generation);
     });
   });
@@ -1248,7 +1257,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         withUser(t);
         for (const companion of t.companions ?? []) delete companion.user;
       });
-      expect(generation.declared.companions?.[0]).not.toHaveProperty("user");
+      expect(declaredApp(generation.declared).companions?.[0]).not.toHaveProperty("user");
       fits(generation);
     });
   });
@@ -1270,7 +1279,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("is written into the declared companion, as the template gives it", () => {
       const generation = at("paperless-ngx", "0.2.15", withCommand());
-      expect(generation.declared.companions).toEqual([
+      expect(declaredApp(generation.declared).companions).toEqual([
         {
           name: "broker",
           image: entryOf("paperless-ngx").template.images.broker,
@@ -1297,7 +1306,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     it("fits the core's 0.2.15 schema at its limits: 64 arguments of 512 characters", () => {
       const longest = Array.from({ length: 64 }, (_, i) => `${i}`.padEnd(512, "a"));
       const generation = at("paperless-ngx", "0.2.15", withCommand(longest));
-      expect(generation.declared.companions?.[0]?.command).toEqual(longest);
+      expect(declaredApp(generation.declared).companions?.[0]?.command).toEqual(longest);
       fits(generation);
     });
 
@@ -1314,7 +1323,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         withCommand()(t);
         for (const companion of t.companions ?? []) delete companion.command;
       });
-      expect(generation.declared.companions?.[0]).not.toHaveProperty("command");
+      expect(declaredApp(generation.declared).companions?.[0]).not.toHaveProperty("command");
       fits(generation);
     });
 
@@ -1335,7 +1344,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("is written as the declared app's last key, as the template gives it", () => {
       const generation = at("game-mcb", "0.2.15", linuxgsm);
-      expect(generation.declared.game).toEqual({ console: "linuxgsm" });
+      expect(declaredApp(generation.declared).game).toEqual({ console: "linuxgsm" });
       const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
       expect(Object.keys(file).at(-1)).toBe("game");
       fits(generation);
@@ -1348,14 +1357,15 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       const generation = ok(
         generate(t, entry.files, entry.sampleInputs, { ...CATALOG, coreVersion: "0.2.15" }),
       );
-      expect(generation.declared.game).toEqual({
+      expect(declaredApp(generation.declared).game).toEqual({
         console: "rcon",
         rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
       });
       fits(generation);
-      if (generation.declared.game?.rcon !== undefined) {
-        generation.declared.game.console = "attach";
-        generation.declared.game.rcon.port = 12345;
+      const declared = declaredApp(generation.declared);
+      if (declared.game?.rcon !== undefined) {
+        declared.game.console = "attach";
+        declared.game.rcon.port = 12345;
       }
       expect(t.game).toEqual({
         console: "rcon",
@@ -1400,8 +1410,8 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       "leaves %s's output as it was without a version, or below 0.2.15",
       (id, change) => {
         const before = at(id, undefined, change);
-        expect(before.declared.app).not.toHaveProperty("publicPorts");
-        expect(before.declared.storage).not.toHaveProperty("volumes");
+        expect(declaredApp(before.declared).app).not.toHaveProperty("publicPorts");
+        expect(declaredApp(before.declared).storage).not.toHaveProperty("volumes");
         expect(before.declared).not.toHaveProperty("companions");
         expect(before.declared).not.toHaveProperty("game");
         expect(coreCheck(before.declared)).toEqual({ ok: true });
@@ -1479,7 +1489,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("is written into the declared app as the template gives it, from core 0.2.15", () => {
       const generation = at("paperless-ngx", "0.2.15", withCaps);
-      expect(generation.declared.app?.capAdd).toEqual(["SETUID", "SETGID"]);
+      expect(declaredApp(generation.declared).app.capAdd).toEqual(["SETUID", "SETGID"]);
       expect(generation.files["opscrew/declared.yaml"]).toContain(
         "  capAdd:\n    - SETUID\n    - SETGID\n",
       );
@@ -1510,7 +1520,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       const generation = at("game-mcb", "0.2.15", (t) => {
         t.app = { capAdd: [...all] };
       });
-      expect(generation.declared.app?.capAdd).toEqual(all);
+      expect(declaredApp(generation.declared).app.capAdd).toEqual(all);
       fits(generation);
     });
 
@@ -1518,7 +1528,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       "isn't written for core %s, whose declared app has no such field",
       (coreVersion) => {
         const generation = at("paperless-ngx", coreVersion, withCaps);
-        expect(generation.declared.app).not.toHaveProperty("capAdd");
+        expect(declaredApp(generation.declared).app).not.toHaveProperty("capAdd");
         expect(appInFile(generation)).not.toHaveProperty("capAdd");
         expect(coreCheck(parse(generation.files["opscrew/declared.yaml"] ?? ""), CORE_TAG)).toEqual(
           { ok: true },
@@ -1569,7 +1579,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     }
 
     it("leaves a template without it as it was", () => {
-      expect(at("paperless-ngx", "0.2.15").declared.app).not.toHaveProperty("capAdd");
+      expect(declaredApp(at("paperless-ngx", "0.2.15").declared).app).not.toHaveProperty("capAdd");
     });
   });
 });

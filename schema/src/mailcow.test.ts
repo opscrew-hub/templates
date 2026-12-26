@@ -6,7 +6,9 @@ import {
   CORE_DEPLOYS,
   coreDeploys,
   DECLARED_FILE,
+  declaredApp,
   generate,
+  isDeclaredMailServer,
   isTimeZone,
   TemplateSchema,
   validateCatalog,
@@ -79,13 +81,14 @@ describe("TemplateSchema: mailcow runtime", () => {
     expect(parsed.error?.issues.some((i) => i.path.join(".") === "ports.0.port")).toBe(true);
   });
 
-  it("refuses images, web, storage, services, workers, companions, app, releaseCommand, game, smtp, settings, secrets, and picker", () => {
+  it("refuses images, workdir, web, storage, services, workers, companions, app, releaseCommand, game, smtp, settings, secrets, and picker", () => {
     const cases: [string, Record<string, unknown>, string][] = [
       [
         "images",
         { images: { app: { repository: "ghcr.io/mailcow/nginx", tag: "1.0", digest: DIGEST } } },
         "images",
       ],
+      ["workdir", { workdir: "/opt/mailcow-dockerized" }, "workdir"],
       ["web", { web: { port: 80, healthPath: "/" } }, "web"],
       ["storage", { storage: [{ path: "/var/vmail", purpose: "Mailboxes" }] }, "storage"],
       [
@@ -275,7 +278,12 @@ describe("generate and validateCatalog for mailcow", () => {
     expect(first.generation.files["README.md"]).toContain("6 GB");
     expect(first.generation.files["README.md"]).toContain("20 GB");
     expect(first.generation.files["README.md"]).toContain("port 25");
+    expect(first.generation.files["README.md"]).toContain("before creating the server");
+    expect(first.generation.files["README.md"]).toContain("never open it");
+    expect(first.generation.files["README.md"]).toContain("delivery isn't guaranteed");
     expect(first.generation.files["README.md"]).toContain("reverse DNS");
+    expect(isDeclaredMailServer(first.generation.declared)).toBe(true);
+    expect(() => declaredApp(first.generation.declared)).toThrow(/mailServer/);
   });
 
   it("keeps G10 blocker below OpsCrew 0.2.18 while still generating the preview files", () => {

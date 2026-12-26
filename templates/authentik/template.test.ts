@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -76,24 +77,28 @@ describe("the authentik template", () => {
   });
 
   it("serves port 9000 with /-/health/ready/, runs a worker from the same image, pairs with PostgreSQL, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 9000,
       healthPath: "/-/health/ready/",
       maxBodyMb: 50,
       memoryMb: 1024,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.processes?.workers).toEqual([
+    expect(declaredApp(generation.declared).processes.workers).toEqual([
       { name: "worker", command: "worker", memoryMb: 512 },
     ]);
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("migrates only in the release command, by full path so it also runs in a Portainer stack", () => {
-    expect(generation.declared.app?.releaseCommand).toBe("/usr/local/bin/opscrew-release.sh");
+    expect(declaredApp(generation.declared).app.releaseCommand).toBe(
+      "/usr/local/bin/opscrew-release.sh",
+    );
     const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
     expect(entrypoint).toContain('sh | /*) exec "$@" ;;');
     expect(entrypoint).toContain("python -m lifecycle.migrate\n  exec python /usr/local/lib/");

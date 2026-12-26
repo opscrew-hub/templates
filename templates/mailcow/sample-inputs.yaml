@@ -1,5 +1,2 @@
+domain: mail.example.com
 settings: {}
-mailcow:
-  hostname: mail.example.com
-  domain: example.com
-  timezone: Europe/Berlin

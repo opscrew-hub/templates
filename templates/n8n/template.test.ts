@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -84,7 +85,7 @@ describe("the n8n template", () => {
   });
 
   it("serves port 5678 with /healthz/readiness, keeps /home/node/.n8n, pairs with PostgreSQL, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 5678,
       healthPath: "/healthz/readiness",
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
@@ -92,20 +93,21 @@ describe("the n8n template", () => {
       memoryMb: 1024,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: ".n8n" } });
-    expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: ".n8n" } });
+    expect(declaredApp(generation.declared).services).toEqual([
+      { kind: "postgres", memoryMb: 512 },
+    ]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
   it("fills domain URLs, generates N8N_ENCRYPTION_KEY, keeps N8N_OWNER_PASSWORD as user vault secret, and supports optional SMTP", () => {
     expect(generation.generatedSecrets).toEqual(["N8N_ENCRYPTION_KEY"]);
-    expect(generation.declared.app?.env.filter((v) => v.secret).map((v) => v.name)).toEqual([
-      "N8N_ENCRYPTION_KEY",
-      "N8N_OWNER_PASSWORD",
-      "N8N_SMTP_USER",
-      "N8N_SMTP_PASS",
-    ]);
+    expect(
+      declaredApp(generation.declared)
+        .app.env.filter((v) => v.secret)
+        .map((v) => v.name),
+    ).toEqual(["N8N_ENCRYPTION_KEY", "N8N_OWNER_PASSWORD", "N8N_SMTP_USER", "N8N_SMTP_PASS"]);
     expect(generation.variables).toEqual({
       N8N_HOST: "n8n.example.com",
       N8N_EDITOR_BASE_URL: "https://n8n.example.com",

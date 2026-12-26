@@ -36,17 +36,18 @@ byte for byte from `opscrew-hub/opscrew` at release tag `v0.2.17` (SHA-256
 |---|---|---|
 | `0.2.17/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `2ab3475ad563ed5275ab0146f8663b69140e4058` |
 
+Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
+
 OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` with
 `runtime: "mailcow"`, `hostname`, `domain`, and `timezone`; core feature 103). Its schema is copied
 byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
 `22373d84a9f6b50704d54707463299e31dd01f76`, SHA-256
-`b7d01e3ede275ffa714483da6a0d5babfa4cb97dc13a26255c77e60cf54a3cd0`):
+`b7d01e3ede275ffa714483da6a0d5babfa4cb97dc13a26255c77e60cf54a3cd0`); replace with the file at tag
+`v0.2.18` when it is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
 | `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `784564a0d7a87291fa15e552316672983fea86a5` |
-
-Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

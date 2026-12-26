@@ -158,12 +158,35 @@ export type Blocker =
       message: string;
     };
 
-/** Dedicated mail server declaration emitted under `mailServer` in `opscrew/declared.yaml` (Core 0.2.18). */
+/** Dedicated mail server declaration (`mailServer` in `opscrew/declared.yaml`, Core 0.2.18). */
 export interface DeclaredMailServer {
-  runtime: "mailcow";
-  hostname: string;
-  domain: string;
-  timezone: string;
+  schemaVersion: 1;
+  mailServer: {
+    runtime: "mailcow";
+    hostname: string;
+    domain: string;
+    timezone: string;
+  };
+  app?: never;
+}
+
+/** What a generation writes to `opscrew/declared.yaml`: a declared app, or a dedicated mail server. */
+export type Declared = DeclaredApp | DeclaredMailServer;
+
+/** Whether `declared` is a dedicated mail server declaration (`runtime: "mailcow"`). */
+export function isDeclaredMailServer(declared: Declared): declared is DeclaredMailServer {
+  return "mailServer" in declared && declared.mailServer !== undefined;
+}
+
+/**
+ * Returns `declared` as a {@link DeclaredApp}, throwing when `declared` is a dedicated mail server
+ * declaration instead.
+ */
+export function declaredApp(declared: Declared): DeclaredApp {
+  if (isDeclaredMailServer(declared) || !("app" in declared) || declared.app === undefined) {
+    throw new Error("Expected a declared app, got a dedicated mailServer declaration.");
+  }
+  return declared;
 }
 
 /** Bare-metal LinuxGSM configuration emitted under `game.linuxgsm` (Core 0.2.16). */
@@ -206,7 +229,7 @@ export interface DeclaredVariable {
  */
 export interface DeclaredApp {
   schemaVersion: 1;
-  app?: {
+  app: {
     port?: number;
     healthPath?: string;
     healthCheck?: { kind: "process" } | { kind: "command"; command: string };
@@ -225,9 +248,9 @@ export interface DeclaredApp {
      */
     build?: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
   };
-  processes?: { workers: { name: string; command: string; memoryMb?: number }[] };
+  processes: { workers: { name: string; command: string; memoryMb?: number }[] };
   /** Each backing service by kind; the core's service catalog picks its version. */
-  services?: { kind: string; memoryMb: number }[];
+  services: { kind: string; memoryMb: number }[];
   /**
    * The first `storage` folder, relative to the app's folder: the template's `workdir`. From core
    * 0.2.15, with more than one folder or a companion's, every folder written as a named volume.
@@ -237,8 +260,7 @@ export interface DeclaredApp {
   companions?: DeclaredCompanion[];
   /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
   game?: DeclaredGame;
-  /** From core 0.2.18: dedicated mailcow mail server (`runtime: "mailcow"`). */
-  mailServer?: DeclaredMailServer;
+  mailServer?: never;
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -289,8 +311,8 @@ export interface Generation {
    * `opscrew/declared.yaml`: {@link Generation.declared} as YAML.
    */
   files: Record<string, string>;
-  /** The core's declared app: what the template decides about the app. */
-  declared: DeclaredApp;
+  /** The core's declared output: a declared app, or a dedicated mail server. */
+  declared: Declared;
   /** The value of each non-secret variable that has one, by name: settings and SMTP. */
   variables: Record<string, string>;
   /**
@@ -848,7 +870,7 @@ function generateMailcow(
     };
   }
 
-  const declaredApp: DeclaredApp = {
+  const declared: DeclaredMailServer = {
     schemaVersion: 1,
     mailServer: {
       runtime: "mailcow",
@@ -874,8 +896,8 @@ function generateMailcow(
       "- **A server of its own:** mailcow runs no other apps or containers beside it, because three of its containers can control the whole server.",
       "- **Memory:** at least 6 GB of memory (8 GB recommended for 5 to 10 users) and 1 GB of swap.",
       "- **Disk:** at least 20 GB of free disk before any mail.",
-      "- **Outgoing port 25 and reverse DNS:** confirm outgoing TCP port 25 is open at your server provider and set reverse DNS (PTR) on the server's address to " +
-        `\`${mailcow.hostname}\`.`,
+      "- **Outgoing port 25 and reverse DNS:** check outgoing TCP port 25 with your provider before creating the server — some providers keep port 25 closed until you ask, and some never open it. Set reverse DNS (PTR) on the server's address to " +
+        `\`${mailcow.hostname}\`. Even when everything is set up, mail delivery isn't guaranteed because receiving mail servers judge your IP's reputation.`,
       "",
       "## First login",
       "",
@@ -883,7 +905,7 @@ function generateMailcow(
       "",
     ].join("\n");
   }
-  outFiles[DECLARED_FILE] = stringify(declaredApp, { lineWidth: 0 }).replace(/\r\n?/g, "\n");
+  outFiles[DECLARED_FILE] = stringify(declared, { lineWidth: 0 }).replace(/\r\n?/g, "\n");
 
   for (const [path, text] of Object.entries(outFiles)) {
     if (findSecretShapes(text).length > 0) {
@@ -902,7 +924,7 @@ function generateMailcow(
   const output: Omit<Generation, "sha256"> = {
     source: { commit: catalog.commit, template: template.id, version: template.version },
     files: outFiles,
-    declared: declaredApp,
+    declared,
     variables: {},
     generatedSecrets: [],
     blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),

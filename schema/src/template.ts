@@ -950,6 +950,13 @@ export const TemplateSchema = z
             "mailcow serves its own webmail and admin page on a server of its own; remove `web`",
         });
       }
+      if (template.workdir !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["workdir"],
+          message: "mailcow manages its own folder on the server; remove `workdir`",
+        });
+      }
       if (template.storage !== undefined) {
         ctx.addIssue({
           code: "custom",

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -52,9 +53,9 @@ describe("the bot example (Eggdrop)", () => {
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     expect(from[0]).toBe(`FROM ${IMAGE}`);
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
     expect(generation.variables).toEqual({ NICK: "examplebot", SERVER: "irc.example.net" });
-    expect(generation.declared.app?.env).toContainEqual({
+    expect(declaredApp(generation.declared).app.env).toContainEqual({
       name: "EGGOWNER_PASS",
       secret: true,
     });
@@ -66,6 +67,6 @@ describe("the bot example (Eggdrop)", () => {
 
   it("reports no blockers (no web process)", () => {
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
-    expect(generation.declared.app).not.toHaveProperty("port");
+    expect(declaredApp(generation.declared).app).not.toHaveProperty("port");
   });
 });

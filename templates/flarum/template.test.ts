@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -53,12 +54,10 @@ beforeAll(async () => {
 describe("the Flarum template", () => {
   it("validates as the catalog's only template here, without SMTP", () => {
     expect(entry.template.id).toBe("flarum");
-    // Offered again once its first deploy works (opscrew-hub/templates#67).
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("forum");
     // Flarum reads its mail settings only from its database (the report's blocker): no SMTP yet.
     expect(entry.template.smtp).toBeUndefined();
-    expect(entry.template.secrets).toBeUndefined();
   });
 
   it("builds Flarum's release archive, checked by its SHA-256, without the extension manager", () => {
@@ -87,7 +86,10 @@ describe("the Flarum template", () => {
     expect(lines).toContain("COPY --from=flarum /flarum /var/www/flarum");
     expect(lines).toContain("WORKDIR /var/www/flarum");
     expect(lines).toContain("COPY config.php ./");
+    expect(lines).toContain("COPY opscrew-install.php ./");
     expect(lines).toContain("COPY opscrew-health.php public/");
+    // Without capabilities, a root Apache couldn't write www-data's folder.
+    expect(lines.at(-1)).toBe("USER www-data");
     // Only the kept folder is the web server's to write: Flarum's code can't change itself.
     expect(lines.join("\n")).toMatch(/chown -R www-data:www-data data\b/);
     expect(lines.join("\n")).not.toMatch(/chown -R www-data:www-data (?:\.|\/var\/www\/flarum)\b/);
@@ -113,6 +115,7 @@ describe("the Flarum template", () => {
       "apache-workers.conf",
       "config.php",
       "opscrew-health.php",
+      "opscrew-install.php",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -129,8 +132,9 @@ describe("the Flarum template", () => {
     });
   });
 
-  it("serves port 80 with a health route that needs no install, keeping one data folder", () => {
-    expect(generation.declared.app).toMatchObject({
+  it("serves port 80, installs Flarum in its release command and keeps one data folder", () => {
+    const declared = declaredApp(generation.declared);
+    expect(declared.app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
       maxBodyMb: 8,
@@ -139,10 +143,12 @@ describe("the Flarum template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/www/flarum");
-    expect(generation.declared.app).not.toHaveProperty("releaseCommand");
-    expect(generation.declared.storage).toEqual({ files: { dir: "data" } });
-    expect(generation.declared.processes?.workers).toEqual([]);
-    expect(generation.declared.services).toEqual([
+    expect(declared.app.releaseCommand).toBe(
+      "/usr/local/bin/php /var/www/flarum/opscrew-install.php",
+    );
+    expect(declared.storage).toEqual({ files: { dir: "data" } });
+    expect(declared.processes.workers).toEqual([]);
+    expect(declared.services).toEqual([
       {
         kind: "mariadb",
         memoryMb: 384,
@@ -150,11 +156,14 @@ describe("the Flarum template", () => {
     ]);
   });
 
-  it("checks the database from config.php in its health route, reading no request value", () => {
+  it("answers 200 only for an installed forum that can write its folders, reading no request value", () => {
     const health = generation.files["opscrew-health.php"] ?? "";
     expect(health).toContain("require dirname( __DIR__ ) . '/config.php';");
     expect(health).toContain("require dirname( __DIR__ ) . '/vendor/autoload.php';");
-    expect(health).toContain("$pdo->query( 'SELECT 1' );");
+    expect(health).toContain("$pdo->query( 'SELECT 1 FROM users LIMIT 1' )");
+    expect(health).toContain("SHOW TABLES LIKE 'opscrew_install'");
+    expect(health).toContain("Flarum\\Foundation\\Application::VERSION !== $version");
+    expect(health).toContain("is_writable( dirname( __DIR__ ) . '/data/' . $folder )");
     expect(health).toContain("http_response_code( 503 );");
     expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
     // It prints only `ok` or `unavailable`, never the error or a setting.
@@ -165,12 +174,49 @@ describe("the Flarum template", () => {
   });
 
   it("takes the forum's address from a setting the domain fills", () => {
-    expect(generation.declared.app?.env).toEqual([{ name: "FLARUM_URL", secret: false }]);
-    expect(generation.variables).toEqual({ FLARUM_URL: "https://forum.example.com" });
+    expect(generation.variables.FLARUM_URL).toBe("https://forum.example.com");
     const given = run((inputs) => {
-      inputs.settings = { url: "https://community.example.org" };
+      inputs.settings = { url: "https://community.example.org", "admin-email": "a@example.com" };
     });
-    expect(given.variables).toEqual({ FLARUM_URL: "https://community.example.org" });
+    expect(given.variables.FLARUM_URL).toBe("https://community.example.org");
+  });
+
+  it("creates the first administrator with a generated password, which it never prints", () => {
+    expect(generation.variables).toMatchObject({
+      FLARUM_ADMIN_USERNAME: "admin",
+      FLARUM_ADMIN_EMAIL: "admin@example.com",
+    });
+    expect(generation.generatedSecrets).toEqual(["FLARUM_ADMIN_PASSWORD"]);
+    const install = generation.files["opscrew-install.php"] ?? "";
+    expect([...new Set(reads(install))].sort()).toEqual([
+      "FLARUM_ADMIN_EMAIL",
+      "FLARUM_ADMIN_PASSWORD",
+      "FLARUM_ADMIN_USERNAME",
+    ]);
+    for (const [line] of install.matchAll(/^.*(?:\becho\b|STDERR).*$/gm))
+      expect(line).not.toMatch(/PASSWORD|password/);
+  });
+
+  it("starts an install over that stopped halfway, and empties nothing else", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    // The mark is set before the first step and removed after the last.
+    const at = (text: string) => install.indexOf(text);
+    expect(at("$schema->create(")).toBeLessThan(at("Steps\\RunMigrations("));
+    expect(at("$schema->drop( 'opscrew_install' )")).toBeGreaterThan(at("Steps\\CreateAdminUser("));
+    expect(install.match(/dropAllTables/g)).toHaveLength(1);
+    expect(install).toMatch(
+      /if \( \$stopped \) \{\n\t\techo [^\n]+\n\t\t\$schema->dropAllTables\(\);\n/,
+    );
+  });
+
+  it("runs Flarum's own update steps, and again when one of them didn't finish", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    expect(install).toContain("array( 'migrate', 'assets:publish', 'cache:clear' )");
+    // `assets:publish` needs more than PHP's default 128 MB.
+    expect(install).toContain("'php -d memory_limit=512M flarum '");
+    // `migrate` writes Flarum's version first, so the finished release is recorded apart from it.
+    expect(install.match(/\$finished\(\);\n/g)).toHaveLength(2);
+    expect(install).toContain("array( 'version', 'opscrew_release' )");
   });
 
   it("reads the core's database names and the address in config.php, and nothing else", () => {

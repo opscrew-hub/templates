@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -95,7 +96,7 @@ describe("the WordPress template", () => {
   });
 
   it("serves port 80 with a health route that answers before the install wizard, keeping wp-content", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
       maxBodyMb: 64,
@@ -104,12 +105,12 @@ describe("the WordPress template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /usr/src/wordpress");
-    expect(generation.declared.storage).toEqual({ files: { dir: "wp-content" } });
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "wp-content" } });
     const health = generation.files["opscrew-health.php"] ?? "";
     expect(health).toContain("define( 'SHORTINIT', true );");
     expect(health).toContain("require __DIR__ . '/wp-load.php';");
     expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
-    expect(generation.declared.services).toEqual([
+    expect(declaredApp(generation.declared).services).toEqual([
       {
         kind: "mariadb",
         memoryMb: 384,
@@ -118,7 +119,7 @@ describe("the WordPress template", () => {
   });
 
   it("takes the authentication keys and salts as generated secrets and SMTP from the relay", () => {
-    expect(generation.declared.app?.env).toEqual([
+    expect(declaredApp(generation.declared).app.env).toEqual([
       ...KEYS.map((name) => ({ name, secret: true })),
       { name: "SMTP_HOST", secret: false },
       { name: "SMTP_PORT", secret: false },
@@ -154,7 +155,7 @@ describe("the WordPress template", () => {
     const without = run((inputs) => {
       delete inputs.smtp;
     });
-    expect(without.declared.app?.env.map((variable) => variable.name)).toEqual(KEYS);
+    expect(declaredApp(without.declared).app.env.map((variable) => variable.name)).toEqual(KEYS);
     expect(without.variables).toEqual({});
   });
 

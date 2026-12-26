@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
   type CatalogEntry,
+  declaredApp,
   findSecretShapes,
   type Generation,
   generate,
@@ -190,14 +191,14 @@ describe("the Icecast 2.5.0 template", () => {
 
   it("exposes one HTTP port and keeps one folder so no blockers apply", () => {
     const generation = run();
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8000,
       healthPath: "/status-json.xsl",
       memoryMb: 256,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "icecast" } });
-    expect(generation.declared.services).toEqual([]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "icecast" } });
+    expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.requirements.ports).toBeUndefined();
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
   });
@@ -289,7 +290,7 @@ describe("the Icecast 2.5.0 template", () => {
     const worker = { name: "agent", command: AGENT_COMMAND, memoryMb: 128 };
     expect(entry.template.workers).toEqual([worker]);
     for (const core of [undefined, NEXT_CORE]) {
-      expect(run(core).declared.processes?.workers).toEqual([worker]);
+      expect(declaredApp(run(core).declared).processes.workers).toEqual([worker]);
     }
     expect(entry.template.ports).toBeUndefined();
     for (const folder of entry.template.storage ?? []) expect(folder.image).toBeUndefined();
@@ -299,7 +300,7 @@ describe("the Icecast 2.5.0 template", () => {
 
   it("gives the agent its three entries: two settings RadioSrv fills, and its token", () => {
     const generation = run(NEXT_CORE);
-    const env = generation.declared.app?.env ?? [];
+    const env = declaredApp(generation.declared).app.env ?? [];
     expect(env.filter((entry) => entry.name.startsWith("OPSCREW_"))).toEqual([
       { name: "OPSCREW_RADIOSRV_URL", secret: false },
       { name: "OPSCREW_RADIO_STATION_ID", secret: false },
