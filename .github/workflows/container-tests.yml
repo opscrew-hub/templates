@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-24
+  group: container-tests-minecraft-25
   cancel-in-progress: true
 
 jobs:
@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-pz, starts around the step", script: around, template: game-pz, ref: claude/pz-admin-password, os: ubuntu-24.04 }
-          - { name: "game-rust, starts around the step", script: around, template: game-rust, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
+          - { name: "forge, as it is now", script: minecraft, template: forge, ref: f48afa3afabc7495585bf514a457f3f674065291, os: ubuntu-24.04 }
+          - { name: "neoforge, as it is now", script: minecraft, template: neoforge, ref: f48afa3afabc7495585bf514a457f3f674065291, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
