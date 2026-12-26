@@ -19,15 +19,14 @@ try() { # <name> <file> <lines>
   docker logs bds 2>&1 | grep -iE "port|address|ip|error|warn|started|nethernet|listen|transport" | cut -c1-200 | head -20; ports
   venv/bin/python -I "$T/bedrock-join.py" "$IP" 2>&1 | tail -20; ports; docker logs bds 2>&1 | tail -4 | cut -c1-200
 }
+sed -i 's/^compression-threshold/content-log-console-output-enabled=true\n&/' linuxgsm.properties
+offers() { for o in "$@"; do echo "--- offer $o"; venv/bin/python -I "$T/bedrock-join.py" "$IP" $o 2>&1 | tail -90; ports; done; }
 try "LinuxGSM's file" linuxgsm.properties ""
-docker exec bds ls -la /bds | tail -40
-try "LinuxGSM's file, server-ip empty" linuxgsm.properties "server-ip=\n"
-try "LinuxGSM's file, the public address" linuxgsm.properties "server-public-ip=$IP\n"
-try "LinuxGSM's file, both" linuxgsm.properties "server-ip=\nserver-public-ip=$IP\n"
-try "both, no sign-in" linuxgsm.properties "server-ip=\nserver-public-ip=$IP\nonline-mode=false\n"
+offers "-real" "-one" "-one -real"
+try "the public address" linuxgsm.properties "server-public-ip=$IP\n"
+offers "-real -v" "-one" "-one -real"
 sed -i 's/^online-mode=.*/online-mode=false/' linuxgsm.properties
 try "the public address, no sign-in" linuxgsm.properties "server-public-ip=$IP\n"
-try "no address, no sign-in" linuxgsm.properties "server-ip=\n"
-try "all three, no sign-in" linuxgsm.properties "server-ip=\nserver-public-ip=$IP\nserver-udp-ports=19132\n"
-try "a host name as the address, no sign-in" linuxgsm.properties "server-ip=\nserver-public-ip=localhost.localdomain\n"
-try "Mojang's own file" shipped.properties "server-public-ip=$IP\n"
+offers "-real -v" "-one" "-one -real"
+docker logs bds 2>&1 | tail -30 | cut -c1-300
+try "the public address, no sign-in, the UDP port written" linuxgsm.properties "server-public-ip=$IP\nserver-udp-ports=19132\n"

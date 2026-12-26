@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-4
+  group: container-tests-minecraft-5
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-mcb, its fix", script: linuxgsm, template: game-mcb, ref: claude/bedrock-answers }
+          - { name: "Bedrock, what it answers", script: bedrock, template: none, ref: main }
+          # Docker 29.4.2, which ubuntu-latest has now, blocks SteamCMD's network (moby/moby#52506).
+          - { name: "game-vh", script: linuxgsm, template: game-vh, ref: main, os: ubuntu-24.04 }
+          - { name: "CurseForge pack without a key, #92", script: minecraft, template: curseforge, ref: refs/pull/92/head }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog

@@ -5,7 +5,7 @@
 import asyncio, json, re, sys, urllib.request, urllib.error
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration
 
-host, port = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "19132"
+host, port = sys.argv[1], "19132"
 url = f"http://{host}:{port}/v1/join"
 
 def http(url, data=None):
@@ -26,9 +26,16 @@ async def main():
     pc.on("iceconnectionstatechange", lambda: print("ice", pc.iceConnectionState))
     pc.on("connectionstatechange", lambda: print("connection", pc.connectionState))
     await pc.setLocalDescription(await pc.createOffer())
-    offer = re.sub(r"(a=candidate:\S+ \d \S+ \d+ )\S+", r"\g<1>203.0.113.50", pc.localDescription.sdp)
+    offer = pc.localDescription.sdp
+    if "-real" not in sys.argv: offer = re.sub(r"(a=candidate:\S+ \d \S+ \d+ )\S+", r"\g<1>203.0.113.50", offer)
+    if "-one" in sys.argv: # one candidate and one fingerprint, as Mojang's guide shows an offer
+        first = next((l for l in offer.splitlines() if l.startswith("a=candidate")), None)
+        out = [l for l in offer.splitlines() if (not l.startswith("a=candidate") or l == first) and (not l.startswith("a=fingerprint") or "sha-256" in l)]
+        offer = "\r\n".join(out) + "\r\n"
     code, answer = http(url + "/1234567890123456789", offer.encode())
-    print("POST offer:", code, "" if code == 200 else answer[:300])
+    print("POST offer:", code, len(answer), "bytes")
+    if "-v" in sys.argv:
+        print("\n".join("  > " + l[:160] for l in offer.splitlines())); print("\n".join("  < " + l[:160] for l in answer.splitlines()))
     if code // 100 != 2: print("RESULT offer refused"); return 2
     candidates = re.findall(r"a=candidate:[^\r\n]+", answer)
     for c in candidates: print("  the server names", c)

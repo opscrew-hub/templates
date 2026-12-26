@@ -81,7 +81,8 @@ curseforge() { # up to where it needs the member's key, then a start from a fini
   is "$(state | cut -d" " -f1,3,4)" "running restarts 1" "it ends the first time, then waits for the owner"
   S=$(date +%s); docker stop -t 35 $C > /dev/null; e=$(($(date +%s)-S)); [ $e -lt 10 ] && ok "a stop ends the wait after $e s, exit $(docker inspect $C --format '{{.State.ExitCode}}')" || bad "a stop took $e s"
   docker logs $C 2>&1 | grep -q -e "$(sed -n 's/^CURSEFORGE_API_KEY=//p' app.env)" && bad "the key is in the log" || ok "the key isn't in the log"
-  docker kill $C > /dev/null 2>&1; is "$(data '' 'ls -A /d | grep -v "^.opscrew-pack.json$" | wc -l')" 0 "nothing was put in the server's folder"
+  docker kill $C > /dev/null 2>&1; echo "the server's folder after two refusals:"; data '' 'cd /d; find . -mindepth 1 -printf "  %y %s bytes %p\n"; echo "  wanted: $(cat .opscrew-pack/wanted)"' 2>/dev/null
+  is "$(data '' 'cd /d; find . -mindepth 1 | grep -vxE "./.opscrew-pack.json|./.opscrew-pack|./.opscrew-pack/wanted" | wc -l' 2>/dev/null)" 0 "only the record and the pack's folder with its marker are in the server's folder"
   docker compose rm -sf app > /dev/null 2>&1
   say "NOT TESTED: the installation itself, which needs a member's key. From here on, a made-up record says it is done, with no mods."
   data '' "printf '%s' '{\"wanted\":\"[\\\"curseforge\\\",\\\"1234567\\\",\\\"FABRIC\\\",\\\"1.21.1\\\"]\",\"lines\":[\"FABRIC_LOADER_VERSION=0.20.1\",\"FABRIC_LAUNCHER_VERSION=1.1.2\"],\"done\":true,\"files\":{}}' > /d/.opscrew-pack.json; chown -R 1000:1000 /d"

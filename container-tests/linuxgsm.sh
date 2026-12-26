@@ -54,9 +54,11 @@ bedrock() { # the runner's public address isn't reachable, so the join uses one 
 alive() { # <what> <since>: LinuxGSM's own check saw the game run after <since>, without a restart
   S=$(date +%s)
   while [ $(($(date +%s)-S)) -lt 1200 ]; do
-    [ "$(docker inspect $C --format '{{.State.Status}} {{.RestartCount}}')" = "running 0" ] || break
+    n=$(docker inspect $C --format '{{.State.Status}} {{.RestartCount}}')
+    # A first start whose download failed starts over by itself; twice is allowed here.
+    case $n in "running 0") ;; *" 0" | *" 1" | *" 2") [ "$1" = "first start" ] || break;; *) break;; esac
     m=$(docker exec -u 1000 $C stat -c %Y /data/.opscrew-alive 2>/dev/null || echo 0)
-    [ "$m" -lt "$2" ] || { ok "$1: the game runs, seen after $(($(date +%s)-S)) s"; return 0; }; sleep 3; done
+    [ "$m" -lt "$2" ] || { ok "$1: the game runs, seen after $(($(date +%s)-S)) s, restarts ${n##* }"; return 0; }; sleep 3; done
   bad "$1: not running after $(($(date +%s)-S)) s: $(docker inspect $C --format '{{.State.Status}} exit {{.State.ExitCode}} restarts {{.RestartCount}}')"; docker logs --tail 40 $C 2>&1 | cut -c1-200; return 1
 }
 who() { # the game's processes and their capabilities
