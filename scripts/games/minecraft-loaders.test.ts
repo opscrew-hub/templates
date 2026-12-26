@@ -24,7 +24,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 /**
  * The SHA-256 of GameSrv's built game agent (with `GAMESRV_PING_PORT`).
  */
-const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
+const NATIVE_AGENT_SHA256 = "e64987820fbd2e10490676e196b97106db0cdb130f585d97aa6f76a295530638";
 
 const ITZG_JAVA21_IMAGE = {
   repository: "docker.io/itzg/minecraft-server",
