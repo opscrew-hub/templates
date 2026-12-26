@@ -124,10 +124,10 @@
 # whole file, so the passwords come from the vault and its single settings that aren't secret are
 # edited through GameSrv's settings editor.
 
-# Note: LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser and steampass,
-# lgsm-config), so the install needs a Steam account that owns the game. The template carries no
-# such login: it goes in LinuxGSM's instance config, config-lgsm/terrariaserver/terrariaserver.cfg,
-# which is left out of the editable configs because it holds that password.
+# Note: Not offered yet. LinuxGSM installs Terraria through SteamCMD with a Steam login (steamuser
+# and steampass, lgsm-config), so the install needs a Steam account that owns the game, and OpsCrew
+# has no way to give it one: the first deploy would stop at the install (opscrew-hub/opscrew#636).
+# tModLoader's own template needs no login.
 
 # Note: Only TCP 7777 is published, the port LinuxGSM and the wiki name; the wiki's advice to open
 # UDP 7777 too is for cloud hosts, and the overlay leaves it closed until a source says the game
@@ -147,7 +147,7 @@ name: Terraria
 summary: A dedicated server for Terraria, the 2D sandbox adventure game, where friends dig and build
   together.
 category: game
-stage: available
+stage: example
 upstream:
   homepage: https://terraria.org
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -312,6 +312,20 @@ extensions:
     # [wiki-commands]: the console command that tells every player a message; GameSrv's countdown
     # puts its message at `{message}`.
     broadcastCommand: say {message}
+# [base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container
+# hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which
+# belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and
+# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that
+# sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The
+# game itself keeps none.
+app:
+  capAdd:
+    - CHOWN
+    - SETUID
+    - SETGID
+    - DAC_OVERRIDE
+    - FOWNER
+    - KILL
 # [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay
 # from the game's own image types console commands there and their delivery is confirmed.
 # Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses

@@ -338,7 +338,7 @@ export type MailcowInput = z.infer<typeof MailcowInputSchema>;
 
 /** The inputs of one generation, before they are checked against a template. */
 export const GenerationInputsSchema = z.strictObject({
-  /** The app's domain; settings with `fill: url` or `fill: domain` take their value from it. */
+  /** The app's domain; settings with `fill: url`, `domain` or `mail-domain` take their value from it. */
   domain: FqdnSchema.optional(),
   /** Setting values by the template's setting keys. */
   settings: z.record(
@@ -394,11 +394,13 @@ export function inputsSchemaFor(template: Template) {
         code: "custom",
         path: ["settings", setting.key],
         message:
-          setting.fill === undefined
-            ? "is required: give it a value"
-            : setting.fill === "dashboard"
-              ? "is required: give it the OpsCrew dashboard's https address"
-              : "is required: give it a value, or a domain to fill it from",
+          setting.fill === "dashboard"
+            ? "is required: give it the OpsCrew dashboard's https address"
+            : setting.fill === "url" || setting.fill === "domain"
+              ? "is required: give it a value, or a domain to fill it from"
+              : setting.fill === "mail-domain"
+                ? "is required: give it the mail domain, or a domain such as mail.example.com to fill it from"
+                : "is required: give it a value",
       });
     }
     if (inputs.queryPort !== undefined && !gameQueryFor(template, inputs.linuxgsm?.shortname)) {
