@@ -47,6 +47,18 @@ again. So is a game that crashed within about 30 seconds of its start. A game th
 as it is when it stops or crashes, and one stopped on purpose always does. While LinuxGSM installs,
 updates or validates the game, nothing is ended. The entrypoint's own comment has the details.
 
+The shared entrypoint also writes the game's installed build to `/data/opscrew-build.txt` after each
+update and at each start, for the game agent: Steam's build id, Minecraft's version, PaperMC's
+version and build, or FiveM's artifact number, read where LinuxGSM keeps them at the release above.
+When LinuxGSM moves, check those places again (`update_mc.sh`, `update_pmc.sh`, `update_fivem.sh` and
+`core_steamcmd.sh`). Bedrock has no such file: LinuxGSM reads its build from the console's log.
+
+The game's container starts as root with every capability dropped but the ones OpsCrew gives a
+LinuxGSM image (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `KILL`). FiveM's start step and the
+shared entrypoint rely on `CHOWN`, `DAC_OVERRIDE` and `FOWNER`: as root, they give files to the
+game's user, and read and replace files that user owns under `/data`. Keep all three when either
+script changes.
+
 An overlay may also declare an optional `gameControls` block referencing version-pinned shared
 descriptors from `catalog/game-controls.yaml` (with `source` citations). Note that
 `rconSupported: { value: true }` on an overlay does not enable RCON-requiring controls because
