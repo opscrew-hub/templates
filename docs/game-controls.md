@@ -134,6 +134,9 @@ edited by hand. Nothing else in the catalog's code names these games.
 | `quake3`, `rtcw`, `quake2`, `quakeworld` | yes | yes | no | no | no | no | no |
 | `enemy-territory`, `rust` | yes | no | no | no | no | no | no |
 
+"In Docker" is what OpsCrew itself can do. The catalog has no Docker template of Call of Duty 4, so
+here `cod4x` is only for a server without Docker.
+
 None of them has been tried with real players yet: see [live-checks.md](live-checks.md).
 
 A shared descriptor has the core's name for the control, such as `players.kick`. Where a game's inputs
@@ -153,7 +156,7 @@ A test compares each descriptor with the copy, so a missing or different one is 
 ### What an existing project approves
 
 - **A Minecraft project in Docker** gets `dialect: minecraft-java` and `protocol: source` under
-  `game.rcon` in `opscrew/declared.yaml` when it moves to the template's new version with OpsCrew 0.2.18.
+  `game.rcon` in `opscrew/declared.yaml` when it moves to the template's newest release with OpsCrew 0.2.18.
   That allows nothing by itself: its owner approves the changed plan as with any update.
 - **To allow controls over players**, its owner adds the ones they want to
   `gameServer.agent.controls` in `opscrew/plan.yaml`, each with its `id`, `version` and `handler` (the

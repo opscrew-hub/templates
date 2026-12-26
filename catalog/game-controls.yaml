@@ -160,7 +160,7 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that id as the list gives it, even an empty one, so a id that changed hands is refused.
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
         required: true
         maxLength: 64
         pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
@@ -267,7 +267,7 @@ descriptors:
       - key: playerName
         type: string
         label: Player name
-        description: The name beside that id as the list gives it, even an empty one, so a id that changed hands is refused.
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
         required: true
         maxLength: 64
         pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
@@ -305,7 +305,7 @@ descriptors:
   - id: bans.list-whole
     version: 1
     label: List bans
-    description: Shows all of the server's bans.
+    description: Shows the server's bans, up to 1,000.
     requires:
       capabilities: [rcon]
     confirmation: { required: false, kind: standard }
