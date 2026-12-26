@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        templates: [paperless-ngx]
+        templates: [paperless-ngx, wordpress, uptime-kuma]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,3 +48,19 @@ jobs:
           exit $bad
         env:
           TEMPLATES: ${{ matrix.templates }}
+
+  terminal:
+    name: In a terminal
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/container-scripts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tests
+          persist-credentials: false
+      - run: git log -1 --format=%H
+      - run: python3 tests/terminal.py
