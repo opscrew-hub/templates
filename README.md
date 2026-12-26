@@ -34,7 +34,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`paperless-ngx`](templates/paperless-ngx) | Paperless-ngx, a self-hosted document management system with OCR | files | available |
 | [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
 | [`uptime-kuma`](templates/uptime-kuma) | Uptime Kuma, a self-hosted uptime monitor and status page | monitoring | available |
-| [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
+| [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | not offered for now |
 | [`immich`](templates/immich) | Immich, a self-hosted photo and video management solution (first sign-in and backups: [docs/immich.md](docs/immich.md)) | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
 | [`ollama`](templates/ollama) | Ollama, a local large language model inference server (asks for an API key; an app's server calls it with the key, a web page in the browser can't) | ai | available |
