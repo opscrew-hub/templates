@@ -1,5 +1,5 @@
 # Nextcloud, the self-hosted file sync and collaboration platform, on its official Apache image
-# with PostgreSQL.
+# with PostgreSQL and a Valkey cache.
 # Every fact below names the official page it comes from, as read on 2026-12-26.
 #
 # Nextcloud installs, upgrades and extends itself with the login it runs with, which OpsCrew's
@@ -24,13 +24,14 @@
 # [proxy]     https://github.com/nextcloud/docker/blob/master/35/apache/config/reverse-proxy.config.php
 #             (`OVERWRITEHOST`, `OVERWRITEPROTOCOL`, `OVERWRITECLIURL`, `TRUSTED_PROXIES`)
 # [redis]     https://github.com/nextcloud/docker/blob/master/35/apache/config/redis.config.php
-#             (`REDIS_HOST`, `REDIS_HOST_PORT`, `REDIS_HOST_PASSWORD` for distributed cache and
-#             transactional file locking)
+#             (`REDIS_HOST`, `REDIS_HOST_PORT`, `REDIS_HOST_PASSWORD` for the distributed cache and file
+#             locks, which `opscrew-config` keeps in the database; the image's start script puts
+#             PHP's sessions into the cache too)
 # [smtp]      https://github.com/nextcloud/docker/blob/master/35/apache/config/smtp.config.php and
 #             https://github.com/nextcloud/server/blob/v35.0.4/lib/private/Mail/Mailer.php
 #             (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`=`ssl` for implicit TLS else empty,
 #             `MAIL_FROM_ADDRESS`, `MAIL_DOMAIN`, `SMTP_NAME`, `SMTP_PASSWORD`)
-# [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL and Valkey)
+# [core]      OpsCrew v0.2.17, packages/iac-templates/src/catalog/entries.ts (PostgreSQL and Valkey)
 # [jobs]      https://docs.nextcloud.com/server/35/admin_manual/configuration_server/background_jobs_configuration.html
 #             (`cron.php` every 5 minutes, as the web server's user; the first run switches from AJAX)
 #             and https://github.com/nextcloud/docker/blob/master/35/apache/Dockerfile
@@ -38,7 +39,7 @@
 # [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: nextcloud
 name: Nextcloud
-summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL.
+summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL and Valkey.
 category: files
 # Not offered until OpsCrew 0.2.18 is released, which this template needs for four things: a restore
 # that keeps Nextcloud's own tables usable (opscrew-hub/opscrew#620), a longer wait for the first
@@ -73,6 +74,7 @@ web:
   # [image]: Apache serves HTTP on port 80 behind OpsCrew's TLS edge.
   port: 80
   # [status]: `GET /status.php` returns 200 JSON once Nextcloud is ready and 500 on failure.
+  # It doesn't notice a stopped cache, and shouldn't: starting Nextcloud again wouldn't bring it back.
   healthPath: /status.php
   # Large file uploads benefit from a 512 MB edge body limit (chunked uploads handle larger files).
   maxBodyMb: 512
@@ -83,11 +85,18 @@ storage:
   - path: /var/www/html
     purpose: Nextcloud files, configuration, installed apps and user data.
 services:
-  # [install], [core]: PostgreSQL backend bridged from OpsCrew's DB_* / DATABASE_URL. Valkey/Redis
-  # cache can be added alongside it once the template schema supports cache service `options.mode`.
+  # [install], [core]: PostgreSQL backend bridged from OpsCrew's DB_* / DATABASE_URL.
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
+  # [redis], [core]: Nextcloud's cached values and the visitors' sessions, from `REDIS_URL`. It keeps
+  # nothing on disk and drops keys when it is full: cached values are made again, and visitors stay
+  # signed in, but what else their session held is lost.
+  - kind: valkey
+    memoryMb: 128
+    licence: BSD-3-Clause
+    options:
+      mode: cache
 # [jobs]: runs the app's image through its entrypoint, beside the web container.
 workers:
   - name: jobs

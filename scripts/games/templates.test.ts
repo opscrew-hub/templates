@@ -319,6 +319,14 @@ describe("Terraria's Docker template", () => {
   });
 });
 
+describe("7 Days to Die's Docker template", () => {
+  // Epic Online Services refuses new servers since late December 2026, so a first start fails.
+  it("isn't offered", () => {
+    const text = readFileSync(`${ROOT}/templates/game-sdtd/template.yaml`, "utf8");
+    expect(parse(text).stage).toBe("example");
+  });
+});
+
 /**
  * Each game's query fact, verified against its own or Valve's pages (`false`: verified not to answer
  * A2S; a game not here is unknown). A change must change this list too, so it is never silent.

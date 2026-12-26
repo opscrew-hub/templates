@@ -48,18 +48,18 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-fivem`](templates/game-fivem) | FiveM (Grand Theft Auto V) dedicated server | game | available |
 | [`game-mc`](templates/game-mc) | Minecraft Java Edition dedicated server | game | available |
 | [`game-mcb`](templates/game-mcb) | Minecraft Bedrock dedicated server | game | available |
-| [`game-minecraft-curseforge`](templates/game-minecraft-curseforge) | Minecraft Java Edition dedicated server running a modpack from CurseForge, with your own API key | game | example |
-| [`game-minecraft-fabric`](templates/game-minecraft-fabric) | Minecraft Java Edition with Fabric dedicated server | game | example |
-| [`game-minecraft-forge`](templates/game-minecraft-forge) | Minecraft Java Edition with Forge dedicated server | game | example |
-| [`game-minecraft-modrinth`](templates/game-minecraft-modrinth) | Minecraft Java Edition dedicated server running a modpack from Modrinth | game | example |
-| [`game-minecraft-neoforge`](templates/game-minecraft-neoforge) | Minecraft Java Edition with NeoForge dedicated server | game | example |
+| [`game-minecraft-curseforge`](templates/game-minecraft-curseforge) | Minecraft Java Edition dedicated server running a modpack from CurseForge, with your own API key. Installing a pack from CurseForge hasn't been tried on a real server yet | game | available |
+| [`game-minecraft-fabric`](templates/game-minecraft-fabric) | Minecraft Java Edition with Fabric dedicated server | game | available |
+| [`game-minecraft-forge`](templates/game-minecraft-forge) | Minecraft Java Edition with Forge dedicated server | game | available |
+| [`game-minecraft-modrinth`](templates/game-minecraft-modrinth) | Minecraft Java Edition dedicated server running a modpack from Modrinth | game | available |
+| [`game-minecraft-neoforge`](templates/game-minecraft-neoforge) | Minecraft Java Edition with NeoForge dedicated server | game | available |
 | [`game-pmc`](templates/game-pmc) | PaperMC (Minecraft Java Edition) dedicated server | game | available |
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
 | [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
-| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
+| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | not offered for now |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
-| [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
+| [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | available |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
@@ -74,6 +74,10 @@ secret; OpsCrew doesn't check that one's length, and LinuxGSM prints it in the c
 Some templates need features OpsCrew's plan doesn't have yet. Generation reports these as
 blockers, and such a template can't be deployed until OpsCrew supports them.
 [CONTRIBUTING.md](CONTRIBUTING.md#blockers) lists them.
+
+The games that install through Steam (ARK, Counter-Strike 2, Palworld, Project Zomboid, Rust,
+7 Days to Die, Terraria and Valheim) can't be installed on a server with Docker 29.4.2, where
+SteamCMD [can't reach the network](https://github.com/moby/moby/issues/52506): use 29.4.3 or later.
 
 ## What's here
 

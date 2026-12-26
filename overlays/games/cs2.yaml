@@ -96,7 +96,9 @@ sources:
     url: https://developer.valvesoftware.com/wiki/Counter-Strike_2/Dedicated_Servers
     says: >-
       Valve gives only the least memory (2 GB, see valve). The recommended 4 GB is the overlay's own
-      judgement: twice the least.
+      judgement: twice the least. Valve's 65 GB of storage no longer fits: LinuxGSM's install took
+      67 GB on 2026-12-26. The 85 GB disk is the overlay's own judgement: that, and room for Steam's
+      updates.
   no-srv:
     url: https://docs.linuxgsm.com/game-servers/counter-strike-2
     says: >-
@@ -123,8 +125,8 @@ memoryMb:
   recommended: 4096
   source: [valve, sizes]
 diskGb:
-  value: 65
-  source: [valve]
+  value: 85
+  source: [valve, sizes]
 saves:
   path: serverfiles/game/csgo/cfg
   source: [lgsm-config, lgsm-image]
@@ -173,7 +175,7 @@ notes:
     A public server needs a Game Server Login Token (lgsm-config), a secret the template doesn't
     carry: it goes in LinuxGSM's instance config, config-lgsm/cs2server/cs2server.cfg.
   - >-
-    The 65 GB disk is Valve's figure for the server alone (valve). LinuxGSM's backups of the server
+    The 85 GB disk is for the server alone and Steam's updates (sizes). LinuxGSM's backups of the server
     need room of their own.
   - >-
     The vanilla server loads no plugins. Its mod folders are read only once Metamod:Source 2.0 and

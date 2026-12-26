@@ -149,6 +149,37 @@ describe("native Minecraft loader templates", () => {
     }
   });
 
+  it("removes a Minecraft server file whose download was cut off, and keeps a whole one", () => {
+    if (SH === undefined) throw new Error("POSIX `sh` is required to run the entrypoint.");
+    const root = join(tmp, "cut-off");
+    const posixRoot = root.replaceAll("\\", "/");
+    const jar = (version: string) =>
+      join(root, "data/libraries/net/minecraft/server", version, `server-${version}.jar`);
+    for (const version of ["1.21.1", "1.21.4"])
+      mkdirSync(join(jar(version), ".."), { recursive: true });
+    mkdirSync(join(root, "opt/gamesrv"), { recursive: true });
+    writeFileSync(join(root, "opt/gamesrv/mods.sh"), "#!/bin/sh\necho started\n", { mode: 0o755 });
+    writeFileSync(
+      join(root, "entrypoint.sh"),
+      entries.get("game-minecraft-forge")?.files["opscrew-game-entrypoint.sh"] ?? "",
+    );
+    // The start of an archive's first file, and an archive's end record alone: an empty archive.
+    writeFileSync(
+      jar("1.21.1"),
+      Buffer.concat([Buffer.from("PK\u0003\u0004"), Buffer.alloc(4096, 1)]),
+    );
+    writeFileSync(jar("1.21.4"), Buffer.concat([Buffer.from("PK\u0005\u0006"), Buffer.alloc(18)]));
+
+    const run = spawnSync(SH, [join(root, "entrypoint.sh")], {
+      env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot },
+      encoding: "utf8",
+    });
+    expect(run.stdout).toBe("started\n");
+    expect(run.stderr.match(/wasn't downloaded completely/g)).toHaveLength(1);
+    expect(existsSync(jar("1.21.1"))).toBe(false);
+    expect(existsSync(jar("1.21.4"))).toBe(true);
+  });
+
   it("makes each folder of its own readable to the game's user before it copies a file there", () => {
     for (const id of ALL_NATIVE_MC_IDS) {
       const dockerfile = entries.get(id)?.files.Dockerfile ?? "";
@@ -183,7 +214,7 @@ describe("native Minecraft loader templates", () => {
 
       it("pins the verified itzg/minecraft-server Java 21 OCI index digest, memory headroom, and STOP_DURATION < core default stop_grace_period", () => {
         const { template } = entry();
-        expect(template.stage).toBe("example");
+        expect(template.stage).toBe("available");
         expect(template.category).toBe("game");
         expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
         expect(template.images.node).toEqual(NODE_IMAGE);
@@ -495,7 +526,7 @@ describe("native Minecraft Modrinth modpack template", () => {
 
   it("pins the verified itzg/minecraft-server Java 21 OCI index digest, sizes memory and disk for modpacks, and pins STOP_DURATION < core default stop_grace_period", () => {
     const { template } = entry();
-    expect(template.stage).toBe("example");
+    expect(template.stage).toBe("available");
     expect(template.category).toBe("game");
     expect(template.images.app).toEqual(ITZG_JAVA21_IMAGE);
     expect(template.images.node).toEqual(NODE_IMAGE);
@@ -652,6 +683,8 @@ describe("native Minecraft Modrinth modpack template", () => {
   it("declares extensions.gamesrv with docker-native, modFolders, status action, and carries the game agent", () => {
     const { template, files } = entry();
     expect(template.actions).toContain("gamesrv.status");
+    // The pack's version is a setting: the dashboard's update would only restart the server.
+    expect(template.actions).not.toContain("gamesrv.update");
     expect(template.extensions?.gamesrv).toEqual({
       gameId: "minecraft-modrinth",
       engine: "docker-native",
@@ -661,7 +694,7 @@ describe("native Minecraft Modrinth modpack template", () => {
       a2sQueryProtection: false,
       editableConfigs: ["ops.json", "whitelist.json"],
       modFolders: ["mods"],
-      allowedActions: [...NATIVE_GAME_ACTIONS],
+      allowedActions: NATIVE_GAME_ACTIONS.filter((action) => action !== "update"),
       saveCommand: "save-all flush",
       savePauseCommand: "save-off",
       saveResumeCommand: "save-on",
