@@ -130,6 +130,7 @@ diskGb:
 saves:
   path: serverfiles/worlds
   source: [bds, props, lgsm-config, lgsm-image]
+launchThroughStep: true
 editableConfigs:
   - path: serverfiles/allowlist.json
     source: [bds, lgsm-config, lgsm-image]

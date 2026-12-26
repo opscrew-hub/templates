@@ -16,8 +16,9 @@
 # So each time the game starts, it writes the address LinuxGSM looked up for its own messages, from
 # the file LinuxGSM keeps it in, /app/lgsm/tmp/publicip.json (info_game.sh, which runs before the
 # game starts). It writes only when the line is missing or empty, or still holds the address this
-# step wrote before (/data/.opscrew-public-ip), so it follows the server to a new address. Any
-# other value is the owner's and stays. The line takes an IP address only: with a host name in it,
+# step wrote before (/data/.opscrew-public-ip), so it follows the server to a new address; it
+# doesn't replace an IPv4 address with an IPv6 one, which not every player can reach. With any other
+# value in the file, that is the owner's, and the file stays as it is. The line takes an IP address only: with a host name in it,
 # the server doesn't start.
 # LinuxGSM uses its answer for 24 hours, so this step removes that file whenever the container
 # starts: a server whose address changed gets the new one at the next start.
@@ -28,9 +29,12 @@
 #
 # How it runs at that moment (LinuxGSM v26.6.0, lgsm/modules/command_start.sh): LinuxGSM starts the
 # game in tmux with the line "${preexecutable} ${executable} ${startparameters}". `preexecutable` is
-# one of LinuxGSM's settings, which Bedrock's config doesn't set, so the value exported here reaches
-# it. It names this script with `--launch-game`: run so, as the game's user and after LinuxGSM's
-# install, update and lookup, the script completes the file and replaces itself with the game.
+# one of LinuxGSM's settings, which Bedrock's config doesn't set, so the image's value (the overlay's
+# `launchThroughStep`; it is the Dockerfile's ENV) reaches it, also in a command run with
+# `docker exec`. It names this script with `--launch-game`: run so, as the game's user and after
+# LinuxGSM's install and lookup, the script completes the file and replaces itself with the game.
+# With LinuxGSM's own `updateonstart` on, an update at that start empties the folder the answer is
+# in, so the address then stays as it was.
 #
 # Given arguments (one LinuxGSM command, such as `update`), it hands them over as they are.
 #
@@ -45,9 +49,10 @@ properties=$root${LGSM_SERVERFILES:-/data/serverfiles}/server.properties
 lookup=$root/app/lgsm/tmp/publicip.json
 ours=$root/data/.opscrew-public-ip
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
-self=$root/usr/local/bin/opscrew-game-start-step.sh
 
+# LinuxGSM starts to keep the game's output just after the game's start, so a line waits for that.
 log() {
+  sleep 1
   printf 'OpsCrew: %s\n' "$1"
 }
 
@@ -87,14 +92,22 @@ is_public() {
     END { exit !public }'
 }
 
+# The setting's line, up to its value.
+line='^[[:blank:]]*server-public-ip[[:blank:]]*='
+
 complete() {
   if [ -L "$properties" ]; then
     log "server.properties is a link, so the server's public address isn't written to it"
     return 0
   fi
   if [ ! -f "$properties" ]; then return 0; fi
-  set_now=$(sed -n 's/^server-public-ip=//p' "$properties" | tail -n 1 | tr -d '\r')
-  if [ -n "$set_now" ] && [ "$set_now" != "$(cat "$ours" 2>/dev/null)" ]; then return 0; fi
+  # The addresses the file's lines give; blanks around the name and the value don't count.
+  given=$(tr -d '\r' <"$properties" | sed -n "s/$line[[:blank:]]*//p" | sed 's/[[:blank:]]*$//' | grep .)
+  owners=$(printf '%s\n' "$given" | while IFS= read -r value; do
+    [ -z "$value" ] || grep -qsxF -e "$value" "$ours" || echo yes
+  done)
+  if [ -n "$owners" ]; then return 0; fi
+  set_now=$(printf '%s\n' "$given" | tail -n 1)
   address=$(sed -n 's/^{"ip":"\([^"]*\)".*/\1/p' "$lookup" 2>/dev/null)
   if ! is_public "$address"; then
     if [ -n "$set_now" ]; then
@@ -105,12 +118,18 @@ complete() {
     return 0
   fi
   if [ "$address" = "$set_now" ]; then return 0; fi
-  # A copy with the file's own mode, renamed over it only when it is whole.
+  case $set_now in
+    "" | *:*) ;;
+    *) case $address in *:*) return 0 ;; esac ;;
+  esac
+  # The mark has the new address beside the old one first, so either is this step's if it ends here.
+  # Then a copy with the file's own mode, renamed over it only when it is whole.
   new=$properties.opscrew
-  if rm -rf "$new" && cp -p "$properties" "$new" && {
-    grep -av '^server-public-ip=' "$properties"
+  if printf '%s\n' "$address" >>"$ours" && rm -rf "$new" && cp -p "$properties" "$new" && {
+    grep -av "$line" "$properties"
     [ "$?" -le 1 ] && printf 'server-public-ip=%s\n' "$address"
-  } >"$new" && mv -f "$new" "$properties" && printf '%s\n' "$address" >"$ours"; then
+  } >"$new" && mv -f "$new" "$properties"; then
+    printf '%s\n' "$address" >"$ours"
     log "wrote the server's public address to server.properties (server-public-ip)"
     return 0
   fi
@@ -128,9 +147,6 @@ if [ "${1:-}" = --launch-game ]; then
 fi
 
 unset GAMESRV_AGENT_TOKEN
-
-preexecutable="$self --launch-game"
-export preexecutable
 
 if [ "$#" -eq 0 ]; then rm -f -- "$lookup"; fi
 

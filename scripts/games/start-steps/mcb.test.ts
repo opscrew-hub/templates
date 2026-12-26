@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -39,17 +39,22 @@ const write = (path: string, text: string) => {
 };
 beforeEach(() => {
   root = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-mcb-"));
-  // The shared entrypoint logs its call and what LinuxGSM's settings and environment hold.
+  // The shared entrypoint logs its call and whether it has the game agent's token.
   write(
     "usr/local/bin/opscrew-game-entrypoint.sh",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR-word}`, in a script.
-    '#!/bin/sh\necho "shared [$*] $preexecutable token=${GAMESRV_AGENT_TOKEN-unset}"\n',
+    '#!/bin/sh\necho "shared [$*] token=${GAMESRV_AGENT_TOKEN-unset}"\n',
   );
   chmodSync(join(root, "usr/local/bin/opscrew-game-entrypoint.sh"), 0o755);
+  // The step's own wait before a line, which takes no time here.
+  write("bin/sleep", '#!/bin/sh\necho "slept $1"\n');
+  chmodSync(join(root, "bin/sleep"), 0o755);
   write(PROPERTIES, INSTALLED);
   write(LOOKUP, found("9.9.9.9"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const PATH = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
 
 function start(...args: string[]) {
   return spawnSync(SH, [SCRIPT, ...args], {
@@ -57,6 +62,7 @@ function start(...args: string[]) {
       ...process.env,
       OPSCREW_GAME_ROOT: root.replaceAll("\\", "/"),
       GAMESRV_AGENT_TOKEN: "worker-only",
+      [PATH]: `${join(root, "bin")}${delimiter}${process.env[PATH]}`,
     },
     encoding: "utf8",
   });
@@ -71,11 +77,10 @@ const launch = () => run("--launch-game", "echo", "game", "started");
 const properties = () => read(PROPERTIES);
 
 describe("Minecraft Bedrock's start step", () => {
-  it("has LinuxGSM start the game through it, then hands over", () => {
-    const self = `${root.replaceAll("\\", "/")}/usr/local/bin/opscrew-game-start-step.sh`;
-    expect(run("update")).toBe(`shared [update] ${self} --launch-game token=unset\n`);
+  it("hands over to the shared entrypoint", () => {
+    expect(run("update")).toBe("shared [update] token=unset\n");
     expect(existsSync(join(root, LOOKUP))).toBe(true);
-    expect(run()).toBe(`shared [] ${self} --launch-game token=unset\n`);
+    expect(run()).toBe("shared [] token=unset\n");
     expect(properties()).toBe(INSTALLED);
   });
 
@@ -90,7 +95,7 @@ describe("Minecraft Bedrock's start step", () => {
   });
 
   it("writes the address LinuxGSM looked up, then starts the game", () => {
-    expect(launch()).toMatch(/server-public-ip\)\ngame started\n$/);
+    expect(launch()).toMatch(/^slept 1\nOpsCrew: .*server-public-ip\)\ngame started\n$/);
     expect(properties()).toBe(`${INSTALLED}server-public-ip=9.9.9.9\n`);
   });
 
@@ -100,9 +105,32 @@ describe("Minecraft Bedrock's start step", () => {
     utimesSync(file, 1, 1);
     expect(launch()).toBe("game started\n");
     expect(statSync(file).mtimeMs).toBe(1000);
+    write(LOOKUP, found("1.1.1.1"));
+    launch();
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=1.1.1.1\n`);
+  });
+
+  it("follows IPv6 to IPv4, and doesn't replace IPv4 with IPv6", () => {
     write(LOOKUP, found("2606:4700:4700::1111"));
     launch();
     expect(properties()).toBe(`${INSTALLED}server-public-ip=2606:4700:4700::1111\n`);
+    write(LOOKUP, found("9.9.9.9"));
+    launch();
+    write(LOOKUP, found("2606:4700:4700::1111"));
+    expect(launch()).toBe("game started\n");
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=9.9.9.9\n`);
+  });
+
+  it("knows its own address when the start before it ended halfway", () => {
+    // The mark is written first, with the new address beside the old one.
+    write("data/.opscrew-public-ip", "8.8.8.8\n1.1.1.1\n");
+    for (const address of ["8.8.8.8", "1.1.1.1"]) {
+      write(PROPERTIES, `${INSTALLED}server-public-ip=${address}\n`);
+      launch();
+      expect(properties()).toBe(`${INSTALLED}server-public-ip=9.9.9.9\n`);
+      expect(read("data/.opscrew-public-ip")).toBe("9.9.9.9\n");
+      write("data/.opscrew-public-ip", "8.8.8.8\n1.1.1.1\n");
+    }
   });
 
   it("keeps the owner's own values and lines", () => {
@@ -116,6 +144,24 @@ describe("Minecraft Bedrock's start step", () => {
     write(PROPERTIES, own);
     launch();
     expect(properties()).toBe(own);
+  });
+
+  it.each([
+    ["with blanks", "  server-public-ip = 192.0.2.9 \n"],
+    ["above the step's", "server-public-ip=192.0.2.9\nserver-public-ip=1.1.1.1\n"],
+    ["below the step's", "server-public-ip=1.1.1.1\nserver-public-ip=192.0.2.9\n"],
+  ])("keeps the owner's own line %s", (_, lines) => {
+    write("data/.opscrew-public-ip", "1.1.1.1\n");
+    write(PROPERTIES, lines);
+    expect(launch()).toBe("game started\n");
+    expect(properties()).toBe(lines);
+  });
+
+  it("takes the place of its own and empty lines, blanks or not", () => {
+    write("data/.opscrew-public-ip", "1.1.1.1\n");
+    write(PROPERTIES, `server-public-ip = \n${INSTALLED} server-public-ip = 1.1.1.1 \n`);
+    launch();
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=9.9.9.9\n`);
   });
 
   it("fills an empty line with a CRLF end, in a file without a newline at its end", () => {
@@ -178,6 +224,7 @@ describe("Minecraft Bedrock's start step", () => {
       ..."2001:200::1 2001:4860:4860::8888 2606:1:2:3:4:5:6:7 2606:4700:: 2A00:1450::1".split(" "),
     ];
     for (const address of taken) {
+      write(PROPERTIES, INSTALLED);
       write(LOOKUP, found(address));
       launch();
       expect(properties()).toBe(`${INSTALLED}server-public-ip=${address}\n`);
