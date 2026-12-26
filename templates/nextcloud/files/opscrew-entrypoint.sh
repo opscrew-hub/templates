@@ -115,4 +115,9 @@ if [ -f version.php ] && ! php -r 'require "config/config.php"; exit(($CONFIG["i
   rm version.php
 fi
 
+# Another version than the image's: it is about to be upgraded (finish-upgrade.sh).
+if [ -f version.php ] && ! cmp -s version.php /usr/src/nextcloud/version.php; then
+  touch config/opscrew-upgrading
+fi
+
 exec /entrypoint.sh "$@"

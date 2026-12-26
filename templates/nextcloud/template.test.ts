@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -11,6 +15,8 @@ import { coreCheck } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const GIT_SH = "C:\\Program Files\\Git\\bin\\sh.exe";
+const SH = process.platform === "win32" && existsSync(GIT_SH) ? GIT_SH : "sh";
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
 const IMAGE =
   "docker.io/library/nextcloud@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1";
@@ -130,6 +136,52 @@ describe("the Nextcloud template", () => {
     const again = entrypoint.indexOf("rm version.php");
     expect(again).toBeGreaterThan(0);
     expect(again).toBeLessThan(entrypoint.indexOf('exec /entrypoint.sh "$@"'));
+  });
+
+  it("marks an upgrade before the image starts it", () => {
+    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    const mark = entrypoint.indexOf("touch config/opscrew-upgrading");
+    expect(mark).toBeGreaterThan(entrypoint.indexOf("cmp -s version.php /usr/src/nextcloud/"));
+    expect(mark).toBeLessThan(entrypoint.indexOf('exec /entrypoint.sh "$@"'));
+  });
+
+  it.each([
+    [
+      "finishes an upgrade that was stopped halfway",
+      true,
+      "",
+      ["maintenance:mode", "upgrade"],
+      false,
+    ],
+    [
+      "keeps the mark when the upgrade fails again",
+      true,
+      "upgrade",
+      ["maintenance:mode", "upgrade"],
+      true,
+    ],
+    ["does nothing without the mark", false, "", [], false],
+  ])("%s", (_case, marked, failing, commands, markedAfter) => {
+    const dir = mkdtempSync(join(tmpdir(), "nextcloud-upgrade-")).replaceAll("\\", "/");
+    try {
+      const mark = `${dir}/config/opscrew-upgrading`;
+      mkdirSync(`${dir}/config`);
+      if (marked) writeFileSync(mark, "");
+      writeFileSync(`${dir}/php`, '#!/bin/sh\necho "$2" >> ran\n[ "$2" != "$FAILING" ]\n', {
+        mode: 0o755,
+      });
+      const script = (generation.files["finish-upgrade.sh"] ?? "").replaceAll("/var/www/html", dir);
+      const ran = spawnSync(SH, ["-c", `PATH="$PWD:$PATH"\n${script}`], {
+        cwd: dir,
+        env: { ...process.env, FAILING: failing },
+      });
+      const done = existsSync(`${dir}/ran`) ? readFileSync(`${dir}/ran`, "utf8") : "";
+      expect(done.split("\n").filter(Boolean)).toEqual(commands);
+      expect(ran.status === 0).toBe(failing === "");
+      expect(existsSync(mark)).toBe(markedAfter);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("generates cleanly when optional SMTP is omitted", () => {
