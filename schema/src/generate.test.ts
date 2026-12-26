@@ -300,7 +300,9 @@ describe("generate: the variables", () => {
       const result = generate(t, files, { ...sampleInputs, domain }, CATALOG);
       expect(result).toMatchObject({
         ok: false,
-        problems: [{ path: "settings.mail-domain", message: expect.stringMatching(/^is required/) }],
+        problems: [
+          { path: "settings.mail-domain", message: expect.stringMatching(/^is required/) },
+        ],
       });
     }
   });
