@@ -37,7 +37,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`jellyfin`](templates/jellyfin) | Jellyfin, a free and open-source media server | media | available |
 | [`immich`](templates/immich) | Immich, a self-hosted photo and video management solution (first sign-in and backups: [docs/immich.md](docs/immich.md)) | media | available |
 | [`open-webui`](templates/open-webui) | Open WebUI, a self-hosted AI chat interface | ai | available |
-| [`ollama`](templates/ollama) | Ollama, a local large language model inference server | ai | not offered for now |
+| [`ollama`](templates/ollama) | Ollama, a local large language model inference server (asks for an API key; an app's server calls it with the key, a web page in the browser can't) | ai | available |
 | [`n8n`](templates/n8n) | n8n, a workflow automation platform | automation | available |
 | [`home-assistant`](templates/home-assistant) | Home Assistant, an open-source home automation platform | automation | available |
 | [`pterodactyl`](templates/pterodactyl) | Pterodactyl Panel, a web panel for game servers (Wings nodes are connected by hand: [docs/pterodactyl.md](docs/pterodactyl.md)) | automation | available |
