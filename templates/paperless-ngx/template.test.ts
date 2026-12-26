@@ -26,6 +26,19 @@ const APP_IMAGE =
   "ghcr.io/paperless-ngx/paperless-ngx@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517";
 const BROKER_IMAGE =
   "docker.io/valkey/valkey@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c";
+// Runs `read_address` alone, with stand-ins for the Django parts the file imports.
+const READ_ADDRESS = `
+import json, sys
+from unittest.mock import MagicMock
+for name in ("asgiref", "asgiref.sync", "django", "django.apps", "django.conf", "django.utils", "django.utils.decorators"):
+    sys.modules[name] = MagicMock()
+sys.modules["django.apps"].AppConfig = object
+given = json.load(sys.stdin)
+module = {}
+exec(given["file"], module)
+module["read_address"](given["meta"])
+print(given["meta"]["REMOTE_ADDR"])
+`;
 
 let entry: CatalogEntry;
 let generation: Generation;
@@ -99,6 +112,27 @@ describe("the paperless-ngx template", () => {
         digest: BROKER_IMAGE.split("@")[1],
       },
     });
+  });
+
+  // `python` too: on Windows `python3` is often only a link to the store.
+  const python = ["python3", "python"].find((name) => spawnSync(name, ["-c", ""]).status === 0);
+
+  it.skipIf(python === undefined && process.env.CI === undefined).each([
+    ["a server", "8.8.4.4, 172.19.0.2", "8.8.4.4"],
+    ["a Portainer", "8.8.4.4", "8.8.4.4"],
+    ["an address before the visitor's", "1.1.1.1, 8.8.4.4, 192.168.1.2", "8.8.4.4"],
+    ["a visitor at home", "192.168.1.5, 172.19.0.2", "192.168.1.5"],
+    ["an unreadable address", "x, 172.19.0.2", "172.19.0.2"],
+    ["no header", undefined, "172.19.0.3"],
+  ])("reads the visitor's address: %s", (_case, header, address) => {
+    const ran = spawnSync(python ?? "python3", ["-c", READ_ADDRESS], {
+      encoding: "utf8",
+      input: JSON.stringify({
+        file: generation.files["opscrew_visitor.py"],
+        meta: { REMOTE_ADDR: "172.19.0.3", HTTP_X_FORWARDED_FOR: header },
+      }),
+    });
+    expect({ out: ran.stdout.trim(), err: ran.stderr }).toEqual({ out: address, err: "" });
   });
 
   it("serves port 8000 with /accounts/login/ and pairs with PostgreSQL, migrated by the release command", () => {

@@ -2,10 +2,11 @@
 
 Loaded with PAPERLESS_APPS (https://docs.paperless-ngx.com/configuration/#PAPERLESS_APPS). OpsCrew's
 edge sets X-Forwarded-For to the visitor's address and drops what a visitor sent; on a server
-kamal-proxy then adds the edge's own. From the right, this takes the first address that isn't a
-private one, and the last one when all are. Without the header the connecting address stays, so no
-request is ever refused for it. Paperless-ngx's own settings for this can't: they fail a sign-in when
-the header is missing or names fewer proxies than set.
+kamal-proxy then adds the edge's own. The user's own proxy in front must set the header too: when it
+only adds to it, what a visitor with a private address sent is still there. From the right, this
+takes the first address that isn't a private one, and the last one when all are. Without the header
+the connecting address stays, so no request is ever refused for it. Paperless-ngx's own settings for
+this can't: they fail a sign-in when the header is missing or names fewer proxies than set.
 """
 
 from ipaddress import ip_address

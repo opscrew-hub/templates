@@ -15,7 +15,13 @@
 # Paperless-ngx takes PDFs, images and plain text.
 #
 # Paperless-ngx limits sign-ins and API tokens by the visitor's address, which files/opscrew_visitor.py
-# reads the same way on a server and on a Portainer.
+# reads the same way on a server and on a Portainer. Behind your own proxy, let it set
+# `X-Forwarded-For` to the visitor's address instead of adding to it (nginx:
+# `proxy_set_header X-Forwarded-For $remote_addr`); otherwise a visitor on your local network can
+# choose the address they count as.
+#
+# Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
+# still count as one.
 #
 # Known limits of a version update:
 # - The old version keeps working while the release command migrates the database, and not every
