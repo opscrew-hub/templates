@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -97,6 +97,12 @@ describe("the Nextcloud template", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
 
+  it("runs the background jobs in a worker of the same image", () => {
+    expect(declaredApp(generation.declared).processes.workers).toEqual([
+      { name: "jobs", command: "jobs", memoryMb: 512 },
+    ]);
+  });
+
   it("generates the vaulted admin password and bridges PostgreSQL, Valkey and SMTP", () => {
     expect(generation.generatedSecrets).toEqual(["NEXTCLOUD_ADMIN_PASSWORD"]);
     expect(generation.variables).toEqual({
@@ -131,20 +137,145 @@ describe("the Nextcloud template", () => {
     expect(generation.files["opscrew-entrypoint.sh"]).toContain('sh | /*) exec "$@" ;;');
   });
 
-  it("installs again after a first install that was stopped, and never over a used database", () => {
-    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
-    const start = entrypoint.indexOf('/usr/local/bin/opscrew-database start "$finished"');
-    const again = entrypoint.indexOf("11) rm -rf version.php config/config.php data ;;");
-    expect(start).toBeGreaterThan(0);
-    expect(again).toBeGreaterThan(start);
-    expect(again).toBeLessThan(entrypoint.indexOf('exec /entrypoint.sh "$@"'));
-    // Only the mark of an unfinished install lets it drop tables, and it goes before Nextcloud answers.
+  it("empties the database only after everything that isn't a stopped install's was refused", () => {
     const database = generation.files["opscrew-database"] ?? "";
     expect(database.match(/DROP TABLE public/g)).toHaveLength(1);
     expect(database.indexOf("DROP TABLE public")).toBeGreaterThan(
-      database.indexOf("if ($has('opscrew\\_installing'))"),
+      database.indexOf("so nothing was installed or removed"),
     );
-    expect(generation.files["before-starting.sh"]).toMatch(/opscrew-database installed\n$/);
+  });
+
+  const START = "opscrew-database start";
+  const COMPLETE = "<?php $CONFIG = ['installed' => true];";
+  it.each<[string, Record<string, string | null>, number, string[], string[]]>([
+    [
+      "removes nothing from an administrator's folder beside an empty database",
+      { "data/admin/files/x": "mine" },
+      1,
+      [`${START} used`],
+      [],
+    ],
+    [
+      "removes nothing from another account's folder after a stopped install",
+      { "config/config.php": "<?php", "data/ana": null, "data/admin": null },
+      1,
+      [`${START} used`],
+      [],
+    ],
+    ["removes no file it doesn't know", { "data/owncloud.db": "" }, 1, [`${START} used`], []],
+    [
+      "removes nothing beside a database that holds other tables",
+      { "version.php": "1" },
+      1,
+      [`${START} empty`],
+      [],
+    ],
+    [
+      "removes no configuration that can't be read",
+      { "config/config.php": "broken", "data/admin": null },
+      1,
+      [`${START} used`],
+      [],
+    ],
+    [
+      "lets a complete configuration win, whatever the database step would answer",
+      { "config/config.php": COMPLETE, "version.php": "1", "data/ana/files/x": "mine" },
+      11,
+      ["entrypoint secret"],
+      [],
+    ],
+    [
+      "installs in an empty place, with a throwaway password",
+      { "version.php": "1", data: null },
+      10,
+      [`${START} empty`, "entrypoint throwaway"],
+      ["version.php"],
+    ],
+    [
+      "empties what a stopped install left, and installs again",
+      {
+        "config/config.php": "<?php",
+        "config/apps.config.php": "",
+        "data/.ncdata": "",
+        "data/nextcloud.log": "",
+        "data/appdata_1/x": "",
+        "data/admin": null,
+        "version.php": "1",
+      },
+      11,
+      [`${START} partial`, "entrypoint throwaway"],
+      [
+        "config/config.php",
+        "data/.ncdata",
+        "data/nextcloud.log",
+        "data/appdata_1/x",
+        "data/admin",
+        "version.php",
+      ],
+    ],
+  ])("%s", (_case, files, databaseExit, expected, removed) => {
+    const dir = mkdtempSync(join(tmpdir(), "nextcloud-start-")).replaceAll("\\", "/");
+    const site = `${dir}/site`;
+    try {
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(content === null ? `${site}/${path}` : dirname(`${site}/${path}`), {
+          recursive: true,
+        });
+        if (content !== null) writeFileSync(`${site}/${path}`, content);
+      }
+      mkdirSync(`${dir}/bin`);
+      // Answers the script's two questions: is config.php complete, and a random password.
+      writeFileSync(
+        `${dir}/bin/php`,
+        `#!/bin/sh
+case "$2" in
+  *random_bytes*) echo throwaway ;;
+  *) grep -q "'installed' => true" config/config.php && exit 0
+     grep -q broken config/config.php && exit 255
+     exit 3 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      writeFileSync(
+        `${dir}/bin/opscrew-database`,
+        `#!/bin/sh\necho "opscrew-database $*" >> ${dir}/ran\nexit ${databaseExit}\n`,
+        { mode: 0o755 },
+      );
+      writeFileSync(
+        `${dir}/bin/entrypoint`,
+        `#!/bin/sh\necho "entrypoint $NEXTCLOUD_ADMIN_PASSWORD" >> ${dir}/ran\n`,
+        { mode: 0o755 },
+      );
+      const script = (generation.files["opscrew-entrypoint.sh"] ?? "")
+        .replaceAll("/var/www/html", site)
+        .replaceAll("/usr/local/bin/opscrew-database", "opscrew-database")
+        .replaceAll("exec /entrypoint.sh", "exec entrypoint")
+        .replaceAll("-user www-data", '-user "$(id -un)"');
+      // Twice: a container that stops is started again.
+      for (const _start of [1, 2]) {
+        rmSync(`${dir}/ran`, { force: true });
+        spawnSync(
+          SH,
+          ["-c", `PATH="$(cd '${dir}/bin' && pwd):$PATH"\n${script}`, "sh", "apache2"],
+          {
+            env: {
+              ...process.env,
+              NEXTCLOUD_ADMIN_USER: "admin",
+              NEXTCLOUD_ADMIN_PASSWORD: "secret",
+            },
+          },
+        );
+        if (_start === 1) {
+          expect(readFileSync(`${dir}/ran`, "utf8").trim().split("\n")).toEqual(expected);
+        }
+      }
+      for (const path of Object.keys(files)) {
+        expect([path, existsSync(`${site}/${path}`)]).toEqual([path, !removed.includes(path)]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("marks an upgrade before the image starts it", () => {
@@ -159,7 +290,7 @@ describe("the Nextcloud template", () => {
       "finishes an upgrade that was stopped halfway",
       true,
       "",
-      ["maintenance:mode", "upgrade", "installed"],
+      ["maintenance:mode", "upgrade", "installing", "installed"],
       false,
     ],
     [
@@ -169,26 +300,46 @@ describe("the Nextcloud template", () => {
       ["maintenance:mode", "upgrade"],
       true,
     ],
-    ["upgrades nothing without the mark", false, "", ["installed"], false],
+    ["upgrades nothing without the mark", false, "", ["installing", "installed"], false],
+    [
+      "finishes a first install, with the real password outside the arguments",
+      false,
+      "first",
+      ["installing", "config:system:set", "user:resetpassword secret", "installed"],
+      false,
+    ],
   ])("%s", (_case, marked, failing, commands, markedAfter) => {
     const dir = mkdtempSync(join(tmpdir(), "nextcloud-upgrade-")).replaceAll("\\", "/");
     try {
       const mark = `${dir}/config/opscrew-upgrading`;
       mkdirSync(`${dir}/config`);
       if (marked) writeFileSync(mark, "");
-      writeFileSync(`${dir}/php`, '#!/bin/sh\necho "$2" >> ran\n[ "$2" != "$FAILING" ]\n', {
-        mode: 0o755,
-      });
+      writeFileSync(
+        `${dir}/php`,
+        `#!/bin/sh
+echo "$2\${NC_PASS:+ $NC_PASS}" >> ran
+[ "$2 $FAILING" != "installing first" ] || exit 10
+[ "$2" != "$FAILING" ]
+`,
+        { mode: 0o755 },
+      );
       const script = (generation.files["before-starting.sh"] ?? "")
         .replaceAll("/var/www/html", dir)
-        .replace("/usr/local/bin/opscrew-database", "php opscrew-database");
+        .replaceAll("/usr/local/bin/opscrew-database", "php opscrew-database");
       const ran = spawnSync(SH, ["-c", `PATH="$PWD:$PATH"\n${script}`], {
         cwd: dir,
-        env: { ...process.env, FAILING: failing },
+        env: {
+          ...process.env,
+          FAILING: failing,
+          NEXTCLOUD_TRUSTED_DOMAINS: "files.example.com",
+          NEXTCLOUD_ADMIN_USER: "admin",
+          NEXTCLOUD_ADMIN_PASSWORD: "throwaway",
+          OPSCREW_ADMIN_PASSWORD: "secret",
+        },
       });
       const done = existsSync(`${dir}/ran`) ? readFileSync(`${dir}/ran`, "utf8") : "";
       expect(done.split("\n").filter(Boolean)).toEqual(commands);
-      expect(ran.status === 0).toBe(failing === "");
+      expect(ran.status === 0).toBe(failing !== "upgrade");
       expect(existsSync(mark)).toBe(markedAfter);
     } finally {
       rmSync(dir, { recursive: true, force: true });

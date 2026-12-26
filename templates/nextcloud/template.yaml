@@ -31,22 +31,33 @@
 #             (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`=`ssl` for implicit TLS else empty,
 #             `MAIL_FROM_ADDRESS`, `MAIL_DOMAIN`, `SMTP_NAME`, `SMTP_PASSWORD`)
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (PostgreSQL and Valkey)
+# [jobs]      https://docs.nextcloud.com/server/35/admin_manual/configuration_server/background_jobs_configuration.html
+#             (`cron.php` every 5 minutes, as the web server's user; the first run switches from AJAX)
+#             and https://github.com/nextcloud/docker/blob/master/35/apache/Dockerfile
+#             (`PHP_MEMORY_LIMIT` 512M)
 # [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
 id: nextcloud
 name: Nextcloud
 summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL.
 category: files
-# Not offered until OpsCrew 0.2.18 is released, which this template needs for three things: a restore
+# Not offered until OpsCrew 0.2.18 is released, which this template needs for four things: a restore
 # that keeps Nextcloud's own tables usable (opscrew-hub/opscrew#620), a longer wait for the first
-# install (`deploy.healthTimeoutSeconds`) and an edge check that takes Nextcloud's answers
-# (`security.probeRule: root`, opscrew-hub/opscrew#629).
+# install (`deploy.healthTimeoutSeconds`), an edge check that takes Nextcloud's answers
+# (`security.probeRule: root`, opscrew-hub/opscrew#629) and one copy at a time during an upgrade
+# (`app.single`, opscrew-hub/opscrew#623): the new copy upgrades the files and tables the old one
+# would still serve.
 stage: example
 upstream:
   homepage: https://nextcloud.com
   source: https://github.com/nextcloud/server
   # [licence]: GNU Affero General Public License v3.0 or later.
   licence: AGPL-3.0-or-later
+# [install]: the image upgrades one major version at a time and refuses a larger jump. So the catalog
+# never skips a major version either.
 version: 35.0.4
+upgradeNote:
+  Nextcloud upgrades one major version at a time, so a site on 33 goes to 34 first and then
+  to 35. A larger jump is refused, and the version that runs stays.
 images:
   app:
     # [image], [release], [registry]: official multi-arch Nextcloud Apache image (amd64 + arm64).
@@ -74,6 +85,11 @@ services:
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
+# [jobs]: runs the app's image through its entrypoint, beside the web container.
+workers:
+  - name: jobs
+    command: jobs
+    memoryMb: 512
 resources:
   memoryMb:
     # Nextcloud recommends at least 512 MB per PHP-FPM/Apache instance; 1 GB recommended for
@@ -106,7 +122,8 @@ settings:
     required: true
 secrets:
   # [install]: initial administrator password sealed in the vault and applied on first boot so no
-  # public setup wizard is left open.
+  # public setup wizard is left open. It is never a program's argument. The database password is one
+  # for a moment, during the first install: the image's start script passes it to `occ` that way.
   - key: admin-password
     label: Admin password
     env: NEXTCLOUD_ADMIN_PASSWORD

@@ -6,23 +6,28 @@
 //              makes and changes tables while it runs: when it installs itself, when an app is added
 //              from its store and when it upgrades. PostgreSQL lets only a table's owner change it, so
 //              one login has to make them all.
-//   start      Before the image's start script. The table `opscrew_installing` exists only from before
-//              the first install until just before Nextcloud answers, so nobody has used what is in
-//              the database then: an install that was stopped is emptied and starts again. Exit code
-//              10 asks for the first install, 11 for another one after a stopped one. `finished` says
-//              that Nextcloud's configuration is complete.
-//   installed  Just before Nextcloud answers: removes that table.
+//   start      Before the image's start script, when Nextcloud isn't installed: decides whether it may
+//              install. `empty`, `partial` or `used` says what the kept folder holds: nothing, only
+//              what a stopped install leaves, or something else. The first install starts only in an
+//              empty place, and leaves the table `opscrew_installing` until it is done. With that
+//              table there, what a stopped install made is emptied, and only that. Anything else
+//              stops the start with a message and stays as it is. Exit code 10 asks for the first
+//              install, 11 for another one after a stopped one.
+//   installing Just before Nextcloud answers: exit code 10 when the first install still has to be
+//              finished, so the administrator still has the password it was made with.
+//   installed  Removes that table.
 //
 // Its name has no `.php`: OpsCrew would then take the project for a PHP app and put PgBouncer between
 // Nextcloud and PostgreSQL.
 const INSTALL = 10;
 const INSTALL_AGAIN = 11;
+const FINISH = 10;
 
-function run(PDO $database, string $step, bool $finished): int
+function run(PDO $database, string $step, string $folder): int
 {
-    $has = fn (string $pattern): bool => (bool) $database
-        ->query("SELECT EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE '$pattern')")
-        ->fetchColumn();
+    $is = fn (string $question): bool => (bool) $database->query("SELECT EXISTS ($question)")->fetchColumn();
+    $tables = "SELECT FROM pg_tables WHERE schemaname = 'public'";
+    $installing = $is("$tables AND tablename = 'opscrew_installing'");
     switch ($step) {
         case 'release':
             $database->exec(<<<'SQL'
@@ -34,32 +39,58 @@ function run(PDO $database, string $step, bool $finished): int
                 SQL);
             return 0;
         case 'start':
-            if ($has('opscrew\_installing')) {
+            $used = $folder === 'used' || $is("$tables AND tablename <> 'opscrew_installing'
+                AND (tableowner <> current_user OR tablename NOT LIKE 'oc\_%')");
+            if (!$installing) {
+                $used = $used || $folder !== 'empty' || $is($tables);
+            } else {
+                $admin = $database->quote(getenv('NEXTCLOUD_ADMIN_USER'));
+                // Someone else's account, or an administrator who has signed in.
+                foreach ([
+                    'oc_users' => "lower(uid) <> lower($admin)",
+                    'oc_preferences' => "appid = 'login' AND configkey = 'lastLogin'",
+                ] as $table => $foreign) {
+                    $used = $used || ($is("$tables AND tablename = '$table'") && $is("SELECT FROM $table WHERE $foreign"));
+                }
+            }
+            if ($used) {
+                fwrite(STDERR, "OpsCrew: the kept folder or the database already holds something, but no complete Nextcloud, so nothing was installed or removed. If it is a Nextcloud's, restore a snapshot of both and start the app again. If nobody needs it, remove the project with its data and create it again.\n");
+                return 1;
+            }
+            $database->beginTransaction();
+            if ($installing) {
                 echo "OpsCrew: the first install didn't finish; installing again.\n";
                 $database->exec(<<<'SQL'
                     DO $$ DECLARE name text; BEGIN
                       FOR name IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
-                        AND tableowner = current_user AND tablename <> 'opscrew_installing' LOOP
+                        AND tableowner = current_user AND tablename LIKE 'oc\_%' LOOP
                         EXECUTE format('DROP TABLE public.%I CASCADE', name);
                       END LOOP;
                     END $$
                     SQL);
-                return INSTALL_AGAIN;
+                $database->exec('DELETE FROM public.opscrew_installing');
+            } else {
+                $database->exec('CREATE TABLE public.opscrew_installing (password text)');
             }
-            if ($finished) {
+            $database->prepare('INSERT INTO public.opscrew_installing VALUES (?)')
+                ->execute([getenv('NEXTCLOUD_ADMIN_PASSWORD')]);
+            $database->commit();
+            return $installing ? INSTALL_AGAIN : INSTALL;
+        case 'installing':
+            if (!$installing) {
                 return 0;
             }
-            if ($has('oc\_%')) {
-                fwrite(STDERR, "OpsCrew: the database holds a Nextcloud, but the kept folder has no complete config/config.php for it. Restore a snapshot of both, then start the app again.\n");
-                return 1;
-            }
-            $database->exec('CREATE TABLE public.opscrew_installing ()');
-            return INSTALL;
+            $account = $database->prepare('SELECT i.password, u.password AS hash
+                FROM public.opscrew_installing i, oc_users u WHERE lower(u.uid) = lower(?)');
+            $account->execute([getenv('NEXTCLOUD_ADMIN_USER')]);
+            $row = $account->fetch(PDO::FETCH_ASSOC);
+            // Nextcloud keeps `<version>|<hash>`.
+            return $row && password_verify($row['password'], explode('|', $row['hash'], 2)[1] ?? '') ? FINISH : 0;
         case 'installed':
             $database->exec('DROP TABLE IF EXISTS public.opscrew_installing');
             return 0;
         default:
-            fwrite(STDERR, "Usage: opscrew-database release|start [finished]|installed\n");
+            fwrite(STDERR, "Usage: opscrew-database release|start empty|partial|used|installing|installed\n");
             return 2;
     }
 }
@@ -72,7 +103,7 @@ try {
         getenv('POSTGRES_PASSWORD'),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
     );
-    exit(run($database, $argv[1] ?? '', ($argv[2] ?? '') === 'finished'));
+    exit(run($database, $argv[1] ?? '', $argv[2] ?? 'used'));
 } catch (PDOException $error) {
     fwrite(STDERR, "OpsCrew: the database refused a step: {$error->getMessage()}\n");
     exit(1);
