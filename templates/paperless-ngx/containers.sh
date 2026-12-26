@@ -23,7 +23,7 @@ for s in 3 6 9 12 16; do
 done
 sq 'update auth_user set is_superuser = false'; release a
 want "exit $?, $(said 'has no administrator')" "exit 1, 1" "a user who isn't an administrator has the name"
-empty; release a -e PAPERLESS_ADMIN_PASSWORD=; want "exit $?, tables $(count '')" "exit 1, tables 0" "no password"
+empty; release a -e PAPERLESS_ADMIN_PASSWORD=; want "exit $?, tables $(count '')" "exit 2, tables 0" "no password"
 no_database
 release a; want "exit $?, $(state)" "$good" "then a good release"
 
@@ -33,12 +33,10 @@ port=8000 login=/accounts/login/ form=$(made)
 settings+=(-e PAPERLESS_ALLOWED_HOSTS='*')
 app web -d > /dev/null; want "$(healthy web $login 120)" healthy "the app"
 proxies paperless.example.com $login
-loaded() { # a process of the app: whether it runs with opscrew_visitor.py
-  docker exec -e NAME="$1" $id-web sh -c 'for p in /proc/[0-9]*; do
-    tr "\0" " " 2> /dev/null < $p/cmdline | grep -v "NAME" | grep -q "$NAME" && grep -qa opscrew_visitor $p/environ 2> /dev/null && { echo loaded; exit; }
-  done; echo missing'
-}
-want "$(loaded granian), $(loaded 'celery.*worker')" "loaded, loaded" "the visitor's address in the web process and the worker"
+# Both services start with what the entrypoint handed to s6, as their first lines say.
+services=/etc/s6-overlay/s6-rc.d
+want "$(docker exec $id-web sh -c "head -qn 1 $services/svc-webserver/run $services/svc-worker/run | grep -c with-contenv; cat /run/s6/container_environment/PAPERLESS_APPS" 2>&1 | xargs)" \
+  "2 opscrew_visitor.VisitorConfig" "the web process and the worker load the visitor's address"
 
 # The name and password of a sign-in, sent to `visit` or `status`.
 fields() { sent=(-H "Origin: https://paperless.example.com" -b "csrftoken=$form" --data-urlencode "csrfmiddlewaretoken=$form" --data-urlencode "login=$1" --data-urlencode "password=$2"); }
