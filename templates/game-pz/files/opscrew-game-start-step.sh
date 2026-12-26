@@ -148,6 +148,8 @@ if [ "${1:-}" = --launch-game ]; then
   setting=adminpassword
   default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/\1/p" "$config/_default.cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "$configured" != "$default" ]; then
+    # LinuxGSM starts to keep the game's output just after the game's start, so the line waits.
+    sleep 1
     printf 'OpsCrew: %s\n' "the admin password is the one set in LinuxGSM's config"
     password=$configured
     # It may be a short, common word, so only the launcher's own lines are changed for it.

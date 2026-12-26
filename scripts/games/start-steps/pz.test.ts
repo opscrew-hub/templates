@@ -285,7 +285,11 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
   });
 
   it("keeps a password the owner set in LinuxGSM's config", () => {
-    const game = launch(container(), ["-adminpassword", "owners"]);
+    const root = container();
+    const at = Date.now();
+    const game = launch(root, ["-adminpassword", "owners"]);
+    // LinuxGSM starts the console log just after the game, so the line waits for it.
+    expect(Date.now() - at).toBeGreaterThanOrEqual(1_000);
     expect(game.args).toEqual(["-adminpassword", "owners"]);
     expect(game.output).toContain("the one set in LinuxGSM's config");
     expect(game.output).toContain("pzexe: arg: [admin password]\n");
