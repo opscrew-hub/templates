@@ -10,28 +10,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-${{ github.ref }}
+  group: container-tests-linuxgsm
   cancel-in-progress: true
 
 jobs:
   deploy:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "Fabric, #84", loader: fabric, ref: refs/pull/84/head }
-          - { name: "Forge, #84", loader: forge, ref: refs/pull/84/head }
-          - { name: "NeoForge, #84", loader: neoforge, ref: refs/pull/84/head }
-          - name: "Modrinth pack, #84"
-            loader: modrinth
-            ref: refs/pull/84/head
-            settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
-          - { name: "CurseForge pack without a key, #92", loader: curseforge, ref: refs/pull/92/head }
-          - { name: "Game agent of game-mc, main", template: game-mc, ref: main }
-          - { name: "Game agent of game-pmc, main", template: game-pmc, ref: main }
+          - { name: "game-pmc", template: game-pmc, caps: "1" }
+          - { name: "game-mc", template: game-mc }
+          - { name: "game-vh", template: game-vh }
+          - { name: "game-mcb", template: game-mcb }
+          - { name: "game-fivem", template: game-fivem }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
@@ -44,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: catalog
-          ref: ${{ matrix.ref }}
+          ref: refs/pull/98/head
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,8 +57,7 @@ jobs:
         working-directory: core
       - run: node "$T/bundle.mjs"
       - run: |
-          if [ -n "$LOADER" ]; then bash "$T/minecraft.sh" "$LOADER"; else bash "$T/agent.sh" "$TEMPLATE"; fi
+          bash "$T/linuxgsm.sh" "$TEMPLATE"
         env:
-          LOADER: ${{ matrix.loader }}
           TEMPLATE: ${{ matrix.template }}
-          TPL_SETTINGS: ${{ matrix.settings }}
+          CAPS: ${{ matrix.caps }}
