@@ -38,9 +38,7 @@ id: home-assistant
 name: Home Assistant
 summary: Open-source home automation platform for devices, dashboards and automations (bridged networking behind HTTPS; HTTP, cloud, MQTT and IP integrations work without host mDNS).
 category: automation
-# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): two copies of Home Assistant can't share one
-# data folder, so the old one has to stop before the new one starts (opscrew-hub/opscrew#623).
-stage: example
+stage: available
 upstream:
   homepage: https://www.home-assistant.io
   source: https://github.com/home-assistant/core
@@ -67,6 +65,9 @@ web:
   healthPath: /manifest.json
   # Backups, camera snapshots and uploaded media benefit from a 50 MB edge body limit.
   maxBodyMb: 50
+  # Two copies of Home Assistant can't share one data folder, so the old one stops before the new one
+  # starts.
+  single: true
 # [image], [config]: holds `configuration.yaml`, `.storage/`, SQLite recorder database and logs.
 storage:
   - path: /config

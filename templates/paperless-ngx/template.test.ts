@@ -21,7 +21,7 @@ const execFileAsync = promisify(execFile);
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const GIT_SH = "C:\\Program Files\\Git\\bin\\sh.exe";
 const SH = process.platform === "win32" && existsSync(GIT_SH) ? GIT_SH : "sh";
-const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.17" };
+const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.18" };
 const APP_IMAGE =
   "ghcr.io/paperless-ngx/paperless-ngx@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517";
 const BROKER_IMAGE =
@@ -142,12 +142,14 @@ describe("the paperless-ngx template", () => {
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
       maxBodyMb: 100,
       memoryMb: 2048,
+      healthTimeoutSeconds: 300,
+      single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
     ]);
-    expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
     // Only the release command's login may change the schema, so a start no longer does these.
     expect(generation.files.Dockerfile).toContain(
       "for step in init-migrations init-superuser init-system-checks; do",
@@ -234,13 +236,15 @@ describe("the paperless-ngx template", () => {
     expect(broker?.command?.join(" ")).toContain("valkey-server --dir /usr/src/paperless/redis ");
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain("PAPERLESS_REDIS=redis://broker:6379 ");
+    // An upload waits there until it is read, so it must outlive a deploy as the queue does.
+    expect(dockerfile).toContain("PAPERLESS_SCRATCH_DIR=/usr/src/paperless/storage/scratch ");
     expect(dockerfile).toContain("install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis\n");
   });
 
-  it("has no blocker on OpsCrew 0.2.17, and names the broker and its folder on one before 0.2.15", () => {
+  it("has no blocker on OpsCrew 0.2.18, and names the broker and its folder on one before 0.2.15", () => {
     expect(generation.blockers).toEqual([]);
     const older = run(undefined, { commit: CATALOG.commit });
-    expect(older.blockers.map((blocker) => blocker.code)).toEqual(["G4", "G6"]);
+    expect(older.blockers.map((blocker) => blocker.code)).toEqual(["G4", "G6", "G11"]);
     expect(coreCheck(older.declared)).toEqual({ ok: true });
   });
 

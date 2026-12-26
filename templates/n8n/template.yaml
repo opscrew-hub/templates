@@ -49,7 +49,7 @@
 # [core]      OpsCrew v0.2.14, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
 id: n8n
 name: n8n
-summary: Workflow automation platform with visual node editor, webhooks and AI agents, backed by PostgreSQL, without n8n's data tables.
+summary: Workflow automation platform with visual node editor, webhooks and AI agents, backed by PostgreSQL.
 category: automation
 stage: available
 upstream:
@@ -57,11 +57,6 @@ upstream:
   source: https://github.com/n8n-io/n8n
   # [licence]: Sustainable Use License 1.0 (plus Enterprise License for `.ee.` files).
   licence: LicenseRef-Sustainable-Use-License
-# Takes `app.single` with OpsCrew 0.2.18, which stops the old copy before the new one starts. Until
-# then both run for some seconds of a switch: when it starts, the new one takes the old one's running
-# executions for unfinished ones and recovers them as crashed (`performStartupRecovery` in
-# packages/cli/src/eventbus/message-event-bus/message-event-bus.ts). A Schedule Trigger's runs are
-# claimed in the database, so each still runs once.
 version: 3.4.4
 images:
   app:
@@ -80,6 +75,12 @@ web:
   healthPath: /healthz/readiness
   # Webhook payloads and binary workflow data benefit from a 50 MB edge body limit.
   maxBodyMb: 50
+  # An n8n that starts takes every running execution for an unfinished one and recovers it as crashed
+  # (`performStartupRecovery` in packages/cli/src/eventbus/message-event-bus/message-event-bus.ts), so
+  # the old copy stops first. It gets about 30 seconds to end what runs: a longer execution is cut off
+  # and recovered as crashed, unless both `deploy.drainSeconds` in opscrew/plan.yaml and n8n's own
+  # `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` are raised. Webhooks aren't answered meanwhile.
+  single: true
 # [image], [config]: stores instance config, binary execution files, SSH keys and community nodes.
 storage:
   - path: /home/node/.n8n
@@ -87,9 +88,8 @@ storage:
 services:
   # [db], [core]: PostgreSQL backend bridged from OpsCrew's `DB_*` / `DATABASE_URL` into
   # `DB_TYPE=postgresdb` and `DB_POSTGRESDB_*` by `opscrew-env.sh`.
-  # n8n's data tables are off (the Dockerfile's `N8N_DISABLED_MODULES=data-table`): n8n creates a
-  # database table for each one while it runs, which the running app's login may not do. So the Data
-  # tables page and node are missing, and an evaluation can't use one as its dataset.
+  # n8n creates a database table for each of its data tables while it runs, so the release command
+  # lets the running app's login make tables.
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL

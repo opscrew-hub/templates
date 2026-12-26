@@ -1,5 +1,5 @@
 // n8n's release step, run as the database login that owns the tables. It migrates the database,
-// lets the running app's login make temporary tables, and claims the instance's owner once.
+// lets the running app's login make tables, and claims the instance's owner once.
 //
 // The version before still serves while this runs. A second full n8n beside it would mark its running
 // executions as crashed and start every schedule twice, so n8n itself starts here only while there is
@@ -19,12 +19,14 @@ const { Client } = createRequire(
   `${env.N8N_PACKAGE_DIR || "/usr/local/lib/node_modules/n8n"}/package.json`,
 )("pg");
 
-// The hourly figures of Insights are made in a temporary table.
+// The hourly figures of Insights are made in a temporary table, and n8n makes a table for each of its
+// data tables.
 const GRANT = `
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'app_runtime') THEN
     EXECUTE format('GRANT TEMPORARY ON DATABASE %I TO app_runtime', current_database());
+    GRANT CREATE ON SCHEMA public TO app_runtime;
   END IF;
 END $$`;
 

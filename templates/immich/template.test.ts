@@ -11,7 +11,11 @@ import { coreCheck } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.17" };
+const CATALOG = {
+  commit: "0123456789abcdef0123456789abcdef01234567",
+  coreVersion: "0.2.18",
+  target: "server",
+} as const;
 const SERVER =
   "ghcr.io/immich-app/immich-server@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907";
 const COMPANIONS = ["database", "redis", "immich-machine-learning"];
@@ -19,7 +23,7 @@ const COMPANIONS = ["database", "redis", "immich-machine-learning"];
 let entry: CatalogEntry;
 let generation: Generation;
 
-function run(catalog: { commit: string; coreVersion?: string } = CATALOG): Generation {
+function run(catalog: Parameters<typeof generate>[3] = CATALOG): Generation {
   const generated = generate(entry.template, entry.files, entry.sampleInputs, catalog);
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
@@ -38,9 +42,9 @@ beforeAll(async () => {
 });
 
 describe("the immich template", () => {
-  it("has no blocker on OpsCrew 0.2.17, and names the folders and images on one before 0.2.15", () => {
+  it("has no blocker from OpsCrew 0.2.15 on, and names the folders and images on one before 0.2.15", () => {
     expect(generation.blockers).toEqual([]);
-    expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
     expect(coreCheck(run({ ...CATALOG, coreVersion: "0.2.15" }).declared, "0.2.15")).toEqual({
       ok: true,
     });
@@ -88,8 +92,8 @@ describe("the immich template", () => {
       volumes: [
         { name: "data", dir: "data" },
         { name: "cache", dir: "cache" },
-        { name: "model-cache", dir: "model-cache" },
-        { name: "postgresql-data", dir: "var/lib/postgresql/data" },
+        { name: "model-cache", dir: "model-cache", snapshot: "none" },
+        { name: "postgresql-data", dir: "var/lib/postgresql/data", snapshot: "stopped" },
       ],
     });
     expect(companion("database")?.volumes).toEqual([
@@ -100,14 +104,21 @@ describe("the immich template", () => {
     expect(learning?.command).toContain("MACHINE_LEARNING_CACHE_FOLDER=/model-cache");
   });
 
-  it("starts the database with the image's settings and no use of the small /dev/shm", () => {
-    expect(companion("database")?.command).toEqual([
-      "postgres",
-      "-c",
-      "config_file=/etc/postgresql/postgresql.conf",
-      "-c",
-      "dynamic_shared_memory_type=sysv",
-    ]);
+  it("starts the database as its image does, with upstream's shared memory, before Immich", () => {
+    expect(companion("database")?.command).toBeUndefined();
+    expect(companion("database")?.shmSizeMb).toBe(128);
+    expect(declaredApp(generation.declared).app).toMatchObject({
+      dependsOn: ["database"],
+      healthTimeoutSeconds: 300,
+    });
+  });
+
+  it("leaves the database's folder out of snapshots in a Portainer, which can't stop it", () => {
+    const { declared } = run({ ...CATALOG, target: "portainer" });
+    expect(declaredApp(declared).storage).toMatchObject({
+      volumes: [{}, {}, { snapshot: "none" }, { snapshot: "none" }],
+    });
+    expect(coreCheck(declared, "0.2.18")).toEqual({ ok: true });
   });
 
   it("gives Immich's official memory: 2 GB to the database, 6 GB in all, 8 GB recommended", () => {

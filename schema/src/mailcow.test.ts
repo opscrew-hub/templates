@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { coreCheck, MAILCOW_CORE } from "../../scripts/core-check";
+import { coreCheck, LATEST_CORE } from "../../scripts/core-check";
 import {
   blockers,
   CORE_DEPLOYS,
@@ -271,7 +271,7 @@ describe("generate and validateCatalog for mailcow", () => {
     });
     expect(Object.keys(first.generation.files).sort()).toEqual(["README.md", DECLARED_FILE]);
     expect(parse(first.generation.files[DECLARED_FILE] ?? "")).toEqual(first.generation.declared);
-    expect(coreCheck(first.generation.declared, MAILCOW_CORE)).toEqual({ ok: true });
+    expect(coreCheck(first.generation.declared, LATEST_CORE)).toEqual({ ok: true });
     expect(first.generation.variables).toEqual({});
     expect(first.generation.generatedSecrets).toEqual([]);
     expect(first.generation.pins).toEqual({});

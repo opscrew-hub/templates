@@ -32,9 +32,7 @@ id: forgejo
 name: Forgejo
 summary: A lightweight, self-hosted Git forge with pull requests, issues, packages and Actions.
 category: git
-# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): two copies of Forgejo can't share one data
-# folder, so the old one has to stop before the new one starts (opscrew-hub/opscrew#623).
-stage: example
+stage: available
 upstream:
   homepage: https://forgejo.org
   source: https://codeberg.org/forgejo/forgejo
@@ -61,6 +59,10 @@ web:
   healthPath: /api/healthz
   # Git pushes, release assets and package uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
+  # Two copies of Forgejo can't share one data folder, so the old one stops before the new one starts.
+  single: true
+  # A repository's pages hold its files' names in their paths, such as `.env.example`.
+  probeRule: root
 # [image]: repositories, LFS objects, avatars, attachments, logs and `custom/conf/app.ini` all live
 # under `/var/lib/gitea`.
 storage:

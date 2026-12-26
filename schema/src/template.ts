@@ -715,6 +715,25 @@ export const TemplateSchema = z
         }),
         /** The largest request body the edge lets through, in MB. */
         maxBodyMb: z.int().min(1).max(2048).optional(),
+        /**
+         * `true` when two copies of the app must never run at once, as when both would write one
+         * folder: every deploy then stops the old version before the new one starts (the core's
+         * `app.single`, 0.2.18). An older core can't promise that, so there the template has a
+         * blocker (G11).
+         */
+        single: z.literal(true).optional(),
+        /**
+         * `root` for an app whose own paths hold a name bots probe for, such as
+         * `/files/site/.env`: the edge's rule then blocks such names only at the start of a path
+         * (the core's `security.probeRule`, 0.2.18). An older core has no such field, so it is left
+         * out there. Never for a WordPress site: the core refuses it.
+         */
+        probeRule: z.literal("root").optional(),
+        /**
+         * The longest a new version may take to answer `healthPath`, in seconds (the core's
+         * `app.healthTimeoutSeconds`, 0.2.18). Without it, and on an older core, 60.
+         */
+        healthTimeoutSeconds: z.int().min(60).max(900).optional(),
       })
       .optional(),
     /**
@@ -767,6 +786,15 @@ export const TemplateSchema = z
            * mounts it at `path`. A folder of another image stays a blocker (G4).
            */
           image: NameSchema.optional(),
+          /**
+           * How a snapshot copies it (the core's `storage.volumes[].snapshot`, 0.2.18): `live`
+           * while the app runs, as without this field; `stopped`, for a companion's database,
+           * whose files only make a whole copy while it is stopped; or `none`, for what the app
+           * makes again. Only when the core keeps each folder as a volume of its own: with more
+           * than one folder, or a companion's. OpsCrew can't stop an app in a Portainer for a copy,
+           * so `stopped` becomes `none` there, and the template's guide says how to back it up.
+           */
+          snapshot: z.enum(["live", "stopped", "none"]).optional(),
         }),
       )
       .max(MAX_STORAGE_FOLDERS)
@@ -806,11 +834,21 @@ export const TemplateSchema = z
             .optional(),
           /** The variables of `settings`, `secrets` or `smtp` it is given, each once (at most 64). */
           envFrom: z.array(EnvVarNameSchema).min(1).max(64).optional(),
+          /**
+           * Its shared memory (/dev/shm) in MB, at most its `memoryMb`, whose limit it counts
+           * toward (the core's `shmSizeMb`, 0.2.18). Without it, and on an older core, Docker's 64.
+           */
+          shmSizeMb: z.int().min(64).max(4096).optional(),
         }),
       )
       .min(1)
       .max(MAX_COMPANIONS)
       .optional(),
+    /**
+     * The companions that are up before `releaseCommand` runs, such as the app's own database (the
+     * core's `app.dependsOn`, 0.2.18). An older core starts every companion after the command.
+     */
+    dependsOn: z.array(NameSchema).min(1).max(MAX_COMPANIONS).optional(),
     /** Backing services OpsCrew runs next to the app, from the core's service catalog. */
     services: z
       .array(
@@ -1481,6 +1519,30 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     }
   }
 
+  const volumes =
+    storage.length > 1 ||
+    storage.some(({ image }) => image !== undefined && companionImages.has(image));
+  for (const [i, folder] of storage.entries()) {
+    if (folder.snapshot === undefined || volumes) continue;
+    issue(
+      ["storage", i, "snapshot"],
+      "is only for an app with more than one folder, or a companion's: the core copies the app's only folder with the app's files",
+    );
+  }
+  for (const [i, name] of (template.dependsOn ?? []).entries()) {
+    if (companionImages.has(name)) continue;
+    issue(["dependsOn", i], `names \`${name}\`, which isn't one of \`companions\``);
+  }
+  unique(
+    ctx,
+    "companion",
+    (template.dependsOn ?? []).map((value, i) => ({ value, path: ["dependsOn", i] })),
+    "list each companion once",
+  );
+  if (template.dependsOn !== undefined && template.releaseCommand === undefined) {
+    issue(["dependsOn"], "is what the release command needs: give a `releaseCommand` or remove it");
+  }
+
   const variables = new Set([
     ...(template.settings ?? []).map((setting) => setting.env),
     ...(template.secrets ?? []).map((secret) => secret.env),
@@ -1504,6 +1566,12 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     "rename the worker or keep one of the two services: the core names a service's container after its mode, `db` for postgres, or its kind",
   );
   for (const [i, companion] of companions.entries()) {
+    if (companion.shmSizeMb !== undefined && companion.shmSizeMb > companion.memoryMb) {
+      issue(
+        ["companions", i, "shmSizeMb"],
+        `must be at most the companion's memoryMb (${companion.memoryMb}), whose limit it counts toward`,
+      );
+    }
     const path = ["companions", i, "image"];
     if (companion.image === "app") {
       issue(path, "is the app's own image, which the web process runs: name another of `images`");

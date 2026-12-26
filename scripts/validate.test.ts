@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { bytes, FIXTURE_CATALOG, fixtureTree } from "../schema/src/__fixtures__/catalog";
-import { type CoreSchema, LINUXGSM_CORE, MAILCOW_CORE, NEXT_CORE } from "./core-check";
-import { main, validateTree } from "./validate";
+import { type CoreSchema, LATEST_CORE, LINUXGSM_CORE, NEXT_CORE } from "./core-check";
+import { main, stoppedFolders, validateTree } from "./validate";
 
 const TEMPLATE = "templates/sample-app/template.yaml";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -54,7 +54,7 @@ describe("validateTree", () => {
         : { ok: true as const };
     };
     const result = validateTree(await fixtureTree(), COMMIT, record);
-    expect(seen).toEqual(["v0.2.14", NEXT_CORE]);
+    expect(seen).toEqual(["v0.2.14", NEXT_CORE, "0.2.18", "0.2.18"]);
     expect(result.problems).toEqual([
       {
         path: TEMPLATE,
@@ -62,6 +62,18 @@ describe("validateTree", () => {
           "its generated opscrew/declared.yaml for core 0.2.15 doesn't fit the core's declared.schema.json (0.2.15): app.publicPorts: expected array",
       },
     ]);
+  });
+
+  it("names the folders a Portainer can't copy while the app is stopped", () => {
+    const volumes = [
+      { name: "data" },
+      { name: "models", snapshot: "none" },
+      { name: "database", snapshot: "stopped" },
+    ];
+    expect(stoppedFolders({ storage: { volumes } })).toEqual([
+      "storage.volumes: database can't have `snapshot: stopped` on a Portainer",
+    ]);
+    expect(stoppedFolders({})).toEqual([]);
   });
 
   it("takes a catalog without templates", () => {
@@ -129,6 +141,10 @@ describe("validateTree", () => {
         message:
           "its generated opscrew/declared.yaml for core 0.2.15 doesn't fit the core's declared.schema.json (0.2.15): app.port: expected number",
       },
+      ...["server", "portainer"].map((target) => ({
+        path: TEMPLATE,
+        message: `its generated opscrew/declared.yaml for core 0.2.18 on a ${target} doesn't fit the core's declared.schema.json (0.2.18): app.port: expected number`,
+      })),
     ]);
     expect(result.generated).toEqual([]);
   });
@@ -260,7 +276,7 @@ describe("validateTree", () => {
       return { ok: true };
     });
     expect(result.problems).toEqual([]);
-    expect(seen).toEqual([MAILCOW_CORE]);
+    expect(seen).toEqual([LATEST_CORE]);
     expect(result.generated).toEqual([
       {
         id: "mailcow",

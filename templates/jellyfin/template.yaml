@@ -35,9 +35,7 @@ id: jellyfin
 name: Jellyfin
 summary: Free and open-source media server for streaming movies, shows, music and photos.
 category: media
-# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): an update migrates the database as soon as it
-# starts, so the old copy has to stop before the new one starts (opscrew-hub/opscrew#623).
-stage: example
+stage: available
 upstream:
   homepage: https://jellyfin.org
   source: https://github.com/jellyfin/jellyfin
@@ -64,6 +62,8 @@ web:
   healthPath: /health
   # Metadata, cover art and subtitle uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
+  # An update migrates the database as soon as it starts, so the old copy stops first.
+  single: true
 # [image]: keeps `config/` (SQLite database, XML settings, logs), `cache/` and `media/` together.
 # Note: the upstream image's `VOLUME /config /cache` declarations still create two empty unused
 # anonymous volumes at runtime; all persistent data is redirected under `/srv/jellyfin/data`.

@@ -90,6 +90,17 @@ export const CORE_DEPLOYS = {
   gameRcon: "0.2.18",
   /** `mailServer` with `runtime: "mailcow"`: dedicated mailcow mail server (G10). */
   mailcow: "0.2.18",
+  /** `app.single`: the old version stops before the new one starts (G11). */
+  single: "0.2.18",
+  /** `security.probeRule`. Below it, the edge blocks the names bots probe for anywhere in a path. */
+  probeRule: "0.2.18",
+  /** `app.healthTimeoutSeconds`. An older core waits 60 seconds. */
+  healthTimeout: "0.2.18",
+  /**
+   * What an app's own database needs: `app.dependsOn`, `storage.volumes[].snapshot` and
+   * `companions[].shmSizeMb`. An older core copies every folder while the app runs.
+   */
+  ownDatabase: "0.2.18",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -161,6 +172,11 @@ export type Blocker =
        * Omits `targets` because mailcow only targets `server`.
        */
       code: "G10";
+      message: string;
+    }
+  | {
+      /** An app that must never run twice (`web.single`) requires OpsCrew Core `>= 0.2.18`. */
+      code: "G11";
       message: string;
     };
 
@@ -242,9 +258,15 @@ export interface DeclaredApp {
     healthCheck?:
       | { kind: "process" }
       | { kind: "command"; command: string; startPeriodSeconds?: number };
+    /** From core 0.2.18: the template's `web.single`. */
+    single?: true;
+    /** From core 0.2.18: the template's `web.healthTimeoutSeconds`. */
+    healthTimeoutSeconds?: number;
     /** From core 0.2.15: the app's `ports`. */
     publicPorts?: DeclaredPublicPort[];
     releaseCommand?: string;
+    /** From core 0.2.18: the template's `dependsOn`. */
+    dependsOn?: string[];
     memoryMb: number;
     maxBodyMb?: number;
     /** From core 0.2.15: the template's `app.capAdd`. */
@@ -270,6 +292,8 @@ export interface DeclaredApp {
   /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
   game?: DeclaredGame;
   mailServer?: never;
+  /** From core 0.2.18: the template's `web.probeRule`. */
+  security?: { probeRule: "root" };
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -285,6 +309,8 @@ export interface DeclaredVolume {
   /** Relative to the app's folder, as `storage.files.dir` is. */
   dir: string;
   purpose: string;
+  /** From core 0.2.18: how a snapshot copies it. */
+  snapshot?: "live" | "stopped" | "none";
 }
 
 /** One companion container (the core's `CompanionServiceSchema`, 0.2.15). */
@@ -298,6 +324,8 @@ export interface DeclaredCompanion {
   /** Its command in exec form, as the template gives it; the image's own without it. */
   command?: string[];
   envFrom?: string[];
+  /** From core 0.2.18: its shared memory. */
+  shmSizeMb?: number;
   volumes?: { volume: string; target: string }[];
   publicPorts?: DeclaredPublicPort[];
 }
@@ -378,14 +406,16 @@ export type GenerationResult =
  * Without it the output is the one every core since 0.2.14 takes. `gitHost` is where the project's
  * repository is, GitHub unless given: the output is the same on each. Where a host had a limit
  * ({@link gitHostLimits}, none today), the output would say so in {@link Generation.gitHostLimits}
- * and have no {@link Generation.gameAgent}. A placeholder naming an image
- * the template lacks is a problem, and so is a malformed `coreVersion`.
+ * and have no {@link Generation.gameAgent}. `target` is where it is deployed: on a Portainer a folder
+ * with `snapshot: stopped` gets `none`, so a template with such a folder that takes both targets
+ * needs it. A placeholder naming an image the template lacks is a problem, and so is a malformed
+ * `coreVersion`.
  */
 export function generate(
   template: Template,
   files: Readonly<Record<string, string>>,
   inputs: unknown,
-  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost },
+  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost; target?: Target },
 ): GenerationResult {
   if (templateRuntime(template) === "linuxgsm") {
     return generateLinuxGsm(template, files, inputs, catalog);
@@ -410,13 +440,30 @@ export function generate(
           },
         ]),
     ...gitHostProblems(catalog.gitHost),
+    ...(catalog.target === undefined || template.targets.includes(catalog.target)
+      ? []
+      : [{ path: "target", message: `must be one of: ${template.targets.join(", ")}` }]),
+    ...(catalog.target === undefined && targetMatters(template, catalog.coreVersion)
+      ? [
+          {
+            path: "target",
+            message: `is missing: this template's snapshots differ by target. Give one of: ${template.targets.join(", ")}`,
+          },
+        ]
+      : []),
   ];
   if (!parsed.success || problems.length > 0) return { ok: false, problems };
   const given = parsed.data;
 
   const limits = gitHostLimits(template, catalog.gitHost ?? "github");
   const { env, variables } = environment(template, given);
-  const written = parts(template, files, catalog.coreVersion, new Set(env.map((v) => v.name)));
+  const written = parts(
+    template,
+    files,
+    catalog.coreVersion,
+    new Set(env.map((v) => v.name)),
+    catalog.target,
+  );
   const app = declared(template, env, written);
   // Variables are unique in a template, so no two compare equal.
   const agentSecrets = (template.secrets ?? [])
@@ -625,8 +672,15 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
                 ? { kind: "command" as const, ...template.healthCheck }
                 : { kind: "process" as const },
           }),
+      ...(written.on.single && template.web?.single && { single: template.web.single }),
+      ...(written.on.healthTimeout &&
+        template.web?.healthTimeoutSeconds !== undefined && {
+          healthTimeoutSeconds: template.web.healthTimeoutSeconds,
+        }),
       ...(written.appPorts.length > 0 && { publicPorts: written.appPorts }),
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
+      ...(written.on.ownDatabase &&
+        template.dependsOn !== undefined && { dependsOn: [...template.dependsOn] }),
       memoryMb: template.resources.memoryMb.recommended,
       ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
       ...(written.capAdd !== undefined && { capAdd: written.capAdd }),
@@ -654,11 +708,15 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
           ...(template.game.rcon !== undefined && { rcon: { ...template.game.rcon } }),
         },
       }),
+    ...(written.on.probeRule &&
+      template.web?.probeRule !== undefined && { security: { probeRule: template.web.probeRule } }),
   };
 }
 
 type Port = NonNullable<Template["ports"]>[number];
 type Folder = NonNullable<Template["storage"]>[number];
+/** One of a template's `targets`. */
+type Target = Template["targets"][number];
 
 /**
  * What generation writes of `template`'s ports, folders and other images for the core at
@@ -683,6 +741,24 @@ interface Parts {
 }
 
 /**
+ * Whether the output of `template` for the core at `coreVersion` depends on where it is deployed, so
+ * that {@link generate} needs its `target`.
+ */
+export function targetMatters(template: Template, coreVersion: string | undefined): boolean {
+  return (
+    coreDeploys("ownDatabase", coreVersion) &&
+    template.targets.includes("portainer") &&
+    template.targets.length > 1 &&
+    (template.storage ?? []).some((folder) => folder.snapshot === "stopped")
+  );
+}
+
+/** `snapshot` on `target`: the core refuses `stopped` on a Portainer, whose app it can't stop. */
+function snapshotOn(snapshot: NonNullable<Folder["snapshot"]>, target: Target | undefined) {
+  return snapshot === "stopped" && target === "portainer" ? "none" : snapshot;
+}
+
+/**
  * {@link Parts} of `template` for the core at `coreVersion`. `env` names the declared app's
  * variables: a companion gets only those of its `envFrom`, so not an SMTP setting the app goes
  * without (the core refuses a companion's variable `app.env` lacks).
@@ -692,6 +768,7 @@ function parts(
   files: Readonly<Record<string, string>>,
   coreVersion: string | undefined,
   env?: ReadonlySet<string>,
+  target?: Target,
 ): Parts {
   const on = {
     publicPorts: coreDeploys("publicPorts", coreVersion),
@@ -704,6 +781,10 @@ function parts(
     gameQuery: coreDeploys("gameQuery", coreVersion),
     gameRcon: coreDeploys("gameRcon", coreVersion),
     mailcow: coreDeploys("mailcow", coreVersion),
+    single: coreDeploys("single", coreVersion),
+    probeRule: coreDeploys("probeRule", coreVersion),
+    healthTimeout: coreDeploys("healthTimeout", coreVersion),
+    ownDatabase: coreDeploys("ownDatabase", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -730,6 +811,8 @@ function parts(
           name: names[i] ?? "",
           dir: dirOf(folder),
           purpose: folder.purpose,
+          ...(on.ownDatabase &&
+            folder.snapshot !== undefined && { snapshot: snapshotOn(folder.snapshot, target) }),
         })),
       }
     : first && { files: { dir: dirOf(first) } };
@@ -759,6 +842,8 @@ function parts(
         ...(companion.user !== undefined && { user: companion.user }),
         ...(companion.command !== undefined && { command: [...companion.command] }),
         ...(envFrom.length > 0 && { envFrom }),
+        ...(on.ownDatabase &&
+          companion.shmSizeMb !== undefined && { shmSizeMb: companion.shmSizeMb }),
         ...(mounts.length > 0 && { volumes: mounts }),
         ...(published.length > 0 && { publicPorts: published }),
       };
@@ -1349,6 +1434,12 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
       code: "G8",
       message: `The core gives the app's container back no Linux capability; this template needs ${capabilities.join(", ")}.`,
       capabilities,
+    });
+  }
+  if (template.web?.single && !left.on.single) {
+    found.push({
+      code: "G11",
+      message: `Stopping the old version before the new one starts needs OpsCrew ${CORE_DEPLOYS.single}; an older one could run two copies of this app at once.`,
     });
   }
   return found;

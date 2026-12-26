@@ -2,14 +2,16 @@
 
 The [`immich`](../templates/immich) template runs Immich 4 the way
 [Immich's own Compose file](https://github.com/immich-app/immich/blob/v4.0.1/docker/docker-compose.yml)
-does: the server, machine learning, Valkey and Immich's PostgreSQL. It needs OpsCrew 0.2.15 or later
-and a server with 8 GB of memory (Immich's minimum is 6 GB).
+does: the server, machine learning, Valkey and Immich's PostgreSQL. It needs a server with 8 GB of
+memory (Immich's minimum is 6 GB) and OpsCrew 0.2.15 or later. What this page says about snapshots of
+the database, about models left out of them and about the 5 minutes a deploy waits needs OpsCrew
+0.2.18.
 
 ## After the first deploy
 
 **If the first deploy fails its health check, deploy again.** The first start prepares the database
-and registers the administrator, which can take longer than a deploy waits on a small server. The
-next deploy goes on from there. If it fails a second time, read the app's log.
+and registers the administrator, which can take longer than the 5 minutes a deploy waits on a small
+server. The next deploy goes on from there. If it fails a second time, read the app's log.
 
 1. **Sign in** with the administrator email you chose and the generated password
    (`IMMICH_ADMIN_PASSWORD`), then change it under **Account Settings → Password**. That account is
@@ -28,32 +30,47 @@ it was made with, and the server could no longer sign in.
 
 ## Backups
 
-Your photos and your database are backed up in two different ways:
+What an OpsCrew snapshot holds depends on where Immich runs:
 
-| What | How | Restore it with |
+| | On a server | In a Portainer |
 |---|---|---|
-| Photos, videos, profile pictures | OpsCrew's snapshot copies the uploads folder. | `opscrew restore` |
-| The database: accounts, albums, faces, where each file is | Immich writes a dump into the uploads folder every night at 02:00 and keeps the last 14, so each snapshot holds them too. | Immich's **Administration → Maintenance** |
+| Photos, videos, profile pictures | yes | yes |
+| Immich's own database dumps (every night at 02:00, the last 14, in the uploads folder) | yes | yes |
+| The database's folder | yes: Immich stops while OpsCrew copies it, then starts again | no: OpsCrew can't stop it there |
+| The machine-learning models | no: Immich downloads them again | no |
 
-**Don't count on the snapshot's copy of the database's own folder.** OpsCrew copies it file by file
-while the database runs, and PostgreSQL
-[needs it stopped for that](https://www.postgresql.org/docs/19/backup-file.html), so the copy may not
-start or may miss data. That is why the steps below restore the uploads folder only.
+**On a server, Immich isn't reachable while its database is copied.** That happens at each snapshot
+you take, each scheduled one and the one before each release. Choose a quiet hour for the schedule.
 
-**A snapshot can fail for the same reason:** the copy stops when a file of the database disappears or
-shrinks while it is read. OpsCrew then says so and keeps the version that runs; before a release, run
-the deploy again.
-
-**Leave room for the snapshots.** Each one holds your whole library and Immich's models (about 3 GB).
+**Leave room for the snapshots.** Each one holds your whole library.
 Up to 7 are on the server: the last 4 scheduled ones, unless you choose another number, and the ones
 before each of the last 3 releases, which `deploy.keepSnapshots` in `opscrew/plan.yaml` sets (1 to
 10).
 
-Before you take a snapshot by hand, make a fresh dump: **Administration → Job Queues → Create job →
-Create Database Dump**. Turn on OpsCrew's scheduled snapshots with a copy off the server, so that a
-lost server doesn't take the snapshots with it.
+**After a move between a server and a Portainer, generate the project's files again** for the new
+place. The table's two columns come from those files: with the ones made for a Portainer, no snapshot
+on a server would hold the database.
 
-### Restoring
+Turn on OpsCrew's scheduled snapshots with a copy off the server, so that a lost server doesn't take
+the snapshots with it. In a Portainer, make a fresh dump before you take one by hand:
+**Administration → Job Queues → Create job → Create Database Dump**.
+
+### Restoring on a server
+
+**Only for a snapshot taken after the project was deployed with OpsCrew 0.2.18 and this version of the
+template.** An older one copied the database while it ran, so that copy may not start or may miss
+data: restore from [Immich's dump](#restoring-from-immichs-dump) instead.
+
+```bash
+npx opscrew restore <snapshot id>
+```
+
+This puts the photos and the database back as they were. Afterwards the accounts and passwords are
+those of the snapshot. OpsCrew first copies the data as it was, so you can go back to that.
+
+### Restoring from Immich's dump
+
+In a Portainer this is the way to restore; on a server it is for when you want one night's database.
 
 1. Put the uploads folder back, with its dumps:
 
@@ -67,11 +84,11 @@ lost server doesn't take the snapshots with it.
    npx opscrew restore <snapshot id> --only vol_data --allow-other-version --from offsite --key-file <your age key>
    ```
 
-   - `--only vol_data` leaves out the copy of the running database.
+   - `--only vol_data` puts back the uploads folder alone.
    - `--allow-other-version` lets a snapshot from before an upgrade back in. Photos and dumps fit any
      later version. Without it OpsCrew refuses such a snapshot and suggests
-     `opscrew rollback … --database snapshot`. **Don't run that one:** it puts back the copy of the
-     running database.
+     `opscrew rollback … --database snapshot`. **Don't run that one** in a Portainer, or for a
+     snapshot from before OpsCrew 0.2.18: it has no usable copy of the database.
 2. Sign in, open **Administration → Maintenance**, expand **Restore database backup** and click
    **Restore** beside the newest dump whose name starts with `immich-db-backup`. One that starts with
    `restore-point` is the database as it was just before an earlier restore, on a new server an empty
@@ -101,8 +118,10 @@ command line.
 ## Upgrading
 
 **Make a dump first:** **Administration → Job Queues → Create job → Create Database Dump**. A new
-version changes the database when it starts, and an older one can't use it after that, so the dump is
-the only way back.
+version changes the database when it starts, and an older one can't use it after that. On a server,
+the snapshot before the release holds the old database too, if it was taken with OpsCrew 0.2.18 and
+this version of the template. Before the first deploy with them, and in a Portainer, the dump is the
+only way back.
 
 **When an upgrade fails its health check,** OpsCrew starts the old version again, on a database the new
 one may have changed already. If it doesn't work properly:
