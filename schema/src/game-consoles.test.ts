@@ -6,6 +6,7 @@ import { readTree } from "../../scripts/read-tree";
 import {
   type CatalogEntry,
   consoleGameOf,
+  declaredApp,
   GAME_CONSOLES_CATALOG_FILE,
   type GameConsoles,
   GameConsolesSchema,
@@ -327,9 +328,9 @@ describe("the plan's agent RCON on bare metal", () => {
       },
     });
     expect(generation.generatedSecrets).toContain("RCON_PASSWORD");
-    expect(generation.declared.game).toMatchObject({ console: "linuxgsm" });
-    expect(generation.declared.game).not.toHaveProperty("rcon");
-    expect(generation.declared.app.publicPorts?.map((p) => p.port)).toEqual([2001]);
+    expect(declaredApp(generation.declared).game).toMatchObject({ console: "linuxgsm" });
+    expect(declaredApp(generation.declared).game).not.toHaveProperty("rcon");
+    expect(declaredApp(generation.declared).app.publicPorts?.map((p) => p.port)).toEqual([2001]);
     expect(generation.requirements.ports?.map((p) => p.port)).toEqual([2001]);
   });
 
@@ -370,7 +371,7 @@ describe("the plan's agent RCON on bare metal", () => {
   it("keeps old Source RCON inputs valid whose TCP port is the UDP query's number", () => {
     const old = inputs("rust", { console: "rcon", rconPort: 28017 }, { queryPort: 28017 });
     expect(refusedAt(old)).toBeUndefined();
-    expect(run(old, "0.2.17").declared.game).toMatchObject({ rcon: { port: 28017 } });
+    expect(declaredApp(run(old, "0.2.17").declared).game).toMatchObject({ rcon: { port: 28017 } });
   });
 
   it("never suggests `console: rcon`, which 0.2.18 refuses", () => {

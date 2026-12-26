@@ -44,7 +44,7 @@ export const GameQueryFactsSchema = z.record(
 
 /** The part of a template the facts and the agent's actions are read from. */
 interface GameQueryTemplate {
-  readonly runtime?: "docker" | "linuxgsm" | undefined;
+  readonly runtime?: "docker" | "linuxgsm" | "mailcow" | undefined;
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
 }
 

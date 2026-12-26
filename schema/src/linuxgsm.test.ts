@@ -5,6 +5,7 @@ import {
   CORE_DEPLOYS,
   coreDeploys,
   DECLARED_FILE,
+  declaredApp,
   generate,
   LINUXGSM_APT_ALLOWLIST,
   TemplateSchema,
@@ -313,7 +314,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     expect(first.generation.files[DECLARED_FILE]).toContain("runtime: linuxgsm");
     expect(first.generation.generatedSecrets).toEqual(["RCON_PASSWORD"]);
     expect(first.generation.declared).not.toHaveProperty("storage");
-    expect(first.generation.declared.game).toEqual({
+    expect(declaredApp(first.generation.declared).game).toEqual({
       runtime: "linuxgsm",
       linuxgsm: { serverScript: "mcserver", memoryMb: 4096 },
       console: "rcon",
@@ -446,7 +447,7 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
     );
     expect(rconByDefault.ok).toBe(true);
     if (!rconByDefault.ok) return;
-    expect(rconByDefault.generation.declared.game).toMatchObject({
+    expect(declaredApp(rconByDefault.generation.declared).game).toMatchObject({
       console: "rcon",
       rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
     });
@@ -488,12 +489,10 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       { commit: COMMIT, coreVersion: "0.2.16" },
     );
     expect(valid.ok).toBe(true);
-    if (
-      valid.ok &&
-      valid.generation.declared.game &&
-      "linuxgsm" in valid.generation.declared.game
-    ) {
-      expect(valid.generation.declared.game.linuxgsm.aptPackages).toEqual(["libcurl4t64", "unzip"]);
+    if (!valid.ok) return;
+    const game = declaredApp(valid.generation.declared).game;
+    if (game && "linuxgsm" in game) {
+      expect(game.linuxgsm.aptPackages).toEqual(["libcurl4t64", "unzip"]);
       expect(valid.generation.inputsRecorded.linuxgsm?.aptPackages).toEqual([
         "libcurl4t64",
         "unzip",
