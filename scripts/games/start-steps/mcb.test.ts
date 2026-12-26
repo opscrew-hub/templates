@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -46,12 +47,12 @@ beforeEach(() => {
   );
   chmodSync(join(root, "usr/local/bin/opscrew-game-entrypoint.sh"), 0o755);
   write(PROPERTIES, INSTALLED);
-  write(LOOKUP, found("203.0.113.7"));
+  write(LOOKUP, found("9.9.9.9"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function run(...args: string[]): string {
-  const { status, stdout, stderr } = spawnSync(SH, [SCRIPT, ...args], {
+function start(...args: string[]) {
+  return spawnSync(SH, [SCRIPT, ...args], {
     env: {
       ...process.env,
       OPSCREW_GAME_ROOT: root.replaceAll("\\", "/"),
@@ -59,6 +60,9 @@ function run(...args: string[]): string {
     },
     encoding: "utf8",
   });
+}
+function run(...args: string[]): string {
+  const { status, stdout, stderr } = start(...args);
   expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
   return stdout;
 }
@@ -80,14 +84,14 @@ describe("Minecraft Bedrock's start step", () => {
     run();
     expect(existsSync(join(root, LOOKUP))).toBe(false);
     // LinuxGSM's new answer: the server got another address.
-    write(LOOKUP, found("198.51.100.4"));
+    write(LOOKUP, found("1.1.1.1"));
     launch();
-    expect(properties()).toBe(`${INSTALLED}server-public-ip=198.51.100.4\n`);
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=1.1.1.1\n`);
   });
 
   it("writes the address LinuxGSM looked up, then starts the game", () => {
     expect(launch()).toMatch(/server-public-ip\)\ngame started\n$/);
-    expect(properties()).toBe(`${INSTALLED}server-public-ip=203.0.113.7\n`);
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=9.9.9.9\n`);
   });
 
   it("leaves the file alone at the next start, and follows a new address", () => {
@@ -96,9 +100,9 @@ describe("Minecraft Bedrock's start step", () => {
     utimesSync(file, 1, 1);
     expect(launch()).toBe("game started\n");
     expect(statSync(file).mtimeMs).toBe(1000);
-    write(LOOKUP, found("2001:db8::7"));
+    write(LOOKUP, found("2606:4700:4700::1111"));
     launch();
-    expect(properties()).toBe(`${INSTALLED}server-public-ip=2001:db8::7\n`);
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=2606:4700:4700::1111\n`);
   });
 
   it("keeps the owner's own values and lines", () => {
@@ -117,14 +121,14 @@ describe("Minecraft Bedrock's start step", () => {
   it("fills an empty line with a CRLF end, in a file without a newline at its end", () => {
     write(PROPERTIES, "server-public-ip=\r\nmax-players=5");
     launch();
-    expect(properties()).toBe("max-players=5\nserver-public-ip=203.0.113.7\n");
+    expect(properties()).toBe("max-players=5\nserver-public-ip=9.9.9.9\n");
   });
 
   it.each([
     ["no file", undefined],
     ["no address in it", found("null")],
     ["a host name", found("play.example.com")],
-    ["too many numbers", found("192.0.2.1.5")],
+    ["two addresses", found("9.9.9.9 1.1.1.1")],
     ["an error page", "<html>"],
   ])("starts the game and says which line to set: %s", (_, lookup) => {
     if (lookup === undefined) rmSync(join(root, LOOKUP));
@@ -135,16 +139,87 @@ describe("Minecraft Bedrock's start step", () => {
     expect(properties()).toBe(INSTALLED);
   });
 
-  it("keeps the address it wrote when a later lookup fails", () => {
+  it.each([
+    ["fails", undefined],
+    ["gives an address that isn't public", found("10.0.0.1")],
+  ])("keeps the address it wrote, and says so, when a later lookup %s", (_, lookup) => {
     launch();
     const before = properties();
-    rmSync(join(root, LOOKUP));
-    expect(launch()).toBe("game started\n");
+    if (lookup === undefined) rmSync(join(root, LOOKUP));
+    else write(LOOKUP, lookup);
+    expect(launch()).toMatch(/so the last one stays in server\.properties.*\ngame started\n$/);
     expect(properties()).toBe(before);
+    // And renews it once the lookup answers again.
+    write(LOOKUP, found("1.1.1.1"));
+    launch();
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=1.1.1.1\n`);
+  });
+
+  // One start for all of them: each is a shell and an awk. The addresses are the first and the last
+  // of a special range, or a wrong form.
+  it("takes only a public address", { timeout: 120_000 }, () => {
+    const refused = [
+      ..."0.0.0.0 10.0.0.1 10.255.255.255 100.64.0.0 100.127.255.255 127.0.0.1".split(" "),
+      ..."169.254.0.1 172.16.0.0 172.31.255.255 192.0.0.1 192.0.2.1 192.168.1.1".split(" "),
+      ..."198.18.0.1 198.19.255.255 198.51.100.1 203.0.113.1 224.0.0.1 255.255.255.255".split(" "),
+      ..."1.2.3 1.2.3.4.5 1.2.3.256 01.2.3.4 1.2.3.4: 1.2.3.x".split(" "),
+      ...":: ::1 fe80::1 fc00::1 fd12::1 ff02::1 ::ffff:9.9.9.9 64:ff9b::909:909".split(" "),
+      ..."2001:db8::1 2001:0db8::1 2001::1 2001:1ff::1 2002:a00:1::1 3fff:fff::1".split(" "),
+      ..."2606:4700 2606::4700::1 2606:4700:::1 2606:1:2:3:4:5:6: 2606:1:2:3:4:5:6".split(" "),
+      ..."2606:1:2:3:4:5:6:7:8 2606:1:2:3:4:5:6::8 2606:12345::1 2606:g::1".split(" "),
+    ];
+    for (const address of refused) {
+      write(LOOKUP, found(address));
+      launch();
+      expect([address, properties()]).toEqual([address, INSTALLED]);
+    }
+    const taken = [
+      ..."100.63.255.255 100.128.0.0 172.15.0.1 172.32.0.1 192.0.1.1 223.255.255.255".split(" "),
+      ..."2001:200::1 2001:4860:4860::8888 2606:1:2:3:4:5:6:7 2606:4700:: 2A00:1450::1".split(" "),
+    ];
+    for (const address of taken) {
+      write(LOOKUP, found(address));
+      launch();
+      expect(properties()).toBe(`${INSTALLED}server-public-ip=${address}\n`);
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("keeps the file's mode, and refuses a link", () => {
+    chmodSync(join(root, PROPERTIES), 0o640);
+    launch();
+    expect(statSync(join(root, PROPERTIES)).mode & 0o777).toBe(0o640);
+
+    rmSync(join(root, PROPERTIES));
+    write("elsewhere", INSTALLED);
+    symlinkSync(join(root, "elsewhere"), join(root, PROPERTIES));
+    expect(launch()).toMatch(/server\.properties is a link.*\ngame started\n$/);
+    expect(read("elsewhere")).toBe(INSTALLED);
   });
 
   it("starts the game when there is no server.properties", () => {
     rmSync(join(root, PROPERTIES));
     expect(launch()).toBe("game started\n");
+  });
+
+  it("starts the game when it can't write", () => {
+    // The mark's place is taken by a folder, so writing it fails.
+    mkdirSync(join(root, "data/.opscrew-public-ip"));
+    const { status, stdout } = start("--launch-game", "echo", "game", "started");
+    expect(status).toBe(0);
+    expect(stdout).toMatch(/couldn't complete server\.properties.*\ngame started\n$/);
+  });
+
+  it("starts the game with the line LinuxGSM builds, through the shell", () => {
+    const game = `${root.replaceAll("\\", "/")}/data/serverfiles/bedrock_server`;
+    write("data/serverfiles/bedrock_server", '#!/bin/sh\necho "game [$#] $OWNER"\n');
+    chmodSync(game, 0o755);
+    const line = (executable: string) =>
+      // `"${preexecutable} ${executable} ${startparameters}"`, with no start parameters.
+      spawnSync(SH, ["-c", `sh '${SCRIPT.replaceAll("\\", "/")}' --launch-game ${executable} `], {
+        env: { ...process.env, OPSCREW_GAME_ROOT: root.replaceAll("\\", "/") },
+        encoding: "utf8",
+      }).stdout;
+    expect(line(game)).toMatch(/\ngame \[0\] \n$/);
+    expect(line(`OWNER='an owner' ${game}`)).toBe("game [0] an owner\n");
   });
 });
