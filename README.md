@@ -55,7 +55,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-minecraft-neoforge`](templates/game-minecraft-neoforge) | Minecraft Java Edition with NeoForge dedicated server | game | example |
 | [`game-pmc`](templates/game-pmc) | PaperMC (Minecraft Java Edition) dedicated server | game | available |
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
-| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
+| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | not offered for now |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
 | [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
