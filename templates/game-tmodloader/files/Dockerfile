@@ -1,5 +1,5 @@
 # A native tModLoader server: tModLoader's official release on Microsoft's .NET runtime, both pinned,
-# with OpsCrew's game agent.
+# with OpsCrew's game agent, and SteamCMD for the mods.
 FROM {{image:app}} AS release
 
 # tModLoader's dedicated server runs on amd64 only ([readme]). Elsewhere the image would build, and
@@ -23,12 +23,22 @@ RUN apt-get update \
         /opt/tmodloader/DedicatedServerUtils \
     && chmod -R u=rwX,go=rX /opt/tmodloader
 
+# SteamCMD, from Valve's own archive ([steamcmd]), checked against the SHA-256 read on 2026-12-26.
+RUN curl --fail --silent --show-error --location --proto '=https' --output /tmp/steamcmd.tar.gz \
+        https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz \
+    && echo "cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c  /tmp/steamcmd.tar.gz" \
+        | sha256sum --check --strict - \
+    && mkdir /opt/steamcmd \
+    && tar -xzf /tmp/steamcmd.tar.gz --no-same-owner -C /opt/steamcmd \
+    && chmod -R u=rwX,go=rX /opt/steamcmd
+
 FROM {{image:app}}
 
-# The game agent's folder, readable by every user, and `libatomic1`, which the official Node binary
-# links ([node-image]), from the image's own distribution.
+# The game agent's folder, readable by every user, and from the image's own distribution:
+# `libatomic1`, which the official Node binary links ([node-image]), `curl` with the certificates,
+# which GameSrv's mod install script asks Steam with, and the 32-bit libraries SteamCMD needs.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libatomic1 \
+    && apt-get install -y --no-install-recommends ca-certificates curl lib32gcc-s1 libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o root -g root -m 0755 /opt/opscrew-game-agent
 
@@ -43,6 +53,16 @@ COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /o
 COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-agent/opscrew-game-agent.mjs
 
 COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/
+
+# SteamCMD updates itself in its own folder, so the `steamcmd` command runs a copy in the user's home.
+COPY --from=release --chown=root:root /opt/steamcmd /opt/steamcmd
+COPY --chown=root:root --chmod=0755 opscrew-steamcmd.sh /usr/local/bin/steamcmd
+
+# GameSrv's mod install script, which opscrew-game-entrypoint.sh runs as the game's user at each
+# start of the game (template.yaml's note on mods), and the version of tModLoader it picks mods for.
+# Owned by root and outside `/data`, so neither the game nor a mod can change it.
+COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh
+ENV TMODLOADER_VERSION=2026.10
 
 # With no arguments the entrypoint starts the game; a worker's command goes straight to `exec "$@"`.
 ENTRYPOINT ["/usr/local/bin/opscrew-game-entrypoint.sh"]
