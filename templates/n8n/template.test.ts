@@ -62,7 +62,7 @@ describe("the n8n template", () => {
     expect(dockerfile).toContain("USER node");
     expect(dockerfile).toContain("WORKDIR /home/node");
     expect(dockerfile).toContain("N8N_PROTOCOL=https");
-    expect(dockerfile).toContain("N8N_PROXY_HOPS=1");
+    expect(dockerfile).toContain("N8N_PROXY_HOPS=2");
     expect(dockerfile).toContain("N8N_SECURE_COOKIE=true");
     expect(dockerfile).toContain("N8N_VERSION_NOTIFICATIONS_ENABLED=false");
     expect(dockerfile).toContain("N8N_DIAGNOSTICS_ENABLED=false");
@@ -300,6 +300,22 @@ describe("the n8n template", () => {
       // Not even the owner's details are needed any more.
       expect(await release()).toMatchObject({ code: 0, steps: [MIGRATES, "grant", "owner?"] });
       expect(posted).toHaveLength(1);
+    }, 30_000);
+
+    it("cuts the owner's names to the 32 characters n8n takes", async () => {
+      const names = {
+        N8N_OWNER_FIRST_NAME: "é".repeat(40),
+        N8N_OWNER_LAST_NAME: ` ${"b".repeat(32)} `,
+      };
+      expect(await release({ ...OWNER, ...names })).toMatchObject({ code: 0 });
+      expect(posted).toEqual([
+        {
+          email: "admin@example.com",
+          firstName: "é".repeat(32),
+          lastName: "b".repeat(32),
+          password,
+        },
+      ]);
     }, 30_000);
 
     it("stops with n8n's own reason, without its secrets, when the migration fails", async () => {

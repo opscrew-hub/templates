@@ -250,6 +250,8 @@ settings:
     label: The radio module's https address on the OpsCrew dashboard, which the radio agent reports to
     env: OPSCREW_RADIOSRV_URL
     type: string
+    fill: dashboard
+    module: radiosrv
     required: true
   - key: agent-station-id
     label: The station's id on the OpsCrew dashboard, which the radio agent reports as

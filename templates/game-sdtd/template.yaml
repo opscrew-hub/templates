@@ -247,6 +247,8 @@ settings:
     label: GameSrv's https address on the OpsCrew dashboard, which the game agent reports to
     env: GAMESRV_URL
     type: string
+    fill: dashboard
+    module: gamesrv
     required: true
   - key: agent-server-id
     label: The game server's id in GameSrv, which the game agent reports as
@@ -339,6 +341,20 @@ extensions:
       - backup
       - command
       - config
+# [base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container
+# hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which
+# belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and
+# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that
+# sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The
+# game itself keeps none.
+app:
+  capAdd:
+    - CHOWN
+    - SETUID
+    - SETGID
+    - DAC_OVERRIDE
+    - FOWNER
+    - KILL
 # [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay
 # from the game's own image types console commands there and their delivery is confirmed.
 # Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses

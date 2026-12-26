@@ -190,6 +190,7 @@ settings:
     label: Admin email
     env: PAPERLESS_ADMIN_MAIL
     type: email
+    fill: email
     required: true
   # [settings]: IANA timezone for scheduled tasks and document timestamps.
   - key: timezone
@@ -197,6 +198,7 @@ settings:
     env: PAPERLESS_TIME_ZONE
     type: string
     default: UTC
+    fill: timezone
     required: true
   # [settings]: ISO 639-2 three-letter OCR language code (base image bundles eng, deu, fra, ita, spa).
   - key: ocr-language
@@ -204,6 +206,13 @@ settings:
     env: PAPERLESS_OCR_LANGUAGE
     type: string
     default: eng
+    fill: language
+    languages:
+      de: deu
+      en: eng
+      es: spa
+      fr: fra
+      it: ita
     required: true
 secrets:
   # [settings]: Django cryptographic signing key; Paperless-ngx refuses to start without a unique

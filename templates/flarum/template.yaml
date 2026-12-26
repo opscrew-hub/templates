@@ -104,6 +104,7 @@ settings:
     label: Admin email
     env: FLARUM_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
 secrets:
   # Used once, when the release command installs Flarum.

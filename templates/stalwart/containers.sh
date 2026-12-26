@@ -19,6 +19,7 @@ good="exit 0, set up yes"
 release a; want "exit $?, $(state)" "$good" "a new folder"
 want "$(grep -c "$first\|$figures" "$work/a.log")" 0 "passwords in the release's output"
 release a; want "exit $?, $(state), $(said 'already set up')" "$good, 1" "a second release"
+release a -e STALWART_ADMIN_PASSWORD=; want "exit $?, $(said 'already set up')" "exit 0, 1" "a finished folder, no password"
 want "$(web)" healthy "the app"
 want "$(docker inspect $id-web --format '{{.RestartCount}} {{.State.Status}}')" "0 running" "its container"
 want "$(docker logs $id-web 2>&1 | grep -c 'bootstrap mode')" 0 "starts in setup mode"
@@ -38,6 +39,15 @@ want "$(visit 20 /healthz/live -H 'X-Forwarded-For: 203.0.113.10')" 200 "another
 want "$(visit 10 /healthz/live -H 'X-Forwarded-For: 203.0.113.20, 203.0.113.20, 203.0.113.20')" 403 "a banned address that names several"
 want "$(visit 10 /healthz/live -H 'Forwarded: for=203.0.113.20')" 403 "a banned address with another header"
 want "$(status web /healthz/live)" 200 "the health check"
+api() { # a method and its arguments, as the administrator
+  docker run --rm --network container:$id-web $curl_image -s -m 30 -u "$user:$first" -H 'Content-Type: application/json' \
+    -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"$1\",$2,\"0\"]]}" http://127.0.0.1:$port/jmap
+}
+ban=$(api x:BlockedIp/query '{}' | grep -o '"ids":\["[^"]*"\]' | cut -d'"' -f4)
+want "$(api x:BlockedIp/get "{\"ids\":[\"$ban\"]}" | grep -o '203\.0\.113\.[0-9]*')" 203.0.113.10 "the only ban"
+want "$(api x:BlockedIp/set "{\"destroy\":[\"$ban\"]}" | grep -c "\"destroyed\":\[\"$ban\"\]")" 1 "the ban, deleted"
+want "$(api x:Action/set '{"create":{"a":{"@type":"ReloadBlockedIps"}}}' | grep -c '"created":{"a"')" 1 "the blocked addresses, reloaded"
+want "$(visit 10 /healthz/live)" 200 "the address after its ban is lifted"
 
 echo "== mail"
 mail() { docker run --rm -i --network $id $curl_image -s -k -m 30 "$@" 2>&1; }
