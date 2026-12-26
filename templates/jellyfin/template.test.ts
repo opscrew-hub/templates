@@ -1,13 +1,22 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const execFileAsync = promisify(execFile);
 
@@ -47,9 +56,10 @@ beforeAll(async () => {
 });
 
 describe("the Jellyfin template", () => {
-  it("validates as an available media template with GPL-2.0-only licence", () => {
+  it("validates as an media template with GPL-2.0-only licence", () => {
     expect(entry.template.id).toBe("jellyfin");
-    expect(entry.template.stage).toBe("available");
+    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("media");
     expect(entry.template.version).toBe("12.4");
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only");
@@ -115,6 +125,8 @@ describe("the Jellyfin template", () => {
     const dir = mkdtempSync(join(tmpdir(), "jellyfin-release-"));
     const configDir = join(dir, "config", "config");
     const calls: string[] = [];
+    let starting = 2;
+    let silent = false;
     let postedUser: { Name?: string; Password?: string } | undefined;
 
     const server = createServer((req, res) => {
@@ -126,11 +138,19 @@ describe("the Jellyfin template", () => {
         return;
       }
       if (req.method === "GET" && url === "/Startup/FirstUser") {
+        // As the real one does while it starts, though /health answers 200 by then.
+        if (starting > 0) {
+          starting -= 1;
+          res.writeHead(503);
+          res.end();
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ Name: "jellyfin" }));
         return;
       }
       if (req.method === "POST" && url === "/Startup/User") {
+        if (silent) return;
         let body = "";
         req.on("data", (chunk) => {
           body += String(chunk);
@@ -176,6 +196,8 @@ describe("the Jellyfin template", () => {
       const runEnv = {
         ...process.env,
         JELLYFIN_BIN: fakeBin,
+        // Git for Windows has no flock.
+        ...(process.platform === "win32" ? { JELLYFIN_FLOCK_BIN: "true" } : {}),
         JELLYFIN_BOOTSTRAP_URL: `http://127.0.0.1:${port}`,
         JELLYFIN_BOOTSTRAP_WAIT_SECONDS: "10",
         JELLYFIN_DATA_DIR: join(dir, "config"),
@@ -195,7 +217,8 @@ describe("the Jellyfin template", () => {
       expect(firstOut + firstErr).not.toContain(secretValue);
       expect(postedUser).toEqual({ Name: "admin", Password: secretValue });
       expect(calls).toEqual([
-        "GET /health",
+        "GET /Startup/FirstUser",
+        "GET /Startup/FirstUser",
         "GET /Startup/FirstUser",
         "POST /Startup/User",
         "POST /Startup/Complete",
@@ -207,13 +230,90 @@ describe("the Jellyfin template", () => {
       });
       expect(secondOut).toBe("");
       expect(secondOut + secondErr).not.toContain(secretValue);
-      expect(calls).toHaveLength(4);
+      expect(calls).toHaveLength(5);
       expect(readFileSync(join(configDir, "system.xml"), "utf8")).toContain(
         "<IsStartupWizardCompleted>true</IsStartupWizardCompleted>",
       );
+
+      // A server that never gets ready and ignores the request to stop: the release still ends.
+      rmSync(join(configDir, "system.xml"));
+      starting = 1000;
+      writeFileSync(fakeBin, "#!/bin/sh\ntrap '' TERM INT\nwhile :; do sleep 1; done\n", "utf8");
+      await expect(
+        execFileAsync(shBin, [releasePath], {
+          env: {
+            ...runEnv,
+            JELLYFIN_BOOTSTRAP_WAIT_SECONDS: "1",
+            JELLYFIN_BOOTSTRAP_STOP_SECONDS: "1",
+          },
+          encoding: "utf8",
+        }),
+      ).rejects.toThrow("was not ready for its first-run setup");
+
+      // Files that no stopped install left stay where they are; those of a stopped one move aside.
+      const mark = join(dir, "opscrew-install");
+      expect(existsSync(mark)).toBe(true);
+      rmSync(mark);
+      const kept = join(dir, "config", "data.db");
+      writeFileSync(kept, "x", "utf8");
+      starting = 0;
+      writeFileSync(
+        fakeBin,
+        "#!/bin/sh\ntrap 'exit 0' TERM INT\nwhile :; do sleep 1; done\n",
+        "utf8",
+      );
+      const run = async () =>
+        (await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" })).stdout;
+      expect(await run()).not.toContain("starting over");
+      expect(readFileSync(kept, "utf8")).toBe("x");
+      rmSync(join(configDir, "system.xml"));
+      writeFileSync(mark, "", "utf8");
+      expect(await run()).toContain("starting over");
+      expect(existsSync(kept)).toBe(false);
+      expect(existsSync(mark)).toBe(false);
+      const [stopped] = readdirSync(dir).filter((name) => name.startsWith("config.stopped-"));
+      expect(readFileSync(join(dir, stopped ?? "", "data.db"), "utf8")).toBe("x");
+
+      // A server that takes the call and never answers.
+      rmSync(join(configDir, "system.xml"));
+      silent = true;
+      const fails = (env: Record<string, string>) =>
+        expect(
+          execFileAsync(shBin, [releasePath], { env: { ...runEnv, ...env }, encoding: "utf8" }),
+        ).rejects;
+      await fails({ JELLYFIN_BOOTSTRAP_POST_SECONDS: "1" }).toThrow(
+        "did not finish its first-run setup",
+      );
+      silent = false;
+
+      if (process.platform === "win32") return;
+      const before = readdirSync(dir);
+      const holder = spawn("flock", ["-F", `${mark}.lock`, "sleep", "30"], { stdio: "ignore" });
+      try {
+        await vi.waitFor(() => {
+          expect(spawnSync("flock", ["-n", `${mark}.lock`, "true"]).status).toBe(1);
+        });
+        await fails({}).toThrow("Another release of this app is still running");
+      } finally {
+        holder.kill();
+      }
+      await vi.waitFor(() => {
+        expect(spawnSync("flock", ["-n", `${mark}.lock`, "true"]).status).toBe(0);
+      });
+
+      // Files of another user, which the script can't read, aren't an empty folder.
+      if (process.getuid?.() === 0) return;
+      const secretDir = join(dir, "config", "root-only");
+      mkdirSync(secretDir, { mode: 0o000 });
+      try {
+        await fails({}).toThrow("must belong to the user jellyfin");
+      } finally {
+        chmodSync(secretDir, 0o700);
+      }
+      expect(readdirSync(dir)).toEqual(before);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 40_000);
 });

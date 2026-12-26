@@ -24,7 +24,9 @@ id: jellyfin
 name: Jellyfin
 summary: Free and open-source media server for streaming movies, shows, music and photos.
 category: media
-stage: available
+# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): an update migrates the database as soon as it
+# starts, so the old copy has to stop before the new one starts (opscrew-hub/opscrew#623).
+stage: example
 upstream:
   homepage: https://jellyfin.org
   source: https://github.com/jellyfin/jellyfin
@@ -46,13 +48,16 @@ web:
   # [image]: Jellyfin serves its web client and API on HTTP port 8096 behind OpsCrew's TLS edge.
   port: 8096
   # [health]: `GET /health` runs `DbContextFactoryHealthCheck<JellyfinDbContext>` and returns 200
-  # "Healthy" when the server and SQLite database are ready.
+  # "Healthy" when the SQLite database is ready. It answers 200 "Degraded" while the server starts
+  # and migrates, which lets an update take its time over a large library.
   healthPath: /health
   # Metadata, cover art and subtitle uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
 # [image]: keeps `config/` (SQLite database, XML settings, logs), `cache/` and `media/` together.
 # Note: the upstream image's `VOLUME /config /cache` declarations still create two empty unused
 # anonymous volumes at runtime; all persistent data is redirected under `/srv/jellyfin/data`.
+# A folder `config.stopped-<time>` in it holds a first setup that never finished. Nothing uses it; it
+# can go once Jellyfin works.
 storage:
   - path: /srv/jellyfin/data
     purpose: Jellyfin configuration, SQLite database, metadata, transcode cache, logs and media library.

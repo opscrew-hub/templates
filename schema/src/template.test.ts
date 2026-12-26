@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { bytes, fixtureTemplate, fixtureTree } from "./__fixtures__/catalog";
@@ -5,6 +6,7 @@ import { fakeSecret } from "./__fixtures__/fake-secrets";
 import {
   CAP_ADD_ALLOWLIST,
   CAP_ADD_KEPT_ON,
+  POSTGRES_EXTENSIONS,
   relativeToWorkdir,
   SHARED_ACTIONS,
   TemplateSchema,
@@ -205,14 +207,102 @@ describe("TemplateSchema", () => {
       expect(problems(t)[0]).toMatch(/^services\.0\.kind: /);
     });
 
-    it.each(["valkey", "redis", "dragonfly"])(
-      "refuses the service kind %s until templates can give the core its options",
-      (kind) => {
-        const t = fixtureTemplate();
-        t.services[0].kind = kind;
-        expect(problems(t)[0]).toMatch(/^services.0.kind: /);
-      },
-    );
+    /** The fixture template with only this service. */
+    const withService = (service: Record<string, unknown>) => ({
+      ...fixtureTemplate(),
+      services: [{ memoryMb: 256, licence: "Example", ...service }],
+      workers: [],
+    });
+
+    it.each(["valkey", "redis", "dragonfly"])("takes %s as a cache or a queue", (kind) => {
+      for (const mode of ["cache", "queue"]) {
+        expect(problems(withService({ kind, options: { mode } }))).toEqual([]);
+      }
+      for (const options of [undefined, {}]) {
+        expect(problems(withService({ kind, options }))).toEqual([
+          `services.0.options.mode: is missing: ${kind} runs as a \`cache\` or a \`queue\``,
+        ]);
+      }
+      expect(problems(withService({ kind, options: { mode: "both" } }))[0]).toMatch(
+        /^services\.0\.options\.mode: /,
+      );
+    });
+
+    it("takes exactly the PostgreSQL extensions the core's 0.2.17 takes", () => {
+      const core = readFileSync(
+        new URL("../../scripts/__fixtures__/core/0.2.17/declared.schema.json", import.meta.url),
+        "utf8",
+      );
+      const names: string[] = [];
+      JSON.parse(core, (key, value) => {
+        if (key === "enum" && Array.isArray(value) && value.includes("pgcrypto")) {
+          names.push(...value);
+        }
+        return value;
+      });
+      expect(new Set(names).size).toBeGreaterThan(20);
+      expect(POSTGRES_EXTENSIONS).toEqual([...new Set(names)]);
+      for (const name of names) {
+        const service = { kind: "postgres", options: { extensions: [name] } };
+        expect(problems(withService(service))).toEqual([]);
+      }
+    });
+
+    it.each([
+      [
+        ["timescaledb"],
+        /^services\.0\.options\.extensions\.0: isn't an extension OpsCrew installs/,
+      ],
+      [["VECTOR"], /^services\.0\.options\.extensions\.0: isn't an extension/],
+      [["vector", "vector"], /^services\.0\.options\.extensions: names an extension twice/],
+      [
+        ["postgis_raster", "vector"],
+        /^services\.0\.options\.extensions: has both `vector` and PostGIS/,
+      ],
+      [[], /^services\.0\.options\.extensions: is empty/],
+    ])("refuses the extensions %j", (extensions, why) => {
+      expect(problems(withService({ kind: "postgres", options: { extensions } }))).toEqual([
+        expect.stringMatching(why),
+      ]);
+    });
+
+    it("refuses an option of another kind, one it doesn't know, and an empty block", () => {
+      expect(problems(withService({ kind: "postgres", options: { mode: "cache" } }))).toEqual([
+        "services.0.options.mode: isn't for postgres: only valkey, redis and dragonfly have a mode",
+      ]);
+      expect(
+        problems(
+          withService({ kind: "valkey", options: { mode: "cache", extensions: ["ltree"] } }),
+        ),
+      ).toEqual(["services.0.options.extensions: isn't for valkey: only postgres has extensions"]);
+      expect(
+        problems(withService({ kind: "postgres", options: { logins: "separate" } }))[0],
+      ).toMatch(/^services\.0\.options: .*logins/);
+      expect(problems(withService({ kind: "mariadb", options: {} }))).toEqual([
+        "services.0.options: is empty: remove it",
+      ]);
+    });
+
+    it("refuses two containers of one name: a service in a mode is named after it", () => {
+      const twice = fixtureTemplate();
+      twice.services = [
+        { kind: "valkey", memoryMb: 256, licence: "BSD-3-Clause", options: { mode: "cache" } },
+        { kind: "redis", memoryMb: 256, licence: "AGPL-3.0-only", options: { mode: "cache" } },
+      ];
+      expect(problems(twice)).toEqual([
+        expect.stringMatching(
+          /^services\.1: uses the container name `cache` twice.*rename the worker/,
+        ),
+      ]);
+      // The fixture's worker is called `queue`.
+      const worker = fixtureTemplate();
+      worker.services = [
+        { kind: "valkey", memoryMb: 256, licence: "BSD-3-Clause", options: { mode: "queue" } },
+      ];
+      expect(problems(worker)).toEqual([
+        expect.stringMatching(/^workers\.0\.name: uses the container name `queue` twice/),
+      ]);
+    });
 
     it.each(["postgres", "mysql", "mariadb", "mongodb"])("takes the service kind %s", (kind) => {
       const t = fixtureTemplate();
@@ -1007,6 +1097,55 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
         expect.stringMatching(/control character/),
       ]);
     });
+  });
+});
+
+describe("TemplateSchema: the health check of an app without `web`", () => {
+  const withCheck = (healthCheck: unknown) => {
+    const { web: _, ...t } = fixtureTemplate();
+    return { ...t, targets: ["server"], healthCheck };
+  };
+
+  it("takes a command, with a start period of up to 900 seconds or without one", () => {
+    expect(problems(withCheck({ command: "check --port 25565" }))).toEqual([]);
+    for (const startPeriodSeconds of [0, 900]) {
+      expect(problems(withCheck({ command: "check", startPeriodSeconds }))).toEqual([]);
+    }
+  });
+
+  it.each([
+    [{}, /^healthCheck\.command: /],
+    [{ command: " " }, /^healthCheck\.command: must be one shell command/],
+    [{ command: "a\nb" }, /^healthCheck\.command: must be one shell command/],
+    [{ command: "a".repeat(501) }, /^healthCheck\.command: must be at most 500 characters/],
+    [{ command: "a", startPeriodSeconds: 901 }, /^healthCheck\.startPeriodSeconds: /],
+    [{ command: "a", startPeriodSeconds: 1.5 }, /^healthCheck\.startPeriodSeconds: /],
+    [{ command: "a", kind: "command" }, /^healthCheck: .*kind/],
+  ])("refuses %j", (healthCheck, why) => {
+    expect(problems(withCheck(healthCheck))).toEqual([expect.stringMatching(why)]);
+  });
+
+  it("refuses it beside `web`, whose `healthPath` is the check", () => {
+    expect(problems({ ...fixtureTemplate(), healthCheck: { command: "check" } })).toEqual([
+      expect.stringMatching(/^healthCheck: is for an app without `web`/),
+    ]);
+  });
+
+  it("refuses it for a Portainer, where the core runs no app without `web`", () => {
+    const both = { ...withCheck({ command: "check" }), targets: ["server", "portainer"] };
+    expect(problems(both)).toEqual([
+      expect.stringMatching(/^healthCheck: is for an app on a server.*remove `portainer`/),
+    ]);
+    expect(problems({ ...both, healthCheck: undefined })).toEqual([]);
+  });
+
+  it.each([
+    ["linuxgsm", /^healthCheck: bare-metal LinuxGSM runs no container/],
+    ["mailcow", /^healthCheck: mailcow's containers have their own checks/],
+  ])("refuses it with `runtime: %s`", (runtime, why) => {
+    expect(problems({ ...withCheck({ command: "check" }), runtime })).toContainEqual(
+      expect.stringMatching(why),
+    );
   });
 });
 

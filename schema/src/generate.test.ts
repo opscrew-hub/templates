@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { CORE_TAG, coreCheck, NEXT_CORE } from "../../scripts/core-check";
+import {
+  CORE_TAG,
+  coreCheck,
+  LINUXGSM_CORE,
+  MAILCOW_CORE,
+  NEXT_CORE,
+} from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 import { fixtureTree } from "./__fixtures__/catalog";
 import {
@@ -636,6 +642,29 @@ describe("generate: services, workers and storage", () => {
     expect(declaredApp(run().declared).services).toEqual([{ kind: "mariadb", memoryMb: 512 }]);
   });
 
+  it("writes a service's options, which every core schema copied here takes", () => {
+    const t = changed((t) => {
+      t.services = [
+        {
+          kind: "postgres",
+          memoryMb: 512,
+          licence: "PostgreSQL",
+          options: { extensions: ["vector", "pg_trgm"] },
+        },
+        { kind: "valkey", memoryMb: 256, licence: "BSD-3-Clause", options: { mode: "cache" } },
+      ];
+    });
+    const generation = run(TemplateSchema.parse(t));
+    const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+    expect(file.services).toEqual([
+      { kind: "postgres", memoryMb: 512, options: { extensions: ["vector", "pg_trgm"] } },
+      { kind: "valkey", memoryMb: 256, options: { mode: "cache" } },
+    ]);
+    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, MAILCOW_CORE] as const) {
+      expect(coreCheck(file, core)).toEqual({ ok: true });
+    }
+  });
+
   it("maps each worker", () => {
     expect(declaredApp(run().declared).processes.workers).toEqual([
       { name: "queue", command: "php worker.php", memoryMb: 256 },
@@ -768,6 +797,30 @@ describe("generate: blockers", () => {
         },
       ],
     });
+  });
+
+  it("writes the template's health check, and `process` before core 0.2.15 when it has a start period", () => {
+    const at = (coreVersion: string, healthCheck: Template["healthCheck"]) => {
+      const t = changed((t) => {
+        delete t.web;
+        t.targets = ["server"];
+        t.healthCheck = healthCheck;
+      });
+      const generation = ok(
+        generate(TemplateSchema.parse(t), files, sampleInputs, { ...CATALOG, coreVersion }),
+      );
+      const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+      expect(coreCheck(file, coreVersion === "0.2.14" ? CORE_TAG : "0.2.17")).toEqual({ ok: true });
+      return file.app.healthCheck;
+    };
+    const check = { command: "check --port 25565", startPeriodSeconds: 600 };
+    expect(at("0.2.14", check)).toEqual({ kind: "process" });
+    expect(at("0.2.14", { command: "check" })).toEqual({ kind: "command", command: "check" });
+    for (const core of ["0.2.15", "0.2.17"]) {
+      expect(at(core, check)).toEqual({ kind: "command", ...check });
+      expect(at(core, { command: "check" })).toEqual({ kind: "command", command: "check" });
+      expect(at(core, undefined)).toEqual({ kind: "process" });
+    }
   });
 
   it("emits a process health check without `web`, and omits healthCheck when `web` is present", () => {
@@ -1502,6 +1555,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         volumes: "0.2.15",
         companions: "0.2.15",
         capAdd: "0.2.15",
+        healthStart: "0.2.15",
         game: "0.2.15",
         linuxgsm: "0.2.16",
         gameQuery: "0.2.18",
