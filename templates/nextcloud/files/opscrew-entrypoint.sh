@@ -171,9 +171,10 @@ if [ "$state" != 0 ]; then
   fi
   # The install takes the administrator's password as an argument, which other programs on the server
   # can read, so it gets a throwaway one. `before-starting.sh` sets the real one.
-  export OPSCREW_ADMIN_PASSWORD="${NEXTCLOUD_ADMIN_PASSWORD:?is missing}"
-  NEXTCLOUD_ADMIN_PASSWORD="$(php -r 'echo bin2hex(random_bytes(24));')"
-  export NEXTCLOUD_ADMIN_PASSWORD
+  : "${NEXTCLOUD_ADMIN_PASSWORD:?is missing}"
+  throwaway="$(php -r 'echo bin2hex(random_bytes(24));')"
+  export OPSCREW_ADMIN_PASSWORD="$NEXTCLOUD_ADMIN_PASSWORD"
+  export NEXTCLOUD_ADMIN_PASSWORD="$throwaway"
   status=0
   /usr/local/bin/opscrew-database start "$folder" || status=$?
   case "$status" in

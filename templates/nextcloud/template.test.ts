@@ -18,6 +18,9 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const GIT_SH = "C:\\Program Files\\Git\\bin\\sh.exe";
 const SH = process.platform === "win32" && existsSync(GIT_SH) ? GIT_SH : "sh";
 const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
+// What the fake start hands over as the generated password and the one made for the install.
+const REAL = "secret";
+const THROWAWAY = "throwaway";
 const IMAGE =
   "docker.io/library/nextcloud@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1";
 
@@ -262,7 +265,7 @@ esac
             env: {
               ...process.env,
               NEXTCLOUD_ADMIN_USER: "admin",
-              NEXTCLOUD_ADMIN_PASSWORD: "secret",
+              NEXTCLOUD_ADMIN_PASSWORD: REAL,
             },
           },
         );
@@ -333,8 +336,8 @@ echo "$2\${NC_PASS:+ $NC_PASS}" >> ran
           FAILING: failing,
           NEXTCLOUD_TRUSTED_DOMAINS: "files.example.com",
           NEXTCLOUD_ADMIN_USER: "admin",
-          NEXTCLOUD_ADMIN_PASSWORD: "throwaway",
-          OPSCREW_ADMIN_PASSWORD: "secret",
+          NEXTCLOUD_ADMIN_PASSWORD: THROWAWAY,
+          OPSCREW_ADMIN_PASSWORD: REAL,
         },
       });
       const done = existsSync(`${dir}/ran`) ? readFileSync(`${dir}/ran`, "utf8") : "";

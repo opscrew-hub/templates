@@ -22,7 +22,8 @@ case "$status" in
   0) ;;
   10)
     php /var/www/html/occ config:system:set trusted_domains 1 --value="$NEXTCLOUD_TRUSTED_DOMAINS"
-    NC_PASS="${OPSCREW_ADMIN_PASSWORD:-$NEXTCLOUD_ADMIN_PASSWORD}" \
+    real="${OPSCREW_ADMIN_PASSWORD:-$NEXTCLOUD_ADMIN_PASSWORD}"
+    NC_PASS="$real" \
       php /var/www/html/occ user:resetpassword --password-from-env "$NEXTCLOUD_ADMIN_USER"
     ;;
   *) exit "$status" ;;
