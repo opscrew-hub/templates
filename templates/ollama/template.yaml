@@ -95,6 +95,7 @@ settings:
     env: OLLAMA_KEEP_ALIVE
     type: string
     default: 5m
+    advanced: true
     required: true
   # [env]: caps simultaneously loaded models to avoid out-of-memory kills on single-host servers.
   - key: max-loaded-models
@@ -102,6 +103,7 @@ settings:
     env: OLLAMA_MAX_LOADED_MODELS
     type: number
     default: 1
+    advanced: true
     required: true
   # [env]: parallel request slots per loaded model (`1` keeps KV-cache memory predictable on CPU).
   - key: num-parallel
@@ -109,6 +111,7 @@ settings:
     env: OLLAMA_NUM_PARALLEL
     type: number
     default: 1
+    advanced: true
     required: true
   # [env]: disables Ollama cloud remote inference and web search by default so inference stays local.
   - key: no-cloud
@@ -116,6 +119,7 @@ settings:
     env: OLLAMA_NO_CLOUD
     type: boolean
     default: true
+    advanced: true
     required: true
 secrets:
   # A new key takes a deploy, and from then on every client needs it.

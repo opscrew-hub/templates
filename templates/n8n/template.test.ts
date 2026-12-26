@@ -302,6 +302,22 @@ describe("the n8n template", () => {
       expect(posted).toHaveLength(1);
     }, 30_000);
 
+    it("cuts the owner's names to the 32 characters n8n takes", async () => {
+      const names = {
+        N8N_OWNER_FIRST_NAME: "é".repeat(40),
+        N8N_OWNER_LAST_NAME: ` ${"b".repeat(32)} `,
+      };
+      expect(await release({ ...OWNER, ...names })).toMatchObject({ code: 0 });
+      expect(posted).toEqual([
+        {
+          email: "admin@example.com",
+          firstName: "é".repeat(32),
+          lastName: "b".repeat(32),
+          password,
+        },
+      ]);
+    }, 30_000);
+
     it("stops with n8n's own reason, without its secrets, when the migration fails", async () => {
       const failed = await release({ ...OWNER, BROKEN: "1" });
       expect(failed).toMatchObject({ code: 1, steps: [MIGRATES] });
