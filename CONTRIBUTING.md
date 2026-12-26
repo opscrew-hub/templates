@@ -135,6 +135,12 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   which needs an `extensions.<extension id>` block in the same template. Leave out an action the
   product can't do safely. For example, WordPress has no `rollback`, because an upgrade changes
   its database in place.
+  - **A Docker Swarm** is not a target of its own: a member's server or Portainer may be one. From
+    OpsCrew 0.2.18 a `releaseCommand`, `dependsOn` and `healthTimeoutSeconds` work there. In a
+    Portainer the release command needs a site GitHub can reach. What doesn't work there: snapshots
+    and so `restore`, a setting or secret whose `env` starts with `OPSCREW_`, `kind: linuxgsm`,
+    `snapshot: stopped`, and public `ports`, which OpsCrew doesn't open. Say so where the template
+    relies on one of them.
 - **Optional game controls:** a `category: game` template may declare `gameControls`
   (`schemaVersion: 1`) referencing version-pinned shared descriptors from
   `catalog/game-controls.yaml` with tightening-only overrides. See

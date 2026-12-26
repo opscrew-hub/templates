@@ -5,6 +5,9 @@ a server of your own. The first deploy sets it up: the host name, your mail doma
 the first administrator and how it reads a visitor's address behind OpsCrew's HTTPS proxy. These
 steps are left for you.
 
+It doesn't run on a Docker Swarm: OpsCrew refuses its `OPSCREW_…` settings there, which the mail agent
+reads by those names, and opens no mail port on a Swarm.
+
 ## After the first deploy
 
 1. **Sign in** at `https://<the app's address>/admin` as `admin@<your mail domain>`, with the
