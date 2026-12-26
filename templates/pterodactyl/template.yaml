@@ -201,4 +201,5 @@ smtp:
 targets: [server, portainer]
 # No `rollback`: migrations change the database one way; restore a snapshot (`restore`) instead.
 # The same goes for an upgrade that was stopped in the middle: MySQL keeps half of its migration.
+# A Docker Swarm has no snapshots: back the data up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]

@@ -283,6 +283,7 @@ secrets:
     source: agent
     module: radiosrv
 # [blockers]: the stream's port is public, which the core opens only on a server.
+# Not on a Docker Swarm: OpsCrew opens no public port there, nor takes OPSCREW_ setting names yet.
 targets: [server]
 # A rollback to an earlier AzuraCast version isn't supported: every start runs the database
 # migrations [startup], so the earlier version would start on a database already migrated past it.

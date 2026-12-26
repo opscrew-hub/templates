@@ -115,6 +115,28 @@ docker run --rm -v <project>_vol_postgresql_data:/data busybox find /data -minde
 docker start <project>-database-1 <project>-app-1
 ```
 
+On a Docker Swarm, the stack's two services are stopped and started instead. `docker service ls` and
+`docker volume ls` show the exact names. On a manager, see which node the database runs on, then stop
+both:
+
+```bash
+docker service ps opscrew-<project>_database
+docker service scale opscrew-<project>_app=0 opscrew-<project>_database=0
+```
+
+On the database's node, which holds its volume, empty it:
+
+```bash
+docker run --rm -v opscrew-<project>_vol_postgresql_data:/data busybox find /data -mindepth 1 -delete
+```
+
+Then on the manager, start them again:
+
+```bash
+docker service scale opscrew-<project>_database=1
+docker service scale opscrew-<project>_app=1
+```
+
 Immich then starts as new, with the administrator of the first deploy and the first password: go on
 with step 2.
 

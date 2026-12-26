@@ -146,5 +146,5 @@ secrets:
     source: generated
 targets: [server, portainer]
 # No `rollback`: Open WebUI's Alembic migrations only go forward; restore a snapshot
-# (`restore`) to roll back.
+# (`restore`) to roll back. A Docker Swarm has no snapshots: back the folder up yourself there.
 actions: [deploy, upgrade, logs, restore, destroy]

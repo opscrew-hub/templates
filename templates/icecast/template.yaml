@@ -221,8 +221,8 @@ secrets:
     env: OPSCREW_RADIO_AGENT_TOKEN
     source: agent
     module: radiosrv
-# Not on a Docker Swarm: OpsCrew refuses settings whose names start with OPSCREW_ there, and the radio
-# agent reads its own by those names.
+# Not on a Docker Swarm yet: OpsCrew refuses settings whose names start with OPSCREW_ there, and the
+# radio agent reads its own by those names.
 targets: [server, portainer]
 actions: [deploy, upgrade, rollback, logs, restore, destroy]
 extensions:
