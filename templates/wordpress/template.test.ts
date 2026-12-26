@@ -54,7 +54,8 @@ beforeAll(async () => {
 describe("the WordPress template", () => {
   it("validates as the catalog's only template here", () => {
     expect(entry.template.id).toBe("wordpress");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once its first deploy works (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("cms");
     expect(entry.template.smtp?.need).toBe("optional");
   });

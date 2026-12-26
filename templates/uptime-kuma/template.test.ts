@@ -50,7 +50,8 @@ beforeAll(async () => {
 describe("the Uptime Kuma template", () => {
   it("validates as an available monitoring template with MIT licence", () => {
     expect(entry.template.id).toBe("uptime-kuma");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once its first deploy works (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("monitoring");
     expect(entry.template.version).toBe("2.5.13");
     expect(entry.template.upstream.licence).toBe("MIT");
