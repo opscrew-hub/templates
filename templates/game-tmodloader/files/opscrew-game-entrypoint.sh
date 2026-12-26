@@ -9,8 +9,9 @@
 # files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
 #
 # Players need a password to join: TML_SERVER_PASSWORD, or the one the owner set as `password` in
-# serverconfig.txt. The server doesn't start without one, and the game gets it as a start option,
-# not as a variable.
+# serverconfig.txt. The server doesn't start without one. The game gets it in a copy of the settings
+# file outside `/data`, for its own user only: tModLoader writes its start options to its log, and a
+# list of the container's processes shows them.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
@@ -68,8 +69,7 @@ EOF
   mv "$config.new" "$config"
 fi
 
-# After `-config`, so it counts: the file's own `password` is empty here.
-set --
+settings=$config
 if [ -z "$(sed -n 's/^password=//p' "$config" | tr -d ' \r\n')" ]; then
   password=${TML_SERVER_PASSWORD:-}
   problem=$(
@@ -85,7 +85,13 @@ if [ -z "$(sed -n 's/^password=//p' "$config" | tr -d ' \r\n')" ]; then
     printf 'OpsCrew: %s\n' "the server doesn't start: the password players type to join (TML_SERVER_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
     exit 1
   fi
-  set -- -password "$password"
+  settings=$root/tmp/opscrew-serverconfig.txt
+  rm -f "$settings"
+  (
+    umask 077
+    sed '/^password=/d' "$config" > "$settings"
+    printf '\npassword=%s\n' "$password" >> "$settings"
+  )
 fi
 unset TML_SERVER_PASSWORD
 
@@ -94,4 +100,4 @@ unset TML_SERVER_PASSWORD
 cd "$root/opt/tmodloader"
 export HOME="$data" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_EnableDiagnostics=0
 export LD_LIBRARY_PATH="$root/opt/tmodloader/Libraries/Native/Linux"
-exec dotnet tModLoader.dll -server -config "$config" -tmlsavedirectory "$data" -nosteam -noupnp "$@"
+exec dotnet tModLoader.dll -server -config "$settings" -tmlsavedirectory "$data" -nosteam -noupnp

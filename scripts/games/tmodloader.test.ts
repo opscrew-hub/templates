@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ beforeAll(async () => {
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe(ID, () => {
-  it("stays an example until GameSrv can tell that it runs, and pins both images", () => {
+  it("is not offered yet, and pins both images", () => {
     const { template } = entry;
     expect(template.stage).toBe("example");
     expect(template.images.app).toMatchObject({
@@ -152,7 +153,7 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     );
 
   beforeAll(() => {
-    for (const dir of ["bin", "data", "opt/tmodloader", "opt/opscrew-game-agent"]) {
+    for (const dir of ["bin", "tmp", "data", "opt/tmodloader", "opt/opscrew-game-agent"]) {
       mkdirSync(join(root, dir), { recursive: true });
     }
     writeFileSync(join(root, "entry.sh"), entry.files["opscrew-game-entrypoint.sh"] ?? "");
@@ -160,7 +161,7 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
       writeFileSync(join(root, path), `#!/bin/sh\n${body}\n`);
       chmodSync(join(root, path), 0o755);
     };
-    script("bin/dotnet", `${token}; echo "in $(pwd)"; echo "args $*"; cat; exit 7`);
+    script("bin/dotnet", `${token}; echo "in $(pwd)"; echo "args $*"; cat "$4"; cat; exit 7`);
     script("opt/opscrew-game-agent/node", `${token}; echo "args $*"`);
   });
 
@@ -178,8 +179,14 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     expect(game.stdout).toContain("token UNSET\n");
     expect(game.stdout).toMatch(/^in .*\/opt\/tmodloader$/m);
     expect(game.stdout).toContain(
-      `args tModLoader.dll -server -config ${posix}/data/serverconfig.txt -tmlsavedirectory ${posix}/data -nosteam -noupnp -password ${PASSWORD}\n`,
+      `args tModLoader.dll -server -config ${posix}/tmp/opscrew-serverconfig.txt -tmlsavedirectory ${posix}/data -nosteam -noupnp\n`,
     );
+    // The settings the game reads are the owner's, with the password, and no log or list has it.
+    expect(game.stdout.match(/^password=.*$/gm)).toEqual([`password=${PASSWORD}`]);
+    expect(game.stdout).toContain("autocreate=3\n");
+    if (process.platform !== "win32") {
+      expect(statSync(join(root, "tmp/opscrew-serverconfig.txt")).mode & 0o777).toBe(0o600);
+    }
     expect(game.stdout).toContain("say hi\n");
     expect(game.status).toBe(7);
     expect(readFileSync(config, "utf8").split("\n")).toEqual(
@@ -191,7 +198,8 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
   it("starts with the owner's own password from the settings file", () => {
     writeFileSync(config, "password=owners\r\n");
     const game = run([], { TML_SERVER_PASSWORD: "" });
-    expect(game.stdout).toMatch(/-nosteam -noupnp\n/);
+    expect(game.stdout).toContain(`-config ${posix}/data/serverconfig.txt `);
+    expect(game.stdout).toContain("password=owners\r\n");
     expect(game.status).toBe(7);
   });
 

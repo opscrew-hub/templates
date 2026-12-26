@@ -65,8 +65,9 @@
 # files there by hand.
 
 # Note: The password players type to join is a required setting, the owner's to choose. The
-# entrypoint gives it to the server at every start as a start option, so a change counts from the
-# next start. A `password` the owner sets in `serverconfig.txt` is used instead.
+# entrypoint gives it to the server at every start, in a copy of the settings file outside `/data`,
+# so a change counts from the next start, and neither tModLoader's log (which has its start options)
+# nor a list of the container's processes shows it. A `password` the owner sets in `serverconfig.txt` is used instead.
 
 # Note: No editable configs. `serverconfig.txt` can hold the server's password, so its settings that
 # aren't secret are edited one by one, through catalog/game-settings.yaml.
@@ -83,8 +84,7 @@ summary: A dedicated server for Terraria on tModLoader, the mod loader. You add 
   yourself. It needs an amd64 server, and it runs on .NET 8, which Microsoft stopped supporting on
   2026-11-10.
 category: game
-# Stays `example` until GameSrv can tell that this game runs: its agent asks with Minecraft's ping,
-# which tModLoader doesn't answer, so GameSrv would show the server as starting for as long as it runs.
+# Not offered yet.
 stage: example
 upstream:
   homepage: https://www.tmodloader.net
@@ -172,7 +172,7 @@ settings:
     default: /data
     required: true
 secrets:
-  # [wiki]: the server's start option `-password`.
+  # [wiki]: `password` in the server's settings file. The entrypoint says how the game gets it.
   - key: server-password
     label: Password players type to join (at least 5 characters)
     env: TML_SERVER_PASSWORD
