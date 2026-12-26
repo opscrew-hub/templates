@@ -61,7 +61,7 @@ fi
 # There while the first administrator is made: a release killed before their password was set would
 # otherwise leave an account nobody can sign in to. The next release then goes on from here.
 mark="${kept_dir}/opscrew-first-admin"
-refusal="The database holds a site beside a stopped install, so no account was changed. To keep the site, remove the file ${mark} and deploy again."
+refusal="The database holds a site beside a stopped install, so no account was changed. To keep the site, remove the file ${mark} and deploy again. If you changed the administrator's name after a stopped first deploy, change it back instead."
 admins="$("${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user list --admin)"
 if [ ! -f "${mark}" ] && printf '%s\n' "${admins}" | awk 'NR > 1 && NF > 0 { found = 1 } END { exit !found }'; then
   exit 0

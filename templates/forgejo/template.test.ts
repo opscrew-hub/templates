@@ -127,7 +127,7 @@ describe("the Forgejo template", () => {
       .filter((line) => !line.trimStart().startsWith("#"))
       .join("\n");
     expect(releaseCode).not.toMatch(/set\s+-[a-z]*x/);
-    expect(releaseCode).not.toMatch(/--password\b|\s-p\b/);
+    expect(releaseCode).not.toMatch(/--password\b|(?<!mkdir)\s-p\b/);
     expect(envScript).not.toMatch(/set\s+-[a-z]*x/);
 
     const bootstrapToken = `tok_${randomBytes(16).toString("hex")}`;
@@ -418,6 +418,7 @@ describe("the Forgejo template", () => {
       lastLogin = "1970-01-01T00:00:00Z";
       writeFileSync(statePath, "1\towner\towner@example.com\ttrue\ttrue\tfalse\n", "utf8");
       expect(await fails()).toContain("beside a stopped install");
+      expect(await fails()).toContain("change it back instead");
       expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("list");
       expect(patches()).toBe(0);
 
