@@ -24,8 +24,13 @@ f() {
     docker exec $C grep -aq "OpsCrew: LinuxGSM couldn't look up" /data/log/console/$CON-console.log && ok "the console log has the line" || bad "the console log misses the line"
     docker logs $C 2>&1 | grep -ac "OpsCrew: LinuxGSM couldn't look up"
     again "with the lookup" --force-recreate || return; docker exec $C sh -c "grep -a OpsCrew: /data/log/console/$CON-console.log | tail -2; grep '^server-public-ip' /data/serverfiles/server.properties | cut -d. -f1; wc -l < /data/.opscrew-public-ip"
-    T0=$(date +%s); docker exec $C sh -c "sed -i 's/^server-public-ip=.*/server-public-ip=203.0.113.9/' /data/serverfiles/server.properties; echo 203.0.113.9 > /data/.opscrew-public-ip; cd /app; env -i HOME=/data USER=linuxgsm PATH=\$PATH TERM=xterm gosu linuxgsm ./$CON restart" 2>&1 | tail -1 | cut -c1-160
-    docker exec $C sh -c "sed -n 's/^\(server-public-ip=[0-9]*\).*/\1.…/p' /data/serverfiles/server.properties"
+    addr() { docker exec $C sed -n 's/^server-public-ip=//p' /data/serverfiles/server.properties | tr -d '\r'; }
+    real=$(addr); [ -n "$real" ] && ok "the lookup gave an address" || bad "no address"
+    old() { docker exec $C sh -c "sed -i 's/^server-public-ip=.*/server-public-ip=203.0.113.9/' /data/serverfiles/server.properties; echo 203.0.113.9 > /data/.opscrew-public-ip"; }
+    is() { sleep 10; a=$(addr); [ "$a" = "$2" ] && ok "$1" || bad "$1: ${a%%.*}.…"; docker exec $C pgrep -c bedrock_server; }
+    old; docker exec $C sh -c "cd /app; gosu linuxgsm ./$CON restart" 2>&1 | tail -1 | cut -c1-160; is "docker exec … restart: the step renews an address it wrote" "$real"
+    old; docker exec $C sh -c "cd /app; env -i HOME=/data USER=linuxgsm PATH=\$PATH TERM=xterm gosu linuxgsm ./$CON restart" 2>&1 | tail -1 | cut -c1-160; is "without the image's variables the step is skipped and the address stays" 203.0.113.9
+    docker exec $C sh -c "sed -i 's/^server-public-ip=.*/server-public-ip=198.51.100.7/' /data/serverfiles/server.properties"; docker exec $C sh -c "cd /app; gosu linuxgsm ./$CON restart" 2>&1 | tail -1 | cut -c1-160; is "docker exec … restart: an address of the owner's stays" 198.51.100.7
     say "$t end"; return; fi
   again "first start" || return; whose "through the step"; docker exec $C sh -c "ls -la $D; tail -n 2 $D/secrets-$CON.cfg"
   clean "a clean restart"

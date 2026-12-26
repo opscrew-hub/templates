@@ -88,6 +88,21 @@ curseforge() { # up to where it needs the member's key, then a start from a fini
   data '' "printf '%s' '{\"wanted\":\"[\\\"curseforge\\\",\\\"1234567\\\",\\\"FABRIC\\\",\\\"1.21.1\\\"]\",\"lines\":[\"FABRIC_LOADER_VERSION=0.20.1\",\"FABRIC_LAUNCHER_VERSION=1.1.2\"],\"done\":true,\"files\":{}}' > /d/.opscrew-pack.json; chown -R 1000:1000 /d"
 }
 
+one() { is "$(docker ps -q --filter "label=com.docker.compose.project=$APP" --filter label=com.docker.compose.service=app | wc -l) $(docker exec $C sh -c 'n=0; for p in /proc/[0-9]*; do case $(cat $p/comm 2>/dev/null) in java) n=$((n+1));; esac; done; echo $n')" "1 1" "$1: one container and one Java process run the world"; }
+mods() { # Fabric with a mod from the dashboard's list: added, updated, removed, each a release
+  for m in added updated removed; do say "a mod $m"; cp "$T/fabric-mods/$m.sh" "$P/gamesrv-mods.sh"; build /data / > /dev/null || { bad "no image"; return; }
+    up --force-recreate; ready "a mod $m" || return; checks "a mod $m"; one "a mod $m"; ping
+    is "$(mine sh -c 'ls /data/mods | tr "\n" " "')" "$(case $m in added) echo "lithium-fabric-0.15.3+mc1.21.1.jar ";; updated) echo "lithium-fabric-0.15.4+mc1.21.1.jar ";; esac)owner.txt " "a mod $m: the mods folder"
+    is "$(docker exec $APP-agent-1 cat /data/.opscrew-mods-applied)" "$(sed -n "s/^MODS_SHA256='\(.*\)'$/\1/p" "$T/fabric-mods/$m.sh")" "a mod $m: the agent reads which list is applied"
+    docker logs $C 2>&1 | grep -aE "Loading [0-9]+ mods|- lithium|GameSrv mods" | cut -c1-160 | head -4; done
+  say "a restart with its mods script"; docker compose restart app > /dev/null 2>&1; ready "restart with the script"; one "restart with the script"
+}
+older() { # a pack for an older Minecraft than the world's is refused, and the set version back starts it
+  say "an older Minecraft version"; v=$(sed -n 's/^VERSION=//p' app.env); sed -i.bak 's/^VERSION=.*/VERSION=1.20.6/' app.env; up --force-recreate; sleep 20
+  docker logs $C 2>&1 | grep "Modrinth pack:" | cut -c1-330 | sort | uniq -c; docker logs $C 2>&1 | grep -q "last saved by Minecraft $v, and the older 1.20.6" && ok "refused, and says why" || bad "no refusal"
+  mv app.env.bak app.env; up --force-recreate; ready "the version set back"; checks "the version set back"
+}
+
 test_it() {
   say "$t plan"; (plan) > "$T/plan.log" 2>&1; [ $? = 0 ] || { tail -40 "$T/plan.log"; bad "no plan"; return; }; grep blockers "$T/plan.log"; ok "planned by the released core"
   cd "$DIR"; echo "RCON_PASSWORD=$(openssl rand -hex 12)" >> app.env
@@ -109,7 +124,8 @@ test_it() {
   say "restart"; at=$(date -u +%FT%TZ); docker compose restart app > /dev/null 2>&1; ready restart || return; checks restart
   docker logs --since "$at" $C 2>&1 | grep "pack: getting" && bad "the pack was downloaded again" || ok "nothing of a pack was downloaded again"
   say "second release"; { echo "FROM $APP:base"; echo "LABEL second=release"; tail -n +2 "$P.seal"; } | docker build -q -t $APP:test - > /dev/null
-  up --force-recreate; ready "second release" || return; checks "second release"; ping; docker compose up -d --no-deps --force-recreate agent > /dev/null 2>&1; access "second release"
+  up --force-recreate; ready "second release" || return; checks "second release"; one "second release"; ping; docker compose up -d --no-deps --force-recreate agent > /dev/null 2>&1; access "second release"
+  [ $l != modrinth ] || older
   [ -z "$changed" ] || is "$(mine sha256sum "/data/$changed")" "$sum" "the owner's change to $changed stays"
   say "OpsCrew's snapshot, a change, and its restore"; sh snapshot.sh take manual 2>&1 | tail -3; is "${PIPESTATUS[0]}" 0 "snapshot taken"; ready "after the snapshot" || return
   id=$(ls .snapshots | grep -v '\.log$\|\.partial$\|\.taking$' | tail -1); du -sh ".snapshots/$id" 2>/dev/null
@@ -117,6 +133,7 @@ test_it() {
   echo "$id - $(($(date +%s)+600))" > .restore-snapshot # what `opscrew restore` writes once its owner approves
   sh snapshot.sh restore "$id" 2>&1 | tail -4; is "${PIPESTATUS[0]}" 0 "restored"; ready "after the restore" || { tail -20 .snapshots/snapshot.log; return; }; checks "after the restore"; access "after the restore"
   say "agent"; docker inspect $APP-agent-1 --format '{{.State.Status}} restarts {{.RestartCount}}'; docker logs $APP-agent-1 2>&1 | cut -c1-200 | sort | uniq -c | sort -rn | head -4
+  [ $l != fabric ] || mods
   say "the data folder belongs to another user, 1002"; docker compose down > /dev/null 2>&1; data '' 'chown -R 1002:1002 /d'; up; ready "as user 1002" && { is "$(docker exec $C sh -c 'stat -c %u /proc/1')" 1002 "the game runs as 1002"; checks "as user 1002"; is "$(data '' 'find /d ! -user 1002 | wc -l')" 0 "every file is 1002's"; }
   say "denied or failed lines"; docker logs $C 2>&1 | grep -i "denied\|not permitted\|exception\|error" | cut -c1-200 | sort | uniq -c | sort -rn | head -8
   [ $l != curseforge ] || return 0
