@@ -210,10 +210,8 @@ describe("the Flarum template", () => {
   it("runs Flarum's own update steps, and again when one of them didn't finish", () => {
     const install = generation.files["opscrew-install.php"] ?? "";
     expect(install).toContain("array( 'migrate', 'assets:publish', 'cache:clear' )");
-    // The styles need more than PHP's default 128 MB, also from the admin dashboard.
-    expect(generation.files.Dockerfile).toContain(
-      "echo 'memory_limit = 512M' > \"$PHP_INI_DIR/conf.d/opscrew-memory.ini\"",
-    );
+    // `assets:publish` needs more than PHP's default 128 MB.
+    expect(install).toContain("'php -d memory_limit=512M flarum '");
     // `migrate` writes Flarum's version first, so the finished release is recorded apart from it.
     expect(install.match(/\$finished\(\);\n/g)).toHaveLength(2);
     expect(install).toContain("array( 'version', 'opscrew_release' )");

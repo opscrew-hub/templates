@@ -61,9 +61,9 @@ try {
 			echo "Flarum is already installed.\n";
 			exit( 0 );
 		}
-		// https://docs.flarum.org/update
+		// https://docs.flarum.org/update. `assets:publish` takes more than PHP's usual 128 MB.
 		foreach ( array( 'migrate', 'assets:publish', 'cache:clear' ) as $command ) {
-			passthru( 'php flarum ' . $command, $code );
+			passthru( 'php -d memory_limit=512M flarum ' . $command, $code );
 			if ( 0 !== $code ) {
 				exit( 1 );
 			}

@@ -83,14 +83,11 @@ RUN set -eux; \
 #   (https://github.com/docker-library/docs/blob/master/php/content.md#configuration): among them
 #   uploads of up to 2 MB and requests of up to 8 MB, above Flarum's largest upload, a 2048 KB image
 #   (https://github.com/flarum/framework/blob/v2.0.2/framework/core/src/Foundation/AbstractImageValidator.php).
-# - Up to 512 MB of memory for one request or command: building the styles, as "Clear cache" and an
-#   update do, takes more than PHP's default of 128 MB.
 # - mod_rewrite, which Flarum's public/.htaccess needs (https://docs.flarum.org/install#apache); the
 #   php image's Apache allows .htaccess files under /var/www/ (`AllowOverride All`).
 # - Apache serves Flarum's `public` folder, the only one meant for the web.
 RUN set -eux; \
 	mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"; \
-	echo 'memory_limit = 512M' > "$PHP_INI_DIR/conf.d/opscrew-memory.ini"; \
 	a2enmod rewrite; \
 	sed -ri -e 's!/var/www/html!/var/www/flarum/public!g' /etc/apache2/sites-available/*.conf
 COPY --from=flarum /flarum /var/www/flarum
