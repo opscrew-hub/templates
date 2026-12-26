@@ -57,7 +57,9 @@ upstream:
 version: 35.0.4
 upgradeNote:
   Nextcloud upgrades one major version at a time, so a site on 33 goes to 34 first and then
-  to 35. A larger jump is refused, and the version that runs stays.
+  to 35. A larger jump is refused, and the version that runs stays. An upgrade deletes files that
+  aren't Nextcloud's own from its folder, except in config, data, custom_apps and themes, so keep
+  your own files in data, never beside it.
 images:
   app:
     # [image], [release], [registry]: official multi-arch Nextcloud Apache image (amd64 + arm64).
@@ -75,7 +77,9 @@ web:
   healthPath: /status.php
   # Large file uploads benefit from a 512 MB edge body limit (chunked uploads handle larger files).
   maxBodyMb: 512
-# [image]: holds Nextcloud's web root, `config/config.php`, installed apps and user data.
+# [image]: holds Nextcloud's web root, `config/config.php`, installed apps and user data. [install]:
+# each upgrade deletes what isn't Nextcloud's own, except in `config`, `data`, `custom_apps` and
+# `themes`, so own files belong in `data`, never beside it.
 storage:
   - path: /var/www/html
     purpose: Nextcloud files, configuration, installed apps and user data.
@@ -89,7 +93,8 @@ services:
 workers:
   - name: jobs
     command: jobs
-    memoryMb: 512
+    # More than PHP's own limit, so that a job that needs too much ends with an error of its own.
+    memoryMb: 640
 resources:
   memoryMb:
     # Nextcloud recommends at least 512 MB per PHP-FPM/Apache instance; 1 GB recommended for

@@ -109,18 +109,32 @@ configured() {
 }
 
 # The worker `jobs`: Nextcloud's background jobs every 5 minutes, as its manual asks. It waits while
-# Nextcloud isn't installed yet or is being upgraded.
+# Nextcloud isn't installed yet or is being upgraded, and holds a lock while they run, which an
+# upgrade waits for. The image asks its containers to stop with WINCH, as Apache wants it: the jobs
+# that run then may finish, and no new ones start.
 if [ "${1:-}" = jobs ]; then
-  # The image asks its containers to stop with WINCH, as Apache wants it.
-  trap 'exit 0' TERM INT WINCH
-  while :; do
-    if [ ! -e config/opscrew-upgrading ] && configured; then
-      php -f cron.php &
-      wait $! || echo "OpsCrew: the background jobs failed; the next run is in 5 minutes." >&2
+  stopping=""
+  pause=""
+  trap 'stopping=1; [ -z "$pause" ] || kill "$pause" 2> /dev/null || :' TERM INT WINCH
+  while [ -z "$stopping" ]; do
+    if configured; then
+      flock config/opscrew-jobs.lock sh -c '[ -e config/opscrew-upgrading ] || exec php -f cron.php' &
+      run=$!
+      code=0
+      wait "$run" || code=$?
+      # A stop signal ends `wait`, not the jobs.
+      while kill -0 "$run" 2> /dev/null; do
+        code=0
+        wait "$run" || code=$?
+      done
+      [ "$code" = 0 ] || echo "OpsCrew: the background jobs failed; the next run is in 5 minutes." >&2
     fi
     sleep 300 &
-    wait $!
+    pause=$!
+    [ -n "$stopping" ] || wait "$pause" || :
+    pause=""
   done
+  exit 0
 fi
 
 # Files of another user, such as root's from an older release of this template, would stop the start
@@ -132,13 +146,25 @@ if [ -n "$(find . -maxdepth 1 ! -user www-data -print -quit)" ]; then
 fi
 
 # What the kept folder holds when Nextcloud isn't installed: `empty`, `partial` for only what an
-# install that was stopped leaves, or `used` for anything else, such as someone's own files.
+# install that was stopped leaves, or `used` for anything else, such as someone's own files. The
+# image's first install deletes everything it doesn't bring itself, except in `config`, `data`,
+# `custom_apps` and `themes`, and this script empties `data` after a stopped one.
 kept() {
+  for path in * .[!.]* ..?* apps/*; do
+    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+      continue
+    fi
+    if [ ! -e "/usr/src/nextcloud/$path" ] && [ "$path" != nextcloud-init-sync.lock ]; then
+      echo "OpsCrew: not Nextcloud's own: $path" >&2
+      echo used
+      return
+    fi
+  done
   found=empty
   if [ -e config/config.php ]; then
     found=partial
   fi
-  for path in data/* data/.[!.]*; do
+  for path in data/* data/.[!.]* data/..?*; do
     if [ ! -e "$path" ] && [ ! -L "$path" ]; then
       continue
     fi
@@ -158,6 +184,9 @@ kept() {
         ;;
     esac
   done
+  if [ "$found" = used ]; then
+    echo "OpsCrew: not from a stopped install: $path" >&2
+  fi
   echo "$found"
 }
 
@@ -165,10 +194,16 @@ kept() {
 # missing, and else would serve the open setup page.
 state=0
 configured || state=$?
+if [ "$state" = 0 ] && [ ! -f version.php ]; then
+  echo "OpsCrew: Nextcloud's configuration is there, but its version.php isn't, so nothing was installed or removed. Restore a snapshot, or put version.php of the version that ran back." >&2
+  exit 1
+fi
 if [ "$state" != 0 ]; then
   folder=used
   if [ "$state" = 3 ]; then
     folder="$(kept)"
+  else
+    echo "OpsCrew: config/config.php can't be read." >&2
   fi
   # The install takes the administrator's password as an argument, which other programs on the server
   # can read, so it gets a throwaway one. `before-starting.sh` sets the real one.
@@ -187,10 +222,20 @@ if [ "$state" != 0 ]; then
   esac
 fi
 
-# Another version than the image's: it is about to be upgraded (before-starting.sh). The image refuses
-# an older version than the kept one, and a jump of more than one major version.
-if [ -f version.php ] && ! cmp -s version.php /usr/src/nextcloud/version.php; then
+# The image is about to upgrade Nextcloud (before-starting.sh). It refuses an older version than the
+# kept one, and a jump of more than one major version: then there is no mark, and the version that
+# runs keeps its background jobs.
+upgrades() {
+  php -r '
+    require "version.php"; $kept = $OC_Version;
+    require "/usr/src/nextcloud/version.php"; $new = $OC_Version;
+    exit(version_compare(implode(".", $new), implode(".", $kept), ">") && $new[0] <= $kept[0] + 1 ? 0 : 1);'
+}
+if [ -f version.php ] && [ ! -e config/opscrew-upgrading ] && upgrades; then
   touch config/opscrew-upgrading
+  # No new background jobs start now; the ones that run get two minutes.
+  flock --timeout 120 config/opscrew-jobs.lock true ||
+    echo "OpsCrew: background jobs still run after 2 minutes; upgrading anyway." >&2
 fi
 
 exec /entrypoint.sh "$@"

@@ -102,7 +102,7 @@ describe("the Nextcloud template", () => {
 
   it("runs the background jobs in a worker of the same image", () => {
     expect(declaredApp(generation.declared).processes.workers).toEqual([
-      { name: "jobs", command: "jobs", memoryMb: 512 },
+      { name: "jobs", command: "jobs", memoryMb: 640 },
     ]);
   });
 
@@ -163,6 +163,29 @@ describe("the Nextcloud template", () => {
       { "config/config.php": "<?php", "data/ana": null, "data/admin": null },
       1,
       [`${START} used`],
+      [],
+    ],
+    [
+      "keeps a folder beside `data`, which the image's install would delete",
+      { "data-old/x": "mine" },
+      1,
+      [`${START} used`],
+      [],
+    ],
+    [
+      "keeps a folder beside `data` after a stopped install",
+      { "data-old/x": "mine", "config/config.php": "<?php", "data/admin": null },
+      1,
+      [`${START} used`],
+      [],
+    ],
+    ["keeps a hidden file beside `data`", { ".own": "mine" }, 1, [`${START} used`], []],
+    ["keeps an app beside the image's", { "apps/own/x": "mine" }, 1, [`${START} used`], []],
+    [
+      "stops when a complete configuration has no version.php, which the image takes for a new site",
+      { "config/config.php": COMPLETE, "data/ana/files/x": "mine" },
+      0,
+      [],
       [],
     ],
     ["removes no file it doesn't know", { "data/owncloud.db": "" }, 1, [`${START} used`], []],
@@ -226,12 +249,17 @@ describe("the Nextcloud template", () => {
         });
         if (content !== null) writeFileSync(`${site}/${path}`, content);
       }
+      for (const own of ["config", "data", "apps/files"]) {
+        mkdirSync(`${dir}/image/${own}`, { recursive: true });
+      }
+      writeFileSync(`${dir}/image/version.php`, "2");
       mkdirSync(`${dir}/bin`);
-      // Answers the script's two questions: is config.php complete, and a random password.
+      // Answers the script's questions: is this an upgrade, is config.php complete, a random password.
       writeFileSync(
         `${dir}/bin/php`,
         `#!/bin/sh
 case "$2" in
+  *version_compare*) exit 1 ;;
   *random_bytes*) echo throwaway ;;
   *) grep -q "'installed' => true" config/config.php && exit 0
      grep -q broken config/config.php && exit 255
@@ -252,6 +280,7 @@ esac
       );
       const script = (generation.files["opscrew-entrypoint.sh"] ?? "")
         .replaceAll("/var/www/html", site)
+        .replaceAll("/usr/src/nextcloud", `${dir}/image`)
         .replaceAll("/usr/local/bin/opscrew-database", "opscrew-database")
         .replaceAll("exec /entrypoint.sh", "exec entrypoint")
         .replaceAll("-user www-data", '-user "$(id -un)"');
@@ -270,7 +299,8 @@ esac
           },
         );
         if (_start === 1) {
-          expect(readFileSync(`${dir}/ran`, "utf8").trim().split("\n")).toEqual(expected);
+          const ran = existsSync(`${dir}/ran`) ? readFileSync(`${dir}/ran`, "utf8") : "";
+          expect(ran.split("\n").filter(Boolean)).toEqual(expected);
         }
       }
       for (const path of Object.keys(files)) {
@@ -281,12 +311,77 @@ esac
     }
   });
 
-  it("marks an upgrade before the image starts it", () => {
-    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
-    const mark = entrypoint.indexOf("touch config/opscrew-upgrading");
-    expect(mark).toBeGreaterThan(entrypoint.indexOf("cmp -s version.php /usr/src/nextcloud/"));
-    expect(mark).toBeLessThan(entrypoint.indexOf('exec /entrypoint.sh "$@"'));
+  /** The entrypoint on a finished site in a temporary folder, with fakes for what the image has. */
+  function finishedSite(php: string): { dir: string; script: string; path: string } {
+    const dir = mkdtempSync(join(tmpdir(), "nextcloud-site-")).replaceAll("\\", "/");
+    mkdirSync(`${dir}/site/config`, { recursive: true });
+    writeFileSync(`${dir}/site/config/config.php`, COMPLETE);
+    writeFileSync(`${dir}/site/version.php`, "1");
+    mkdirSync(`${dir}/bin`);
+    const fakes = {
+      php,
+      // `flock <file> <command>` and `flock --timeout <seconds> <file> <command>`.
+      flock: `[ "$1" != --timeout ] || shift 2\necho "lock $1" >> ${dir}/ran\nshift\nexec "$@"`,
+      entrypoint: `[ ! -e config/opscrew-upgrading ] || echo marked >> ${dir}/ran\necho entrypoint >> ${dir}/ran`,
+    };
+    for (const [name, body] of Object.entries(fakes)) {
+      writeFileSync(`${dir}/bin/${name}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
+    const script = `${dir}/entrypoint.sh`;
+    writeFileSync(
+      script,
+      (generation.files["opscrew-entrypoint.sh"] ?? "")
+        .replaceAll("/var/www/html", `${dir}/site`)
+        .replaceAll("exec /entrypoint.sh", "exec entrypoint")
+        .replaceAll("-user www-data", '-user "$(id -un)"'),
+    );
+    return { dir, script, path: `PATH="$(cd '${dir}/bin' && pwd):$PATH"` };
+  }
+
+  it.each([
+    [
+      "marks an upgrade before the image starts it, and waits for the background jobs",
+      0,
+      ["lock config/opscrew-jobs.lock", "marked", "entrypoint"],
+    ],
+    ["leaves no mark for an upgrade the image refuses, or for none", 1, ["entrypoint"]],
+  ])("%s", (_case, upgrades, expected) => {
+    const { dir, script, path } = finishedSite(
+      `case "$2" in *version_compare*) exit ${upgrades} ;; esac`,
+    );
+    try {
+      spawnSync(SH, ["-c", `${path}\nsh ${script} apache2-foreground`]);
+      expect(readFileSync(`${dir}/ran`, "utf8").trim().split("\n")).toEqual(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
+
+  it("lets the background jobs that run finish at a stop, and starts none during an upgrade", () => {
+    const { dir, script, path } = finishedSite(
+      'case "$1" in -f) echo started >> ../ran; sleep 2; echo finished >> ../ran ;; esac',
+    );
+    const work = (after: number) =>
+      spawnSync(SH, [
+        "-c",
+        `${path}\nsh ${script} jobs &\nworker=$!\nsleep ${after}\nkill -TERM "$worker"\nwait "$worker"\necho "exit $?"`,
+      ]).stdout.toString();
+    try {
+      expect(work(1)).toContain("exit 0");
+      const lock = "lock config/opscrew-jobs.lock";
+      expect(readFileSync(`${dir}/ran`, "utf8").trim().split("\n")).toEqual([
+        lock,
+        "started",
+        "finished",
+      ]);
+      rmSync(`${dir}/ran`);
+      writeFileSync(`${dir}/site/config/opscrew-upgrading`, "");
+      expect(work(1)).toContain("exit 0");
+      expect(readFileSync(`${dir}/ran`, "utf8").trim()).toBe(lock);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it.each([
     [
