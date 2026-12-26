@@ -136,6 +136,11 @@ export const OverlaySchema = z
     }),
     /** One sentence on what the server is. */
     summary: z.string().min(1),
+    /**
+     * False for a game nobody can deploy yet: its template is an `example`, which the dashboard
+     * never offers. A note then says why.
+     */
+    offered: z.boolean().default(true),
     /** The game's home page. */
     homepage: HttpsUrlSchema,
     /** The game's own terms, as an SPDX `LicenseRef-`; the image's scripts are MIT. */
