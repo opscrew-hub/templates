@@ -48,9 +48,9 @@ beforeAll(async () => {
 });
 
 describe("the Nextcloud template", () => {
-  it("validates as an available files template with AGPL-3.0-or-later and optional SMTP", () => {
+  it("validates as a files template that is still an example, with AGPL-3.0-or-later and optional SMTP", () => {
     expect(entry.template.id).toBe("nextcloud");
-    expect(entry.template.stage).toBe("available");
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("files");
     expect(entry.template.version).toBe("35.0.4");
     expect(entry.template.upstream.licence).toBe("AGPL-3.0-or-later");
@@ -115,7 +115,8 @@ describe("the Nextcloud template", () => {
 
   it("runs the background jobs in a worker of the same image", () => {
     expect(declaredApp(generation.declared).processes.workers).toEqual([
-      { name: "jobs", command: "jobs", memoryMb: 640 },
+      // As long as an upgrade waits for them (opscrew-entrypoint.sh).
+      { name: "jobs", command: "jobs", memoryMb: 640, stopGraceSeconds: 120 },
     ]);
   });
 

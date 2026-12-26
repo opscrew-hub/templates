@@ -37,11 +37,13 @@
 #             and https://github.com/nextcloud/docker/blob/master/35/apache/Dockerfile
 #             (`PHP_MEMORY_LIMIT` 512M)
 # [logins]    OpsCrew v0.2.17, docs/guide/databases.md, "Two logins"
+# [single]    OpsCrew v0.2.18, docs/guide/zero-downtime.md, "Workers and scheduled jobs of such an app"
 id: nextcloud
 name: Nextcloud
 summary: Self-hosted file sync, calendar, contacts and collaboration suite backed by PostgreSQL and Valkey.
 category: files
-stage: available
+# Not offered yet; its live check is in docs/live-checks.md.
+stage: example
 upstream:
   homepage: https://nextcloud.com
   source: https://github.com/nextcloud/server
@@ -72,9 +74,9 @@ web:
   healthPath: /status.php
   # Large file uploads benefit from a 512 MB edge body limit (chunked uploads handle larger files).
   maxBodyMb: 512
-  # An upgrade changes the files and tables the old copy would still serve, so that one stops first.
-  # This covers the web container alone: the worker `jobs` below can still be ending a job when the new
-  # copy starts. An upgrade waits up to 2 minutes for it (opscrew-entrypoint.sh).
+  # An upgrade changes the files and tables the old copy would still serve, so that one stops first,
+  # and so does the worker `jobs` below [single]. On a Docker Swarm the worker can still be ending a
+  # job when the new copy starts, so an upgrade waits up to 2 minutes for it (opscrew-entrypoint.sh).
   single: true
   # The first start installs Nextcloud before it answers.
   healthTimeoutSeconds: 300
@@ -105,6 +107,9 @@ workers:
     command: jobs
     # More than PHP's own limit, so that a job that needs too much ends with an error of its own.
     memoryMb: 640
+    # A stop lets the jobs that run finish and starts no new ones. OpsCrew's 30 seconds would cut off
+    # a longer one, such as a scan of files. On a server the old site still answers during this wait.
+    stopGraceSeconds: 120
 resources:
   memoryMb:
     # Nextcloud recommends at least 512 MB per PHP-FPM/Apache instance; 1 GB recommended for

@@ -103,6 +103,9 @@ workers:
   - name: worker
     command: worker
     memoryMb: 256
+    # [image] README.md asks for 90 seconds, so that a stop lets a job finish. A job that is cut off
+    # runs again.
+    stopGraceSeconds: 90
   # [laravel]: game servers' own schedules run each minute. One container, never two.
   - name: scheduler
     command: scheduler

@@ -4,7 +4,7 @@ import * as templates from "./index";
 
 const SOURCE = new URL("./", import.meta.url);
 
-/** The package's own sources: what the control plane copies (no tests, no fixtures). */
+/** The package's own sources: what OpsCrew's dashboard copies (no tests, no fixtures). */
 function sources(): string[] {
   return readdirSync(SOURCE, { recursive: true, encoding: "utf8" })
     .map((path) => path.replaceAll("\\", "/"))

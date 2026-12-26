@@ -28,11 +28,19 @@ const SH =
  * Stands in for LinuxGSM's entrypoint, `/app/entrypoint.sh`: logs each call (`start` when it has
  * no arguments) with the id applied at that moment, and ends an `update` with
  * `FAKE_UPDATE_STATUS`. Its `auto-install` ends with `FAKE_INSTALL_STATUS`, and installs the game
- * (a server.cfg in serverfiles) only when that is 0. With `FAKE_RUNS` set, a start keeps running
+ * (a server.cfg in serverfiles, unless there is one, as LinuxGSM does) only when that is 0. With
+ * `FAKE_INSTALL_CUT` set, it leaves half a game and kills the script that called it, as a server
+ * that restarts does. With `FAKE_RUNS` set, a start keeps running
  * until the file `stop` exists, in a process of its own as LinuxGSM's entrypoint-user.sh is, whose
  * id it writes to `user.pid`; its exit status is that process's. It also logs to `token.log` whether
  * it got the game agent's token, GAMESRV_AGENT_TOKEN. An `update` installs what the folder `next`
  * holds, if there is one.
+ *
+ * As LinuxGSM does, an install writes Bedrock's two lists anew each time, also one that is cut off
+ * or fails; fetches FiveM's resources only where there is no such folder, then writes its version
+ * file; and copies Minecraft's and PaperMC's jar (`FAKE_JAR`, a whole one by default) over the old
+ * one, ending with 0 whatever came of it. With `FAKE_HALF` set, an install that is cut off or fails
+ * leaves half of FiveM's resources, where there are none.
  */
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
@@ -48,9 +56,38 @@ const FAKE_LINUXGSM = [
   '  exit "$FAKE_UPDATE_STATUS"',
   "fi",
   'if [ "$call" = auto-install ]; then',
+  '  data="$OPSCREW_GAME_ROOT/data"',
+  '  if [ "$GAMESERVER" = mcbserver ]; then',
+  '    mkdir -p "$data/serverfiles"',
+  '    for name in allowlist permissions; do echo "[]" > "$data/serverfiles/$name.json"; done',
+  "  fi",
+  '  if [ -n "$FAKE_HALF" ] && [ ! -d "$data/serverfiles/resources" ]; then',
+  '    mkdir -p "$data/serverfiles/resources/chat"',
+  '    echo ha > "$data/serverfiles/resources/chat/b.lua"',
+  "  fi",
+  'if [ -n "$FAKE_INSTALL_CUT" ]; then',
+  '  mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
+  "  printf 'half' > \"$OPSCREW_GAME_ROOT/data/serverfiles/game.pak\"",
+  '  kill -9 "$PPID"',
+  "  exit 137",
+  "fi",
   '  if [ "$FAKE_INSTALL_STATUS" = 0 ]; then',
   '    mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
-  "    printf '# installed by LinuxGSM\\n' > \"$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg\"",
+  '    cfg="$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg"',
+  '    [ -e "$cfg" ] || printf \'# installed by LinuxGSM\\n\' > "$cfg"',
+  "    printf 'whole' > \"$OPSCREW_GAME_ROOT/data/serverfiles/game.pak\"",
+  '    case "$GAMESERVER" in',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR:-whole}`, in a script.
+  '      mcserver) printf "${FAKE_JAR:-whole}" > "$data/serverfiles/minecraft_server.jar" ;;',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR:-whole}`, in a script.
+  '      pmcserver) printf "${FAKE_JAR:-whole}" > "$data/serverfiles/paper.jar" ;;',
+  "      fivemserver)",
+  '        if [ ! -d "$data/serverfiles/resources" ]; then',
+  '          mkdir -p "$data/serverfiles/resources/chat" "$data/data"',
+  '          for name in a b; do echo whole > "$data/serverfiles/resources/chat/$name.lua"; done',
+  "        fi",
+  '        echo 1 > "$data/data/fivemserver-fivem-version" ;;',
+  "    esac",
   "  fi",
   '  exit "$FAKE_INSTALL_STATUS"',
   "fi",
@@ -97,8 +134,9 @@ const MODS = "mods [as: linuxgsm] [installed: yes]";
  * the id in `user.pid`, unless the file `preparing` exists, and its `tail` once the file `tail`
  * exists; with `-u linuxgsm` it searches the command lines in the file `processes` (`-f`) or the
  * process names in the file `names`. `chown`, which FiveM's start step runs, only logs its
- * call: tests don't run as root. `unzip -p <jar> version.json` prints the stand-in jar itself, and
- * `jq` runs the one filter the entrypoint has.
+ * call: tests don't run as root. `unzip -p <jar> version.json` prints the stand-in jar itself,
+ * `unzip -tqq <jar>` passes a jar that says `whole`, and `jq` runs the one filter the entrypoint
+ * has.
  */
 const FAKE_COMMANDS = {
   gosu: [
@@ -109,7 +147,11 @@ const FAKE_COMMANDS = {
     "shift",
     'exec "$@"',
   ],
-  unzip: ["#!/bin/sh", '[ "$1 $3" = "-p version.json" ] && exec cat -- "$2"'],
+  unzip: [
+    "#!/bin/sh",
+    'if [ "$1" = -tqq ]; then exec grep -q whole "$2"; fi',
+    '[ "$1 $3" = "-p version.json" ] && exec cat -- "$2"',
+  ],
   jq: [
     "#!/bin/sh",
     '[ "$*" = "-r .id // empty" ] || exit 2',
@@ -503,7 +545,6 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
     expect(failed.output).toContain(
       "OpsCrew: LinuxGSM's install failed (exit status 5), so the game didn't start",
     );
-    // serverfiles stays empty, so the next start installs again.
     expect(lines(root, "loop.log")).toEqual([]);
     expect(start(root).calls).toEqual([
       "auto-install [applied: ]",
@@ -511,6 +552,182 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       MODS,
       "start [applied: ]",
     ]);
+  });
+
+  describe("when LinuxGSM's first install is cut off", () => {
+    const MARK = ".opscrew-installing";
+    const game = (root: string, name: string) => join(root, "data", "serverfiles", name);
+
+    it("installs again at the next start, then starts the game, and never installs after that", () => {
+      const root = container({ installed: false });
+      start(root, { env: { FAKE_INSTALL_CUT: "1" } });
+      expect(lines(root, "calls.log")).toEqual(["auto-install [applied: ]"]);
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("half");
+      expect(existsSync(join(root, "data", MARK))).toBe(true);
+      // Half a download in LinuxGSM's own folder, which it would take for a whole one.
+      mkdirSync(join(root, "app", "lgsm", "tmp"), { recursive: true });
+      writeFileSync(join(root, "app", "lgsm", "tmp", "game.tar.xz"), "half");
+
+      const next = start(root);
+      expect(next).toMatchObject({
+        status: 0,
+        calls: ["auto-install [applied: ]", "auto-install [applied: ]", MODS, "start [applied: ]"],
+      });
+      expect(next.output).toContain("OpsCrew: the game's first install didn't finish");
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
+      expect(existsSync(join(root, "app", "lgsm", "tmp", "game.tar.xz"))).toBe(false);
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+
+      expect(start(root).calls.slice(4)).toEqual([MODS, "start [applied: ]"]);
+    });
+
+    it("keeps an owner's files when it runs again", () => {
+      const root = container({ installed: false });
+      start(root, { env: { FAKE_INSTALL_CUT: "1" } });
+      mkdirSync(game(root, "saves"));
+      writeFileSync(game(root, "saves/world.db"), "the owner's world");
+      writeFileSync(game(root, "server.cfg"), "# the owner's\n");
+
+      expect(start(root).status).toBe(0);
+      expect(readFileSync(game(root, "saves/world.db"), "utf8")).toBe("the owner's world");
+      expect(readFileSync(game(root, "server.cfg"), "utf8")).toBe("# the owner's\n");
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
+    });
+
+    it("installs again after an install that failed halfway", () => {
+      const root = container({ installed: false });
+      expect(start(root, { installStatus: 5 }).status).toBe(1);
+      mkdirSync(join(root, "data", "serverfiles"));
+      writeFileSync(game(root, "game.pak"), "half");
+      expect(start(root).status).toBe(0);
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
+
+    it("counts an install that LinuxGSM completed with warnings as finished", () => {
+      const root = container({ installed: false });
+      expect(start(root, { installStatus: 3 }).calls.at(-1)).toBe("start [applied: ]");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
+
+    it("says how to start the game as it is when an install fails", () => {
+      const root = container({ installed: false });
+      expect(start(root, { installStatus: 5 }).output).toContain(
+        "remove the folder /data/.opscrew-installing to start it as it is",
+      );
+    });
+
+    it("installs before it runs a waiting update request, and records the id once that succeeded", () => {
+      const root = container({ request: "req-1\n" });
+      mkdirSync(join(root, "data", MARK));
+      const failed = start(root, { installStatus: 5 });
+      expect(failed).toMatchObject({ status: 1, calls: ["auto-install [applied: ]"] });
+      expect(failed.applied).toBeUndefined();
+
+      const next = start(root);
+      expect(next.calls.slice(1)).toEqual([
+        "auto-install [applied: ]",
+        MODS,
+        "start [applied: req-1]",
+      ]);
+      expect(next).toMatchObject({ status: 0, applied: "req-1\n" });
+      expect(next.output).toContain("which brings the latest build too");
+    });
+
+    it.each([
+      ["mcserver", "minecraft_server.jar"],
+      ["pmcserver", "paper.jar"],
+    ])("counts an install of %s that left half a jar as failed", (server, jar) => {
+      const root = container({ installed: false });
+      const env = { GAMESERVER: server };
+      const half = start(root, { env: { ...env, FAKE_JAR: "half" } });
+      expect(half).toMatchObject({ status: 1, calls: ["auto-install [applied: ]"] });
+      expect(half.output).toContain(`${jar} is missing or incomplete`);
+      expect(half.output).toContain("the install isn't complete, so the game didn't start");
+      expect(half.output).not.toContain("exit status");
+      expect(existsSync(join(root, "data", MARK))).toBe(true);
+
+      expect(start(root, { env })).toMatchObject({ status: 0 });
+      expect(readFileSync(game(root, jar), "utf8")).toBe("whole");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
+
+    it.each(["mcserver", "pmcserver"])("removes only an empty server.properties (%s)", (server) => {
+      const env = { GAMESERVER: server };
+      for (const text of ["", "motd=mine\n"]) {
+        const root = container({ installed: false });
+        start(root, { env, installStatus: 5 });
+        mkdirSync(join(root, "data", "serverfiles"));
+        writeFileSync(game(root, "server.properties"), text);
+        expect(start(root, { env }).status).toBe(0);
+        expect(existsSync(game(root, "server.properties"))).toBe(text !== "");
+      }
+    });
+
+    describe("on Bedrock", () => {
+      const env = { GAMESERVER: "mcbserver" };
+      const ASIDE = ".opscrew-bedrock-lists";
+      const LISTS = ["allowlist.json", "permissions.json"];
+      const read = (root: string) => LISTS.map((name) => readFileSync(game(root, name), "utf8"));
+      /** A container whose first install failed, and whose owner then edited both lists. */
+      function edited(): string {
+        const root = container({ installed: false });
+        start(root, { env, installStatus: 5 });
+        for (const name of LISTS) writeFileSync(game(root, name), `the owner's ${name}`);
+        return root;
+      }
+      const OWNERS = LISTS.map((name) => `the owner's ${name}`);
+
+      it("keeps the owner's allowlist and permissions over the next install", () => {
+        const root = edited();
+        expect(start(root, { env, installStatus: 5 }).status).toBe(1);
+        expect(read(root)).toEqual(OWNERS);
+        expect(start(root, { env }).status).toBe(0);
+        expect(read(root)).toEqual(OWNERS);
+        expect(existsSync(join(root, "data", ASIDE))).toBe(false);
+      });
+
+      it("keeps them when that install is cut off too", () => {
+        const root = edited();
+        start(root, { env: { ...env, FAKE_INSTALL_CUT: "1" } });
+        expect(read(root)).toEqual(["[]\n", "[]\n"]);
+        expect(start(root, { env }).status).toBe(0);
+        expect(read(root)).toEqual(OWNERS);
+        expect(existsSync(join(root, "data", ASIDE))).toBe(false);
+      });
+
+      it("keeps a list edited after an install that was cut off, and says which it kept", () => {
+        const root = edited();
+        start(root, { env: { ...env, FAKE_INSTALL_CUT: "1" } });
+        writeFileSync(game(root, "allowlist.json"), "edited since");
+        const later = new Date(Date.now() + 60_000);
+        utimesSync(game(root, "allowlist.json"), later, later);
+        const next = start(root, { env });
+        expect(next.status).toBe(0);
+        expect(read(root)).toEqual(["edited since", "the owner's permissions.json"]);
+        expect(next.output).toContain("OpsCrew: kept allowlist.json as it was edited since");
+        expect(next.output).toContain("OpsCrew: put permissions.json back as it was before");
+      });
+
+      it("takes LinuxGSM's list for one a full disk left empty", () => {
+        const root = edited();
+        writeFileSync(game(root, "allowlist.json"), "");
+        expect(start(root, { env }).status).toBe(0);
+        expect(read(root)).toEqual(["[]\n", "the owner's permissions.json"]);
+      });
+    });
+
+    it("leaves a game without the mark as it is, however little of it there is", () => {
+      const root = container({ installed: false });
+      mkdirSync(join(root, "data", "serverfiles"));
+      writeFileSync(game(root, "game.pak"), "half");
+      expect(start(root).calls).toEqual([
+        "mods [as: linuxgsm] [installed: no]",
+        "start [applied: ]",
+      ]);
+      expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("half");
+      expect(existsSync(join(root, "data", MARK))).toBe(false);
+    });
   });
 
   it("runs neither the install nor the script for a command with arguments", () => {
@@ -572,7 +789,154 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       expect(failed.output).toContain(
         "OpsCrew: LinuxGSM's install failed (exit status 5), so the game didn't start",
       );
-      expect(lines(root, "loop.log")).toEqual([]);
+      // The second try starts without the files LinuxGSM downloaded for itself in the first.
+      expect(lines(root, "loop.log")).toEqual(["gosu linuxgsm sh"]);
+    });
+
+    it("installs again after an install that was cut off, and adds the license lines then", () => {
+      const root = fivem();
+      start(root, { script: FIVEM_STEP, env: { ...env, FAKE_INSTALL_CUT: "1" } });
+      expect(lines(root, "calls.log")).toEqual(["auto-install [applied: ]"]);
+
+      const next = start(root, { script: FIVEM_STEP, env });
+      expect(next).toMatchObject({
+        status: 0,
+        calls: ["auto-install [applied: ]", "auto-install [applied: ]", MODS, "start [applied: ]"],
+      });
+      expect(readFileSync(join(root, "seen.cfg"), "utf8")).toContain('sv_licenseKey "from-vault"');
+      expect(existsSync(join(root, "data", ".opscrew-installing"))).toBe(false);
+    });
+
+    describe("when the install was cut off while its base resources unpacked", () => {
+      const ASIDE = "data/.opscrew-fivem-resources";
+      const aside = (root: string) =>
+        readdirSync(join(root, "data"))
+          .filter((name) => name.startsWith(".opscrew-fivem-resources"))
+          .sort();
+      const VERSION = "data/data/fivemserver-fivem-version";
+      const file = (root: string, name: string) => join(root, "data/serverfiles/resources", name);
+      const read = (root: string, name: string) => readFileSync(file(root, name), "utf8");
+      /** The mark, and a resources folder with one of its two files and one of the owner's. */
+      function cut(): string {
+        const root = fivem();
+        mkdirSync(join(root, "data", ".opscrew-installing"));
+        mkdirSync(file(root, "chat"), { recursive: true });
+        mkdirSync(file(root, "own"));
+        writeFileSync(file(root, "chat/a.lua"), "whole\n");
+        writeFileSync(file(root, "own/mine.lua"), "the owner's");
+        return root;
+      }
+      const whole = (root: string) => {
+        expect(read(root, "chat/a.lua")).toBe("whole\n");
+        expect(read(root, "chat/b.lua")).toBe("whole\n");
+        expect(read(root, "own/mine.lua")).toBe("the owner's");
+      };
+
+      it.each([
+        ["the start step", FIVEM_STEP],
+        ["the shared entrypoint", SCRIPT],
+      ])("fetches them again and puts the owner's back, from %s", (_name, script) => {
+        const root = cut();
+        expect(start(root, { script, env }).status).toBe(0);
+        whole(root);
+        expect(aside(root)).toEqual([]);
+      });
+
+      it("keeps the folder it set aside when a file in it differs", () => {
+        const root = cut();
+        writeFileSync(file(root, "chat/a.lua"), "ha");
+        const next = start(root, { script: FIVEM_STEP, env });
+        whole(root);
+        expect(aside(root)).toEqual([".opscrew-fivem-resources.1-kept"]);
+        expect(readFileSync(join(root, `${ASIDE}.1-kept`, "chat/a.lua"), "utf8")).toBe("ha");
+        expect(next.output).toContain("/data/.opscrew-fivem-resources.1-kept");
+      });
+
+      it("leaves the resources in place after a failed install, so the game starts as it is", () => {
+        const root = cut();
+        writeFileSync(file(root, "chat/b.lua"), "completed by hand");
+        expect(start(root, { script: FIVEM_STEP, env, installStatus: 5 }).status).toBe(1);
+        expect(aside(root)).toEqual([]);
+        rmSync(join(root, "data", ".opscrew-installing"), { recursive: true });
+        const next = start(root, { script: FIVEM_STEP, env });
+        expect(next.calls.at(-1)).toBe("start [applied: ]");
+        expect(read(root, "chat/b.lua")).toBe("completed by hand");
+        expect(read(root, "own/mine.lua")).toBe("the owner's");
+      });
+
+      it("sets each half folder aside on its own, names them, then puts the owner's back", () => {
+        const root = cut();
+        writeFileSync(file(root, "chat/b.lua"), "the owner's edit");
+        // The start step's install and the shared entrypoint's each leave half a folder.
+        const failed = start(root, {
+          script: FIVEM_STEP,
+          env: { ...env, FAKE_HALF: "1" },
+          installStatus: 5,
+        });
+        expect(failed.status).toBe(1);
+        expect(aside(root)).toEqual([".opscrew-fivem-resources.1", ".opscrew-fivem-resources.2"]);
+        expect(failed.output).toMatch(
+          /to start it as it is\. First copy back .*\/data\/\.opscrew-fivem-resources\.2 .*\/data\/\.opscrew-fivem-resources\.1 /,
+        );
+        expect(start(root, { script: FIVEM_STEP, env }).status).toBe(0);
+        whole(root);
+        expect(readFileSync(join(root, `${ASIDE}.1-kept`, "chat/b.lua"), "utf8")).toBe(
+          "the owner's edit",
+        );
+      });
+
+      it("fetches them again when a version file was left from an earlier install", () => {
+        const root = fivem();
+        mkdirSync(join(root, "data", "data"));
+        writeFileSync(join(root, VERSION), "1\n");
+        mkdirSync(join(root, `${ASIDE}.1-kept`));
+        writeFileSync(join(root, `${ASIDE}.1-kept`, "old.lua"), "old");
+        start(root, { script: FIVEM_STEP, env: { ...env, FAKE_INSTALL_CUT: "1", FAKE_HALF: "1" } });
+        expect(existsSync(join(root, VERSION))).toBe(false);
+        expect(start(root, { script: FIVEM_STEP, env }).status).toBe(0);
+        expect(read(root, "chat/b.lua")).toBe("whole\n");
+        expect(existsSync(file(root, "old.lua"))).toBe(false);
+        expect(aside(root)).toEqual([
+          ".opscrew-fivem-resources.1-kept",
+          ".opscrew-fivem-resources.2-kept",
+        ]);
+      });
+
+      it("copies nothing back after a first install", () => {
+        const root = fivem();
+        mkdirSync(join(root, `${ASIDE}.1`));
+        writeFileSync(join(root, `${ASIDE}.1`, "old.lua"), "old");
+        expect(start(root, { script: FIVEM_STEP, env }).status).toBe(0);
+        expect(existsSync(file(root, "old.lua"))).toBe(false);
+        expect(aside(root)).toEqual([".opscrew-fivem-resources.1"]);
+      });
+
+      it("leaves the folder alone once LinuxGSM wrote the version file", () => {
+        const root = cut();
+        mkdirSync(join(root, "data", "data"));
+        writeFileSync(join(root, VERSION), "1\n");
+        expect(start(root, { script: FIVEM_STEP, env }).status).toBe(0);
+        expect(existsSync(file(root, "chat/b.lua"))).toBe(false);
+        expect(aside(root)).toEqual([]);
+      });
+
+      it("says no exit status when the folder can't be set aside", () => {
+        const root = cut();
+        writeFileSync(join(root, "bin", "mv"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+        const failed = start(root, { env });
+        expect(failed).toMatchObject({ status: 1, calls: [] });
+        expect(failed.output).toContain("the install couldn't start, so the game didn't start");
+        expect(failed.output).not.toContain("exit status");
+      });
+
+      it("does it the same way in the start step and the shared entrypoint", () => {
+        const functions = (script: string) =>
+          /^resources_aside_all\(\) \{\n[\s\S]*?^resources_after_failure\(\) \{\n[\s\S]*?^\}\n/m.exec(
+            readFileSync(script, "utf8"),
+          )?.[0];
+        expect(functions(SCRIPT)).toContain("put_resources_back() {");
+        expect(functions(FIVEM_STEP)).toBe(functions(SCRIPT));
+      });
     });
   });
 });

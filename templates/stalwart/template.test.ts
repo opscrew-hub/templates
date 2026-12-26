@@ -38,7 +38,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * The SHA-256 of the mail agent's file as committed here, LF line ends: MailSrv's build of the
  * agent, copied byte for byte. A new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "938f7955917ffdc6cbc1ed3297b3f8d0be51c761a16d8c1da08c60f856b00c23";
+const AGENT_SHA256 = "fb862c7cdcfd045b5085d6dd0b35a68631a77e5c4de4de1e0e60c761983bbbce";
 const AGENT = "opscrew-mail-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/${AGENT}`;
 

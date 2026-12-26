@@ -922,6 +922,11 @@ export const TemplateSchema = z
           command: CommandLineSchema,
           /** Its memory in MB; the core's default when absent. */
           memoryMb: MemoryMbSchema.optional(),
+          /**
+           * How long a stop waits for it to finish what it does before it is ended, in seconds; the
+           * core's default, 30, when absent.
+           */
+          stopGraceSeconds: z.int().min(5).max(600).optional(),
         }),
       )
       .optional(),

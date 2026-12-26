@@ -291,7 +291,9 @@ export interface DeclaredApp {
      */
     build?: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
   };
-  processes: { workers: { name: string; command: string; memoryMb?: number }[] };
+  processes: {
+    workers: { name: string; command: string; memoryMb?: number; stopGraceSeconds?: number }[];
+  };
   /** Each backing service by kind, with its options; the core's service catalog picks its version. */
   services: Pick<NonNullable<Template["services"]>[number], "kind" | "memoryMb" | "options">[];
   /**
@@ -728,6 +730,7 @@ function declared(
         name: worker.name,
         command: worker.command,
         ...(worker.memoryMb !== undefined && { memoryMb: worker.memoryMb }),
+        ...(worker.stopGraceSeconds !== undefined && { stopGraceSeconds: worker.stopGraceSeconds }),
       })),
     },
     services: (template.services ?? []).map((service) => ({

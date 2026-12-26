@@ -341,8 +341,8 @@ describe("FiveM's start step", { timeout: 60_000 }, () => {
 
   it("goes on to start when LinuxGSM's install fails, saying so", () => {
     const root = container();
-    const started = start(root, { key: KEY, installStatus: 3 });
-    expect(started.output).toContain("LinuxGSM's install failed (exit status 3)");
+    const started = start(root, { key: KEY, installStatus: 5 });
+    expect(started.output).toContain("LinuxGSM's install failed (exit status 5)");
     expect(lines(root, "calls.log").at(-1)).toBe("shared  [key file: yes]");
   });
 

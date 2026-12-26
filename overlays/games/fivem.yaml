@@ -156,6 +156,9 @@ secrets:
     label: Cfx.re server license key (from portal.cfx.re)
     env: FIVEM_LICENSE_KEY
     source: [cfx-commands, lgsm-docs, lgsm-check]
+fownerFor: >-
+  as root, the start step sets the mode of the licence key's folder, which the game's user owns once
+  the container has started before.
 eula:
   url: https://fivem.net/terms
   label: The server operator accepts FiveM's terms, Rockstar's Creator Platform License Agreement

@@ -671,6 +671,17 @@ describe("generate: services, workers and storage", () => {
     ]);
   });
 
+  it("gives a worker the time to stop its template sets, which every core takes", () => {
+    const t = changed((t) => {
+      t.workers = [{ name: "queue", command: "php worker.php", stopGraceSeconds: 120 }];
+    });
+    const { declared } = run(t);
+    expect(declaredApp(declared).processes.workers[0]).toMatchObject({ stopGraceSeconds: 120 });
+    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, LATEST_CORE] as const) {
+      expect(coreCheck(declared, core)).toEqual({ ok: true });
+    }
+  });
+
   it("gives empty lists for a template without services or workers", () => {
     const t = changed((t) => {
       delete t.services;
