@@ -64,6 +64,7 @@ describe("the Nextcloud template", () => {
       "COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database",
       "COPY --chown=root:root --chmod=0755 opscrew-foreign /usr/local/bin/opscrew-foreign",
       "COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/",
+      "COPY --chown=root:root --chmod=0644 opscrew-config /usr/src/nextcloud/config/zz-opscrew.config.php",
       "RUN touch /usr/local/etc/php/conf.d/redis-session.ini \\",
       "  && chown www-data /usr/local/etc/php/conf.d/redis-session.ini",
       "USER www-data",
@@ -74,6 +75,7 @@ describe("the Nextcloud template", () => {
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "before-starting.sh",
+      "opscrew-config",
       "opscrew-database",
       "opscrew-entrypoint.sh",
       "opscrew-foreign",
@@ -160,6 +162,36 @@ describe("the Nextcloud template", () => {
       { env: { ...process.env, REDIS_URL: `redis://:${REAL}@cache:6379` }, encoding: "utf8" },
     );
     expect([ran.stdout, ran.stderr]).toEqual([`cache 6379 ${REAL}\n`, ""]);
+  });
+
+  it("keeps the file locks and the failed sign-ins in the database, not in the cache", () => {
+    const config = generation.files["opscrew-config"] ?? "";
+    expect(config).toMatch(/^<\?php\n/);
+    expect(config).toContain("'memcache.locking' => '',");
+    expect(config).toContain("'auth.bruteforce.protection.force.database' => true,");
+  });
+
+  it("puts that configuration back at each start, but never into an empty `config`", () => {
+    const { dir, script, path } = finishedSite('case "$2" in *version_compare*) exit 1 ;; esac');
+    const ours = `${dir}/site/config/zz-opscrew.config.php`;
+    try {
+      writeFileSync(ours, "older");
+      spawnSync(SH, ["-c", `${path}\nsh ${script} apache2-foreground`]);
+      expect(readFileSync(ours, "utf8")).toBe("ours");
+      // A new site: the image fills an empty `config` with its own files, this one among them.
+      rmSync(`${dir}/site`, { recursive: true });
+      mkdirSync(`${dir}/site/config`, { recursive: true });
+      const php = '#!/bin/sh\ncase "$2" in *random_bytes*) echo throwaway ;; *) exit 3 ;; esac\n';
+      writeFileSync(`${dir}/bin/php`, php, { mode: 0o755 });
+      writeFileSync(`${dir}/bin/opscrew-database`, "#!/bin/sh\nexit 10\n", { mode: 0o755 });
+      const env = { ...process.env, NEXTCLOUD_ADMIN_USER: "admin", NEXTCLOUD_ADMIN_PASSWORD: REAL };
+      rmSync(`${dir}/ran`);
+      spawnSync(SH, ["-c", `${path}\nsh ${script} apache2-foreground`], { env });
+      expect(readFileSync(`${dir}/ran`, "utf8")).toBe("entrypoint\n");
+      expect(existsSync(ours)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("empties the database only after everything that isn't a stopped install's was refused", () => {
@@ -275,6 +307,7 @@ describe("the Nextcloud template", () => {
         mkdirSync(`${dir}/image/${own}`, { recursive: true });
       }
       writeFileSync(`${dir}/image/version.php`, "2");
+      writeFileSync(`${dir}/image/config/zz-opscrew.config.php`, "ours");
       mkdirSync(`${dir}/bin`);
       // Answers the script's questions: is this an upgrade, is config.php complete, a random password.
       writeFileSync(
@@ -352,6 +385,8 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
     mkdirSync(`${dir}/site/config`, { recursive: true });
     writeFileSync(`${dir}/site/config/config.php`, COMPLETE);
     writeFileSync(`${dir}/site/version.php`, "1");
+    mkdirSync(`${dir}/image/config`, { recursive: true });
+    writeFileSync(`${dir}/image/config/zz-opscrew.config.php`, "ours");
     mkdirSync(`${dir}/bin`);
     const fakes = {
       php,
@@ -369,6 +404,7 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
       script,
       (generation.files["opscrew-entrypoint.sh"] ?? "")
         .replaceAll("/var/www/html", `${dir}/site`)
+        .replaceAll("/usr/src/nextcloud", `${dir}/image`)
         .replaceAll("/usr/local/bin/", "")
         .replaceAll("/tmp/opscrew-rsync", `${dir}/deletes`)
         .replaceAll("exec /entrypoint.sh", "exec entrypoint")
@@ -452,6 +488,7 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
       write({
         "image/version.php": "<?php $OC_Version = [35, 0, 4, 1];",
         "image/core/new.php": "",
+        "image/config/zz-opscrew.config.php": "ours",
         "image/apps/files/x.php": "",
         exclude: "/config/\n/data/\n/custom_apps/\n/themes/\n/version.php\n",
         "site/version.php": "<?php $OC_Version = [34, 0, 0, 1];",

@@ -260,4 +260,10 @@ if [ -f version.php ] && upgrades; then
   trap - TERM INT WINCH
 fi
 
+# The image brings its files for `config` only while that folder is empty.
+if [ -n "$(ls -A config 2> /dev/null)" ]; then
+  cp /usr/src/nextcloud/config/zz-opscrew.config.php config/.opscrew-new
+  mv config/.opscrew-new config/zz-opscrew.config.php
+fi
+
 exec /entrypoint.sh "$@"

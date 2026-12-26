@@ -5,6 +5,7 @@ COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew
 COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database
 COPY --chown=root:root --chmod=0755 opscrew-foreign /usr/local/bin/opscrew-foreign
 COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/
+COPY --chown=root:root --chmod=0644 opscrew-config /usr/src/nextcloud/config/zz-opscrew.config.php
 
 # The image writes here at each start that its PHP sessions go into the cache.
 RUN touch /usr/local/etc/php/conf.d/redis-session.ini \
