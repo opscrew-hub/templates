@@ -620,6 +620,10 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
   const TOO_LONG =
     "OpsCrew: the game didn't start within 10 minutes, so this container ends and starts again\n";
 
+  /** Bash may add a line of its own after it: which process got the hang-up. */
+  const startingWith = (line: string) =>
+    expect.stringMatching(new RegExp(`^${line.replace(/[.()]/g, "\\$&")}`));
+
   /** LinuxGSM's session for the game runs. */
   function openSession(root: string): void {
     mkdirSync(join(root, "data", "data"));
@@ -648,7 +652,7 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
     writeFileSync(join(root, "tail"), "");
     const ended = await run(root).stopped;
 
-    expect(ended).toEqual({ status: 129, output: ENDED });
+    expect(ended).toEqual({ status: 129, output: startingWith(ENDED) });
     expect(waits(root)).toBe(2);
     expect(readFileSync(join(root, "var", "opscrew-start-failed"), "utf8")).toMatch(/^\d+\n$/);
   });
@@ -657,7 +661,7 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
     const root = container();
     const ended = await run(root).stopped;
 
-    expect(ended).toEqual({ status: 129, output: TOO_LONG });
+    expect(ended).toEqual({ status: 129, output: startingWith(TOO_LONG) });
     expect(waits(root)).toBe(20);
   });
 
