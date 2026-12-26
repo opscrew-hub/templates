@@ -33,6 +33,9 @@ function wp_new_blog_notification() {}
 
 // WordPress loads no plugins while it installs, so a broken one can't stop a release.
 define( 'WP_INSTALLING', true );
+// With only some of its tables there, as after a stopped install, WordPress would end with a message
+// about repairing them. With this, as on its own repair page, it loads.
+define( 'WP_REPAIRING', true );
 // wp_install() saves this address. It is set only here, so the dashboard can change it later.
 define( 'WP_SITEURL', rtrim( (string) getenv( 'WORDPRESS_SITE_URL' ), '/' ) );
 

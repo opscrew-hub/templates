@@ -169,6 +169,8 @@ describe("the WordPress template", () => {
     expect(install.match(/DROP TABLE/g)).toHaveLength(2);
     expect(at("'DROP TABLE %i', $opscrew_table")).toBeGreaterThan(at("if ( $opscrew_stopped ) {"));
     expect(generation.files["opscrew-health.php"]).toContain("{$wpdb->prefix}opscrew_install");
+    // Without it WordPress refuses to load on half of its tables.
+    expect(at("define( 'WP_REPAIRING', true );")).toBeLessThan(at("/wp-load.php"));
   });
 
   it("offers no update of WordPress itself, only of plugins and themes", () => {
