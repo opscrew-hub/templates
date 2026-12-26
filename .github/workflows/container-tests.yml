@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-8
+  group: container-tests-minecraft-9
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-mcb, #99", script: linuxgsm, template: game-mcb, ref: claude/bedrock-answers }
+          - { name: "game-vh, its settings", script: valheim, template: game-vh, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
