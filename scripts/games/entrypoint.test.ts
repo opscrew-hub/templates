@@ -328,6 +328,14 @@ describe("the game templates' entrypoint", { timeout: 120_000 }, () => {
       applied: undefined,
     });
     expect(started.output).toBe("");
+
+    // The control folder is mounted, but no update was asked for yet.
+    mkdirSync(join(root, "opscrew-control"));
+    expect(start(root, { args: ["details"] })).toMatchObject({
+      status: 0,
+      calls: [MODS, "start [applied: ]", "details [applied: ]"],
+      applied: undefined,
+    });
   });
 
   it("keeps passwords out of the container's log, and leaves the rest and the exit code", () => {
@@ -369,14 +377,6 @@ describe("the game templates' entrypoint", { timeout: 120_000 }, () => {
     expect(started.output).toContain("the pipe that keeps passwords out of this log");
     // A LinuxGSM command needs none.
     expect(start(root, { args: ["update"] }).status).toBe(0);
-
-    // The control folder is mounted, but no update was asked for yet.
-    mkdirSync(join(root, "opscrew-control"));
-    expect(start(root, { args: ["details"] })).toMatchObject({
-      status: 0,
-      calls: [MODS, "start [applied: ]", "details [applied: ]"],
-      applied: undefined,
-    });
   });
 
   it("runs LinuxGSM's update once for a new id, then records the id and starts the game", () => {

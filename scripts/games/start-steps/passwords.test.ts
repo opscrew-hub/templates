@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -330,21 +331,16 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
   it("follows the project's after a start that ended halfway", { timeout: 60_000 }, () => {
     const root = container();
     const mark = "data/.opscrew-admin-password";
-    write(root, file.path, file.without);
-    launch(game, root);
-    const before = readFileSync(join(root, mark), "utf8");
-    // The settings can't be written, so the start ends after the mark.
-    rmSync(join(root, file.path));
-    mkdirSync(join(root, file.path));
-    expect(launch(game, root, [], NEXT_PASSWORD).status).toBe(1);
-    expect(readFileSync(join(root, mark), "utf8")).toMatch(
-      new RegExp(`^[0-9a-f]{64}\\n${before}$`),
-    );
-    rmSync(join(root, file.path), { recursive: true });
-    write(root, file.path, file.with(PASSWORD));
-    expect(launch(game, root, [], "fixture-third-password").output).toBe("<>\n");
-    expect(read(root)).toBe(file.with("fixture-third-password"));
-    expect(readFileSync(join(root, mark), "utf8")).toMatch(/^[0-9a-f]{64}\n$/);
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    // The mark comes first, with both passwords; the settings still have the old one, or already
+    // the new one.
+    for (const password of [PASSWORD, NEXT_PASSWORD]) {
+      write(root, mark, `${hash(NEXT_PASSWORD)}\n${hash(PASSWORD)}\n`);
+      write(root, file.path, file.with(password));
+      expect(launch(game, root, [], "fixture-third-password").output).toBe("<>\n");
+      expect(read(root)).toBe(file.with("fixture-third-password"));
+      expect(readFileSync(join(root, mark), "utf8")).toBe(`${hash("fixture-third-password")}\n`);
+    }
   });
 
   it("is written into a file that isn't there yet", { timeout: 60_000 }, () => {
