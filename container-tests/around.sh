@@ -9,8 +9,8 @@ LOG=$T/around.log; Q="grep -aivE passw|credential|telnet"
 case $t in game-rust) V=RUST_RCON_PASSWORD CON=rustserver O=+rcon.password S=rconpassword;; game-pz) V=PZ_ADMIN_PASSWORD CON=pzserver O=-adminpassword S=adminpassword;; game-mcb) V=NONE CON=mcbserver;; esac
 D=/data/config-lgsm/$CON
 whose() { # the game process's own argument
-  for i in $(seq 1 60); do got=$(docker exec $C sh -c 'for p in /proc/[0-9]*; do case $(readlink $p/exe) in /data/serverfiles/*) tr "\0" "\n" < $p/cmdline;; esac; done' 2>/dev/null | grep -axF -A1 -- "$O" | sed -n 2p); [ -n "$got" ] && break; sleep 5; done
-  case $got in "$(now)") echo "$1: the project's";; not-used-*) echo "$1: a random one (${#got} characters)";; "") echo "$1: none found";; owners-own-one) echo "$1: the owner's";; *) bad "$1: another one";; esac; }
+  for i in $(seq 1 24); do got=$(docker exec -u 1000 $C sh -c 'for p in /proc/[0-9]*; do case $(readlink $p/exe) in /data/serverfiles/*) tr "\0" "\n" < $p/cmdline;; esac; done' 2>/dev/null | grep -axF -A1 -- "$O" | sed -n 2p); [ -n "$got" ] && break; sleep 5; done
+  case $got in "$(now)") echo "$1: the project's";; not-used-*) echo "$1: a random one (${#got} characters)";; "") bad "$1: none found"; docker exec -u 1000 $C sh -c 'for p in /proc/[0-9]*; do echo "$(readlink $p/exe) $(tr "\0" " " < $p/cmdline | cut -c1-40)"; done' 2>/dev/null | sort -u | head -20;; owners-own-one) echo "$1: the owner's";; *) bad "$1: another one";; esac; }
 clean() { docker exec $C sh -c "cd /app; env -i HOME=/data USER=linuxgsm PATH=\$PATH TERM=xterm gosu linuxgsm ./$CON restart" 2>&1 | $Q | tail -2 | cut -c1-160; sleep 5; whose "$1"; }
 f() {
   say "$t"; sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/.ghcup

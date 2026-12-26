@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-23
+  group: container-tests-minecraft-24
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "modrinth, with an older version", script: minecraft, template: modrinth, ref: claude/offer-loader-templates, os: ubuntu-24.04, settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}' }
+          - { name: "game-pz, starts around the step", script: around, template: game-pz, ref: claude/pz-admin-password, os: ubuntu-24.04 }
+          - { name: "game-rust, starts around the step", script: around, template: game-rust, ref: claude/game-admin-passwords, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
