@@ -72,6 +72,16 @@ register_shutdown_function(
 		}
 	}
 );
+// WordPress's own error page asks the database for its title, so without one it would never end.
+// Hooked like this because WordPress isn't loaded yet.
+$GLOBALS['wp_filter']['wp_die_handler'][10][] = array(
+	'accepted_args' => 0,
+	'function'      => static function () {
+		return static function () {
+			exit;
+		};
+	},
+);
 require __DIR__ . '/wp-load.php';
 define( 'OPSCREW_LOADED', true );
 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
