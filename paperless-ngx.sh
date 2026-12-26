@@ -28,17 +28,18 @@ for s in 3 6 9 12 16; do
 done
 hit
 # Between two records of its migrations, which are too close for a time: the database itself picks the
-# moment. Once the condition is true, it takes no further record until the release is killed.
-stopped_at() { # a condition
+# moment. Once the condition on a table is true, it takes no write to one until the release is killed.
+stopped_at() { # a condition, its table, the table to hold; both are the migrations' records if not given
+  local on=${2:-django_migrations} hold=${3:-django_migrations}
   my psql -h 127.0.0.1 -U app -d app -qAt > "$work/held" << SQL &
 begin;
 do \$\$
 declare ends timestamptz := clock_timestamp() + interval '60 seconds';
 begin
-  while not exists (select from pg_tables where tablename = 'django_migrations') and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
+  while not exists (select from pg_tables where tablename = '$on') and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
   while not ($1) and clock_timestamp() < ends loop perform pg_sleep(0.002); end loop;
 end \$\$;
-lock table django_migrations in exclusive mode;
+lock table $hold in exclusive mode;
 select 'held';
 select pg_sleep(5);
 commit;
@@ -59,6 +60,30 @@ empty; stopped_at "$(recorded '')"; starts_over "among the first migration's rec
 empty; stopped_at "$(recorded 1074_)"; starts_over "after the first migration"
 empty; stopped_at "$(recorded 1075_)"; starts_over "after the second migration"
 
+goes_on() { # what
+  want "ended with $ended, mark $(mark)" "ended with 137, mark 1" "stopped $1, with $(sq 'select count(*) from auth_user') users"
+  release a; want "exit $?, $(state), $(said 'starting over')" "$good, 0" "the release after it"
+}
+empty; stopped_at "exists (select from auth_user)" auth_user auth_user; goes_on "between the last migration and the administrator"
+empty; stopped_at "exists (select from auth_user where is_superuser)" auth_user opscrew_install; goes_on "between the administrator and the mark's removal"
+
+no_user() { sq "set session_replication_role = replica; delete from auth_user"; }
+half_made() { no_user; sq 'create table opscrew_install (id integer)'; } # a finished site, made to look so
+half_made
+app doc --rm -- sh -c '. /usr/local/bin/opscrew-env.sh && cd /usr/src/paperless/src && python3 manage.py shell -c "
+from documents.models import Document as D; D.objects.bulk_create([D(title=\"kept\", checksum=\"1\", mime_type=\"text/plain\")])"' > "$work/a.log" 2>&1
+want "$(sq 'select count(*) from auth_user'), $(sq 'select title from documents_document')" "0, kept" "a document and no user"
+release a; want "exit $?, $(state), $(said 'starting over'), $(sq 'select title from documents_document')" "$good, 0, kept" "a document and no user beside the mark"
+
+empty; release a; half_made
+sq 'create table other_app (id integer); insert into other_app values (1)'; unchanged "another app's table" "not from Paperless-ngx (other_app)"
+sq 'drop table other_app; create view other_view as select id from documents_tag'; unchanged "another app's view of a table" "other objects depend on"
+sq "drop view other_view; create role other login password '$db'; grant usage on schema public to other"
+unchanged "a login that may not read the users" "permission denied" -e DATABASE_URL="postgres://other:$db@db:5432/app"
+sq 'begin; lock table auth_user in exclusive mode; select pg_sleep(70)' > /dev/null & lock=$!
+sleep 2; unchanged "a table in use for longer than 30 s" "lock timeout"; wait $lock
+release a; want "exit $?, $(state), $(said 'starting over')" "$good, 1" "the release after them"
+
 old_site() { # a version: its own image makes a site with an administrator and a correspondent
   empty
   docker run -d --name $id-old --network $id --network-alias old "$(image broker)" > /dev/null # these need it to make a site
@@ -71,11 +96,16 @@ old_site() { # a version: its own image makes a site with an administrator and a
 }
 site() { echo "$(sq 'select username from auth_user where is_superuser') $(sq 'select name from documents_correspondent')"; }
 for v in 3.6.2 3.0.5 2.20.15; do
-  old_site $v; hash=$(sq "select password from auth_user where username = 'owner'")
+  old_site $v; dump > "$work/site.sql"; half_made
+  release a; want "exit $?, $(state), $(said 'starting over')" "$good, 1" "a stopped install with the tables of $v"
+  empty; load < "$work/site.sql"; hash=$(sq "select password from auth_user where username = 'owner'")
   release a; want "exit $?, $(state), $(site), $(said 'starting over')" "$good, owner kept, 0" "its update from $v"
   want "$([ "$hash" = "$(sq "select password from auth_user where username = 'owner'")" ] && echo same)" same "its password"
 done
-old_site 2.20.14; unchanged "an update from a version that Paperless-ngx refuses" "Cannot upgrade to Paperless-ngx v3 from this version"
+# Its last migration is the first one's last record, so it looks like a stopped install, but has a user.
+old_site 2.20.4; refused="Cannot upgrade to Paperless-ngx v3 from this version"
+unchanged "an update from a version that Paperless-ngx refuses" "$refused"
+sq 'create table opscrew_install (id integer)'; unchanged "the same beside the mark" "$refused"
 empty; release a > /dev/null
 sq 'update auth_user set is_superuser = false'; release a
 want "exit $?, $(said 'has no administrator')" "exit 1, 1" "a user who isn't an administrator has the name"

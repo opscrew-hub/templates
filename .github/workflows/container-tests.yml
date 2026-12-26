@@ -36,11 +36,14 @@ jobs:
           persist-credentials: false
       - run: |
           git log -1 --format=%H
+          cp tests/paperless-ngx.sh templates/paperless-ngx/containers.sh
+          cp tests/paperless-release.sh templates/paperless-ngx/files/opscrew-release.sh
+          sha256sum templates/paperless-ngx/containers.sh templates/paperless-ngx/files/opscrew-release.sh
       - run: |
           bad=0
           for t in $TEMPLATES; do
             echo "== $t"
-            timeout 1500 bash "templates/$t/containers.sh" || bad=1
+            timeout 2400 bash "templates/$t/containers.sh" || bad=1
           done
           exit $bad
         env:
