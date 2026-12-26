@@ -137,6 +137,7 @@ describe("the Forgejo template", () => {
     const httpCalls: { method: string; url: string; auth?: string; body?: string }[] = [];
     // The user's own token, and a stopped release's beside this one's.
     const tokens = ["laptop", "opscrew-bootstrap-1700000001", "opscrew-bootstrap-1700000000"];
+    let lastLogin = "1970-01-01T00:00:00Z";
     let failPatch = false;
     let failDelete = false;
 
@@ -162,6 +163,11 @@ describe("the Forgejo template", () => {
           }
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end('{"username":"forgejo-admin"}');
+          return;
+        }
+        if (method === "GET" && url === "/api/v1/users/forgejo-admin") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ login: "forgejo-admin", last_login: lastLogin }));
           return;
         }
         if (method === "GET" && url === "/api/v1/admin/users/forgejo-admin/tokens?limit=50") {
@@ -203,7 +209,7 @@ describe("the Forgejo template", () => {
       writeFileSync(releasePath, releaseScript, "utf8");
       writeFileSync(
         setupPath,
-        '#!/bin/sh\necho setup >> "$CALLS_LOG"\nprintf "[server]\\nHTTP_PORT = 3000\\n" > "$GITEA_APP_INI"\n',
+        '#!/bin/sh\necho setup >> "$CALLS_LOG"\nprintf "[database]\\nUSER = $DB_USER\\n" >> "$GITEA_APP_INI"\n',
         "utf8",
       );
       writeFileSync(
@@ -288,6 +294,7 @@ describe("the Forgejo template", () => {
         ARGV_LOG: argvLogPath,
         FAKE_RANDOM_PW: discardedRandom,
         FAKE_BOOTSTRAP_TOKEN: bootstrapToken,
+        DB_USER: "the_owner",
         FORGEJO_ADMIN_USERNAME: "forgejo-admin",
         FORGEJO_ADMIN_EMAIL: "admin@example.com",
         FORGEJO_ADMIN_PASSWORD: secretValue,
@@ -332,6 +339,12 @@ describe("the Forgejo template", () => {
       ]);
       expect(deleteCalls[0]?.auth).toBe(`token ${bootstrapToken}`);
 
+      // The release's settings are never in the app's own app.ini, whether it's there or not.
+      const kept = join(dir, "app.ini");
+      const appIni = "[server]\nHTTP_PORT = 3000\n";
+      expect(existsSync(kept)).toBe(false);
+      writeFileSync(kept, appIni, "utf8");
+
       // Second run is idempotent: skips user creation and temporary web server.
       const second = await execFileAsync(shBin, [releasePath], {
         env: runEnv,
@@ -375,19 +388,40 @@ describe("the Forgejo template", () => {
       expect(existsSync(mark)).toBe(false);
       rmSync(statePath, { force: true });
 
-      // Token revocation failure: prints manual cleanup instructions and keeps the admin account.
+      // A token that couldn't be revoked: the release fails, and the next one revokes it.
+      const fails = async () => {
+        const error = await execFileAsync(shBin, [releasePath], {
+          env: runEnv,
+          encoding: "utf8",
+        }).then(
+          () => undefined,
+          (err: { stderr?: string }) => err,
+        );
+        expect(error).toBeDefined();
+        expect(existsSync(mark)).toBe(true);
+        return error?.stderr ?? "";
+      };
       failDelete = true;
-      let deleteErr: { stderr?: string } | undefined;
-      try {
-        await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
-      } catch (err) {
-        deleteErr = err as { stderr?: string };
-      }
-      expect(deleteErr).toBeDefined();
-      expect(deleteErr?.stderr).toContain("opscrew-bootstrap");
-      expect(deleteErr?.stderr).toMatch(/delete.*manually/i);
-      expect(existsSync(mark)).toBe(false);
+      expect(await fails()).toMatch(/could not be revoked.*Deploy again/);
       expect(existsSync(statePath)).toBe(true);
+      failDelete = false;
+      await execFileAsync(shBin, [releasePath], { env: runEnv, encoding: "utf8" });
+      expect(existsSync(mark)).toBe(false);
+
+      // A site imported over a stopped install: its administrators keep their passwords.
+      const patches = () => httpCalls.filter((call) => call.method === "PATCH").length;
+      writeFileSync(mark, "", "utf8");
+      lastLogin = "2026-12-01T10:00:00Z";
+      httpCalls.length = 0;
+      expect(await fails()).toContain("beside a stopped install");
+      expect(httpCalls.filter((call) => call.method === "DELETE")).toHaveLength(2);
+      lastLogin = "1970-01-01T00:00:00Z";
+      writeFileSync(statePath, "1\towner\towner@example.com\ttrue\ttrue\tfalse\n", "utf8");
+      expect(await fails()).toContain("beside a stopped install");
+      expect(readFileSync(logPath, "utf8").trim().split(/\r?\n/).at(-1)).toBe("list");
+      expect(patches()).toBe(0);
+
+      expect(readFileSync(kept, "utf8")).toBe(appIni);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });

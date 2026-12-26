@@ -1,7 +1,7 @@
 #!/bin/sh
-# Idempotent Forgejo release command: renders app.ini, runs database migrations, and creates the
-# initial administrator account only when no admin exists yet. Never prints the password or passes
-# it on a process command line (argv).
+# Idempotent Forgejo release command: runs database migrations, and creates the initial administrator
+# account when no admin exists yet, or completes a first release that stopped halfway. Never prints
+# the password or passes it on a process command line (argv).
 #
 # Official Forgejo v17.0.2 sources:
 # - cmd/admin_user_create.go & cmd/admin_user_change_password.go: neither CLI command accepts a
@@ -11,6 +11,7 @@
 #   from the JSON request body (never argv).
 # - routers/api/v1/admin/user_token.go: `GET` and `DELETE /api/v1/admin/users/{username}/tokens`
 #   list the temporary tokens and revoke them by name without Basic auth.
+# - services/convert/user.go: `GET /api/v1/users/{username}` gives an admin the last sign-in.
 set -eu
 
 # Allow tests to point at stub binaries and a local copy of opscrew-env.sh.
@@ -26,26 +27,8 @@ FORGEJO_BOOTSTRAP_WAIT_SECONDS="${FORGEJO_BOOTSTRAP_WAIT_SECONDS:-60}"
 
 . "${OPSCREW_ENV_SCRIPT}"
 
-if [ -x "${DOCKER_SETUP_BIN}" ]; then
-  "${DOCKER_SETUP_BIN}"
-fi
-
-"${FORGEJO_BIN}" -c "${GITEA_APP_INI}" migrate
-
-# There while the first administrator is made: a release killed before their password was set would
-# otherwise leave an account nobody can sign in to. The next release then goes on from here.
-mark="$(dirname "${GITEA_APP_INI}")/opscrew-first-admin"
-admins="$("${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user list --admin)"
-if [ ! -f "${mark}" ] && printf '%s\n' "${admins}" | awk 'NR > 1 && NF > 0 { found = 1 } END { exit !found }'; then
-  exit 0
-fi
-
-if [ -z "${FORGEJO_ADMIN_USERNAME:-}" ] || [ -z "${FORGEJO_ADMIN_EMAIL:-}" ] || [ -z "${FORGEJO_ADMIN_PASSWORD:-}" ]; then
-  echo "Forgejo initial admin bootstrap skipped: FORGEJO_ADMIN_USERNAME, FORGEJO_ADMIN_EMAIL and FORGEJO_ADMIN_PASSWORD are required." >&2
-  exit 1
-fi
-
-umask 077
+# The image names a temporary folder that only its setup makes.
+mkdir -p "${TMPDIR:-/tmp}"
 workdir="$(mktemp -d)"
 web_pid=""
 
@@ -61,6 +44,40 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
+
+# The release works on its own copy of app.ini: Forgejo's setup writes this command's settings into the
+# file it is given. The app writes its own when it starts, the secrets Forgejo generates included.
+kept_dir="$(dirname "${GITEA_APP_INI}")"
+mkdir -p "${kept_dir}"
+if [ -f "${GITEA_APP_INI}" ]; then cp "${GITEA_APP_INI}" "${workdir}/app.ini"; fi
+export GITEA_APP_INI="${workdir}/app.ini"
+
+if [ -x "${DOCKER_SETUP_BIN}" ]; then
+  "${DOCKER_SETUP_BIN}"
+fi
+
+"${FORGEJO_BIN}" -c "${GITEA_APP_INI}" migrate
+
+# There while the first administrator is made: a release killed before their password was set would
+# otherwise leave an account nobody can sign in to. The next release then goes on from here.
+mark="${kept_dir}/opscrew-first-admin"
+refusal="The database holds a site beside a stopped install, so no account was changed. To keep the site, remove the file ${mark} and deploy again."
+admins="$("${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user list --admin)"
+if [ ! -f "${mark}" ] && printf '%s\n' "${admins}" | awk 'NR > 1 && NF > 0 { found = 1 } END { exit !found }'; then
+  exit 0
+fi
+
+if [ -z "${FORGEJO_ADMIN_USERNAME:-}" ] || [ -z "${FORGEJO_ADMIN_EMAIL:-}" ] || [ -z "${FORGEJO_ADMIN_PASSWORD:-}" ]; then
+  echo "Forgejo initial admin bootstrap skipped: FORGEJO_ADMIN_USERNAME, FORGEJO_ADMIN_EMAIL and FORGEJO_ADMIN_PASSWORD are required." >&2
+  exit 1
+fi
+
+umask 077
+# An install makes one administrator: another one is of a site imported over a stopped install.
+if printf '%s\n' "${admins}" | awk -v name="${FORGEJO_ADMIN_USERNAME}" 'NR > 1 && NF > 0 && $2 != name { found = 1 } END { exit !found }'; then
+  echo "${refusal}" >&2
+  exit 1
+fi
 
 : >"${mark}"
 # The account gets a random password that is thrown away: the real one is never in an argument.
@@ -78,7 +95,7 @@ fi
 "${FORGEJO_BIN}" -c "${GITEA_APP_INI}" admin user generate-access-token \
   --username "${FORGEJO_ADMIN_USERNAME}" \
   --token-name "opscrew-bootstrap-$(date +%s)" \
-  --scopes write:admin \
+  --scopes write:admin,read:user \
   --raw >"${workdir}/token.out"
 if ! awk '/^[0-9A-Za-z_-]+$/ { line = $0 } END { if (line == "") exit 1; printf "header = \"Authorization: token %s\"\n", line }' \
   "${workdir}/token.out" >"${workdir}/curl.cfg"; then
@@ -111,11 +128,9 @@ awk 'BEGIN {
   printf "{\"%s\":\"%s\",\"must_change_%s\":false}\n", k, out, k
 }' >"${workdir}/payload.json"
 
-bootstrap_ini="${workdir}/bootstrap.ini"
-cp "${GITEA_APP_INI}" "${bootstrap_ini}"
-FORGEJO__server__HTTP_ADDR=127.0.0.1 "${ENV_TO_INI_BIN}" --config "${bootstrap_ini}" >/dev/null
+FORGEJO__server__HTTP_ADDR=127.0.0.1 "${ENV_TO_INI_BIN}" --config "${GITEA_APP_INI}" >/dev/null
 
-"${FORGEJO_BIN}" -c "${bootstrap_ini}" web \
+"${FORGEJO_BIN}" -c "${GITEA_APP_INI}" web \
   --port "${FORGEJO_BOOTSTRAP_PORT}" \
   --pid "${workdir}/forgejo.pid" >/dev/null 2>&1 &
 web_pid=$!
@@ -139,15 +154,22 @@ if [ "${ready}" -ne 1 ]; then
   exit 1
 fi
 
-"${CURL_BIN}" -fsS -X PATCH \
-  --config "${workdir}/curl.cfg" \
-  -H "Content-Type: application/json" \
-  --data-binary "@${workdir}/payload.json" \
-  "${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}" >/dev/null
+account_url="${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}"
+# Nobody can have signed in to the account of a stopped install: its last sign-in is Unix time 0.
+"${CURL_BIN}" -fsS --config "${workdir}/curl.cfg" \
+  "${FORGEJO_BOOTSTRAP_URL}/api/v1/users/${FORGEJO_ADMIN_USERNAME}" >"${workdir}/account.json"
+untouched=0
+if grep -Eq '"last_login":"(1970-01-01|1969-12-31)T' "${workdir}/account.json"; then
+  untouched=1
+  "${CURL_BIN}" -fsS -X PATCH \
+    --config "${workdir}/curl.cfg" \
+    -H "Content-Type: application/json" \
+    --data-binary "@${workdir}/payload.json" \
+    "${account_url}" >/dev/null
+fi
 rm -f "${workdir}/payload.json"
 
 # Every token of this script goes, a stopped release's too.
-account_url="${FORGEJO_BOOTSTRAP_URL}/api/v1/admin/users/${FORGEJO_ADMIN_USERNAME}"
 revoked=1
 "${CURL_BIN}" -fsS --config "${workdir}/curl.cfg" "${account_url}/tokens?limit=50" >"${workdir}/tokens.json" || revoked=0
 # This release's own token last: it revokes the others.
@@ -156,10 +178,14 @@ names="$(grep -o '"name":"opscrew-bootstrap-[0-9]*"' "${workdir}/tokens.json" | 
 for name in ${names}; do
   "${CURL_BIN}" -fsS -X DELETE --config "${workdir}/curl.cfg" "${account_url}/tokens/${name}" >/dev/null || revoked=0
 done
-rm -f "${mark}"
-if [ "${revoked}" -ne 1 ]; then
-  echo "Forgejo initial admin password was set, but revoking the temporary 'opscrew-bootstrap' access tokens failed. Sign in as ${FORGEJO_ADMIN_USERNAME} and delete them manually in user settings." >&2
+if [ "${untouched}" -ne 1 ]; then
+  echo "${refusal}" >&2
   exit 1
 fi
+if [ "${revoked}" -ne 1 ]; then
+  echo "Forgejo's initial admin password was set, but the temporary 'opscrew-bootstrap' access tokens could not be revoked. Deploy again: the next release revokes them." >&2
+  exit 1
+fi
+rm -f "${mark}"
 
 echo "Created initial Forgejo admin user: ${FORGEJO_ADMIN_USERNAME}"

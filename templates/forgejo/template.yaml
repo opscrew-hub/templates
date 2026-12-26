@@ -100,7 +100,7 @@ settings:
   # [setup], [cli]: defaults to `true` here so no open registration page is exposed on the public
   # web. With `INSTALL_LOCK=true`, the release command idempotently creates the first admin user
   # from `FORGEJO_ADMIN_USERNAME`, `FORGEJO_ADMIN_EMAIL` and the generated `FORGEJO_ADMIN_PASSWORD`
-  # when no admin exists yet.
+  # when no admin exists yet, and completes a first release that stopped halfway.
   - key: disable-registration
     label: Disable public registration
     env: FORGEJO__service__DISABLE_REGISTRATION
@@ -130,7 +130,7 @@ secrets:
     env: FORGEJO_SECRET_KEY
     source: generated
   # [cli]: initial administrator password sealed in the member's vault and applied by the release
-  # command only when no admin user exists yet.
+  # command only when no admin user exists yet, or a stopped first release is completed.
   - key: admin-password
     label: Admin password
     env: FORGEJO_ADMIN_PASSWORD
@@ -151,8 +151,9 @@ smtp:
     implicit: smtps
     none: smtp
 targets: [server, portainer]
-# [cli]: runs database migrations and creates the initial admin user once (only when no admin
-# exists yet) before each release starts, without ever printing the password.
+# [cli]: runs database migrations and creates the initial admin user once (when no admin
+# exists yet, or to complete a stopped first release) before each release starts, without ever
+# printing the password.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Forgejo runs forward-only database schema migrations on startup; a backup
 # (`restore`) is the way back.
