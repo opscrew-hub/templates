@@ -44,9 +44,9 @@ beforeAll(async () => {
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe(ID, () => {
-  it("is not offered yet, and pins both images", () => {
+  it("is offered, and pins both images", () => {
     const { template } = entry;
-    expect(template.stage).toBe("example");
+    expect(template.stage).toBe("available");
     expect(template.images.app).toMatchObject({
       repository: "mcr.microsoft.com/dotnet/runtime",
       tag: "8.0.34-bookworm-slim",
