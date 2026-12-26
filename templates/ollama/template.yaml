@@ -85,6 +85,11 @@ resources:
   diskGb: 20
 settings:
   # [env]: duration a loaded model stays resident in memory after the last request.
+  #
+  # Ollama sends nothing before the first word, and what stands in front of it gives up first: on a
+  # server OpsCrew's proxy waits 300 seconds for an answer to begin, Cloudflare 100. For a model that
+  # loads slowly, load it with a short request first (the image goes on loading when that one is cut
+  # off), raise this setting so it stays, and ask for streamed answers.
   - key: keep-alive
     label: Model keep-alive duration
     env: OLLAMA_KEEP_ALIVE
@@ -113,6 +118,7 @@ settings:
     default: true
     required: true
 secrets:
+  # A new key takes a deploy, and from then on every client needs it.
   - key: api-key
     label: API key, which clients send as a bearer token
     env: OLLAMA_PROXY_KEY
