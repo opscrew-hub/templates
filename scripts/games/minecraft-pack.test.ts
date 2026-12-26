@@ -174,11 +174,12 @@ const start = (more: Partial<Options> = {}) =>
     ...more,
   });
 
-/** Every file in the server's folder but the record, with what it holds. */
+/** Every file in the server's folder but the record and the kept downloads, with what it holds. */
 function files(): Record<string, string> {
   const found = readdirSync(data, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name !== ".opscrew-pack.json")
-    .map((entry) => join(entry.parentPath, entry.name));
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => !path.startsWith(join(data, ".opscrew-pack")));
   return Object.fromEntries(
     found
       .map((path) => [
@@ -320,7 +321,7 @@ describe("what it refuses, changing nothing", () => {
     releases = { AAAAAAAA: release };
     await expect(start(more)).rejects.toThrow(message);
     expect(files()).toEqual({ "mods/own.jar": "mine" });
-    expect(readdirSync(data)).toEqual(["mods"]);
+    expect(readdirSync(data).filter((name) => name !== ".opscrew-pack")).toEqual(["mods"]);
   });
 
   it("a folder that is a link to outside", async () => {
@@ -360,6 +361,50 @@ describe("a start that was stopped or failed", () => {
       "world/level.dat": "my world",
     });
     expect(existsSync(join(data, ".opscrew-pack"))).toBe(false);
+  });
+
+  it("fetches only what is missing when a start failed on one file", async () => {
+    const mods = [1, 2, 3, 4].map((n) => ({ path: `mods/${n}.jar`, body: `mod ${n}` }));
+    // One file in two places, which the pack may do.
+    releases = { AAAAAAAA: { mods: [...mods, { path: "mods/again.jar", body: "mod 1" }] } };
+    failing = { "mods/3.jar": 9 };
+    await expect(start()).rejects.toThrow(/couldn't get mods\/3\.jar/);
+    expect(files()).toEqual({});
+
+    // The first is kept, and the second isn't what was checked any more, so it is fetched again.
+    const work = join(data, ".opscrew-pack");
+    writeFileSync(join(work, sha512("mods/2.jar")), "mod X");
+    failing = {};
+    asked = [];
+    await start();
+    expect(asked.filter((url) => url.startsWith(CDN)).map((url) => url.split("/").at(-1))).toEqual([
+      "2.jar",
+      "3.jar",
+      "4.jar",
+      "again.jar",
+    ]);
+    expect(files()).toEqual({
+      "config/lithium.properties": "fast=true",
+      "mods/1.jar": "mod 1",
+      "mods/2.jar": "mod 2",
+      "mods/3.jar": "mod 3",
+      "mods/4.jar": "mod 4",
+      "mods/again.jar": "mod 1",
+    });
+    expect(existsSync(work)).toBe(false);
+  });
+
+  it("keeps no download of a pack that isn't wanted any more", async () => {
+    releases = { AAAAAAAA: { dependencies: { minecraft: "1.20.1" } }, BBBBBBBB: {} };
+    await expect(start()).rejects.toThrow(/is for Minecraft 1\.20\.1/);
+    asked = [];
+    await expect(start()).rejects.toThrow(/is for Minecraft 1\.20\.1/);
+    expect(asked).not.toContain(`${CDN}/AAAAAAAA/pack.mrpack`);
+    writeFileSync(join(data, ".opscrew-pack", "left"), "x");
+    await expect(start({ version: "BBBBBBBB", minecraft: "1.21.4" })).rejects.toThrow(/1\.21\.4/);
+    expect(existsSync(join(data, ".opscrew-pack", "left"))).toBe(false);
+    await start({ version: "BBBBBBBB" });
+    expect(files()).toEqual(INSTALLED);
   });
 
   it("starts over when its record is cut off", async () => {

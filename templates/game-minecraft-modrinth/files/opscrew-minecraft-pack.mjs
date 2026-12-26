@@ -12,7 +12,8 @@
 // What it never touches: a file it didn't write itself, or one that changed since. It knows its own
 // by the SHA-512 it keeps in `.opscrew-pack.json`, written before the first file is placed. So a
 // start that was stopped halfway begins again, and a finished one needs no network. Every download
-// is checked before the first file is placed, so a refused pack changes nothing.
+// is checked before the first file is placed, so a refused pack changes nothing. Until the pack is
+// installed, what was downloaded stays in `.opscrew-pack`, so the next start fetches only the rest.
 import { createHash } from "node:crypto";
 import {
   createReadStream,
@@ -153,13 +154,18 @@ export function modrinthUrl(urls, what) {
   return fail(`${what} isn't on ${CDN}, the only host this server downloads from.`);
 }
 
-/** Downloads `url` to `to`, refused unless its size and SHA-512 are the ones named. */
-function download({ url, hash, size, what, to }, { fetch, pause }) {
+/**
+ * Downloads `url` to `to`, refused unless its size and SHA-512 are the ones named. Returns whether
+ * it had to: an earlier start may have left the file there, used only when its SHA-512 is right.
+ */
+async function download({ url, hash, size, what, to }, { fetch, pause }) {
   if (!/^[0-9a-f]{128}$/.test(hash ?? "")) fail(`${what} has no SHA-512 to check it by.`);
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE) {
     fail(`${what} has no size, or is over 1 GB.`);
   }
-  return retried(
+  if (kindOf(to) === "file" && (await hashOfFile(to)) === hash) return false;
+  rmSync(to, { recursive: true, force: true });
+  await retried(
     what,
     async () => {
       const answer = await fetch(url, {
@@ -192,6 +198,7 @@ function download({ url, hash, size, what, to }, { fetch, pause }) {
     },
     pause,
   );
+  return true;
 }
 
 /** The files of a ZIP archive: each path with a function that unpacks it. */
@@ -308,88 +315,99 @@ export async function install({ data, pack, version, type, minecraft, fetch, log
   const recordFile = join(data, RECORD);
   const wanted = JSON.stringify([pack, version, type, minecraft]);
   const old = readRecord(recordFile);
-  if (old.done && old.wanted === wanted && Array.isArray(old.lines)) return old.lines;
-
-  const net = { fetch, pause };
   const work = join(data, WORK);
-  rmSync(work, { recursive: true, force: true });
-  mkdirSync(work);
-  try {
-    log(`getting version ${version} of ${pack} from Modrinth.`);
-    const project = await ask(`/project/${pack}`, `project ${pack}`, net);
-    const release = await ask(`/version/${version}`, `version ${version}`, net);
-    if (project.project_type !== "modpack") fail(`${pack} isn't a modpack.`);
-    if (release.project_id !== project.id) fail(`version ${version} isn't one of ${pack}.`);
-    const archives = (release.files ?? []).filter(({ filename }) => filename?.endsWith(".mrpack"));
-    const archive = archives.find(({ primary }) => primary) ?? archives[0];
-    if (!archive) fail(`version ${version} of ${pack} has no .mrpack file.`);
-    const zip = join(work, "pack");
-    const from = { url: modrinthUrl([archive.url], "the pack"), what: "the pack", to: zip };
-    await download({ ...from, hash: archive.hashes?.sha512, size: archive.size }, net);
-
-    const files = readZip(readFileSync(zip));
-    const { index, lines } = readIndex(files, { type, minecraft });
-    const plan = planOf(files, index, log);
-
-    // Everything is downloaded and checked before anything in the server's folder changes.
-    const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
-    const place = [];
-    let downloaded = 0;
-    const record = { wanted, lines, done: false, files: { ...old.files } };
-    for (const [path, file] of plan) {
-      const parts = path.split("/");
-      for (let i = 1; i < parts.length; i++) {
-        const parent = parts.slice(0, i).join("/");
-        if (!["nothing", "folder"].includes(kindOf(join(data, parent)))) {
-          fail(`${parent} in the server's folder is a link or a file, so ${path} can't go in it.`);
-        }
-      }
-      const kind = kindOf(join(data, path));
-      if (kind !== "nothing" && kind !== "file")
-        fail(`${path} in the server's folder isn't a file.`);
-      const there = kind === "file" ? await hashOfFile(join(data, path)) : null;
-      if (there !== null && there !== file.hash && !ours(path).includes(there)) {
-        log(`kept ${path} as it is on the server: it isn't the pack's, or was changed.`);
-        delete record.files[path];
-        continue;
-      }
-      record.files[path] = [...new Set([...ours(path), file.hash])];
-      if (there === file.hash) continue;
-      const staged = join(work, String(place.length));
-      place.push([staged, path]);
-      if (file.unpack) writeFileSync(staged, file.unpack());
-      else {
-        await download({ ...file, what: path, to: staged }, net);
-        if (++downloaded % 25 === 0) log(`${downloaded} files downloaded.`);
-      }
-    }
-
-    // Which files are the pack's own is kept before the first one is placed.
-    const save = () => {
-      writeFileSync(join(work, "record"), `${JSON.stringify(record)}\n`);
-      renameSync(join(work, "record"), recordFile);
-    };
-    save();
-    for (const path of Object.keys(old.files)) {
-      if (plan.has(path)) continue;
-      const file = join(data, path);
-      if (kindOf(file) === "file" && ours(path).includes(await hashOfFile(file))) rmSync(file);
-      delete record.files[path];
-    }
-    for (const [staged, path] of place) {
-      mkdirSync(join(data, dirname(path)), { recursive: true });
-      renameSync(staged, join(data, path));
-    }
-    for (const [path, file] of plan) {
-      if (Object.hasOwn(record.files, path)) record.files[path] = [file.hash];
-    }
-    record.done = true;
-    save();
-    log(`installed ${index.name} ${index.versionId}: ${place.length} files placed.`);
-    return lines;
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+  const dropWork = () => rmSync(work, { recursive: true, force: true });
+  if (old.done && old.wanted === wanted && Array.isArray(old.lines)) {
+    dropWork();
+    return old.lines;
   }
+
+  // The downloads of an earlier start that didn't get to its end, unless another pack is wanted now.
+  const workFor = join(work, "wanted");
+  if (
+    kindOf(work) !== "folder" ||
+    kindOf(workFor) !== "file" ||
+    readFileSync(workFor, "utf8") !== wanted
+  ) {
+    dropWork();
+    mkdirSync(work);
+    writeFileSync(workFor, wanted);
+  }
+  const net = { fetch, pause };
+  log(`getting version ${version} of ${pack} from Modrinth.`);
+  const project = await ask(`/project/${pack}`, `project ${pack}`, net);
+  const release = await ask(`/version/${version}`, `version ${version}`, net);
+  if (project.project_type !== "modpack") fail(`${pack} isn't a modpack.`);
+  if (release.project_id !== project.id) fail(`version ${version} isn't one of ${pack}.`);
+  const archives = (release.files ?? []).filter(({ filename }) => filename?.endsWith(".mrpack"));
+  const archive = archives.find(({ primary }) => primary) ?? archives[0];
+  if (!archive) fail(`version ${version} of ${pack} has no .mrpack file.`);
+  const zip = join(work, "pack");
+  const from = { url: modrinthUrl([archive.url], "the pack"), what: "the pack", to: zip };
+  await download({ ...from, hash: archive.hashes?.sha512, size: archive.size }, net);
+
+  const files = readZip(readFileSync(zip));
+  const { index, lines } = readIndex(files, { type, minecraft });
+  const plan = planOf(files, index, log);
+
+  // Everything is downloaded and checked before anything in the server's folder changes.
+  const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
+  const place = [];
+  let downloaded = 0;
+  const record = { wanted, lines, done: false, files: { ...old.files } };
+  for (const [path, file] of plan) {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const parent = parts.slice(0, i).join("/");
+      if (!["nothing", "folder"].includes(kindOf(join(data, parent)))) {
+        fail(`${parent} in the server's folder is a link or a file, so ${path} can't go in it.`);
+      }
+    }
+    const kind = kindOf(join(data, path));
+    if (kind !== "nothing" && kind !== "file") fail(`${path} in the server's folder isn't a file.`);
+    const there = kind === "file" ? await hashOfFile(join(data, path)) : null;
+    if (there !== null && there !== file.hash && !ours(path).includes(there)) {
+      log(`kept ${path} as it is on the server: it isn't the pack's, or was changed.`);
+      delete record.files[path];
+      continue;
+    }
+    record.files[path] = [...new Set([...ours(path), file.hash])];
+    if (there === file.hash) continue;
+    // By its place, since a pack may put one file in two.
+    const staged = join(work, sha512(path));
+    place.push([staged, path]);
+    if (file.unpack) {
+      rmSync(staged, { recursive: true, force: true });
+      writeFileSync(staged, file.unpack());
+    } else if (await download({ ...file, what: path, to: staged }, net)) {
+      if (++downloaded % 25 === 0) log(`${downloaded} files downloaded.`);
+    }
+  }
+
+  // Which files are the pack's own is kept before the first one is placed.
+  const save = () => {
+    writeFileSync(join(work, "record"), `${JSON.stringify(record)}\n`);
+    renameSync(join(work, "record"), recordFile);
+  };
+  save();
+  for (const path of Object.keys(old.files)) {
+    if (plan.has(path)) continue;
+    const file = join(data, path);
+    if (kindOf(file) === "file" && ours(path).includes(await hashOfFile(file))) rmSync(file);
+    delete record.files[path];
+  }
+  for (const [staged, path] of place) {
+    mkdirSync(join(data, dirname(path)), { recursive: true });
+    renameSync(staged, join(data, path));
+  }
+  for (const [path, file] of plan) {
+    if (Object.hasOwn(record.files, path)) record.files[path] = [file.hash];
+  }
+  record.done = true;
+  save();
+  log(`installed ${index.name} ${index.versionId}: ${place.length} files placed.`);
+  dropWork();
+  return lines;
 }
 
 // Run by the entrypoint, not imported by a test.

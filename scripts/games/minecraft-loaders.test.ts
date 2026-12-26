@@ -22,8 +22,7 @@ import { AGENT_COMMAND, GAME_ACTIONS, NODE_IMAGE } from "./generate";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * The SHA-256 of GameSrv's built game agent from `gamesrv` commit
- * `5536a625efa7c6c02c3362b47bb34737a2ac569d` (with `GAMESRV_PING_PORT`).
+ * The SHA-256 of GameSrv's built game agent (with `GAMESRV_PING_PORT`).
  */
 const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
 
