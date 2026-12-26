@@ -1112,6 +1112,13 @@ templates:
       - path: serverfiles/server.properties
         profile: minecraft-bedrock
     source: [opscrew-agent, lgsm-image, mcb-start]
+  # The pack's install step leaves out a server.properties the pack carries.
+  game-minecraft-curseforge:
+    root: /data
+    configFields:
+      - path: server.properties
+        profile: minecraft-java
+    source: [opscrew-agent, itzg-properties, itzg-definitions]
   game-minecraft-fabric:
     root: /data
     configFields:

@@ -1,13 +1,18 @@
-// Installs the Modrinth modpack this server is pinned to, before the game starts.
+// Installs the Modrinth or CurseForge modpack this server is pinned to, before the game starts. The
+// templates for both have this same file.
 //
 // `opscrew-game-entrypoint.sh` runs it as the game's user and exports the lines it prints, which
 // tell the image which mod loader the pack needs. Everything else it says goes to the log.
 //
 // What it refuses, and then the game doesn't start:
 // - a pack of another project, Minecraft version or mod loader than the settings say;
-// - a file from any host but Modrinth's own, `cdn.modrinth.com`;
-// - a file whose SHA-512 or size isn't the one the pack names;
+// - a file from any host but the source's own: `cdn.modrinth.com`, or CurseForge's two;
+// - a file whose hash or size isn't the one named: SHA-512 on Modrinth, SHA-1 or MD5 on CurseForge,
+//   which publishes no other;
 // - a path outside the data folder, or through a link in it.
+//
+// CurseForge's API needs the member's own key. It goes only to `api.curseforge.com`, in a header, and
+// only when there is a pack to install; no message has it.
 //
 // What it never touches: a file it didn't write itself, or one that changed since. It knows its own
 // by the SHA-512 it keeps in `.opscrew-pack.json`, written before the first file is placed. So a
@@ -29,16 +34,23 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
-const API = "https://api.modrinth.com/v2";
-const CDN = "cdn.modrinth.com";
+const MODRINTH_API = "https://api.modrinth.com/v2";
+const MODRINTH_HOSTS = ["cdn.modrinth.com"];
+const CURSEFORGE_API = "https://api.curseforge.com/v1";
+const CURSEFORGE_HOSTS = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const HEADERS = { "user-agent": "opscrew-hub/templates" };
 const RECORD = ".opscrew-pack.json";
 const WORK = ".opscrew-pack";
 const MAX_FILE = 1024 ** 3;
 const MAX_UNPACKED = 4 * 1024 ** 3;
 const TRIES = 4;
+const REDIRECTS = 3;
+/** How many of a pack's files CurseForge is asked for at once. */
+const BATCH = 50;
+/** How long each kind of hash is, in hexadecimal. */
+const HASHES = { sha512: 128, sha1: 40, md5: 32 };
 
-/** The pack's name for each loader, the setting's, and what the image reads. */
+/** Modrinth's name for each loader, the setting's, and what the image reads. */
 const LOADERS = {
   "fabric-loader": {
     type: "FABRIC",
@@ -101,13 +113,13 @@ function kindOf(path) {
   return stat.isDirectory() ? "folder" : "other";
 }
 
-async function hashOfFile(path) {
-  const hash = createHash("sha512");
+async function hashOfFile(path, algorithm = "sha512") {
+  const hash = createHash(algorithm);
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
 }
 
-/** Runs `attempt` again when the network or Modrinth fails, never after a refusal. */
+/** Runs `attempt` again when the network or the pack's source fails, never after a refusal. */
 async function retried(what, attempt, pause) {
   for (let n = 1; ; n++) {
     try {
@@ -124,51 +136,68 @@ async function retried(what, attempt, pause) {
   }
 }
 
-/** Modrinth's answer to `path` of its API. */
-function ask(path, what, { fetch, pause }) {
+/** The JSON `site` answers at `url`; `refused` says what a status means that isn't a failure. */
+function ask({ site, url, what, headers = {}, body, refused }, { fetch, pause }) {
   return retried(
     what,
     async () => {
-      const answer = await fetch(`${API}${path}`, {
-        headers: HEADERS,
+      const answer = await fetch(url, {
+        headers: { ...HEADERS, ...headers },
+        ...(body && { method: "POST", body: JSON.stringify(body) }),
         redirect: "error",
         signal: AbortSignal.timeout(30_000),
       });
-      if (answer.status === 404) fail(`Modrinth has no ${what}. Check the template's settings.`);
-      if (!answer.ok) throw new Error(`Modrinth answered ${answer.status}`);
+      if (refused[answer.status]) fail(refused[answer.status]);
+      if (!answer.ok) throw new Error(`${site} answered ${answer.status}`);
       return answer.json();
     },
     pause,
   );
 }
 
-/** The first of `urls` on Modrinth's own host, refused when there is none. */
-export function modrinthUrl(urls, what) {
+/** The first of `urls` on one of `hosts`, refused when there is none. */
+export function urlOn(hosts, urls, what) {
   for (const text of Array.isArray(urls) ? urls : []) {
     const url = URL.canParse(text) ? new URL(text) : null;
-    if (url?.protocol === "https:" && url.host === CDN && !url.username && !url.password) {
+    if (url?.protocol === "https:" && hosts.includes(url.host) && !url.username && !url.password) {
       return url.href;
     }
   }
-  return fail(`${what} isn't on ${CDN}, the only host this server downloads from.`);
+  return fail(`${what} isn't on ${hosts.join(" or ")}, where this server downloads from.`);
 }
 
-/** Downloads `url` to `to`, refused unless its size and SHA-512 are the ones named. */
-function download({ url, hash, size, what, to }, { fetch, pause }) {
-  if (!/^[0-9a-f]{128}$/.test(hash ?? "")) fail(`${what} has no SHA-512 to check it by.`);
+/** What `url` answers, followed only to `hosts`. */
+async function follow(url, hosts, what, fetch) {
+  const signal = AbortSignal.timeout(600_000);
+  for (let n = 0; n <= REDIRECTS; n++) {
+    const answer = await fetch(url, { headers: HEADERS, redirect: "manual", signal });
+    if (answer.status < 300 || answer.status > 399) return answer;
+    const to = answer.headers.get("location") ?? "";
+    url = urlOn(hosts, URL.canParse(to, url) ? [new URL(to, url).href] : [], what);
+  }
+  throw new Error("too many redirects");
+}
+
+/**
+ * Downloads `url` to `to`, refused unless its size and hash are the ones named, and answers with its
+ * SHA-512.
+ */
+function download({ url, hosts, hash: [algorithm, hash], size, what, to }, { fetch, pause }) {
+  if (hash?.length !== HASHES[algorithm] || !/^[0-9a-f]+$/.test(hash)) {
+    fail(`${what} has no hash to check it by.`);
+  }
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE) {
     fail(`${what} has no size, or is over 1 GB.`);
   }
   return retried(
     what,
     async () => {
-      const answer = await fetch(url, {
-        headers: HEADERS,
-        redirect: "error",
-        signal: AbortSignal.timeout(600_000),
-      });
-      if (!answer.ok || !answer.body) throw new Error(`Modrinth answered ${answer.status}`);
-      const digest = createHash("sha512");
+      const answer = await follow(url, hosts, what, fetch);
+      if (!answer.ok || !answer.body) {
+        throw new Error(`${new URL(url).host} answered ${answer.status}`);
+      }
+      const named = createHash(algorithm);
+      const own = createHash("sha512");
       const file = createWriteStream(to, { flags: "w" });
       const closed = new Promise((done, broken) => file.on("close", done).on("error", broken));
       closed.catch(() => {});
@@ -177,7 +206,8 @@ function download({ url, hash, size, what, to }, { fetch, pause }) {
         for await (const chunk of answer.body) {
           got += chunk.length;
           if (got > size) break;
-          digest.update(chunk);
+          named.update(chunk);
+          own.update(chunk);
           if (!file.write(chunk))
             await Promise.race([new Promise((ok) => file.once("drain", ok)), closed]);
         }
@@ -186,9 +216,10 @@ function download({ url, hash, size, what, to }, { fetch, pause }) {
       }
       await closed;
       if (got < size) throw new Error("the download ended early");
-      if (got > size || digest.digest("hex") !== hash) {
-        fail(`${what} isn't the file the pack names: its size or SHA-512 differs.`);
+      if (got > size || named.digest("hex") !== hash) {
+        fail(`${what} isn't the file the pack names: its size or hash differs.`);
       }
+      return own.digest("hex");
     },
     pause,
   );
@@ -236,8 +267,25 @@ export function readZip(zip) {
   return files;
 }
 
-/** The pack's index and what the image needs for its loader, refused unless both fit the settings. */
-export function readIndex(files, { type, minecraft }) {
+/** Refuses a pack that isn't for the server's Minecraft version and mod loader, or names none. */
+function fits({ wants, loader, version }, { type, minecraft }) {
+  if (wants !== minecraft) {
+    fail(`the pack is for Minecraft ${wants}, but the server's version is set to ${minecraft}.`);
+  }
+  if (loader.type !== type) {
+    fail(`the pack is for ${loader.type}, but the server's mod loader is set to ${type}.`);
+  }
+  if (!/^[0-9A-Za-z.+-]{1,64}$/.test(version ?? "")) fail("the pack names no loader version.");
+  return loader.lines(version);
+}
+
+const otherLoader = (names) =>
+  fail(
+    `the pack needs ${names.join(" and ") || "no mod loader"}; this server runs packs for Fabric, Forge or NeoForge.`,
+  );
+
+/** A Modrinth pack's index and what the image needs for its loader. */
+function readIndex(files, settings) {
   let index;
   try {
     index = JSON.parse(files.get("modrinth.index.json")().toString("utf8"));
@@ -248,46 +296,233 @@ export function readIndex(files, { type, minecraft }) {
     fail("the pack's modrinth.index.json isn't of the format this server reads (1, minecraft).");
   }
   const { minecraft: wants, ...loaders } = index.dependencies ?? {};
-  if (wants !== minecraft) {
-    fail(`the pack is for Minecraft ${wants}, but the server's version is set to ${minecraft}.`);
-  }
   const names = Object.keys(loaders);
   const loader = names.length === 1 && Object.hasOwn(LOADERS, names[0]) ? LOADERS[names[0]] : null;
-  if (loader === null) {
-    fail(
-      `the pack needs ${names.join(" and ") || "no mod loader"}; this server runs packs for Fabric, Forge or NeoForge.`,
-    );
+  if (loader === null) otherLoader(names);
+  return { index, lines: fits({ wants, loader, version: loaders[names[0]] }, settings) };
+}
+
+/** Adds the settings in the pack's `folder` to `plan`. `log` hears what is left out. */
+function addOverrides(plan, files, folder, log) {
+  for (const [name, unpack] of files) {
+    if (!name.startsWith(`${folder}/`)) continue;
+    const path = safePath(name.slice(folder.length + 1));
+    if (reserved(path)) log(`left out ${path}: it isn't a pack's to set.`);
+    else plan.set(path, { unpack, hash: ["sha512", sha512(unpack())] });
   }
-  if (loader.type !== type) {
-    fail(`the pack is for ${loader.type}, but the server's mod loader is set to ${type}.`);
-  }
-  const version = loaders[names[0]];
-  if (!/^[0-9A-Za-z.+-]{1,64}$/.test(version ?? "")) fail("the pack names no loader version.");
-  return { index, lines: loader.lines(version) };
 }
 
 /**
- * Every file the pack puts on a server, by its path: a mod with where to download it, or bytes from
- * the archive (`server-overrides` over `overrides`). `log` hears what is left out.
+ * A pack on Modrinth. A source says what it wants, where its files are, how to find its archive, and
+ * what `read` makes of that: the loader's lines, and a plan of every file the pack puts on a server
+ * by its path, each a mod with where to download it or bytes from the archive.
  */
-export function planOf(files, index, log) {
-  const plan = new Map();
-  for (const file of index.files) {
-    const path = safePath(file?.path);
-    if (file.env?.server === "unsupported") continue;
-    if (reserved(path)) fail(`the pack downloads a file to ${path}, which isn't a pack's.`);
-    const url = modrinthUrl(file.downloads, path);
-    plan.set(path, { url, hash: file.hashes?.sha512, size: file.fileSize });
+function modrinth({ pack, version }) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(pack ?? "")) {
+    fail("the Modrinth pack's id or name isn't valid.");
   }
-  for (const folder of ["overrides/", "server-overrides/"]) {
-    for (const [name, unpack] of files) {
-      if (!name.startsWith(folder)) continue;
-      const path = safePath(name.slice(folder.length));
-      if (reserved(path)) log(`left out ${path}: it isn't a pack's to set.`);
-      else plan.set(path, { unpack, hash: sha512(unpack()) });
+  if (!/^[A-Za-z0-9]{8}$/.test(version ?? "")) {
+    fail("the Modrinth version isn't a version id: 8 letters and digits, from the version's page.");
+  }
+  const get = (path, what, net) => {
+    const refused = { 404: `Modrinth has no ${what}. Check the template's settings.` };
+    return ask({ site: "Modrinth", url: `${MODRINTH_API}${path}`, what, refused }, net);
+  };
+  return {
+    wanted: [pack, version],
+    title: `version ${version} of ${pack} from Modrinth`,
+    hosts: MODRINTH_HOSTS,
+    async archive(net) {
+      const project = await get(`/project/${pack}`, `project ${pack}`, net);
+      const release = await get(`/version/${version}`, `version ${version}`, net);
+      if (project.project_type !== "modpack") fail(`${pack} isn't a modpack.`);
+      if (release.project_id !== project.id) fail(`version ${version} isn't one of ${pack}.`);
+      const archives = (release.files ?? []).filter(({ filename }) =>
+        filename?.endsWith(".mrpack"),
+      );
+      const archive = archives.find(({ primary }) => primary) ?? archives[0];
+      if (!archive) fail(`version ${version} of ${pack} has no .mrpack file.`);
+      return { url: archive.url, hash: ["sha512", archive.hashes?.sha512], size: archive.size };
+    },
+    async read(files, settings, log) {
+      const { index, lines } = readIndex(files, settings);
+      const plan = new Map();
+      for (const file of index.files) {
+        const path = safePath(file?.path);
+        if (file.env?.server === "unsupported") continue;
+        if (reserved(path)) fail(`the pack downloads a file to ${path}, which isn't a pack's.`);
+        const url = urlOn(MODRINTH_HOSTS, file.downloads, path);
+        plan.set(path, { url, hash: ["sha512", file.hashes?.sha512], size: file.fileSize });
+      }
+      // A server's own settings win over those for both.
+      addOverrides(plan, files, "overrides", log);
+      addOverrides(plan, files, "server-overrides", log);
+      return { name: `${index.name} ${index.versionId}`, lines, plan };
+    },
+  };
+}
+
+/** CurseForge's number for the kind of project that is a mod; a pack may list resource packs too. */
+const CURSEFORGE_MODS = 6;
+
+/** A mod's hash as CurseForge publishes it: SHA-1 (its `algo` 1), or else MD5 (2). */
+function curseforgeHash(hashes) {
+  const of = (algo) => hashes?.find((hash) => hash?.algo === algo)?.value?.toLowerCase();
+  return of(1) ? ["sha1", of(1)] : ["md5", of(2)];
+}
+
+/** Whether CurseForge marks `file` as only for players, as `itzg/mc-image-helper` reads its marks. */
+const onlyForPlayers = ({ gameVersions }) =>
+  Array.isArray(gameVersions) &&
+  gameVersions.includes("Client") &&
+  !gameVersions.includes("Server");
+
+/**
+ * A pack on CurseForge, by the number of its file. `leaveOut` names mods to skip, by their project's
+ * number or name in its address, separated by commas. `known` is the image's own list of mods that
+ * stop a server or do nothing on one: `globalExcludes`, `globalForceIncludes` and `modpacks`.
+ */
+function curseforge({ file: pinned, key, leaveOut, known }) {
+  if (!/^[1-9][0-9]{0,9}$/.test(pinned ?? "")) {
+    fail("the CurseForge file isn't a number: it's the last part of the file's address.");
+  }
+  const skip = (leaveOut ?? "").split(",").flatMap((name) => name.trim().toLowerCase() || []);
+  if (skip.some((name) => !/^[a-z0-9_-]{1,100}$/.test(name))) {
+    fail("the mods to leave out aren't project numbers or names, separated by commas.");
+  }
+  /** Everything CurseForge answers for `ids`, by its id. */
+  const get = async (path, field, ids, what, net) => {
+    if (!/^[\x21-\x7e]{1,200}$/.test(key ?? "")) {
+      fail("there is no CurseForge API key, or it isn't one. Set the app's CURSEFORGE_API_KEY.");
     }
-  }
-  return plan;
+    const denied =
+      "CurseForge refused the API key. Set the app's CURSEFORGE_API_KEY to a valid one.";
+    const found = new Map();
+    for (let i = 0; i < ids.length; i += BATCH) {
+      const answer = await ask(
+        {
+          site: "CurseForge",
+          url: `${CURSEFORGE_API}${path}`,
+          what,
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+            "x-api-key": key,
+          },
+          body: { [field]: ids.slice(i, i + BATCH) },
+          refused: { 401: denied, 403: denied },
+        },
+        net,
+      );
+      for (const one of Array.isArray(answer?.data) ? answer.data : []) found.set(one?.id, one);
+    }
+    return found;
+  };
+  const filesOf = (ids, what, net) => get("/mods/files", "fileIds", ids, what, net);
+  let packProject;
+  return {
+    wanted: ["curseforge", pinned, ...skip],
+    title: `file ${pinned} from CurseForge`,
+    hosts: CURSEFORGE_HOSTS,
+    async archive(net) {
+      const id = Number(pinned);
+      const pack = (await filesOf([id], `file ${pinned}`, net)).get(id);
+      if (!pack) fail(`CurseForge has no file ${pinned}. Check the template's settings.`);
+      if (!pack.downloadUrl) {
+        fail(
+          "the pack's author allows downloads only on CurseForge itself, so it can't be installed.",
+        );
+      }
+      packProject = pack.modId;
+      return { url: pack.downloadUrl, hash: curseforgeHash(pack.hashes), size: pack.fileLength };
+    },
+    async read(files, settings, log, net) {
+      let manifest;
+      try {
+        manifest = JSON.parse(files.get("manifest.json")().toString("utf8"));
+      } catch {
+        fail(
+          "the pack has no readable manifest.json. Pick the pack's own file, not its server pack.",
+        );
+      }
+      const { manifestType, manifestVersion, minecraft, files: listed } = manifest ?? {};
+      if (
+        manifestType !== "minecraftModpack" ||
+        manifestVersion !== 1 ||
+        !Array.isArray(listed) ||
+        !Array.isArray(minecraft?.modLoaders)
+      ) {
+        fail(
+          "the pack's manifest.json isn't of the format this server reads (minecraftModpack, 1).",
+        );
+      }
+      const loaders = minecraft.modLoaders.map((loader) => String(loader?.id));
+      const [, name, version] = /^(fabric|forge|neoforge)-(.+)$/.exec(loaders[0] ?? "") ?? [];
+      if (loaders.length !== 1 || name === undefined) otherLoader(loaders);
+      const loader = LOADERS[name === "fabric" ? "fabric-loader" : name];
+      const lines = fits({ wants: minecraft.version, loader, version }, settings);
+
+      for (const each of listed) {
+        if (!Number.isSafeInteger(each?.projectID) || !Number.isSafeInteger(each.fileID)) {
+          fail("the pack's manifest.json names a mod without its numbers.");
+        }
+      }
+      const mods = listed.filter(({ required }) => required !== false);
+      const found = await filesOf(
+        mods.map(({ fileID }) => fileID),
+        "the pack's files",
+        net,
+      );
+      const ids = [...new Set([packProject, ...mods.map(({ projectID }) => projectID)])];
+      const projects = await get("/mods", "modIds", ids, "the pack's mods", net);
+      // A name from CurseForge goes to the log and into an address only when it is a plain one.
+      const slugOf = (id) => {
+        const slug = projects.get(id)?.slug;
+        return typeof slug === "string" && /^[a-z0-9_-]{1,100}$/.test(slug) ? slug : undefined;
+      };
+      const own = known?.modpacks?.[slugOf(packProject)] ?? {};
+      const needed = new Set([...(known?.globalForceIncludes ?? []), ...(own.forceIncludes ?? [])]);
+      const unfit = new Set([...(known?.globalExcludes ?? []), ...(own.excludes ?? [])]);
+
+      const plan = new Map();
+      for (const { projectID, fileID } of mods) {
+        const slug = slugOf(projectID);
+        const title = slug ?? `project ${projectID}`;
+        const file = found.get(fileID);
+        if (skip.includes(String(projectID)) || (slug !== undefined && skip.includes(slug))) {
+          log(`left out ${title}: the server's settings say so.`);
+          continue;
+        }
+        if (file?.modId !== projectID || !projects.has(projectID)) {
+          fail(`CurseForge no longer has a file of the pack: ${title}, file ${fileID}.`);
+        }
+        if (projects.get(projectID).classId !== CURSEFORGE_MODS) {
+          log(`left out ${title}: it isn't a mod.`);
+          continue;
+        }
+        if (!needed.has(slug) && (unfit.has(slug) || onlyForPlayers(file))) {
+          log(`left out ${title}: it's only for players.`);
+          continue;
+        }
+        const path = safePath(`mods/${file.fileName}`);
+        if (path.split("/").length !== 2) fail(`${title} has a folder in its file's name.`);
+        const page = `https://www.curseforge.com/minecraft/mc-mods/${slug ?? projectID}/files/${fileID}`;
+        plan.set(path, {
+          ...(file.downloadUrl
+            ? { url: urlOn(CURSEFORGE_HOSTS, [file.downloadUrl], path) }
+            : { byHand: `${title} (${projectID}): ${page}` }),
+          hash: curseforgeHash(file.hashes),
+          size: file.fileLength,
+        });
+      }
+      const overrides = manifest.overrides ?? "overrides";
+      if (typeof overrides !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(overrides)) {
+        fail("the pack's manifest.json names no folder of settings this server can read.");
+      }
+      addOverrides(plan, files, overrides, log);
+      return { name: `file ${pinned}`, lines, plan };
+    },
+  };
 }
 
 function readRecord(file) {
@@ -298,70 +533,88 @@ function readRecord(file) {
   return { done: false, files: {} };
 }
 
-/** Installs the pack into `data` when it isn't there yet, and returns the lines for the image. */
-export async function install({ data, pack, version, type, minecraft, fetch, log, pause = wait }) {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(pack ?? ""))
-    fail("the Modrinth pack's id or name isn't valid.");
-  if (!/^[A-Za-z0-9]{8}$/.test(version ?? "")) {
-    fail("the Modrinth version isn't a version id: 8 letters and digits, from the version's page.");
+/** Refuses to put `path` through a link or a file in the server's folder, or over a folder. */
+function checkPlace(data, path) {
+  const parts = path.split("/");
+  for (let i = 1; i < parts.length; i++) {
+    const parent = parts.slice(0, i).join("/");
+    if (!["nothing", "folder"].includes(kindOf(join(data, parent)))) {
+      fail(`${parent} in the server's folder is a link or a file, so ${path} can't go in it.`);
+    }
   }
+  const kind = kindOf(join(data, path));
+  if (kind !== "nothing" && kind !== "file") fail(`${path} in the server's folder isn't a file.`);
+  return kind;
+}
+
+/**
+ * Installs the pack into `data` when it isn't there yet, and returns the lines for the image. A
+ * CurseForge pack is named by `file`, a Modrinth one by `pack` and `version`.
+ */
+export async function install({ data, type, minecraft, fetch, log, pause = wait, ...pinned }) {
+  const source = Object.hasOwn(pinned, "file") ? curseforge(pinned) : modrinth(pinned);
   const recordFile = join(data, RECORD);
-  const wanted = JSON.stringify([pack, version, type, minecraft]);
+  const wanted = JSON.stringify([...source.wanted, type, minecraft]);
   const old = readRecord(recordFile);
   if (old.done && old.wanted === wanted && Array.isArray(old.lines)) return old.lines;
 
   const net = { fetch, pause };
+  const { hosts } = source;
   const work = join(data, WORK);
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work);
   try {
-    log(`getting version ${version} of ${pack} from Modrinth.`);
-    const project = await ask(`/project/${pack}`, `project ${pack}`, net);
-    const release = await ask(`/version/${version}`, `version ${version}`, net);
-    if (project.project_type !== "modpack") fail(`${pack} isn't a modpack.`);
-    if (release.project_id !== project.id) fail(`version ${version} isn't one of ${pack}.`);
-    const archives = (release.files ?? []).filter(({ filename }) => filename?.endsWith(".mrpack"));
-    const archive = archives.find(({ primary }) => primary) ?? archives[0];
-    if (!archive) fail(`version ${version} of ${pack} has no .mrpack file.`);
+    log(`getting ${source.title}.`);
+    const { url, ...archive } = await source.archive(net);
     const zip = join(work, "pack");
-    const from = { url: modrinthUrl([archive.url], "the pack"), what: "the pack", to: zip };
-    await download({ ...from, hash: archive.hashes?.sha512, size: archive.size }, net);
-
+    const from = { url: urlOn(hosts, [url], "the pack"), hosts, what: "the pack", to: zip };
+    await download({ ...from, ...archive }, net);
     const files = readZip(readFileSync(zip));
-    const { index, lines } = readIndex(files, { type, minecraft });
-    const plan = planOf(files, index, log);
+    const { name, lines, plan } = await source.read(files, { type, minecraft }, log, net);
 
     // Everything is downloaded and checked before anything in the server's folder changes.
     const ours = (path) => (Object.hasOwn(old.files, path) ? old.files[path] : []);
+    const isThere = async (path, [algorithm, hash]) =>
+      checkPlace(data, path) === "file" && (await hashOfFile(join(data, path), algorithm)) === hash;
+    const missing = [];
+    const byOwner = new Set();
+    for (const [path, { byHand, hash }] of plan) {
+      if (byHand === undefined) continue;
+      if (!(await isThere(path, hash))) missing.push(byHand);
+      // The owner puts it there, so it stays theirs.
+      byOwner.add(path);
+      plan.delete(path);
+    }
+    if (missing.length > 0) {
+      fail(
+        `the authors of ${missing.length} of its mods allow downloads only on CurseForge itself. Download each file there and put it in the server's mods folder, in place of an older file of the same mod, or name the mod in the setting of mods to leave out. Then start the server again.\n${missing.join("\n")}`,
+      );
+    }
     const place = [];
     let downloaded = 0;
     const record = { wanted, lines, done: false, files: { ...old.files } };
     for (const [path, file] of plan) {
-      const parts = path.split("/");
-      for (let i = 1; i < parts.length; i++) {
-        const parent = parts.slice(0, i).join("/");
-        if (!["nothing", "folder"].includes(kindOf(join(data, parent)))) {
-          fail(`${parent} in the server's folder is a link or a file, so ${path} can't go in it.`);
-        }
-      }
-      const kind = kindOf(join(data, path));
-      if (kind !== "nothing" && kind !== "file")
-        fail(`${path} in the server's folder isn't a file.`);
+      const kind = checkPlace(data, path);
       const there = kind === "file" ? await hashOfFile(join(data, path)) : null;
-      if (there !== null && there !== file.hash && !ours(path).includes(there)) {
+      const same = await isThere(path, file.hash);
+      if (there !== null && !same && !ours(path).includes(there)) {
         log(`kept ${path} as it is on the server: it isn't the pack's, or was changed.`);
         delete record.files[path];
         continue;
       }
-      record.files[path] = [...new Set([...ours(path), file.hash])];
-      if (there === file.hash) continue;
-      const staged = join(work, String(place.length));
-      place.push([staged, path]);
-      if (file.unpack) writeFileSync(staged, file.unpack());
+      if (same) file.placed = there;
       else {
-        await download({ ...file, what: path, to: staged }, net);
-        if (++downloaded % 25 === 0) log(`${downloaded} files downloaded.`);
+        const staged = join(work, String(place.length));
+        place.push([staged, path]);
+        if (file.unpack) {
+          writeFileSync(staged, file.unpack());
+          file.placed = file.hash[1];
+        } else {
+          file.placed = await download({ ...file, hosts, what: path, to: staged }, net);
+          if (++downloaded % 25 === 0) log(`${downloaded} files downloaded.`);
+        }
       }
+      record.files[path] = [...new Set([...ours(path), file.placed])];
     }
 
     // Which files are the pack's own is kept before the first one is placed.
@@ -373,7 +626,9 @@ export async function install({ data, pack, version, type, minecraft, fetch, log
     for (const path of Object.keys(old.files)) {
       if (plan.has(path)) continue;
       const file = join(data, path);
-      if (kindOf(file) === "file" && ours(path).includes(await hashOfFile(file))) rmSync(file);
+      if (kindOf(file) === "file" && ours(path).includes(await hashOfFile(file))) {
+        if (!byOwner.has(path)) rmSync(file);
+      }
       delete record.files[path];
     }
     for (const [staged, path] of place) {
@@ -381,34 +636,52 @@ export async function install({ data, pack, version, type, minecraft, fetch, log
       renameSync(staged, join(data, path));
     }
     for (const [path, file] of plan) {
-      if (Object.hasOwn(record.files, path)) record.files[path] = [file.hash];
+      if (Object.hasOwn(record.files, path)) record.files[path] = [file.placed];
     }
     record.done = true;
     save();
-    log(`installed ${index.name} ${index.versionId}: ${place.length} files placed.`);
+    log(`installed ${name}: ${place.length} files placed.`);
     return lines;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
+/** The image's own list of CurseForge mods that don't belong on a server, or none. */
+function knownMods(root) {
+  try {
+    return JSON.parse(readFileSync(`${root}/image/cf-exclude-include.json`, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
 // Run by the entrypoint, not imported by a test.
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const { env } = process;
+  const root = env.OPSCREW_GAME_ROOT ?? "";
+  const onCurseforge = env.GAMESRV_CURSEFORGE_FILE !== undefined;
+  const label = onCurseforge ? "CurseForge pack" : "Modrinth pack";
   try {
     const lines = await install({
-      data: `${env.OPSCREW_GAME_ROOT ?? ""}/data`,
-      pack: env.GAMESRV_MODRINTH_PACK,
-      version: env.GAMESRV_MODRINTH_VERSION,
+      ...(onCurseforge
+        ? {
+            file: env.GAMESRV_CURSEFORGE_FILE,
+            key: env.CURSEFORGE_API_KEY,
+            leaveOut: env.GAMESRV_CURSEFORGE_LEAVE_OUT,
+            known: knownMods(root),
+          }
+        : { pack: env.GAMESRV_MODRINTH_PACK, version: env.GAMESRV_MODRINTH_VERSION }),
+      data: `${root}/data`,
       type: env.TYPE,
       minecraft: env.VERSION,
       fetch,
-      log: (line) => console.error(`Modrinth pack: ${line}`),
+      log: (line) => console.error(`${label}: ${line}`),
     });
     console.log(lines.join("\n"));
   } catch (error) {
     console.error(
-      `Modrinth pack: ${error instanceof PackError ? error.message : `couldn't install it (${error.code ?? error.name}).`}`,
+      `${label}: ${error instanceof PackError ? error.message : `couldn't install it (${error.code ?? error.name}).`}`,
     );
     process.exitCode = 1;
   }

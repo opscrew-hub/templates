@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -76,7 +76,12 @@ const LOADERS = [
 ] as const;
 
 const MODRINTH_PACK_ID = "game-minecraft-modrinth";
-const ALL_NATIVE_MC_IDS = [...LOADERS.map((l) => l.id), MODRINTH_PACK_ID] as const;
+const CURSEFORGE_PACK_ID = "game-minecraft-curseforge";
+const ALL_NATIVE_MC_IDS = [
+  ...LOADERS.map((l) => l.id),
+  MODRINTH_PACK_ID,
+  CURSEFORGE_PACK_ID,
+] as const;
 
 const JAVA21_MC_VERSIONS = [
   "1.20.5",
@@ -134,7 +139,7 @@ afterAll(() => {
 });
 
 describe("native Minecraft loader templates", () => {
-  it("shares a byte-identical opscrew-game-entrypoint.sh across all four native Minecraft templates", () => {
+  it("shares a byte-identical opscrew-game-entrypoint.sh across the native Minecraft templates", () => {
     const scripts = ALL_NATIVE_MC_IDS.map(
       (id) => entries.get(id)?.files["opscrew-game-entrypoint.sh"],
     );
@@ -823,5 +828,117 @@ describe("native Minecraft Modrinth modpack template", () => {
     });
     expect(preStartRun.status).toBe(0);
     expect(preStartRun.stdout).toBe("");
+  }, 30_000);
+});
+
+describe("native Minecraft CurseForge modpack template", () => {
+  const entry = (id: string = CURSEFORGE_PACK_ID) => {
+    const found = entries.get(id);
+    if (found === undefined) throw new Error(`${id} missing from validated catalog`);
+    return found;
+  };
+
+  it("is the Modrinth template but for the pack, its key and its texts", () => {
+    const { template, files } = entry();
+    const modrinth = entry(MODRINTH_PACK_ID);
+    for (const part of [
+      "stage",
+      "category",
+      "version",
+      "images",
+      "workdir",
+      "healthCheck",
+      "ports",
+      "workers",
+      "resources",
+      "targets",
+      "actions",
+      "app",
+      "game",
+    ] as const) {
+      expect(template[part], part).toEqual(modrinth.template[part]);
+    }
+    expect(template.extensions?.gamesrv).toEqual({
+      ...(modrinth.template.extensions?.gamesrv as object),
+      gameId: "minecraft-curseforge",
+    });
+    for (const file of [
+      "gamesrv-mods.sh",
+      "opscrew-game-agent.mjs",
+      "opscrew-game-entrypoint.sh",
+      "opscrew-minecraft-pack.mjs",
+    ]) {
+      expect(files[file], file).toBeTruthy();
+      expect(files[file], file).toBe(modrinth.files[file]);
+    }
+    const others = ({ template: { settings } }: CatalogEntry) =>
+      (settings ?? [])
+        .filter(({ key }) => !/^(modrinth|curseforge)-/.test(key))
+        .map(({ label, ...setting }) => setting);
+    expect(others(entry())).toEqual(others(modrinth));
+  });
+
+  it("asks for the pack's file and the member's own key, and none of itzg's download variables", () => {
+    const { template, files, sampleInputs } = entry();
+    expect(
+      template.secrets?.map(({ env, source, optional }) => ({ env, source, optional })),
+    ).toEqual([
+      { env: "CURSEFORGE_API_KEY", source: "user", optional: undefined },
+      { env: "GAMESRV_AGENT_TOKEN", source: "agent", optional: undefined },
+    ]);
+    const declared = [...(template.settings ?? []), ...(template.secrets ?? [])].map((s) => s.env);
+    for (const env of ["CF_API_KEY", "CF_API_KEY_FILE", "CF_SLUG", "CF_PAGE_URL", "CF_FILE_ID"]) {
+      expect(declared).not.toContain(env);
+    }
+
+    const { "curseforge-file": _, ...without } = sampleInputs.settings;
+    expect(generate(template, files, { settings: without }, { commit: "0".repeat(40) }).ok).toBe(
+      false,
+    );
+    const generated = generate(template, files, sampleInputs, {
+      commit: "0".repeat(40),
+      coreVersion: NEXT_CORE,
+    });
+    if (!generated.ok) throw new Error(JSON.stringify(generated.problems));
+    expect(generated.generation.blockers).toEqual([]);
+    expect(generated.generation.variables).toMatchObject({
+      GAMESRV_CURSEFORGE_FILE: sampleInputs.settings["curseforge-file"],
+      TYPE: "FABRIC",
+      VERSION: "1.21.1",
+    });
+    expect(generated.generation.variables).not.toHaveProperty("GAMESRV_MODRINTH_PACK");
+    expect(coreCheck(generated.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("gives the key to the pack's install step alone, never to the game, a worker or a log", () => {
+    if (SH === undefined) throw new Error("POSIX `sh` is required to run the entrypoint.");
+    const { files } = entry();
+    const root = join(tmp, "curseforge");
+    const posixRoot = root.replaceAll("\\", "/");
+    const put = (path: string, text: string) => {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), text, "utf8");
+      chmodSync(join(root, path), 0o755);
+    };
+    const show = (who: string) => `printf "${who}=%s\\n" "$\{CURSEFORGE_API_KEY-UNSET}" >&2`;
+    put("entrypoint.sh", files["opscrew-game-entrypoint.sh"] ?? "");
+    put("opt/gamesrv/mods.sh", files["gamesrv-mods.sh"] ?? "");
+    put("opt/opscrew-minecraft/opscrew-minecraft-pack.mjs", "");
+    put("opt/opscrew-game-agent/node", `#!/bin/sh\n${show("node")}\n`);
+    put("image/scripts/start", `#!/bin/sh\n${show("image")}\n`);
+    const key = randomUUID();
+    const run = (...args: string[]) => {
+      const done = spawnSync(SH, [join(root, "entrypoint.sh"), ...args], {
+        env: { ...process.env, OPSCREW_GAME_ROOT: posixRoot, CURSEFORGE_API_KEY: key },
+        encoding: "utf8",
+      });
+      expect(done.status).toBe(0);
+      expect(done.stdout).toBe("");
+      return done.stderr;
+    };
+    expect(run()).toBe(`node=${key}\nimage=UNSET\n`);
+    const agent = `${posixRoot}/opt/opscrew-game-agent`;
+    expect(run(`${agent}/node`, `${agent}/opscrew-game-agent.mjs`)).toBe("node=UNSET\n");
+    expect(run(`${agent}/node`, "-e", "1")).toBe("node=UNSET\n");
   }, 30_000);
 });

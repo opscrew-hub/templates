@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -17,11 +17,15 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 const SCRIPT = "../../templates/game-minecraft-modrinth/files/opscrew-minecraft-pack.mjs";
 interface Options {
   data: string;
+  file?: string;
+  key?: string;
+  leaveOut?: string;
+  known?: unknown;
   pack?: string;
   version?: string;
   type?: string;
   minecraft?: string;
-  fetch: (url: string) => Promise<Response>;
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
   log: (line: string) => void;
   pause: () => Promise<void>;
 }
@@ -269,7 +273,7 @@ describe("what it refuses, changing nothing", () => {
       {},
       /mods\/bad\.jar isn't the file the pack names/,
     ],
-    ["a file without a hash", mod({ hash: "" }), {}, /no SHA-512/],
+    ["a file without a hash", mod({ hash: "" }), {}, /no hash to check it by/],
     ["a longer file", mod({ size: 2 }), {}, /isn't the file the pack names/],
     ["a wrong hash of the pack", { archive: { hash: sha512("x") } }, {}, /the pack isn't the file/],
     ["a mod outside the folder", mod({ path: "../bad.jar" }), {}, /outside the server's folder/],
@@ -422,5 +426,359 @@ describe("another version of the pack", () => {
     put("mods/old.jar", "old");
     await start();
     expect(files()).toEqual({ ...INSTALLED, "mods/old.jar": "old" });
+  });
+});
+
+describe("a CurseForge pack", () => {
+  const KEY = randomUUID();
+  const API = "https://api.curseforge.com/v1";
+  const EDGE = "https://edge.forgecdn.net/files";
+  const PACK = 900;
+  const hashOf = (algorithm: string, text: Buffer | string) =>
+    createHash(algorithm).update(text).digest("hex");
+
+  /** A mod as CurseForge has it: its project and file numbers, and what differs from the plain one. */
+  interface CfMod {
+    project: number;
+    file: number;
+    slug: string;
+    body: string;
+    required?: boolean;
+    classId?: number;
+    gameVersions?: string[];
+    /** Its file, when CurseForge says something else of it. */
+    says?: Record<string, unknown>;
+  }
+  const LITHIUM: CfMod = { project: 1, file: 11, slug: "lithium", body: "lithium 1" };
+  let mods: CfMod[] = [];
+  let manifest: Record<string, unknown> = {};
+  let archive: Record<string, unknown> = {};
+  let requests: { url: string; init: RequestInit }[] = [];
+  /** Where a download is sent on to. */
+  let moved: Record<string, string> = {};
+
+  beforeEach(() => {
+    [mods, manifest, archive, requests, moved] = [[LITHIUM], {}, {}, [], {}];
+  });
+
+  const address = ({ file, slug }: CfMod) => `${EDGE}/0/${file}/${slug}.jar`;
+  const fileOf = (mod: CfMod) => ({
+    id: mod.file,
+    modId: mod.project,
+    fileName: `${mod.slug}.jar`,
+    fileLength: mod.body.length,
+    hashes: [
+      { algo: 2, value: hashOf("md5", mod.body) },
+      { algo: 1, value: hashOf("sha1", mod.body) },
+    ],
+    gameVersions: mod.gameVersions ?? ["1.21.1", "Fabric"],
+    downloadUrl: address(mod),
+    ...mod.says,
+  });
+  const zip = () =>
+    zipOf({
+      "manifest.json": JSON.stringify({
+        manifestType: "minecraftModpack",
+        manifestVersion: 1,
+        minecraft: { version: "1.21.1", modLoaders: [{ id: "fabric-0.16.2", primary: true }] },
+        files: mods.map(({ project, file, required = true }) => ({
+          projectID: project,
+          fileID: file,
+          required,
+        })),
+        overrides: "overrides",
+        ...manifest,
+      }),
+      "overrides/config/lithium.properties": "fast=true",
+      "overrides/server.properties": "motd=theirs",
+    });
+
+  async function curse(url: string, init: RequestInit): Promise<Response> {
+    requests.push({ url, init });
+    if (moved[url]) return new Response(null, { status: 302, headers: { location: moved[url] } });
+    const body = () => JSON.parse(String(init.body)) as Record<string, number[]>;
+    if (url === `${API}/mods/files`) {
+      const pack = {
+        id: PACK,
+        modId: 90,
+        fileName: "pack.zip",
+        fileLength: zip().length,
+        hashes: [{ algo: 1, value: hashOf("sha1", zip()) }],
+        downloadUrl: `${EDGE}/0/900/pack.zip`,
+        ...archive,
+      };
+      const known = [pack, ...mods.map(fileOf)];
+      return Response.json({ data: known.filter(({ id }) => body().fileIds?.includes(id)) });
+    }
+    if (url === `${API}/mods`) {
+      const known = [
+        { id: 90, slug: "example-pack", classId: 4471 },
+        ...mods.map(({ project, slug, classId = 6 }) => ({ id: project, slug, classId })),
+      ];
+      return Response.json({ data: known.filter(({ id }) => body().modIds?.includes(id)) });
+    }
+    if (url === `${EDGE}/0/900/pack.zip`) return new Response(new Uint8Array(zip()));
+    const mod = mods.find((each) => address(each) === url || url.endsWith(`/moved/${each.slug}`));
+    return mod ? new Response(mod.body) : new Response("", { status: 404 });
+  }
+
+  const startCf = (more: Partial<Options> = {}) =>
+    install({
+      data,
+      file: String(PACK),
+      key: KEY,
+      type: "FABRIC",
+      minecraft: "1.21.1",
+      fetch: curse,
+      log: (line) => logs.push(line),
+      pause: async () => {},
+      ...more,
+    });
+  const PLACED = { "config/lithium.properties": "fast=true", "mods/lithium.jar": "lithium 1" };
+
+  it("places its mods and settings, the key only in the API's header", async () => {
+    expect(await startCf()).toEqual([
+      "FABRIC_LOADER_VERSION=0.16.2",
+      "FABRIC_LAUNCHER_VERSION=1.1.2",
+    ]);
+    expect(files()).toEqual(PLACED);
+    expect(logs.join("\n")).toContain("left out server.properties:");
+    for (const { url, init } of requests) {
+      const headers = new Headers(init.headers);
+      expect(headers.get("x-api-key"), url).toBe(url.startsWith(`${API}/`) ? KEY : null);
+      expect(init.redirect).toBe(url.startsWith(`${API}/`) ? "error" : "manual");
+      expect(url).not.toContain(KEY);
+    }
+    expect(logs.join("\n")).not.toContain(KEY);
+    expect(readFileSync(join(data, ".opscrew-pack.json"), "utf8")).not.toContain(KEY);
+  });
+
+  it.each([
+    ["FORGE", "forge-52.1.22", "FORGE_VERSION=52.1.22"],
+    ["NEOFORGE", "neoforge-21.1.268", "NEOFORGE_VERSION=21.1.268"],
+  ])("names %s's loader", async (type, id, line) => {
+    manifest = { minecraft: { version: "1.21.1", modLoaders: [{ id, primary: true }] } };
+    expect(await startCf({ type })).toEqual([line]);
+  });
+
+  it("starts again without the network or the key once it is installed", async () => {
+    const lines = await startCf();
+    requests = [];
+    expect(await startCf({ key: undefined })).toEqual(lines);
+    expect(requests).toEqual([]);
+  });
+
+  it("asks for a large pack's files in parts", async () => {
+    mods = Array.from({ length: 120 }, (_, i) => ({
+      project: i + 1000,
+      file: i + 2000,
+      slug: `mod-${i}`,
+      body: `mod ${i}`,
+    }));
+    await startCf();
+    expect(Object.keys(files())).toHaveLength(121);
+    const asked = requests.filter(({ url }) => url.startsWith(API)).map(({ init }) => init.body);
+    expect(asked).toHaveLength(1 + 3 + 3);
+  });
+
+  it("leaves out what a server doesn't run, and says which", async () => {
+    const other = (project: number, slug: string, more: Partial<CfMod> = {}): CfMod => ({
+      ...{ project, file: project + 100, slug, body: slug },
+      ...more,
+    });
+    mods = [
+      LITHIUM,
+      other(2, "marked", { gameVersions: ["1.21.1", "Client"] }),
+      other(3, "both", { gameVersions: ["1.21.1", "Client", "Server"] }),
+      other(4, "listed"),
+      other(5, "listed-here"),
+      other(6, "kept", { gameVersions: ["Client"] }),
+      other(7, "textures", { classId: 12 }),
+      other(8, "optional", { required: false }),
+      other(9, "by-name"),
+      other(10, "by-number"),
+    ];
+    const known = {
+      globalExcludes: ["listed", "kept"],
+      globalForceIncludes: [],
+      modpacks: { "example-pack": { excludes: ["listed-here"], forceIncludes: ["kept"] } },
+    };
+    await startCf({ known, leaveOut: "By-Name, 10" });
+    expect(Object.keys(files())).toEqual([
+      "config/lithium.properties",
+      "mods/both.jar",
+      "mods/kept.jar",
+      "mods/lithium.jar",
+    ]);
+    const log = logs.join("\n");
+    for (const slug of ["marked", "listed", "listed-here"]) {
+      expect(log).toContain(`left out ${slug}: it's only for players.`);
+    }
+    expect(log).toContain("left out textures: it isn't a mod.");
+    expect(log).toContain("left out by-name: the server's settings say so.");
+    expect(log).toContain("left out by-number: the server's settings say so.");
+
+    // Naming one more later takes only that mod away.
+    await startCf({ known, leaveOut: "by-name,10,both" });
+    expect(files()).not.toHaveProperty("mods/both.jar");
+    expect(files()).toHaveProperty("mods/kept.jar");
+  });
+
+  it("checks a file by its MD5 where CurseForge has no SHA-1, also on its other host", async () => {
+    const says = { hashes: [{ algo: 2, value: hashOf("md5", LITHIUM.body).toUpperCase() }] };
+    mods = [{ ...LITHIUM, says }];
+    moved = { [address(LITHIUM)]: "https://mediafilez.forgecdn.net/moved/lithium" };
+    await startCf();
+    expect(files()).toEqual(PLACED);
+  });
+
+  const blocked: CfMod = {
+    ...{ project: 5, file: 55, slug: "blocked", body: "by hand" },
+    says: { downloadUrl: null },
+  };
+
+  it("names each mod to download by hand, and goes on once it is there", async () => {
+    mods = [LITHIUM, blocked];
+    await expect(startCf()).rejects.toThrow(
+      /blocked \(5\): https:\/\/www\.curseforge\.com\/minecraft\/mc-mods\/blocked\/files\/55$/,
+    );
+    expect(files()).toEqual({});
+
+    put("mods/blocked.jar", "another file");
+    await expect(startCf()).rejects.toThrow(/allow downloads only on CurseForge itself/);
+    put("mods/blocked.jar", "by hand");
+    await startCf();
+    expect(files()).toEqual({ ...PLACED, "mods/blocked.jar": "by hand" });
+
+    // It is the owner's own: a pack without it leaves it there.
+    mods = [LITHIUM];
+    await startCf({ leaveOut: "blocked" });
+    expect(files()).toHaveProperty("mods/blocked.jar");
+  });
+
+  it("starts without such a mod when the settings leave it out", async () => {
+    mods = [LITHIUM, blocked];
+    await startCf({ leaveOut: "5" });
+    expect(files()).toEqual(PLACED);
+  });
+
+  it.each<[string, () => void, Partial<Options>, RegExp]>([
+    ["no file number", () => {}, { file: "" }, /isn't a number/],
+    ["an address for the file", () => {}, { file: "../1" }, /isn't a number/],
+    ["odd mods to leave out", () => {}, { leaveOut: "a b" }, /to leave out aren't/],
+    ["no key", () => {}, { key: undefined }, /there is no CurseForge API key/],
+    ["a key that is none", () => {}, { key: "a\nb" }, /there is no CurseForge API key/],
+    ["an unknown file", () => {}, { file: "901" }, /has no file 901/],
+    [
+      "a pack its author keeps on CurseForge",
+      () => {
+        archive = { downloadUrl: null };
+      },
+      {},
+      /so it can't be installed/,
+    ],
+    [
+      "a pack without a hash",
+      () => {
+        archive = { hashes: [] };
+      },
+      {},
+      /the pack has no hash/,
+    ],
+    [
+      "a pack on another host",
+      () => {
+        archive = { downloadUrl: "https://example.com/pack.zip" };
+      },
+      {},
+      /the pack isn't on edge\.forgecdn\.net or/,
+    ],
+    [
+      "a download sent elsewhere",
+      () => {
+        moved = { [address(LITHIUM)]: "https://example.com/lithium" };
+      },
+      {},
+      /mods\/lithium\.jar isn't on/,
+    ],
+    [
+      "a download that never ends up anywhere",
+      () => {
+        moved = { [address(LITHIUM)]: address(LITHIUM) };
+      },
+      {},
+      /too many redirects/,
+    ],
+    [
+      "a wrong hash",
+      () => {
+        mods = [{ ...LITHIUM, says: { hashes: [{ algo: 1, value: hashOf("sha1", "x") }] } }];
+      },
+      {},
+      /mods\/lithium\.jar isn't the file the pack names/,
+    ],
+    [
+      "a file of another project",
+      () => {
+        mods = [{ ...LITHIUM, says: { modId: 77 } }];
+      },
+      {},
+      /no longer has a file of the pack: lithium, file 11/,
+    ],
+    [
+      "a file's name with a folder",
+      () => {
+        mods = [{ ...LITHIUM, says: { fileName: "a/b.jar" } }];
+      },
+      {},
+      /has a folder in its file's name/,
+    ],
+    [
+      "a file's name outside",
+      () => {
+        mods = [{ ...LITHIUM, says: { fileName: "../b.jar" } }];
+      },
+      {},
+      /outside the server's folder/,
+    ],
+    [
+      "a server pack",
+      () => {
+        manifest = { manifestType: "other" };
+      },
+      {},
+      /isn't of the format/,
+    ],
+    [
+      "Quilt",
+      () => {
+        manifest = { minecraft: { version: "1.21.1", modLoaders: [{ id: "quilt-0.26" }] } };
+      },
+      {},
+      /needs quilt-0\.26/,
+    ],
+    ["another loader than set", () => {}, { type: "FORGE" }, /is for FABRIC, but .* set to FORGE/],
+    ["another Minecraft than set", () => {}, { minecraft: "1.21.4" }, /Minecraft 1\.21\.1, but/],
+    [
+      "an odd folder of settings",
+      () => {
+        manifest = { overrides: "../x" };
+      },
+      {},
+      /no folder of settings/,
+    ],
+  ])("refuses %s, changing nothing", async (_, arrange, more, message) => {
+    put("mods/own.jar", "mine");
+    arrange();
+    await expect(startCf(more)).rejects.toThrow(message);
+    expect(files()).toEqual({ "mods/own.jar": "mine" });
+    expect(readdirSync(data)).toEqual(["mods"]);
+  });
+
+  it("says so when CurseForge refuses the key, without it", async () => {
+    const fetch = async () => new Response(`no ${KEY}`, { status: 403 });
+    const error = await startCf({ fetch }).catch((e: Error) => e);
+    expect(String(error)).toContain("CurseForge refused the API key");
+    expect(String(error)).not.toContain(KEY);
   });
 });
