@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        templates: [wordpress uptime-kuma icecast, forgejo paperless-ngx, jellyfin, stalwart]
+        templates: [wordpress uptime-kuma icecast, forgejo paperless-ngx, jellyfin n8n, stalwart]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +36,8 @@ jobs:
       - run: |
           git log -1 --format=%H
           git fetch -q origin refs/pull/93/head && git log -1 --format=%H FETCH_HEAD && git checkout FETCH_HEAD -- templates/stalwart/files
-          sed -i 's|^visit 10.213.77.10 /wp-login.*|. "$T/browser.sh"\n&|' templates/stalwart/containers.sh
+          git fetch -q origin claude/proxy-addresses && git log -1 --format=%H FETCH_HEAD && git checkout FETCH_HEAD -- templates/jellyfin/files templates/n8n/files
+          sed -i 's|^visit 10 /wp-login.*|. "$T/browser.sh"\n&|' templates/stalwart/containers.sh
           grep -c browser.sh templates/stalwart/containers.sh
       - run: |
           bad=0
