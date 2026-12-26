@@ -1,0 +1,10 @@
+<?php
+// Nextcloud reads this as config/zz-opscrew.config.php, after the image's own redis.config.php. The
+// cache drops keys when it is full and all of them when it restarts, so what must stay is kept in the
+// database: the file locks, and how often a sign-in failed.
+//
+// Its name here has no `.php`, for the reason opscrew-database gives.
+$CONFIG = [
+    'memcache.locking' => '',
+    'auth.bruteforce.protection.force.database' => true,
+];
