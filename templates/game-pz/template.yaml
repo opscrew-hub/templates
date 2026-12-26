@@ -168,7 +168,8 @@ name: Project Zomboid
 summary: A dedicated server for Project Zomboid, the open-world zombie survival game, where friends
   hold out together.
 category: game
-stage: available
+# Not offered until the admin password is a required setting.
+stage: example
 upstream:
   homepage: https://projectzomboid.com
   source: https://github.com/GameServerManagers/docker-gameserver
