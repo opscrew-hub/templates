@@ -296,7 +296,7 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
         .replaceAll("/var/www/html", site)
         .replaceAll("/usr/src/nextcloud", `${dir}/image`)
         .replaceAll("/usr/local/bin/", "")
-        .replaceAll("/tmp/", `${dir}/`)
+        .replaceAll("/tmp/opscrew-rsync", `${dir}/deletes`)
         .replaceAll("exec /entrypoint.sh", "exec entrypoint")
         .replaceAll("-user www-data", '-user "$(id -un)"');
       // Twice: a container that stops is started again.
@@ -350,7 +350,7 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
       (generation.files["opscrew-entrypoint.sh"] ?? "")
         .replaceAll("/var/www/html", `${dir}/site`)
         .replaceAll("/usr/local/bin/", "")
-        .replaceAll("/tmp/", `${dir}/`)
+        .replaceAll("/tmp/opscrew-rsync", `${dir}/deletes`)
         .replaceAll("exec /entrypoint.sh", "exec entrypoint")
         .replaceAll("-user www-data", '-user "$(id -un)"'),
     );
@@ -429,7 +429,7 @@ find . -type f | sed 's,^./,,' | grep -v '^\\(config\\|data\\|custom_apps\\|them
         .replaceAll("/usr/src/nextcloud", `${dir}/image`)
         .replaceAll("/upgrade.exclude", `${dir}/exclude`)
         .replaceAll("/usr/local/bin/opscrew-foreign", `php ${dir}/opscrew-foreign`)
-        .replaceAll("/tmp/", `${dir}/`)
+        .replaceAll("/tmp/opscrew-rsync", `${dir}/deletes`)
         .replaceAll("exec /entrypoint.sh", "exec echo started")
         .replaceAll("-user www-data", '-user "$(id -un)"');
       const ran = spawnSync(SH, ["-c", script, "sh", "apache2-foreground"], { encoding: "utf8" });
