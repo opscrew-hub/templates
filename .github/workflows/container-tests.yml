@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-25
+  group: container-tests-minecraft-26
   cancel-in-progress: true
 
 jobs:
@@ -22,8 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "forge, as it is now", script: minecraft, template: forge, ref: f48afa3afabc7495585bf514a457f3f674065291, os: ubuntu-24.04 }
-          - { name: "neoforge, as it is now", script: minecraft, template: neoforge, ref: f48afa3afabc7495585bf514a457f3f674065291, os: ubuntu-24.04 }
+          - { name: "tmodloader, how the game reads its file", script: tmod, template: game-tmodloader, ref: c9a6c65ee505c8622c16420c29edfd77f2aabf49, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog

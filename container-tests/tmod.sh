@@ -51,6 +51,11 @@ nowhere() { # the password: not in the container's log, not in a file under /dat
   [ "$l" = "1 0" ] && ok "$1: the process list has the game and not the password" || bad "$1: the process list (game seen, processes with the password): $l"
   docker exec -u 1000 -e N="$PWD1" $C sh -c 'stat -c "the game reads: %a %u %n" /tmp/opscrew-serverconfig.txt; grep -cxF -- "password=$N" /tmp/opscrew-serverconfig.txt' | tr '\n' ' '; echo
 }
+own() { # <what> <sed's change of the owner's file> <the password that counts> <one that doesn't>: how the game itself reads the file
+  docker exec -u 1000 $C sh -c 'cp /data/serverconfig.txt /tmp/c && sed "$1" /tmp/c > /data/serverconfig.txt && rm /tmp/c' sh "$2"; s=$(now); docker compose restart app > /dev/null 2>&1; ready "$1" "$s" || return
+  echo "given: $(docker exec -u 1000 $C sh -c 'tr "\0" " " < /proc/$(pgrep -o dotnet || echo 1)/cmdline' | grep -oE 'config [^ ]*')"
+  j=$(join "$3"); grep -q "with the password: .*let in" <<< "$j" && ok "$1: the password that counts is let in" || { bad "$1: not let in"; echo "$j"; }
+  j=$(join "$4"); grep -q "with the password: .*let in" <<< "$j" && bad "$1: the other one is let in" || ok "$1: the other one is refused"; }
 test_it() {
   say "$t"; (plan) > "$T/plan.log" 2>&1; [ $? = 0 ] || { tail -40 "$T/plan.log"; bad "no plan"; return; }; grep blockers "$T/plan.log"; ok "planned by the released core"
   cd "$DIR"; for x in $(grep -E '^[A-Z_]*(PASSWORD|TOKEN|KEY)=.' app.env | cut -d= -f2); do echo "::add-mask::$x"; done
@@ -63,6 +68,15 @@ test_it() {
   say "stop and start"; S=$(date +%s); docker compose stop app > /dev/null 2>&1; echo "stopped after $(($(date +%s)-S)) s, exit $(docker inspect $C --format '{{.State.ExitCode}}')"; docker logs --tail 3 $C 2>&1 | cut -c1-120
   s=$(now); docker compose start app > /dev/null 2>&1; ready restart "$s" || return; check restart
   say "second release"; { echo "FROM $APP:base"; echo "LABEL second=release"; tail -n +2 "$P.seal"; } | docker build -q -t $APP:test - > /dev/null; s=$(now); docker compose up -d --no-deps --force-recreate app agent > /dev/null 2>&1; ready "second release" "$s" || return; check "second release"; join "$PWD1"; nowhere "second release"
+  say "how the game reads the owner's file"; docker exec $C cp -p /data/serverconfig.txt /data/kept.txt
+  own "Password= in another case" 's/^password=.*/Password=OwnersOwn1/' OwnersOwn1 "$PWD1"
+  own "old Mac line endings" 's/^Password=.*/password=OwnersOwn2/;s/$/\r/' OwnersOwn2 "$PWD1"; docker exec -u 1000 $C sh -c 'tr -d "\n" < /data/serverconfig.txt > /tmp/c; cat /tmp/c > /data/serverconfig.txt; rm /tmp/c; wc -l < /data/serverconfig.txt'
+  own "old Mac line endings, no line feed" 's/a^//' OwnersOwn2 "$PWD1"
+  docker exec -u 1000 $C sh -c 'cat /data/kept.txt > /data/serverconfig.txt'
+  own "a line that doesn't begin with the key" 's/^motd=.*/ password=OwnersOwn3/' "$PWD1" OwnersOwn3
+  docker exec -u 1000 $C sh -c 'cat /data/kept.txt > /data/serverconfig.txt; rm -f /data/kept.txt'; s=$(now); docker compose restart app > /dev/null 2>&1; ready "the first file again" "$s" || return; nowhere "the first file again"
+  [ "$(docker exec $C sh -c 'ls /tmp | grep -c opscrew-serverconfig')" = 1 ] && ok "one copy of the settings" || bad "copies of the settings"
+  docker exec $APP-agent-1 sh -c 'tr "\0" "\n" < /proc/1/environ' 2>/dev/null | grep -c '^GAMESRV_AGENT_TOKEN=' | sed 's/$/ token in the agent/'; docker exec $APP-agent-1 sh -c 'for p in /proc/[0-9]*; do tr "\0" "\n" < $p/environ 2>/dev/null; done' | grep -c '^TML_SERVER_PASSWORD=' | sed "s/\$/ of the agent's own processes have the password (docker exec's shell is one)/"
   say "OpsCrew's snapshot and its restore"; A=$(docker inspect $C --format "{{.State.StartedAt}}"); sh snapshot.sh take manual 2>&1 | tail -2; [ "$(docker inspect $C --format "{{.State.StartedAt}} {{.State.Status}}")" = "$A running" ] && ok "the game ran on during the snapshot" || bad "the snapshot restarted the game"; id=$(ls .snapshots | grep -v '\.log$\|\.partial$\|\.taking$' | tail -1); docker exec -u 1000 $C sh -c 'echo x > /data/after.txt'
   echo "$id - $(($(date +%s)+600))" > .restore-snapshot; s=$(now); sh snapshot.sh restore "$id" 2>&1 | tail -2; ready "after the restore" "$s"; check "after the restore"; docker exec $C test -e /data/after.txt && bad "the change is still there" || ok "the change is gone"
   docker logs $APP-agent-1 2>&1 | cut -c1-160 | sort | uniq -c | sort -rn | head -3; say "$t end"
