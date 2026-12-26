@@ -160,8 +160,8 @@
 # when its installed-mods.txt lists bepinexvh
 # (https://github.com/GameServerManagers/LinuxGSM/blob/9ca2e951c6e15d4db7184a60e1fd8a831b2cdb0f/lgsm/modules/fix_vh.sh,
 # v26.6.0), which the mod install script doesn't write, so the template doesn't rely on it. A
-# preexecutable set in LinuxGSM's config replaces the step's. Not checked live: that BepInEx loads
-# on the server this way.
+# preexecutable set in LinuxGSM's config would replace the step's, so the step then stops the
+# start. Not checked live: that BepInEx loads on the server this way.
 
 id: game-vh
 # [serverlist]: the game's name.
@@ -181,8 +181,9 @@ upstream:
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
 upgradeNote: "The password players type to join is now a setting of the project, and the server gets
-  it at every start: change it in the project's secrets. A password you set in LinuxGSM's config
-  stays."
+  it at every start: change it in the project's secrets. Choose one before you deploy, also if
+  LinuxGSM's config has one; a password you set there stays. If LinuxGSM's config sets
+  preexecutable, remove that line, or the server doesn't start."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.

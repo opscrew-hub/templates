@@ -344,12 +344,52 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
       expect(passwords(root)).toEqual([["owners"], [PASSWORD], [PASSWORD]]);
     });
 
-    it("is the project's when LinuxGSM's settings have none", () => {
+    it.each(["NOT SET", "not-used-0123"])(
+      "is the project's when LinuxGSM's settings have none (%s)",
+      (none) => {
+        const root = container(false);
+        mkdirSync(join(root, "data/config-lgsm/vhserver"), { recursive: true });
+        writeFileSync(join(root, "data/config-lgsm/vhserver/_default.cfg"), 'serverpassword=""\n');
+        start(root, { parameters: `-name x -password ${none} -port 2456 -world Dedicated` });
+        expect(lines(root, "calls.log")).toContain(
+          `game -name x -port 2456 -world Dedicated -password ${PASSWORD}`,
+        );
+      },
+    );
+
+    it("is random in LinuxGSM's own setting, unless the owner set one", () => {
       const root = container(false);
-      start(root, { parameters: "-name x -password NOT SET -port 2456 -world Dedicated" });
-      expect(lines(root, "calls.log")).toContain(
-        `game -name x -port 2456 -world Dedicated -password ${PASSWORD}`,
+      const folder = join(root, "data/config-lgsm/vhserver");
+      // What LinuxGSM's scripts read, in their order, as shell code, each time they run.
+      const read = () => {
+        const files = ["_default.cfg", "vhserver.cfg", "secrets-vhserver.cfg"];
+        const script = files.map((name) => `if [ -f ./${name} ]; then . ./${name}; fi`);
+        return spawnSync(SH, ["-c", [...script, 'printf %s "$serverpassword"'].join("\n")], {
+          cwd: folder,
+          encoding: "utf8",
+          env: { ...process.env, configdirserver: "." },
+        }).stdout;
+      };
+      const random = /^not-used-[0-9a-f]{32}$/;
+      // Also when the start is refused.
+      expect(start(root, { password: "" }).status).toBe(1);
+      expect(read()).toMatch(random);
+      writeFileSync(join(folder, "_default.cfg"), 'serverpassword=""\n');
+      expect(read()).toMatch(random);
+      writeFileSync(join(folder, "vhserver.cfg"), 'serverpassword="owners"\n');
+      expect(read()).toBe("owners");
+    });
+
+    it("stops the start when LinuxGSM's config replaces the step", () => {
+      const root = container(false);
+      mkdirSync(join(root, "data/config-lgsm/vhserver"), { recursive: true });
+      writeFileSync(join(root, "data/config-lgsm/vhserver/common.cfg"), 'preexecutable="nice"\n');
+      const started = start(root);
+      expect(started.status).toBe(1);
+      expect(started.output).toContain(
+        "Valheim doesn't start: /data/config-lgsm/vhserver/common.cfg sets preexecutable",
       );
+      expect(lines(root, "calls.log")).toEqual([]);
     });
 
     it.each([
@@ -371,7 +411,22 @@ describe("Valheim's start step", { timeout: 60_000 }, () => {
       const root = container(false);
       const started = start(root, { password: "Dedic" });
       expect(started.status).toBe(1);
-      expect(started.output).toContain("is a part of the world's name");
+      expect(started.output).toContain(
+        "its password (VH_SERVER_PASSWORD) is a part of the world's name",
+      );
+      expect(passwords(root)).toEqual([]);
+    });
+
+    it("stops it as well when the owner's is, and says where that one is set", () => {
+      const root = container(false);
+      mkdirSync(join(root, "data/config-lgsm/vhserver"), { recursive: true });
+      writeFileSync(join(root, "data/config-lgsm/vhserver/_default.cfg"), 'serverpassword=""\n');
+      const started = start(root, { parameters: "-name x -password Dedic -world Dedicated" });
+      expect(started.status).toBe(1);
+      expect(started.output).toContain(
+        "the password in LinuxGSM's config is a part of the world's name",
+      );
+      expect(started.output).not.toMatch(/VH_SERVER_PASSWORD|Dedic/);
       expect(passwords(root)).toEqual([]);
     });
   });

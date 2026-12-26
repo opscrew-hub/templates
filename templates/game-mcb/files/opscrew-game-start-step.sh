@@ -44,6 +44,8 @@
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
 
+unset GAMESRV_AGENT_TOKEN
+
 root=${OPSCREW_GAME_ROOT:-}
 properties=$root${LGSM_SERVERFILES:-/data/serverfiles}/server.properties
 lookup=$root/app/lgsm/tmp/publicip.json
@@ -145,8 +147,6 @@ if [ "${1:-}" = --launch-game ]; then
   # the program, which an owner may set there.
   exec env "$@"
 fi
-
-unset GAMESRV_AGENT_TOKEN
 
 if [ "$#" -eq 0 ]; then rm -f -- "$lookup"; fi
 

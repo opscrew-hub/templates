@@ -35,6 +35,8 @@
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
 
+unset GAMESRV_AGENT_TOKEN
+
 root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
 node=$root/opt/opscrew-game-agent/node
@@ -113,7 +115,8 @@ const write = (path, data, mode) => {
 /** The passwords `text` has, and `text` with this one in their place, in OptionSettings=(…). */
 function setPassword(text) {
   const setting = `AdminPassword="${password}"`;
-  const list = /^\s*OptionSettings\s*=\s*\(/m.exec(text);
+  // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it.
+  const list = /^(?:\xEF\xBB\xBF)?\s*OptionSettings\s*=\s*\(/im.exec(text);
   if (list === null) {
     const before = text === "" || text.endsWith("\n") ? text : `${text}\n`;
     const section = "[/Script/Pal.PalGameWorldSettings]";
@@ -125,9 +128,9 @@ function setPassword(text) {
   // Each setting with its whole value, so a name inside a quoted text is never taken for one.
   const options = text
     .slice(start, end)
-    .replace(/(\w+)=("(?:[^"\\]|\\.)*"|\([^()]*\)|[^,()"]*)/g, (option, name, value) => {
-      if (name !== "AdminPassword") return option;
-      found.push(value.replace(/^"(.*)"$/, "$1"));
+    .replace(/(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|\([^()]*\)|[^,()"]*)/g, (option, name, value) => {
+      if (name.toLowerCase() !== "adminpassword") return option;
+      found.push(value.trim().replace(/^"(.*)"$/, "$1"));
       return setting;
     });
   const added = found.length > 0 || options.startsWith(")") ? "" : `${setting},`;
@@ -141,16 +144,20 @@ try {
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "latin1";
   const text = bytes.toString(encoding);
   const { found, changed } = setPassword(text);
-  const own = read(written, "utf8")?.trim();
-  if (found.some((value) => value !== "" && value !== password && hash(value) !== own)) {
+  const own = (read(written, "utf8") ?? "").split("\n").filter(Boolean);
+  const mark = (hashes) => write(written, `${hashes.join("\n")}\n`, 0o600);
+  if (found.some((value) => value !== "" && value !== password && !own.includes(hash(value)))) {
     say("the admin password is the one set in the server's settings");
   } else {
     if (found.length !== 1 || found[0] !== password) {
       if (bytes.length > 0 && lstatSync(file).isSymbolicLink()) throw new Error("it is a link");
+      // The mark has the new password beside the old one first, so either is this step's if this
+      // ends in between.
+      mark([...new Set([hash(password), ...own])]);
       mkdirSync(dirname(file), { recursive: true });
       write(file, Buffer.from(changed, encoding), bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640);
     }
-    if (own !== hash(password)) write(written, `${hash(password)}\n`, 0o600);
+    if (own.length !== 1 || own[0] !== hash(password)) mark([hash(password)]);
   }
 } catch (error) {
   say(`the server doesn't start without an admin password, and it can't be written to ${file}: ${error.message}`);
@@ -166,8 +173,6 @@ if [ "${1:-}" = --launch-game ]; then
   set_password || exit 1
   exec "$@"
 fi
-
-unset GAMESRV_AGENT_TOKEN
 
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1

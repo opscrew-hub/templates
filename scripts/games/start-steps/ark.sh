@@ -28,10 +28,6 @@
 # It writes with the Node.js binary the image carries for the game agent, as Unreal Engine saves
 # this file as UTF-16 once a setting has a letter outside ASCII, which sed and awk can't read.
 #
-# LinuxGSM prints its `details` in the container's log five seconds after each start, and with them
-# the admin password it finds in the settings. So what the container prints goes through sed, which
-# puts `[hidden]` in its place, the owner's own included.
-#
 # Given arguments (one LinuxGSM command, such as `update`), it hands them over as they are.
 #
 # The game agent's token, GAMESRV_AGENT_TOKEN, is the agent worker's alone: it leaves the
@@ -39,6 +35,8 @@
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
+
+unset GAMESRV_AGENT_TOKEN
 
 root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
@@ -123,7 +121,8 @@ function setPassword(text) {
   let inside = false;
   let at = -1;
   for (const line of text === "" ? [] : text.split(/\r?\n/)) {
-    const section = /^\uFEFF?\s*\[(.*)\]\s*$/.exec(line);
+    // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it.
+    const section = /^(?:\xEF\xBB\xBF)?\s*\[([^\]]*)\]/.exec(line);
     const setting = /^\s*ServerAdminPassword\s*=(.*)$/i.exec(line);
     if (section) inside = section[1].toLowerCase() === "serversettings";
     if (inside && setting) {
@@ -146,31 +145,26 @@ try {
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "latin1";
   const text = bytes.toString(encoding);
   const { found, changed } = setPassword(text);
-  const own = read(written, "utf8")?.trim();
-  if (found.some((value) => value !== "" && value !== password && hash(value) !== own)) {
+  const own = (read(written, "utf8") ?? "").split("\n").filter(Boolean);
+  const mark = (hashes) => write(written, `${hashes.join("\n")}\n`, 0o600);
+  if (found.some((value) => value !== "" && value !== password && !own.includes(hash(value)))) {
     say("the admin password is the one set in the server's settings");
   } else {
     if (found.length !== 1 || found[0] !== password) {
       if (bytes.length > 0 && lstatSync(file).isSymbolicLink()) throw new Error("it is a link");
+      // The mark has the new password beside the old one first, so either is this step's if this
+      // ends in between.
+      mark([...new Set([hash(password), ...own])]);
       mkdirSync(dirname(file), { recursive: true });
       write(file, Buffer.from(changed, encoding), bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640);
     }
-    if (own !== hash(password)) write(written, `${hash(password)}\n`, 0o600);
+    if (own.length !== 1 || own[0] !== hash(password)) mark([hash(password)]);
   }
 } catch (error) {
   say(`the server doesn't start without an admin password, and it can't be written to ${file}: ${error.message}`);
   process.exitCode = 1;
 }
 JS
-}
-
-# Sends what this script and the programs after it print through sed, which hides the password in
-# LinuxGSM's `details`. This script stays the container's first process, so a stop reaches it.
-hide_details() {
-  pipe=$(mktemp -d) && mkfifo "$pipe/log" || return 0
-  sed -u 's/\(Admin password:\).*/\1 [hidden]/' <"$pipe/log" &
-  exec >"$pipe/log" 2>&1
-  rm -rf "$pipe"
 }
 
 if [ "${1:-}" = --launch-game ]; then
@@ -181,12 +175,9 @@ if [ "${1:-}" = --launch-game ]; then
   exec "$@"
 fi
 
-unset GAMESRV_AGENT_TOKEN
-
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
   (check_launch) || exit 1
-  hide_details
   printf 'OpsCrew: %s\n' "the admin password is the project's secret ARK_ADMIN_PASSWORD, unless the server's settings have another"
 fi
 

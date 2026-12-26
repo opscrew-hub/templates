@@ -90,6 +90,8 @@ launchThroughStep: true
 upgradeNote: >-
   The admin password is now a setting of the project, and the server gets it at every start: change
   it in the project's secrets. An admin password you set in the server's settings yourself stays.
+  If LinuxGSM's config sets preexecutable, remove that line,
+  or the server doesn't start.
 rconSupported:
   value: true
   source: [configuration]

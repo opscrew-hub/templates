@@ -27,6 +27,8 @@
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
 
+unset GAMESRV_AGENT_TOKEN
+
 root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
 server=${GAMESERVER:-rustserver}
@@ -135,8 +137,6 @@ if [ "${1:-}" = --launch-game ]; then
   fi
   exec "$@" +rcon.password "$password"
 fi
-
-unset GAMESRV_AGENT_TOKEN
 
 # First, so a start this script refuses has it too.
 random_setting

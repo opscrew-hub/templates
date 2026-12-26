@@ -12,7 +12,9 @@
 # `-password <password>` and doesn't start without one of at least 5 characters that isn't a part of
 # its world's name, so neither does this script, which also wants visible ASCII characters, no
 # space, and no `-` at the start. LinuxGSM's settings, its `details` and its logs never hold it. A
-# password the owner set in LinuxGSM's config is used instead.
+# password the owner set in LinuxGSM's config is used instead. For a start that goes around this
+# script, LinuxGSM's own setting gives a password made at random at that moment; Project Zomboid's
+# step, pz.sh, says more.
 #
 # BepInEx's variables, as BepInExPack_Valheim's start_server_bepinex.sh exports them (the pack:
 # https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/; read in its 5.4.2360 archive,
@@ -33,7 +35,8 @@
 #   the shell. `preexecutable` is one of LinuxGSM's settings; neither Valheim's _default.cfg nor
 #   LinuxGSM's common and instance config templates set it, so the image's value (the overlay's
 #   `launchThroughStep`; it is the Dockerfile's ENV) reaches LinuxGSM's own Bash as it is, also in
-#   a command run with `docker exec`. A `preexecutable` set in LinuxGSM's config replaces it.
+#   a command run with `docker exec`. A `preexecutable` set in LinuxGSM's config would replace
+#   it, so this script doesn't start the game then.
 # - That value names this script with `--launch-game`. Run so, as the game's user, it checks for the
 #   pack at the moment the game starts, after LinuxGSM's install and update and the mod install
 #   script (which unpacks a newly pinned pack at that same start), sets the variables when the pack
@@ -56,12 +59,17 @@
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
 
+unset GAMESRV_AGENT_TOKEN
+
 root=${OPSCREW_GAME_ROOT:-}
 serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
-default_cfg=$root/data/config-lgsm/${GAMESERVER:-vhserver}/_default.cfg
+server=${GAMESERVER:-vhserver}
+config=$root/data/config-lgsm/$server
 
 password=${VH_SERVER_PASSWORD:-}
+# What the random value of LinuxGSM's own setting begins with.
+unused=not-used-
 
 # Ends the start unless the password is one the server can use. It never prints the password.
 check_password() {
@@ -76,6 +84,46 @@ check_password() {
   esac
   printf 'OpsCrew: %s\n' "Valheim doesn't start: its password (VH_SERVER_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
   exit 1
+}
+
+# The files of LinuxGSM's config that are the owner's and set $1, one path a line.
+files_with() {
+  for file in "$config/common.cfg" "$config/secrets-common.cfg" "$config/$server.cfg" "$config/secrets-$server.cfg"; do
+    if grep -qs "^[[:blank:]]*$1=" "$file"; then printf '%s\n' "$file"; fi
+  done
+}
+
+# Ends the start when LinuxGSM's config has the game started without this script.
+check_launch() {
+  replaced=$(files_with preexecutable | head -n 1)
+  [ -n "$replaced" ] || return 0
+  printf 'OpsCrew: %s\n' "Valheim doesn't start: ${replaced#"$root"} sets preexecutable, so the game would start without the project's password. Remove that line, then start the app again." >&2
+  exit 1
+}
+
+# Has LinuxGSM's own setting be a new random value each time LinuxGSM reads it, unless the owner set
+# one: a line at the end of the last config file LinuxGSM reads, so it sees what every other line
+# gave. No password is stored. A copy with the file's other lines, owner and mode replaces it only
+# when it is whole; a link in its place is left alone. The game starts through this script whatever
+# fails here.
+random_setting() {
+  last=$config/secrets-$server.cfg
+  new=$last.opscrew
+  setting=serverpassword
+  line=$(cat <<LINES
+# The password players type is the project's secret VH_SERVER_PASSWORD, unless you set one in these files.
+case \${$setting:-} in "" | "\$(sed -n 's/^$setting="\([^"]*\)".*/\1/p' "\${configdirserver}/_default.cfg")") $setting="$unused\$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" ;; esac
+LINES
+  )
+  if [ -f "$last" ] && [ "$(tail -n 2 "$last")" = "$line" ]; then return 0; fi
+  if [ ! -L "$config" ] && [ ! -L "$last" ] && mkdir -p "$config" && rm -f "$new" &&
+    { [ ! -f "$last" ] || cp -p "$last" "$new"; } &&
+    { [ ! -f "$last" ] || grep -vxF -e "$line" "$last" || :; printf '%s\n' "$line"; } >"$new" &&
+    mv -f "$new" "$last"; then
+    return 0
+  fi
+  rm -f "$new"
+  printf 'OpsCrew: %s\n' "couldn't write to ${last#"$root"}" >&2
 }
 
 # Says $1 in the game's console log. LinuxGSM starts that log just after it starts the game, so an
@@ -122,15 +170,20 @@ if [ "${1:-}" = --launch-game ]; then
     esac
   done
 
+  # LinuxGSM's own setting isn't the owner's.
+  case $configured in "$unused"*) configured= ;; esac
   setting=serverpassword
-  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/found \1/p" "$default_cfg" 2>/dev/null)
+  default=$(sed -n "s/^$setting=\"\([^\"]*\)\".*/found \1/p" "$config/_default.cfg" 2>/dev/null)
   if [ -n "$configured" ] && [ -n "$default" ] && [ "found $configured" != "$default" ]; then
     log_launch "the password players type is the one set in LinuxGSM's config"
     password=$configured
+    problem="the password in LinuxGSM's config is a part of the world's name. Set another there, then start the app again"
+  else
+    problem="its password (VH_SERVER_PASSWORD) is a part of the world's name. Set another in the project's secrets, then deploy again"
   fi
   case $world in
     *"$password"*)
-      log_launch "Valheim doesn't start: its password (VH_SERVER_PASSWORD) is a part of the world's name. Set another in the project's secrets, then deploy again."
+      log_launch "Valheim doesn't start: $problem."
       exit 1
       ;;
   esac
@@ -150,8 +203,12 @@ if [ "${1:-}" = --launch-game ]; then
   exec "$@"
 fi
 
-unset GAMESRV_AGENT_TOKEN
+# First, so a start this script refuses has it too.
+random_setting
 
-if [ "$#" -eq 0 ]; then (check_password) || exit 1; fi
+if [ "$#" -eq 0 ]; then
+  (check_password) || exit 1
+  (check_launch) || exit 1
+fi
 
 exec "$next" "$@"

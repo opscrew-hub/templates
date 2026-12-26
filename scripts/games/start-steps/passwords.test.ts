@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -140,6 +141,35 @@ describe("the start steps with a password", { timeout: 60_000 }, () => {
   });
 });
 
+const STEPS = fileURLToPath(new URL("./", import.meta.url));
+const launching = readdirSync(STEPS).filter(
+  (name) =>
+    name.endsWith(".sh") && readFileSync(join(STEPS, name), "utf8").includes("= --launch-game ]"),
+);
+
+describe("every start step that starts the game", { timeout: 60_000 }, () => {
+  it.each(launching)("drops the agent's variables before it does (%s)", (name) => {
+    const { status, stdout } = spawnSync(
+      SH,
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
+      [`${posix(STEPS)}${name}`, "--launch-game", SH, "-c", 'echo "[${GAMESRV_AGENT_TOKEN+set}]"'],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          OPSCREW_GAME_ROOT: posix(container()),
+          GAMESRV_AGENT_TOKEN: "fixture-agent-token",
+          PZ_ADMIN_PASSWORD: PASSWORD,
+          VH_SERVER_PASSWORD: PASSWORD,
+          ...Object.fromEntries(all.map((game) => [GAMES[game].env, PASSWORD])),
+        },
+      },
+    );
+    expect(status).toBe(0);
+    expect(stdout).toMatch(/^\[\]$/m);
+  });
+});
+
 describe("Rust's RCON password", { timeout: 60_000 }, () => {
   const SETTING = "fixture-other-password";
   const options = (password: string) => [
@@ -225,6 +255,11 @@ const FILES = {
     without: "[ServerSettings]\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n",
     empty:
       "[ServerSettings]\nServerAdminPassword=\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n",
+    // Other ways an owner may write it.
+    others: [
+      "\u00EF\u00BB\u00BF[ServerSettings]\nServerAdminPassword=owners\n",
+      "[ServerSettings] ; mine\nserveradminpassword = owners\n",
+    ],
     with: (password: string) =>
       `[ServerSettings]\nServerAdminPassword=${password}\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n`,
   },
@@ -236,29 +271,15 @@ const FILES = {
       '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n',
     empty:
       '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="",ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n',
+    others: [
+      '\u00EF\u00BB\u00BFOptionSettings=(AdminPassword="owners",Port=8211)\n',
+      '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(Port=8211, AdminPassword = "owners")\n',
+      '[/Script/Pal.PalGameWorldSettings]\noptionsettings=(adminpassword="owners",Port=8211)\n',
+    ],
     with: (password: string) =>
       `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="${password}",ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n`,
   },
 };
-
-describe("the container's log of ARK", { timeout: 60_000 }, () => {
-  it("hides the admin password in LinuxGSM's details, and keeps the rest and the exit code", () => {
-    const root = container();
-    write(
-      root,
-      "usr/local/bin/opscrew-game-entrypoint.sh",
-      // As fn_info_messages_password prints it, with LinuxGSM's colours.
-      `#!/bin/sh\nprintf '%b\\n' '\\033[94mMaxplayers:\\t\\033[0m70' '\\033[94mAdmin password:\\t\\033[0m${PASSWORD}' last\necho failed >&2\nexit 7\n`,
-      0o755,
-    );
-    const started = run("ark", root, [], PASSWORD);
-    expect(started.status).toBe(7);
-    expect(started.output).toMatch(
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: LinuxGSM's colours.
-      /\n\u001b\[94mMaxplayers:\t\u001b\[0m70\n\u001b\[94mAdmin password: \[hidden\]\nlast\nfailed\n$/,
-    );
-  });
-});
 
 describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (game) => {
   const file = FILES[game];
@@ -297,6 +318,33 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
     write(root, file.path, file.with("owners"));
     expect(launch(game, root).output).toBe(`${OWNERS}<>\n`);
     expect(read(root)).toBe(file.with("owners"));
+  });
+
+  it.each(file.others)("is the owner's in %j", { timeout: 60_000 }, (text) => {
+    const root = container();
+    write(root, file.path, Buffer.from(text, "latin1"));
+    expect(launch(game, root).output).toBe(`${OWNERS}<>\n`);
+    expect(readFileSync(join(root, file.path), "latin1")).toBe(text);
+  });
+
+  it("follows the project's after a start that ended halfway", { timeout: 60_000 }, () => {
+    const root = container();
+    const mark = "data/.opscrew-admin-password";
+    write(root, file.path, file.without);
+    launch(game, root);
+    const before = readFileSync(join(root, mark), "utf8");
+    // The settings can't be written, so the start ends after the mark.
+    rmSync(join(root, file.path));
+    mkdirSync(join(root, file.path));
+    expect(launch(game, root, [], NEXT_PASSWORD).status).toBe(1);
+    expect(readFileSync(join(root, mark), "utf8")).toMatch(
+      new RegExp(`^[0-9a-f]{64}\\n${before}$`),
+    );
+    rmSync(join(root, file.path), { recursive: true });
+    write(root, file.path, file.with(PASSWORD));
+    expect(launch(game, root, [], "fixture-third-password").output).toBe("<>\n");
+    expect(read(root)).toBe(file.with("fixture-third-password"));
+    expect(readFileSync(join(root, mark), "utf8")).toMatch(/^[0-9a-f]{64}\n$/);
   });
 
   it("is written into a file that isn't there yet", { timeout: 60_000 }, () => {
