@@ -1283,7 +1283,7 @@ describe("generateGames", () => {
         overlays: new Map([
           [
             "overlays/games/tg.yaml",
-            stringify(overlay({ choices: [{ ...choice, source: ["ports"] }] })),
+            stringify(overlay({ choices: [{ ...choice, source: ["guide"] }] })),
           ],
         ]),
         fetch: fakeFetch(),

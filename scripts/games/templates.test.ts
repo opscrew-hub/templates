@@ -218,6 +218,7 @@ describe("the generated game templates", () => {
           UPDATE_CHECK: "0",
           UPDATE_ON_START: "false",
           ...(overlay.eula === undefined ? {} : { EULA: "true" }),
+          ...Object.fromEntries(overlay.choices.map((choice) => [choice.env, choice.default])),
           GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
           GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
           GAMESRV_DATA_DIR: "/data",
