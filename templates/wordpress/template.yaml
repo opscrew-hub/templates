@@ -98,6 +98,7 @@ settings:
     label: Admin email
     env: WORDPRESS_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
 # [image] wp-config-docker.php reads the same eight keys and salts from these variables. Each is
 # generated; without one, WordPress keeps a random value in its database instead

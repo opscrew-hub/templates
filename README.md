@@ -22,7 +22,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 
 | Template | Product | Category | Stage |
 |---|---|---|---|
-| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server | mail | not offered for now |
+| [`stalwart`](templates/stalwart) | Stalwart, a mail and collaboration server (first sign-in, DNS and certificate: [docs/stalwart.md](docs/stalwart.md)) | mail | not offered for now |
 | [`wordpress`](templates/wordpress) | WordPress, the content management system (new WordPress versions arrive through OpsCrew's upgrade, not from WordPress's dashboard) | cms | not offered for now |
 | [`flarum`](templates/flarum) | Flarum, the forum software | forum | available |
 | [`mailcow`](templates/mailcow) | mailcow, a complete mail server suite | mail | preview until OpsCrew 0.2.18 |
@@ -48,13 +48,14 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-fivem`](templates/game-fivem) | FiveM (Grand Theft Auto V) dedicated server | game | available |
 | [`game-mc`](templates/game-mc) | Minecraft Java Edition dedicated server | game | available |
 | [`game-mcb`](templates/game-mcb) | Minecraft Bedrock dedicated server | game | available |
+| [`game-minecraft-curseforge`](templates/game-minecraft-curseforge) | Minecraft Java Edition dedicated server running a modpack from CurseForge, with your own API key | game | example |
 | [`game-minecraft-fabric`](templates/game-minecraft-fabric) | Minecraft Java Edition with Fabric dedicated server | game | example |
 | [`game-minecraft-forge`](templates/game-minecraft-forge) | Minecraft Java Edition with Forge dedicated server | game | example |
 | [`game-minecraft-modrinth`](templates/game-minecraft-modrinth) | Minecraft Java Edition dedicated server running a modpack from Modrinth | game | example |
 | [`game-minecraft-neoforge`](templates/game-minecraft-neoforge) | Minecraft Java Edition with NeoForge dedicated server | game | example |
 | [`game-pmc`](templates/game-pmc) | PaperMC (Minecraft Java Edition) dedicated server | game | available |
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
-| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
+| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | not offered for now |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
 | [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
@@ -84,6 +85,7 @@ blockers, and such a template can't be deployed until OpsCrew supports them.
 - `docs/immich.md` — the first steps on a new Immich, and how to back up and restore it.
 - `docs/pterodactyl.md` — connecting a Wings node to the Pterodactyl template, and why the catalog
   deploys the Panel only.
+- `docs/stalwart.md` — the first steps on a new Stalwart mail server: DNS, port 25, the certificate.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `docs/git-hosts.md` — using the templates on GitHub, GitLab, Forgejo or Gitea, and what differs.
 - `docs/live-checks.md` — what is built and tested, but not yet tried on real servers and accounts.

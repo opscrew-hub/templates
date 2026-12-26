@@ -260,6 +260,7 @@ describe("the catalog's settings", () => {
     );
     expect(users).toEqual([
       "game-mc",
+      "game-minecraft-curseforge",
       "game-minecraft-fabric",
       "game-minecraft-forge",
       "game-minecraft-modrinth",
@@ -301,7 +302,7 @@ describe("the catalog's settings", () => {
       HIDE_ONLINE_PLAYERS: "/hide-online-players",
     };
     const loaders = games.filter(({ template }) => template.id.startsWith("game-minecraft-"));
-    expect(loaders).toHaveLength(4);
+    expect(loaders).toHaveLength(5);
     for (const { template } of loaders) {
       const fact = gameSettingsOf(settings, template.id);
       if (fact === undefined || "reason" in fact) throw new Error(`${template.id} has settings`);

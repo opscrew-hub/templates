@@ -236,9 +236,10 @@ settings:
     type: string
     default: Earth
     required: true
-  # [config]: station administrator email written to `<admin>`.
+  # [config]: the station's contact, written to `<admin>`, which the status pages show to everyone. So
+  # it isn't filled with the member's own email.
   - key: admin-email
-    label: Admin email
+    label: Contact email (shown on the public status pages)
     env: ICECAST_ADMIN_EMAIL
     type: email
     required: true
@@ -255,6 +256,7 @@ settings:
     env: ICECAST_MAX_CLIENTS
     type: number
     default: 250
+    advanced: true
     required: true
   # [config]: maximum concurrent sources (`<limits><sources>`); Liquidsoap takes one per mount.
   - key: max-sources
@@ -262,6 +264,7 @@ settings:
     env: ICECAST_MAX_SOURCES
     type: number
     default: 2
+    advanced: true
     required: true
   # [config]: stays off by default so private stations do not announce to Xiph's YP directory.
   - key: public-directory
@@ -277,6 +280,8 @@ settings:
       to
     env: OPSCREW_RADIOSRV_URL
     type: string
+    fill: dashboard
+    module: radiosrv
     required: true
   - key: agent-station-id
     label: The station's id in the radio module, which the radio agent reports as

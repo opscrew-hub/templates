@@ -121,6 +121,7 @@ settings:
     label: Admin email
     env: FORGEJO_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
 secrets:
   # [security]: encrypts stored secrets (such as webhooks and 2FA keys) in the database; also
