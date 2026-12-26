@@ -291,12 +291,20 @@ export function readZip(zip) {
 }
 
 /**
- * The Minecraft version that last saved the server's world, from its `level.dat`: the string `Name`
- * in the compound `Version` (https://minecraft.wiki/w/Java_Edition_level_format). Undefined without a
- * world, and for a file or a version this can't read, such as a snapshot's.
+ * The Minecraft version that last saved the server's world, from its `level.dat`, or from
+ * `level.dat_old`, the one saved before, which the game reads when the first is missing or damaged.
+ * Undefined without a world, and when neither names a release this can read.
  */
 export function worldVersion(data) {
-  const file = join(data, "world", "level.dat");
+  return savedBy(join(data, "world", "level.dat")) ?? savedBy(join(data, "world", "level.dat_old"));
+}
+
+/**
+ * The version a `level.dat` names: the string `Name` in the compound `Version`
+ * (https://minecraft.wiki/w/Java_Edition_level_format). Undefined for a file or a version this can't
+ * read, such as a snapshot's.
+ */
+function savedBy(file) {
   if (kindOf(file) !== "file") return undefined;
   let level;
   try {

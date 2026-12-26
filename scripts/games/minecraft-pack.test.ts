@@ -528,9 +528,9 @@ describe("an older Minecraft version than the world's", () => {
         end,
       ]),
     );
-  function world(content: Buffer) {
+  function world(content: Buffer, name = "level.dat") {
     mkdirSync(join(data, "world"), { recursive: true });
-    writeFileSync(join(data, "world/level.dat"), content);
+    writeFileSync(join(data, "world", name), content);
   }
 
   it.each(["1.21.2", "1.21.10", "1.22", "2.0.1"])("is refused after %s", async (version) => {
@@ -553,6 +553,20 @@ describe("an older Minecraft version than the world's", () => {
     world(content);
     await start();
     expect(existsSync(join(data, "mods/lithium.jar"))).toBe(true);
+  });
+
+  it.each([
+    ["is missing", undefined],
+    ["isn't a world's", Buffer.from("not packed")],
+    ["is cut off", level("1.21.4").subarray(0, 40)],
+    ["is empty", Buffer.alloc(0)],
+  ])("is refused by level.dat_old when level.dat %s", async (_what, content) => {
+    world(level("1.21.4"), "level.dat_old");
+    if (content !== undefined) world(content);
+    await expect(start()).rejects.toThrow("last saved by Minecraft 1.21.4");
+    // A good level.dat counts alone.
+    world(level("1.21.1"));
+    await start();
   });
 
   it("is refused for an installed pack too, until the world is an older one again", async () => {

@@ -135,8 +135,8 @@
 id: game-minecraft-curseforge
 name: Minecraft (CurseForge Modpack)
 summary: A dedicated server for Minecraft Java Edition running a modpack from CurseForge, pinned
-  to one version and checked file by file, with your own CurseForge API key. Tried so far with a
-  pack made for testing, not yet with one from CurseForge.
+  to one version and checked file by file, with your own CurseForge API key. Installing a pack
+  from CurseForge hasn't been tried on a real server yet.
 category: game
 stage: available
 upstream:

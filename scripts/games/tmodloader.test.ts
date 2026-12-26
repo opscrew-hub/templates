@@ -165,11 +165,11 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     script("opt/opscrew-game-agent/node", `${token}; echo "args $*"`);
   });
 
-  it("gives the agent's token to the agent's own command only", () => {
+  it("gives the agent's token to the agent's own command only, and the password to none", () => {
     const node = `${posix}/opt/opscrew-game-agent/node`;
     const agent = `${posix}/opt/opscrew-game-agent/opscrew-game-agent.mjs`;
-    expect(run([node, agent]).stdout).toBe(`token placeholder and password\nargs ${agent}\n`);
-    expect(run([node, "-e", "1"]).stdout).toBe("token UNSET and password\nargs -e 1\n");
+    expect(run([node, agent]).stdout).toBe(`token placeholder\nargs ${agent}\n`);
+    expect(run([node, "-e", "1"]).stdout).toBe("token UNSET\nargs -e 1\n");
     expect(existsSync(config)).toBe(false);
   });
 
@@ -195,12 +195,33 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     expect(existsSync(`${config}.new`)).toBe(false);
   });
 
-  it("starts with the owner's own password from the settings file", () => {
-    writeFileSync(config, "password=owners\r\n");
+  it.each([
+    "password=owners\r\n",
+    "motd=mine\nPassword=owners\n",
+    "motd=mine\rPASSWORD=owners\rport=7777\r",
+    "password=owners\npassword=\n",
+  ])("starts with the owner's own password from the settings file %j", (text) => {
+    const copy = join(root, "tmp/opscrew-serverconfig.txt");
+    writeFileSync(copy, "password=an earlier start's\n");
+    writeFileSync(config, text);
     const game = run([], { TML_SERVER_PASSWORD: "" });
     expect(game.stdout).toContain(`-config ${posix}/data/serverconfig.txt `);
-    expect(game.stdout).toContain("password=owners\r\n");
+    expect(game.stdout).toContain(text);
     expect(game.status).toBe(7);
+    expect(existsSync(copy)).toBe(false);
+  });
+
+  it.each([
+    "motd=mine\npassword=\t\n",
+    "password=\rmotd=mine\r",
+    "PASSWORD= \r\nmotd=mine\r\n",
+    "motd=mine\n password=not at the line's start\n",
+  ])("gives the project's password when the settings file has none: %j", (text) => {
+    writeFileSync(config, text);
+    const game = run();
+    expect(game.stdout.match(/^password=.*$/gim)).toEqual([`password=${PASSWORD}`]);
+    expect(game.stdout).toMatch(/^motd=mine$/m);
+    expect(readFileSync(config, "utf8")).toBe(text);
   });
 
   it.each([

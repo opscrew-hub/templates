@@ -2,7 +2,8 @@
 # OpsCrew's entrypoint for a native tModLoader server.
 #
 # Any arguments: a worker's own command (such as the game agent), handed straight to `exec "$@"`.
-# Only the exact game agent command keeps `GAMESRV_AGENT_TOKEN`; any other has it unset first.
+# Only the exact game agent command keeps `GAMESRV_AGENT_TOKEN`; any other has it unset first. None
+# gets the password.
 #
 # No arguments: the game. It starts as root only to leave root: the game runs as the user who owns
 # `/data`, so OpsCrew's config edits, made as the server's deploy user, and the game write the same
@@ -21,6 +22,7 @@ agent_bin=$root/opt/opscrew-game-agent/node
 agent_script=$root/opt/opscrew-game-agent/opscrew-game-agent.mjs
 
 if [ "$#" -gt 0 ]; then
+  unset TML_SERVER_PASSWORD
   if [ "$#" -ne 2 ] || [ "$1" != "$agent_bin" ] || [ "$2" != "$agent_script" ]; then
     unset GAMESRV_AGENT_TOKEN
   fi
@@ -69,8 +71,15 @@ EOF
   mv "$config.new" "$config"
 fi
 
+# The game's own reading of the file: a line ends at a line feed, a carriage return or both; the key
+# begins the line, in any case (`Password=`); and an empty value counts for nothing.
+key='^[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]='
+lines() { LC_ALL=C tr '\r' '\n' < "$config"; }
+
+copy=$root/tmp/opscrew-serverconfig.txt
+rm -f "$copy"
 settings=$config
-if [ -z "$(sed -n 's/^password=//p' "$config" | tr -d ' \r\n')" ]; then
+if [ -z "$(lines | LC_ALL=C sed -n "s/$key//p" | LC_ALL=C tr -d '[:space:]')" ]; then
   password=${TML_SERVER_PASSWORD:-}
   problem=$(
     LC_ALL=C
@@ -85,11 +94,10 @@ if [ -z "$(sed -n 's/^password=//p' "$config" | tr -d ' \r\n')" ]; then
     printf 'OpsCrew: %s\n' "the server doesn't start: the password players type to join (TML_SERVER_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
     exit 1
   fi
-  settings=$root/tmp/opscrew-serverconfig.txt
-  rm -f "$settings"
+  settings=$copy
   (
     umask 077
-    sed '/^password=/d' "$config" > "$settings"
+    lines | LC_ALL=C sed "/$key/d" > "$settings"
     printf '\npassword=%s\n' "$password" >> "$settings"
   )
 fi
