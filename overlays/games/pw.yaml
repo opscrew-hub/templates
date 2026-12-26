@@ -80,6 +80,16 @@ saves:
   source: [configuration, lgsm-config, lgsm-image]
 editableConfigs: []
 modFolders: []
+secrets:
+  - key: admin-password
+    label: Admin password of the Palworld server
+    env: PW_ADMIN_PASSWORD
+    generated: true
+    source: [configuration, lgsm-config]
+launchThroughStep: true
+upgradeNote: >-
+  The admin password is now a setting of the project, and the server gets it at every start: change
+  it in the project's secrets. An admin password you set in the server's settings yourself stays.
 rconSupported:
   value: true
   source: [configuration]
@@ -107,6 +117,12 @@ notes:
     No editable configs. The server's settings, serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
     (configuration, lgsm-config), hold AdminPassword and ServerPassword (configuration). GameSrv's config editor shows and writes the whole file, so the passwords come from the vault and
     its single settings that aren't secret are edited through GameSrv's settings editor.
+  - >-
+    The admin password is a required setting: OpsCrew generates it, the owner reads or changes it in
+    the project's secrets, and the start step (scripts/games/start-steps/pw.sh, copied into the
+    starter files) writes it to AdminPassword in PalWorldSettings.ini (configuration) at every
+    start. The server doesn't start without one of at least 12 characters. A password the owner set
+    in that file stays.
   - >-
     The 16 GB least memory is Pocketpair's figure (requirements); 8 GB boots but risks crashes.
   - >-

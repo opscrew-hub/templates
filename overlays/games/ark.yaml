@@ -108,6 +108,16 @@ editableConfigs:
 modFolders:
   - path: serverfiles/ShooterGame/Content/Mods
     source: [forum, config, lgsm-config, lgsm-image]
+secrets:
+  - key: admin-password
+    label: Admin password of the ARK server
+    env: ARK_ADMIN_PASSWORD
+    generated: true
+    source: [config, lgsm-config]
+launchThroughStep: true
+upgradeNote: >-
+  The admin password is now a setting of the project, and the server gets it at every start: change
+  it in the project's secrets. An admin password you set in the server's settings yourself stays.
 rconSupported:
   value: true
   source: [wiki, lgsm-ports]
@@ -132,6 +142,12 @@ notes:
     isn't an editable config: it holds the admin password RCON uses and the join password, which
     come from the vault, and GameSrv's config editor shows and writes the whole file. Its single
     settings that aren't secret, such as ActiveMods, are edited through GameSrv's settings editor.
+  - >-
+    The admin password is a required setting: OpsCrew generates it, the owner reads or changes it in
+    the project's secrets, and the start step (scripts/games/start-steps/ark.sh, copied into the
+    starter files) writes it to ServerAdminPassword in GameUserSettings.ini (config) at every start.
+    The server doesn't start without one of at least 12 characters. A password the owner set in that
+    file stays.
   - >-
     serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini stays editable: none of its options
     is a password, token or key (config).
