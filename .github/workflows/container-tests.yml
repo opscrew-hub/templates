@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-tests-minecraft-9
+  group: container-tests-minecraft-10
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "game-vh, its settings", script: valheim, template: game-vh, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-ark, first start", script: first, template: game-ark, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-cs2, first start", script: first, template: game-cs2, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-pw, first start", script: first, template: game-pw, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-pz, first start", script: first, template: game-pz, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-rust, first start", script: first, template: game-rust, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-sdtd, first start", script: first, template: game-sdtd, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
+          - { name: "game-terraria, first start", script: first, template: game-terraria, ref: claude/linuxgsm-start, os: ubuntu-24.04 }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
