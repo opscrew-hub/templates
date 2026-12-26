@@ -1,34 +1,49 @@
 # Paperless-ngx, a self-hosted document management system with OCR, full-text search and
 # automated classification, on its official multi-arch image backed by PostgreSQL and Valkey.
-# Every fact below names the official page it comes from, as read on 2026-12-06.
+# Every fact below names the official page it comes from, as read on 2026-12-25.
 #
 # Paperless-ngx runs its Granian web server, Celery worker, Celery beat scheduler and document
 # consumer in one container via s6-overlay, with PostgreSQL and a required Redis/Valkey broker
-# [compose] [redis-wait]. OpsCrew's `template.yaml` schema (`SelfHostedServiceKindSchema`) does
-# not yet accept `valkey` with `options.mode: queue`, so the Valkey broker is declared honestly
-# under `images` (reporting `G6`) rather than omitting a required dependency. Once `valkey` enters
-# the template schema, `broker` moves into `services` and this template clears all blockers.
-# Optional Apache Tika and Gotenberg companions for Office document conversion can also be added
-# once OpsCrew core 070 (multi-container templates) ships.
+# [compose] [redis-wait]. The broker is a companion container, so this template needs OpsCrew
+# 0.2.15 or later.
+#
+# Snapshots hold everything: OpsCrew dumps the PostgreSQL database and archives the document folder
+# and the broker's queue.
+#
+# Left out: Apache Tika and Gotenberg, two more containers that upstream's own
+# `docker-compose.postgres-tika.yml` adds to read Office documents and e-mail files. Without them
+# Paperless-ngx takes PDFs, images and plain text.
+#
+# Known limit: Paperless-ngx isn't told how many proxies are in front of it
+# (`PAPERLESS_ALLAUTH_TRUSTED_PROXY_COUNT`), because that differs between a server and a Portainer,
+# and a number too high would let a visitor fake their address. So its limits on sign-ins and
+# API tokens may count all visitors as one.
+#
+# Known limits of a version update:
+# - The old version keeps working while the release command migrates the database, and not every
+#   Paperless-ngx migration is written for that (`0016_sha256_checksums` recalculates every
+#   document's checksum). Take a snapshot first and add no documents until the update is done.
+# - A version that changes the search index's format rebuilds the index at its first start. With many
+#   documents that can take longer than the 60 seconds a deploy waits ([core]), and the next deploy
+#   begins it again.
 #
 # Sources:
-# [release]    https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.5.1 (2026-11-18,
+# [release]    https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3 (2026-12-21,
 #              latest)
-# [licence]    https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/LICENSE (GNU General
+# [licence]    https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/LICENSE (GNU General
 #              Public License, Version 3, no "or later")
-# [compose]    https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docker/compose/docker-compose.postgres.yml
+# [compose]    https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/docker/compose/docker-compose.postgres.yml
 #              (`ghcr.io/paperless-ngx/paperless-ngx`, `docker.io/valkey/valkey:9-alpine`,
 #              `docker.io/library/postgres:18`, port 8000, `PAPERLESS_DBENGINE=postgresql`,
 #              `PAPERLESS_REDIS`)
-# [image]      https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/Dockerfile (`EXPOSE 8000`,
+# [image]      https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/Dockerfile (`EXPOSE 8000`,
 #              `ENTRYPOINT ["/init"]`, user `paperless` UID/GID 1000, rootless s6-overlay support
 #              with `chmod 1777 /run` and non-setuid `s6-overlay-suexec`)
-# [registry]   https://ghcr.io/v2/paperless-ngx/paperless-ngx/manifests/3.5.1 (OCI image index
-#              `Docker-Content-Digest`; manifests: linux/amd64, linux/arm64; OCI config confirms
-#              `8000/tcp`, `ENTRYPOINT ["/init"]`, Python 3.14.10) and
-#              https://registry-1.docker.io/v2/valkey/valkey/manifests/9-alpine (OCI image index;
+# [registry]   https://ghcr.io/v2/paperless-ngx/paperless-ngx/manifests/3.6.3 (OCI image index
+#              `Docker-Content-Digest`; manifests: linux/amd64, linux/arm64) and
+#              https://registry-1.docker.io/v2/valkey/valkey/manifests/9.2.2-alpine (OCI image index;
 #              manifests: linux/amd64, linux/arm64, linux/arm/v7, linux/ppc64le)
-# [settings]   https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/src/paperless/settings/__init__.py
+# [settings]   https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/src/paperless/settings/__init__.py
 #              and src/paperless/settings/custom.py (`PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT`,
 #              `PAPERLESS_CONSUMPTION_DIR`, `PAPERLESS_URL` deriving `ALLOWED_HOSTS` +
 #              `CSRF_TRUSTED_ORIGINS` + `CORS_ALLOWED_ORIGINS` while keeping `localhost` allowed,
@@ -37,29 +52,32 @@
 #              `PAPERLESS_REDIS`, `PAPERLESS_EMAIL_*`, `PAPERLESS_USE_X_FORWARD_HOST`,
 #              `PAPERLESS_PROXY_SSL_HEADER`, `PAPERLESS_ACCOUNT_ALLOW_SIGNUPS`,
 #              `PAPERLESS_ENABLE_UPDATE_CHECK`)
-# [config]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docs/configuration.md
+# [config]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/docs/configuration.md
 #              (`PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT`, `PAPERLESS_CONSUMPTION_DIR` may be
 #              consolidated in a single volume; `PAPERLESS_ADMIN_USER`, `PAPERLESS_ADMIN_PASSWORD`,
-#              `PAPERLESS_ADMIN_MAIL`, `PAPERLESS_REDIS`)
-# [init]       https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docker/rootfs/etc/s6-overlay/s6-rc.d/init-start/run,
+#              `PAPERLESS_ADMIN_MAIL`, `PAPERLESS_REDIS`, `PAPERLESS_COOKIE_SECURE`)
+# [init]       https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/docker/rootfs/etc/s6-overlay/s6-rc.d/init-start/run,
 #              init-folders/run, init-migrations/run, init-superuser/run, init-compile-bytecode/run,
 #              svc-webserver/run, svc-worker/run, svc-scheduler/run and svc-consumer/run (native
 #              `USER_IS_NON_ROOT` mode when started as UID 1000 `paperless`, and every service
 #              `cd`s to `PAPERLESS_SRC_DIR=/usr/src/paperless/src`)
-# [redis-wait] https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/docker/rootfs/etc/s6-overlay/s6-rc.d/init-wait-for-redis/run
+# [redis-wait] https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/docker/rootfs/etc/s6-overlay/s6-rc.d/init-wait-for-redis/run
 #              and docker/rootfs/usr/local/bin/wait-for-redis.py (pings `PAPERLESS_REDIS` on boot
 #              and exits non-zero if unreachable)
-# [superuser]  https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/src/documents/management/commands/manage_superuser.py
-#              (creates initial superuser once on first boot from `PAPERLESS_ADMIN_USER`,
+# [superuser]  https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/src/documents/management/commands/manage_superuser.py
+#              (creates the initial superuser once from `PAPERLESS_ADMIN_USER`,
 #              `PAPERLESS_ADMIN_MAIL` and `PAPERLESS_ADMIN_PASSWORD`; skips if any superuser exists)
-# [health]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.5.1/src/paperless/urls.py and
+# [health]     https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/src/paperless/urls.py and
 #              src/documents/context_processors.py (`GET /accounts/login/` returns HTTP 200 without
 #              redirect and runs `documents.context_processors.settings`, querying PostgreSQL
 #              `ApplicationConfiguration`, `User` and `Document` live; `/` redirects 302 to login)
-# [core]       OpsCrew v0.2.14, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
+# [core]       OpsCrew v0.2.17: packages/iac-templates/src/catalog/entries.ts (PostgreSQL 17),
+#              runtime/companions.ts (a companion drops every capability) and
+#              docs/guide/databases.md, "Two logins" (the app can't change the database's schema;
+#              the release command can)
 id: paperless-ngx
 name: Paperless-ngx
-summary: Self-hosted document management system with OCR, full-text search and automated classification, backed by PostgreSQL and Valkey.
+summary: Self-hosted document management system with OCR, full-text search and automated classification, backed by PostgreSQL and Valkey. Needs a server with 2 CPUs.
 category: files
 stage: available
 upstream:
@@ -67,24 +85,23 @@ upstream:
   source: https://github.com/paperless-ngx/paperless-ngx
   # [licence]: GNU General Public License v3.0 only.
   licence: GPL-3.0-only
-version: 3.5.1
+version: 3.6.3
+releaseNotes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3
 images:
   app:
     # [image], [release], [registry]: official multi-arch Paperless-ngx image (amd64 + arm64).
     repository: ghcr.io/paperless-ngx/paperless-ngx
-    tag: 3.5.1
-    digest: sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9
+    tag: 3.6.3
+    digest: sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
   # [compose], [redis-wait], [registry]: required Valkey message broker for Celery and Django
-  # Channels (`init-wait-for-redis` exits non-zero if unreachable). Moves to `services` once
-  # `template.yaml` supports `valkey` with `options.mode: queue`.
+  # Channels (`init-wait-for-redis` exits non-zero if unreachable).
   broker:
     repository: docker.io/valkey/valkey
-    tag: 9-alpine
-    digest: sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    tag: 9.2.2-alpine
+    digest: sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
 # [init], [config]: upstream keeps code in `/usr/src/paperless/src` and data/media/consume under
-# `/usr/src/paperless`. Setting `WORKDIR /usr/src/paperless` lets OpsCrew keep the single
-# consolidated folder `/usr/src/paperless/storage` (`storage` relative to `workdir`, avoiding G4),
-# while every s6 init and service script `cd`s to `PAPERLESS_SRC_DIR`.
+# `/usr/src/paperless`. Setting `WORKDIR /usr/src/paperless` lets OpsCrew keep the
+# folders below it, while every s6 init and service script `cd`s to `PAPERLESS_SRC_DIR`.
 workdir: /usr/src/paperless
 web:
   # [image], [init]: Granian ASGI server listens on port 8000 behind OpsCrew's TLS edge.
@@ -101,17 +118,46 @@ web:
 storage:
   - path: /usr/src/paperless/storage
     purpose: Paperless-ngx search index, archived documents, thumbnails and consumption directory (data, media, consume).
+  # [compose] keeps the broker's data too: a document waiting to be read outlives a restart.
+  - path: /usr/src/paperless/redis
+    purpose: Queued tasks (Valkey).
+    image: broker
+companions:
+  # [compose]: reached as `broker` on the app's private network, with no password, as upstream runs
+  # it. The image's entrypoint starts as root and switches to `valkey`, which a container without
+  # capabilities can't do, so it runs as that user from the start; the starter Dockerfile gives it
+  # its folder. Valkey's default snapshots replace one file in one step, so a copy taken while
+  # it runs is whole. The memory limits are this template's judgement: at the limit only entries
+  # that expire make room, never a queued task.
+  - image: broker
+    memoryMb: 192
+    user: "999:1000"
+    command:
+      - valkey-server
+      - --dir
+      - /usr/src/paperless/redis
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - volatile-lru
 services:
   # [compose], [settings], [core]: PostgreSQL backend bridged from OpsCrew's `DB_*` /
   # `DATABASE_URL` into `PAPERLESS_DBENGINE=postgresql` and `PAPERLESS_DB*` by `opscrew-env.sh`.
   - kind: postgres
     memoryMb: 512
     licence: PostgreSQL
+# Migrates the database before the new version starts, with the login that may change its schema
+# ([core]), checks it and makes the first administrator. The image repeats those steps at every start;
+# the starter Dockerfile turns that off, because a deploy waits 60 seconds for the app ([core]). A start
+# only checks that the database fits, which it doesn't after a restore from an older version until the
+# next deploy.
+releaseCommand: /usr/local/bin/opscrew-release.sh
 resources:
   memoryMb:
     # Template's own judgement: s6-overlay runs Granian, Celery worker, Celery beat, consumer,
     # OCRmyPDF/Tesseract and Tantivy search inside the app container (1 GB minimum, 2 GB
-    # recommended for concurrent OCR jobs).
+    # recommended for concurrent OCR jobs). The schema has no CPU minimum, so the summary names it: with
+    # 1 CPU the app took 28 to 66 seconds to answer, and a deploy waits 60; with 2 it took 16 to 38.
     minimum: 1024
     recommended: 2048
   # Template's own judgement: 20 GB starting disk for archived PDFs, thumbnails, index and database.
@@ -125,7 +171,7 @@ settings:
     type: string
     fill: url
     required: true
-  # [superuser], [config]: initial Django superuser created once on first boot.
+  # [superuser], [config]: initial Django superuser, made once by the release command.
   - key: admin-user
     label: Admin username
     env: PAPERLESS_ADMIN_USER
@@ -159,8 +205,8 @@ secrets:
     label: Django secret key
     env: PAPERLESS_SECRET_KEY
     source: generated
-  # [superuser], [config]: initial superuser password sealed in the vault and applied once on
-  # first boot by `init-superuser` so no public first-install state is left unclaimed.
+  # [superuser], [config]: initial superuser password, sealed in the vault and applied once by the
+  # release command, which fails without it.
   - key: admin-password
     label: Admin password
     env: PAPERLESS_ADMIN_PASSWORD
@@ -182,6 +228,6 @@ smtp:
     implicit: implicit
     none: none
 targets: [server, portainer]
-# No `rollback`: Paperless-ngx runs forward-only Django database and Tantivy/LLM index migrations
-# on startup; restore a snapshot (`restore`) to roll back.
+# No `rollback`: Paperless-ngx has forward-only migrations of its database (run by the release
+# command) and of its search index (run at startup); restore a snapshot (`restore`) to roll back.
 actions: [deploy, upgrade, logs, restore, destroy]

@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,19 +19,24 @@ import { readTree } from "../../scripts/read-tree";
 const execFileAsync = promisify(execFile);
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567" };
+const GIT_SH = "C:\\Program Files\\Git\\bin\\sh.exe";
+const SH = process.platform === "win32" && existsSync(GIT_SH) ? GIT_SH : "sh";
+const CATALOG = { commit: "0123456789abcdef0123456789abcdef01234567", coreVersion: "0.2.17" };
 const APP_IMAGE =
-  "ghcr.io/paperless-ngx/paperless-ngx@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9";
+  "ghcr.io/paperless-ngx/paperless-ngx@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517";
 const BROKER_IMAGE =
-  "docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66";
+  "docker.io/valkey/valkey@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c";
 
 let entry: CatalogEntry;
 let generation: Generation;
 
-function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
+function run(
+  change: (inputs: Record<string, unknown>) => void = () => {},
+  catalog: { commit: string; coreVersion?: string } = CATALOG,
+): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, catalog);
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -50,7 +55,7 @@ describe("the paperless-ngx template", () => {
     expect(entry.template.id).toBe("paperless-ngx");
     expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("files");
-    expect(entry.template.version).toBe("3.5.1");
+    expect(entry.template.version).toBe("3.6.3");
     expect(entry.template.smtp?.need).toBe("optional");
     expect(entry.template.upstream.licence).toBe("GPL-3.0-only");
     expect(entry.template.actions).toEqual(["deploy", "upgrade", "logs", "restore", "destroy"]);
@@ -60,6 +65,8 @@ describe("the paperless-ngx template", () => {
     const dockerfile = generation.files.Dockerfile ?? "";
     expect(dockerfile).toContain(`FROM ${APP_IMAGE}`);
     expect(dockerfile).toContain("chown -R root:root /usr/src/paperless/src");
+    // The image skips this at start for a container that isn't root's; built in, it starts in time.
+    expect(dockerfile).toMatch(/init-compile-bytecode\/run\n[\s\S]*USER paperless\n/);
     expect(dockerfile).toContain("USER paperless");
     expect(dockerfile).toContain("WORKDIR /usr/src/paperless");
     expect(dockerfile).toContain("PAPERLESS_DATA_DIR=/usr/src/paperless/storage/data");
@@ -71,38 +78,125 @@ describe("the paperless-ngx template", () => {
       "Dockerfile",
       "opscrew-entrypoint.sh",
       "opscrew-env.sh",
+      "opscrew-init-index.sh",
+      "opscrew-release.sh",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
       app: {
         repository: "ghcr.io/paperless-ngx/paperless-ngx",
-        tag: "3.5.1",
+        tag: "3.6.3",
         digest: APP_IMAGE.split("@")[1],
       },
       broker: {
         repository: "docker.io/valkey/valkey",
-        tag: "9-alpine",
+        tag: "9.2.2-alpine",
         digest: BROKER_IMAGE.split("@")[1],
       },
     });
   });
 
-  it("serves port 8000 with /accounts/login/, keeps one consolidated storage folder, pairs with PostgreSQL, and reports only G6 for the Valkey broker", () => {
+  it("serves port 8000 with /accounts/login/ and pairs with PostgreSQL, migrated by the release command", () => {
     expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8000,
       healthPath: "/accounts/login/",
+      releaseCommand: "/usr/local/bin/opscrew-release.sh",
       maxBodyMb: 100,
       memoryMb: 2048,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "storage" } });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
     ]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G6"]);
-    const [g6] = generation.blockers;
-    expect(g6).toMatchObject({ code: "G6", images: ["broker"] });
+    expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
+    // Only the release command's login may change the schema, so a start no longer does these.
+    expect(generation.files.Dockerfile).toContain(
+      "for step in init-migrations init-superuser init-system-checks; do",
+    );
+  });
+
+  it("checks the database's schema at each start, in the search index step", () => {
+    expect(generation.files.Dockerfile).toContain(
+      "opscrew-init-index.sh /etc/s6-overlay/s6-rc.d/init-search-index/run\n",
+    );
+    const step = generation.files["opscrew-init-index.sh"] ?? "";
+    expect(step).toMatch(/^#!\/command\/with-contenv \/usr\/bin\/bash\n/);
+    expect(step.indexOf('"migrate", "--check"')).toBeGreaterThan(0);
+    expect(step.indexOf('"document_index", "reindex", "--if-needed"')).toBeGreaterThan(
+      step.indexOf('"migrate", "--check"'),
+    );
+  });
+
+  // Paperless's own checks come first: one refuses a skipped version.
+  it.each([
+    ["nothing fails", "", "a password", ["check", "migrate", "shell"], true],
+    ["the checks fail", "check", "a password", ["check"], false],
+    ["a migration fails", "migrate", "a password", ["check", "migrate"], false],
+    ["no administrator exists", "shell", "a password", ["check", "migrate", "shell"], false],
+    ["the admin password is empty", "", "", [], false],
+  ])("the release command, when %s", (_case, failing, password, steps, passes) => {
+    const dir = mkdtempSync(join(tmpdir(), "paperless-release-")).replaceAll("\\", "/");
+    try {
+      writeFileSync(`${dir}/opscrew-env.sh`, "");
+      writeFileSync(`${dir}/python3`, '#!/bin/sh\necho "$2" >> steps\n[ "$2" != "$FAILING" ]\n', {
+        mode: 0o755,
+      });
+      const script = (generation.files["opscrew-release.sh"] ?? "").replace("/usr/local/bin", dir);
+      const ran = spawnSync(SH, ["-c", `PATH="$PWD:$PATH"\n${script}`], {
+        cwd: dir,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          FAILING: failing,
+          PAPERLESS_ADMIN_PASSWORD: password,
+          PAPERLESS_SRC_DIR: dir,
+        },
+      });
+      const done = existsSync(`${dir}/steps`) ? readFileSync(`${dir}/steps`, "utf8") : "";
+      expect(done.split("\n").filter(Boolean)).toEqual(steps);
+      expect(ran.status === 0).toBe(passes);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // A server passes the command to the image's entrypoint as it is, a Portainer stack inside `sh -c`.
+  it.skipIf(process.platform === "win32").each([
+    ["a server", ["/bin/echo", "ran"]],
+    ["a Portainer stack", ["sh", "-c", 'if [ "$NOPE" = skip ]; then exit 0; fi; /bin/echo ran']],
+  ])("runs the release command of %s without s6", (_target, args) => {
+    const entrypoint = generation.files["opscrew-entrypoint.sh"] ?? "";
+    const ran = spawnSync("sh", ["-c", entrypoint, "entrypoint", ...args], { encoding: "utf8" });
+    expect({ status: ran.status, out: ran.stdout }).toEqual({ status: 0, out: "ran\n" });
+  });
+
+  it("runs Valkey as a private companion and keeps its queue beside the documents", () => {
+    expect(declaredApp(generation.declared).storage).toMatchObject({
+      volumes: [
+        { name: "storage", dir: "storage" },
+        { name: "redis", dir: "redis" },
+      ],
+    });
+    const [broker, ...others] = declaredApp(generation.declared).companions ?? [];
+    expect(others).toEqual([]);
+    expect(broker).toMatchObject({
+      name: "broker",
+      volumes: [{ volume: "redis", target: "/usr/src/paperless/redis" }],
+    });
+    expect(broker?.publicPorts).toBeUndefined();
+    // Valkey's own user in its image, never root; the image gives that user its folder.
+    expect(broker?.user).toBe("999:1000");
+    expect(broker?.command?.join(" ")).toContain("valkey-server --dir /usr/src/paperless/redis ");
+    const dockerfile = generation.files.Dockerfile ?? "";
+    expect(dockerfile).toContain("PAPERLESS_REDIS=redis://broker:6379 ");
+    expect(dockerfile).toContain("install -d -o 999 -g 1000 -m 0700 /usr/src/paperless/redis\n");
+  });
+
+  it("has no blocker on OpsCrew 0.2.17, and names the broker and its folder on one before 0.2.15", () => {
+    expect(generation.blockers).toEqual([]);
+    const older = run(undefined, { commit: CATALOG.commit });
+    expect(older.blockers.map((blocker) => blocker.code)).toEqual(["G4", "G6"]);
+    expect(coreCheck(older.declared)).toEqual({ ok: true });
   });
 
   it("fills PAPERLESS_URL from domain, generates both vault secrets, and supports optional SMTP", () => {
@@ -160,11 +254,6 @@ describe("the paperless-ngx template", () => {
     const envScript = generation.files["opscrew-env.sh"] ?? "";
     expect(envScript).not.toMatch(/set\s+-[a-z]*x/);
 
-    const shBin =
-      process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
-        ? "C:\\Program Files\\Git\\bin\\sh.exe"
-        : "sh";
-
     const dir = mkdtempSync(join(tmpdir(), "paperless-env-"));
     try {
       const envPath = join(dir, "opscrew-env.sh");
@@ -174,7 +263,7 @@ describe("the paperless-ngx template", () => {
 
       const probe = (extraEnv: Record<string, string>) =>
         execFileAsync(
-          shBin,
+          SH,
           [
             "-c",
             `. "$1" && printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' "$PAPERLESS_DBENGINE" "$PAPERLESS_DBHOST" "$PAPERLESS_DBPORT" "$PAPERLESS_DBNAME" "$PAPERLESS_DBUSER" "$( [ "$PAPERLESS_DBPASS" = "$EXPECT_DB_PASS" ] && printf ok || printf bad )" "$( [ "$PAPERLESS_REDIS" = "$EXPECT_REDIS" ] && printf ok || printf bad )" "$PAPERLESS_EMAIL_USE_TLS" "$PAPERLESS_EMAIL_USE_SSL" "$PAPERLESS_DATA_DIR"`,
@@ -228,7 +317,7 @@ describe("the paperless-ngx template", () => {
       );
 
       await expect(
-        execFileAsync(shBin, ["-c", `. "$1"`, "--", envPath], {
+        execFileAsync(SH, ["-c", `. "$1"`, "--", envPath], {
           env: {
             ...process.env,
             PAPERLESS_EMAIL_HOST: "smtp.example.com",
