@@ -1,8 +1,9 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -15,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const execFileAsync = promisify(execFile);
 
@@ -57,7 +58,7 @@ beforeAll(async () => {
 describe("the Jellyfin template", () => {
   it("validates as an media template with GPL-2.0-only licence", () => {
     expect(entry.template.id).toBe("jellyfin");
-    // Offered again once its first deploy ends by itself (opscrew-hub/templates#67).
+    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("media");
     expect(entry.template.version).toBe("12.4");
@@ -125,6 +126,7 @@ describe("the Jellyfin template", () => {
     const configDir = join(dir, "config", "config");
     const calls: string[] = [];
     let starting = 2;
+    let silent = false;
     let postedUser: { Name?: string; Password?: string } | undefined;
 
     const server = createServer((req, res) => {
@@ -148,6 +150,7 @@ describe("the Jellyfin template", () => {
         return;
       }
       if (req.method === "POST" && url === "/Startup/User") {
+        if (silent) return;
         let body = "";
         req.on("data", (chunk) => {
           body += String(chunk);
@@ -193,6 +196,8 @@ describe("the Jellyfin template", () => {
       const runEnv = {
         ...process.env,
         JELLYFIN_BIN: fakeBin,
+        // Git for Windows has no flock.
+        ...(process.platform === "win32" ? { JELLYFIN_FLOCK_BIN: "true" } : {}),
         JELLYFIN_BOOTSTRAP_URL: `http://127.0.0.1:${port}`,
         JELLYFIN_BOOTSTRAP_WAIT_SECONDS: "10",
         JELLYFIN_DATA_DIR: join(dir, "config"),
@@ -268,6 +273,44 @@ describe("the Jellyfin template", () => {
       expect(existsSync(mark)).toBe(false);
       const [stopped] = readdirSync(dir).filter((name) => name.startsWith("config.stopped-"));
       expect(readFileSync(join(dir, stopped ?? "", "data.db"), "utf8")).toBe("x");
+
+      // A server that takes the call and never answers.
+      rmSync(join(configDir, "system.xml"));
+      silent = true;
+      const fails = (env: Record<string, string>) =>
+        expect(
+          execFileAsync(shBin, [releasePath], { env: { ...runEnv, ...env }, encoding: "utf8" }),
+        ).rejects;
+      await fails({ JELLYFIN_BOOTSTRAP_POST_SECONDS: "1" }).toThrow(
+        "did not finish its first-run setup",
+      );
+      silent = false;
+
+      if (process.platform === "win32") return;
+      const before = readdirSync(dir);
+      const holder = spawn("flock", ["-F", `${mark}.lock`, "sleep", "30"], { stdio: "ignore" });
+      try {
+        await vi.waitFor(() => {
+          expect(spawnSync("flock", ["-n", `${mark}.lock`, "true"]).status).toBe(1);
+        });
+        await fails({}).toThrow("Another release of this app is still running");
+      } finally {
+        holder.kill();
+      }
+      await vi.waitFor(() => {
+        expect(spawnSync("flock", ["-n", `${mark}.lock`, "true"]).status).toBe(0);
+      });
+
+      // Files of another user, which the script can't read, aren't an empty folder.
+      if (process.getuid?.() === 0) return;
+      const secretDir = join(dir, "config", "root-only");
+      mkdirSync(secretDir, { mode: 0o000 });
+      try {
+        await fails({}).toThrow("must belong to the user jellyfin");
+      } finally {
+        chmodSync(secretDir, 0o700);
+      }
+      expect(readdirSync(dir)).toEqual(before);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
