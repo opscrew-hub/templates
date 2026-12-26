@@ -19,6 +19,7 @@ plan() {
   npx -y opscrew@0.2.17 analyze --no-ai; npx -y opscrew@0.2.17 interview --answers ../$APP.answers.yaml; npx -y opscrew@0.2.17 design
   node "$T/render.mjs" "$P" "$T/run/$t.vars.json" $APP:test "$DIR"
 }
+mine() { docker exec -u "$(uid)" $C "$@"; } # as the game's user; root has no rights over its files
 uid() { docker exec $C stat -c %u /data; }
 rcon() { docker exec -u "$(uid)" -e HOME=/data $C rcon-cli "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | head -3; }
 block() { rcon "execute if block 0 200 0 minecraft:diamond_block"; }
@@ -51,7 +52,7 @@ Y
 }
 checks() { # after every start
   is "$(block)" "Test passed" "$1: the block set before is there"
-  is "$(docker exec $C cat /data/mods/owner.txt)" mine "$1: the owner's own file in mods is there"
+  is "$(mine cat /data/mods/owner.txt)" mine "$1: the owner's own file in mods is there"
   rcon "whitelist list" | grep -q "1 whitelisted" && ok "$1: the whitelist is there" || bad "$1: whitelist: $(rcon 'whitelist list')"
 }
 secrets() { # what the game, and so a mod, can read
@@ -82,19 +83,22 @@ test_it() {
   [ $l != curseforge ] || curseforge
   say "first deploy"; up; ready "first start" || return; ping
   docker compose up -d --no-deps agent > up.log 2>&1 || cat up.log; stats; secrets "" 0
-  docker exec $C ls -lnd /data /data/world /data/mods /data/server.properties; docker logs $C 2>&1 | grep -iE "Modrinth pack|Loading [0-9]+ mods|loader|Done \(" | cut -c1-200 | head -12
+  is "$(docker exec $APP-agent-1 sh -c 'test -r /data/server.properties && ls /data/mods > /dev/null && echo yes')" yes "the game agent can read the data folder"
+  case $l in modrinth) is "$(docker logs $C 2>&1 | grep -c "Modrinth pack: installed")" 1 "the pack was installed"
+    n=$(mine sh -c 'ls /data/mods/*.jar | wc -l'); [ "$n" -gt 0 ] && ok "$n mods of the pack are there" || bad "no mods of the pack"; mine ls /data/mods;; esac
+  mine ls -lnd /data /data/world /data/mods /data/server.properties; docker logs $C 2>&1 | grep -iE "Modrinth pack|Loading [0-9]+ mods|loader|Done \(" | cut -c1-200 | head -12
   rcon "forceload add 0 0"; sleep 3; rcon "setblock 0 200 0 minecraft:diamond_block"; rcon "whitelist add jeb_"; docker exec -u "$(uid)" $C sh -c 'mkdir -p /data/mods; echo mine > /data/mods/owner.txt'
-  changed=$(docker exec $C sh -c 'grep -o "\"config/[^\"]*\"" /data/.opscrew-pack.json 2>/dev/null | head -1 | tr -d \"')
-  [ -z "$changed" ] || { docker exec -u "$(uid)" $C sh -c "echo >> '/data/$changed'"; sum=$(docker exec $C sha256sum "/data/$changed"); echo "the owner changes $changed"; }
+  changed=$(mine sh -c 'grep -o "\"config/[^\"]*\"" /data/.opscrew-pack.json 2>/dev/null | head -1 | tr -d \"')
+  [ -z "$changed" ] || { docker exec -u "$(uid)" $C sh -c "echo >> '/data/$changed'"; sum=$(mine sha256sum "/data/$changed"); echo "the owner changes $changed"; }
   sleep 3; checks "first start"
   say "restart"; at=$(date -u +%FT%TZ); docker compose restart app > /dev/null 2>&1; ready restart || return; checks restart
   docker logs --since "$at" $C 2>&1 | grep "pack: getting" && bad "the pack was downloaded again" || ok "nothing of a pack was downloaded again"
   say "second release"; { echo "FROM $APP:base"; echo "LABEL second=release"; tail -n +2 "$P.seal"; } | docker build -q -t $APP:test - > /dev/null
   up --force-recreate; ready "second release" || return; checks "second release"; ping
-  [ -z "$changed" ] || is "$(docker exec $C sha256sum "/data/$changed")" "$sum" "the owner's change to $changed stays"
+  [ -z "$changed" ] || is "$(mine sha256sum "/data/$changed")" "$sum" "the owner's change to $changed stays"
   say "OpsCrew's snapshot, a change, and its restore"; sh snapshot.sh take manual 2>&1 | tail -3; is "${PIPESTATUS[0]}" 0 "snapshot taken"; ready "after the snapshot" || return
   id=$(ls .snapshots | grep -v '\.log$\|\.partial$\|\.taking$' | tail -1); du -sh ".snapshots/$id" 2>/dev/null
-  rcon "setblock 0 200 0 minecraft:dirt"; docker exec $C rm /data/mods/owner.txt
+  rcon "setblock 0 200 0 minecraft:dirt"; mine rm /data/mods/owner.txt
   echo "$id - $(($(date +%s)+600))" > .restore-snapshot # what `opscrew restore` writes once its owner approves
   sh snapshot.sh restore "$id" 2>&1 | tail -4; is "${PIPESTATUS[0]}" 0 "restored"; ready "after the restore" || { tail -20 .snapshots/snapshot.log; return; }; checks "after the restore"
   say "agent"; docker inspect $APP-agent-1 --format '{{.State.Status}} restarts {{.RestartCount}}'; docker logs $APP-agent-1 2>&1 | cut -c1-200 | sort | uniq -c | sort -rn | head -4
