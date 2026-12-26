@@ -197,7 +197,12 @@ describe("the generated game templates", () => {
       it("declares its overlay's secrets as references the vault fills, never values", () => {
         const { template, sampleInputs } = entry();
         expect(template.secrets).toEqual([
-          ...overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
+          ...overlay.secrets.map(({ key, label, env, generated }) => ({
+            key,
+            label,
+            env,
+            source: generated ? "generated" : "user",
+          })),
           AGENT_TOKEN,
         ]);
         for (const secret of template.secrets ?? []) {
@@ -213,6 +218,7 @@ describe("the generated game templates", () => {
           UPDATE_CHECK: "0",
           UPDATE_ON_START: "false",
           ...(overlay.eula === undefined ? {} : { EULA: "true" }),
+          ...Object.fromEntries(overlay.choices.map((choice) => [choice.env, choice.default])),
           GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
           GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
           GAMESRV_DATA_DIR: "/data",
@@ -228,7 +234,9 @@ describe("the generated game templates", () => {
         expect(result.generation.agentSecrets).toEqual([
           { env: "GAMESRV_AGENT_TOKEN", module: "gamesrv" },
         ]);
-        expect(result.generation.generatedSecrets).toEqual([]);
+        expect(result.generation.generatedSecrets).toEqual(
+          overlay.secrets.filter(({ generated }) => generated).map(({ env }) => env),
+        );
         if (overlay.eula !== undefined) {
           const silent = generate(template, files, { settings: {} }, { commit: "0".repeat(40) });
           expect(silent.ok).toBe(false);
@@ -313,10 +321,21 @@ describe("Terraria's Docker template", () => {
 });
 
 describe("7 Days to Die's Docker template", () => {
-  // Epic Online Services refuses new servers since late December 2026, so a first start fails.
-  it("isn't offered", () => {
-    const text = readFileSync(`${ROOT}/templates/game-sdtd/template.yaml`, "utf8");
-    expect(parse(text).stage).toBe("example");
+  // Epic Online Services refuses new servers since late December 2026, so Epic is a choice.
+  it("asks who can join, Steam players by default", () => {
+    const template = parse(readFileSync(`${ROOT}/templates/game-sdtd/template.yaml`, "utf8"));
+    expect(template.stage).toBe("available");
+    expect(template.settings).toContainEqual(
+      expect.objectContaining({
+        env: "SDTD_PLAYERS",
+        values: ["steam", "crossplay"],
+        default: "steam",
+        required: true,
+      }),
+    );
+    expect(readFileSync(`${ROOT}/templates/game-sdtd/files/Dockerfile`, "utf8")).toContain(
+      'ENV preexecutable="/usr/local/bin/opscrew-game-start-step.sh --launch-game"',
+    );
   });
 });
 

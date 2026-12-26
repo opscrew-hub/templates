@@ -515,6 +515,7 @@ export function renderGame(input: {
       licence: `${overlay.licence.id} AND MIT`,
     },
     version: tag,
+    ...(overlay.upgradeNote !== undefined && { upgradeNote: overlay.upgradeNote }),
     images: {
       app: { repository: IMAGE_REPOSITORY, tag: shortname, digest: image.digest },
       node: { ...NODE_IMAGE },
@@ -563,6 +564,11 @@ export function renderGame(input: {
               required: true,
             },
           ]),
+      ...overlay.choices.map(({ source: _source, ...choice }) => ({
+        ...choice,
+        type: "enum",
+        required: true,
+      })),
       {
         key: "agent-gamesrv-url",
         label: "GameSrv's https address on the OpsCrew dashboard, which the game agent reports to",
@@ -612,7 +618,12 @@ export function renderGame(input: {
           ]),
     ],
     secrets: [
-      ...overlay.secrets.map(({ key, label, env }) => ({ key, label, env, source: "user" })),
+      ...overlay.secrets.map(({ key, label, env, generated }) => ({
+        key,
+        label,
+        env,
+        source: generated ? "generated" : "user",
+      })),
       {
         key: "agent-token",
         label:
@@ -722,6 +733,12 @@ export function renderGame(input: {
     );
   }
   const settingAt = (key: string) => template.settings.findIndex((setting) => setting.key === key);
+  for (const choice of overlay.choices) {
+    note(
+      ["settings", settingAt(choice.key)],
+      `${cite(choice.source)}: the owner's choice, which the start step gives the game at each start.`,
+    );
+  }
   note(
     ["settings", settingAt("agent-gamesrv-url")],
     "[agent]: where the game agent posts the heartbeat and the console, and the id of the game server it reports as. GameSrv fills in both when a member creates the game server in its tab.",
@@ -739,7 +756,7 @@ export function renderGame(input: {
   for (const [i, secret] of overlay.secrets.entries()) {
     note(
       ["secrets", i],
-      `${cite(secret.source)}: the member gives it; the vault fills ${secret.env} in the app, and no template file holds its value.`,
+      `${cite(secret.source)}: ${secret.generated ? "OpsCrew generates it" : "the member gives it"}; the vault fills ${secret.env} in the app, and no template file holds its value.`,
     );
   }
   note(
@@ -838,6 +855,16 @@ export function renderGame(input: {
   /** `text` as Dockerfile comment lines. */
   const hash = (text: string) => `#${comment(text).split("\n").join("\n#")}`;
   const first = startStep === undefined ? ENTRYPOINT_NAME : START_STEP_NAME;
+  if (overlay.choices.length > 0 && startStep === undefined) {
+    throw new Error(
+      `${overlayPath}: \`choices\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,
+    );
+  }
+  if (overlay.launchThroughStep && startStep === undefined) {
+    throw new Error(
+      `${overlayPath}: \`launchThroughStep\` needs the game's start step, ${START_STEP_DIR}/${shortname}.sh`,
+    );
+  }
   const dockerfile = [
     hash(generated),
     "#",
@@ -864,6 +891,15 @@ export function renderGame(input: {
     ...(startStep === undefined
       ? []
       : [`COPY --chown=root:root --chmod=0755 ${START_STEP_NAME} /usr/local/bin/`]),
+    ...(overlay.launchThroughStep
+      ? [
+          "",
+          hash(
+            `LinuxGSM starts the game process through the start step (its \`preexecutable\` setting), in every container command that starts the game.`,
+          ),
+          `ENV preexecutable="/usr/local/bin/${START_STEP_NAME} --launch-game"`,
+        ]
+      : []),
     "",
     hash(
       `GameSrv's mod install script, which ${ENTRYPOINT_NAME} runs as the game's user at each start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root and outside \`/data\`, so neither the game nor a mod can change it.`,

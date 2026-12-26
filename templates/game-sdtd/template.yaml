@@ -89,6 +89,22 @@
 #   The Fun Pimps support article on mods: mods go in the game folder's "Mods" folder; "Do not
 #   move, edit, or delete the "0_TFP_Harmony" folder. This is a mod that comes with the game."
 #   Read through a web search's extract on 2026-12-04.
+# [epic] https://wiki.7d2d.net/guides/eos-authinvalidtoken.html
+#   A server host's guide: a server that signs in to Epic Online Services for the first time is
+#   refused since late December 2026; with crossplatform None, serverplatforms Steam,LAN and
+#   EACEnabled and ServerAllowCrossplay off, it runs for Steam players without Epic. Seen here on
+#   2026-12-26 with the image as it is: the first start ended with "Failed creating DeviceId" and
+#   "NoLoginTicket", and with those four as start options the server started, answered Steam's
+#   query and restarted. The start options count over platform.cfg and the server's config, and
+#   neither file changes.
+# [crossplay] https://7daystodie.com/crossplay-server-requirements/
+#   The Fun Pimps' list for console players: ServerAllowCrossplay true, EACEnabled true,
+#   IgnoreEOSSanctions false and ServerMaxPlayerCount 8 or lower. Read through a web search's
+#   extract on 2026-12-26.
+# [characters] https://store.steampowered.com/news/app/251570/view/689775938650508619
+#   The Fun Pimps: without Epic's service a player's character is in a file with the Steam id,
+#   Steam_<id>.ttp, and with it in EOS_<id>.ttp, in the save's Player folder; a server's owner
+#   can rename the file. Read through a web search's extract on 2026-12-26.
 # [lgsm-ports] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
 #   fn_info_messages_sdtd lists Game `port` udp, Game+2 `port3` udp, Query `queryport` tcp, Web
 #   Interface `httpport` tcp and Telnet `telnetport` tcp; info_game.sh (fn_info_game_sdtd) reads
@@ -129,6 +145,16 @@
 # [base-user]. A failed install or a failed script stops the start, so the game never runs without
 # its pinned mods.
 
+# Note: Who can join is the setting `players`, which the start step gives the server as start
+# options at each start (epic, crossplay), so a game update or Steam's check of the files doesn't
+# undo it. An option the owner sets in LinuxGSM's own `startparameters` is used instead. With
+# `crossplay`, the rest of the game's list for consoles (at most 8 players, sanctions not ignored)
+# stays the owner's, in the server's config.
+
+# Note: The world backup takes the one folder of `saves`. What the server needs to be known to Epic
+# is in .local/share/.eos_sdk, beside it, which OpsCrew's snapshots of `/data` keep and that backup
+# doesn't: the setting's label says so.
+
 # Note: The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by
 # default, and telnet without a password listens only on the server itself.
 
@@ -152,7 +178,7 @@ id: game-sdtd
 name: 7 Days to Die
 summary: A dedicated server for 7 Days to Die, the open-world zombie survival and crafting game.
 category: game
-stage: example
+stage: available
 upstream:
   homepage: https://7daystodie.com
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -164,6 +190,7 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
+upgradeNote: Who can join is now a setting of the project, and its default is Steam players only.
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
@@ -241,6 +268,20 @@ settings:
       - "false"
     default: "false"
     required: true
+  # [epic], [crossplay], [characters]: the owner's choice, which the start step gives the game at
+  # each start.
+  - key: players
+    label: "Who can join: steam (Steam players only, Easy Anti-Cheat off) or crossplay (Steam and
+      console players through Epic Online Services, which since December 2026 refuses servers that
+      are new to it, and may refuse one moved with only its world backup). After a change, players
+      may start with a new character"
+    env: SDTD_PLAYERS
+    values:
+      - steam
+      - crossplay
+    default: steam
+    type: enum
+    required: true
   # [agent]: where the game agent posts the heartbeat and the console, and the id of the game
   # server it reports as. GameSrv fills in both when a member creates the game server in its tab.
   - key: agent-gamesrv-url
@@ -287,7 +328,7 @@ settings:
 secrets:
   # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
   # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
-  # it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the game and its
+  # it too [core-env]. The start-up scripts unset it before LinuxGSM starts, so the game and its
   # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent

@@ -224,8 +224,9 @@ export const OverlaySchema = z
       .strictObject({ url: HttpsUrlSchema, label: z.string().min(1), source: CitesSchema })
       .optional(),
     /**
-     * Secrets the member gives, such as FiveM's server license key: the template declares each as
-     * a reference the vault fills into the app's variable `env`, never a value. `label` is what the
+     * The game's secrets: ones the member gives, such as FiveM's server license key, and, with
+     * `generated`, ones OpsCrew makes, such as an admin password. The template declares each as a
+     * reference the vault fills into the app's variable `env`, never a value. `label` is what the
      * dashboard calls it. The game's start step, never a template file, hands it to the game.
      */
     secrets: z
@@ -239,10 +240,46 @@ export const OverlaySchema = z
             message:
               "must be a variable such as `GAME_LICENSE_KEY`: upper-case letters, digits and `_`",
           }),
+          generated: z.literal(true).optional(),
           source: CitesSchema,
         }),
       )
       .default([]),
+    /**
+     * Choices the game's start step reads, such as who can join: the template asks for each as an
+     * `enum` setting with a default. `label` says what each value does. The start step refuses any
+     * other value (start-steps/choices.test.ts).
+     */
+    choices: z
+      .array(
+        z
+          .strictObject({
+            key: z.string().regex(/^[a-z][a-z0-9-]*$/, {
+              message: "must be a key such as `players`: lower-case letters, digits and `-`",
+            }),
+            label: z.string().min(1),
+            env: z.string().regex(/^[A-Z][A-Z0-9_]*$/, {
+              message:
+                "must be a variable such as `GAME_PLAYERS`: upper-case letters, digits and `_`",
+            }),
+            values: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).min(2),
+            default: z.string(),
+            source: CitesSchema,
+          })
+          .refine((choice) => choice.values.includes(choice.default), {
+            path: ["default"],
+            message: "must be one of `values`",
+          }),
+      )
+      .default([]),
+    /**
+     * The game's start step also starts the game process itself: the image sets LinuxGSM's
+     * `preexecutable` to the step with `--launch-game`, for every LinuxGSM command run in the
+     * container, one run with `docker exec` included.
+     */
+    launchThroughStep: z.literal(true).optional(),
+    /** The template's `upgradeNote`: what an existing project must do to move to it. */
+    upgradeNote: z.string().min(1).optional(),
     /** Whether the server takes remote console commands over RCON. */
     rconSupported: FlagSchema,
     /** Whether the game's client finds the server through a DNS SRV record. */
@@ -356,6 +393,7 @@ export const OverlaySchema = z
     for (const [i, folder] of overlay.modFolders.entries()) cites(["modFolders", i], folder.source);
     if (overlay.eula !== undefined) cites(["eula"], overlay.eula.source);
     for (const [i, secret] of overlay.secrets.entries()) cites(["secrets", i], secret.source);
+    for (const [i, choice] of overlay.choices.entries()) cites(["choices", i], choice.source);
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }

@@ -55,9 +55,9 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-minecraft-neoforge`](templates/game-minecraft-neoforge) | Minecraft Java Edition with NeoForge dedicated server | game | example |
 | [`game-pmc`](templates/game-pmc) | PaperMC (Minecraft Java Edition) dedicated server | game | available |
 | [`game-pw`](templates/game-pw) | Palworld dedicated server | game | available |
-| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | not offered for now |
+| [`game-pz`](templates/game-pz) | Project Zomboid dedicated server | game | available |
 | [`game-rust`](templates/game-rust) | Rust dedicated server | game | available |
-| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | not offered for now |
+| [`game-sdtd`](templates/game-sdtd) | 7 Days to Die dedicated server | game | available |
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | not offered for now |
 | [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | example |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
@@ -67,6 +67,9 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 
 `available` templates are offered in the dashboard. `example` templates are checked by CI but
 never offered: they prove the schema fits other kinds of apps.
+
+Project Zomboid uses an admin password you set in LinuxGSM's own config instead of the project's
+secret; OpsCrew doesn't check that one's length, and LinuxGSM prints it in the container's log.
 
 Some templates need features OpsCrew's plan doesn't have yet. Generation reports these as
 blockers, and such a template can't be deployed until OpsCrew supports them.

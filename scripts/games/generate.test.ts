@@ -1096,6 +1096,25 @@ describe("generateGames", () => {
       expect(files.get("templates/game-tg/sample-inputs.yaml")).not.toContain("license");
     });
 
+    it("declares one OpsCrew generates as generated", async () => {
+      const made = { ...secret, key: "admin-password", env: "TG_ADMIN_PASSWORD", generated: true };
+      const files = await generateGames({
+        tag: TAG,
+        overlays: new Map([["overlays/games/tg.yaml", stringify(overlay({ secrets: [made] }))]]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const text = files.get("templates/game-tg/template.yaml") ?? "";
+      expect(parse(text).secrets[0]).toEqual({
+        key: "admin-password",
+        label: "Test Game's server license key",
+        env: "TG_ADMIN_PASSWORD",
+        source: "generated",
+      });
+      expect(text).toContain("[guide]: OpsCrew generates it; the vault fills TG_ADMIN_PASSWORD");
+    });
+
     it("generates with the secret as the app's variable, with no value", async () => {
       const files = await generateGames({
         tag: TAG,
@@ -1229,6 +1248,71 @@ describe("generateGames", () => {
       const [entry] = checked(files);
       if (entry === undefined) throw new Error("the generated template is in the catalog");
       expect(entry.files["opscrew-game-start-step.sh"]).toBe(STEP);
+    });
+
+    it("starts the game process through the step when the overlay says so", async () => {
+      const through = new Map([
+        ["overlays/games/tg.yaml", stringify(overlay({ launchThroughStep: true }))],
+      ]);
+      const input = {
+        tag: TAG,
+        overlays: through,
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      };
+      const files = await generateGames({ ...input, startSteps: new Map([["tg", STEP]]) });
+      expect(files.get("templates/game-tg/files/Dockerfile")).toContain(
+        '\nENV preexecutable="/usr/local/bin/opscrew-game-start-step.sh --launch-game"\n',
+      );
+      await expect(generateGames(input)).rejects.toThrow(
+        "overlays/games/tg.yaml: `launchThroughStep` needs the game's start step",
+      );
+    });
+
+    it("asks for the overlay's choices as settings the start step reads", async () => {
+      const choice = {
+        key: "players",
+        label: "Who can join: friends or all",
+        env: "GAME_PLAYERS",
+        values: ["friends", "all"],
+        default: "friends",
+      };
+      const input = {
+        tag: TAG,
+        overlays: new Map([
+          [
+            "overlays/games/tg.yaml",
+            stringify(overlay({ choices: [{ ...choice, source: ["guide"] }] })),
+          ],
+        ]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      };
+      const files = await generateGames({ ...input, startSteps: new Map([["tg", STEP]]) });
+      expect(parse(files.get("templates/game-tg/template.yaml") ?? "").settings).toContainEqual({
+        ...choice,
+        type: "enum",
+        required: true,
+      });
+      await expect(generateGames(input)).rejects.toThrow(
+        "overlays/games/tg.yaml: `choices` needs the game's start step",
+      );
+    });
+
+    it("copies the overlay's upgrade note", async () => {
+      const upgradeNote = "The admin password is now a setting of the project.";
+      const files = await generateGames({
+        tag: TAG,
+        overlays: new Map([["overlays/games/tg.yaml", stringify(overlay({ upgradeNote }))]]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      expect(parse(files.get("templates/game-tg/template.yaml") ?? "").upgradeNote).toBe(
+        upgradeNote,
+      );
     });
 
     it("refuses a start step for a game without an overlay", async () => {
