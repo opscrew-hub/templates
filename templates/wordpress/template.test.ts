@@ -179,10 +179,18 @@ describe("the WordPress template", () => {
     const install = generation.files["opscrew-install.php"] ?? "";
     const at = (text: string) => install.indexOf(text);
     // Users without settings, before the upgrade; content without users, before the mark.
-    expect(at("! get_option( 'db_version' )")).toBeLessThan(at("\twp_upgrade();"));
+    expect(at("if ( ! $opscrew_version ) {")).toBeLessThan(at("\twp_upgrade();"));
     expect(at("'SELECT 1 FROM %i LIMIT 1'")).toBeGreaterThan(at("\twp_upgrade();"));
     expect(at("'SELECT 1 FROM %i LIMIT 1'")).toBeLessThan(at("'CREATE TABLE %i (id INT)'"));
     expect(install.match(/opscrew_fail\( \$opscrew_part \);/g)).toHaveLength(2);
+  });
+
+  it("keeps a site imported over a stopped install", () => {
+    const install = generation.files["opscrew-install.php"] ?? "";
+    expect(install.indexOf("'SELECT ID FROM %i WHERE ID > 3 LIMIT 1'")).toBeGreaterThan(-1);
+    expect(install.indexOf("'SELECT ID FROM %i WHERE ID > 3 LIMIT 1'")).toBeLessThan(
+      install.indexOf("'DROP TABLE %i', $opscrew_table"),
+    );
   });
 
   it("fails a release that WordPress ends early, whatever its exit code", () => {

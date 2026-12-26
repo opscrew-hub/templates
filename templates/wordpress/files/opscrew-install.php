@@ -45,6 +45,16 @@ function opscrew_done( $message ) {
 }
 
 /**
+ * Ends the release when the last question got no answer: that is neither an empty site nor a damaged
+ * one.
+ */
+function opscrew_check_answer() {
+	if ( '' !== $GLOBALS['wpdb']->last_error ) {
+		opscrew_fail( 'The database did not answer. Check that it runs.' );
+	}
+}
+
+/**
  * Takes the place of WordPress's own, which mails the address and the user name: a release doesn't
  * wait for a mail server.
  */
@@ -90,19 +100,18 @@ $opscrew_mark   = $wpdb->prefix . 'opscrew_install';
 $opscrew_tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix ) . '%' ) );
 $opscrew_users  = in_array( $wpdb->users, $opscrew_tables, true )
 	&& null !== $wpdb->get_var( "SELECT ID FROM {$wpdb->users} LIMIT 1" );
-// An unanswered question is no empty site.
-if ( '' !== $wpdb->last_error ) {
-	opscrew_fail( 'The database did not answer. Check that it runs.' );
-}
+opscrew_check_answer();
 
 $opscrew_stopped = in_array( $opscrew_mark, $opscrew_tables, true );
 $opscrew_part    = 'The database holds only part of a WordPress site, so nothing was changed. Restore a snapshot.';
 if ( $opscrew_users && ! $opscrew_stopped ) {
 	// WordPress would make missing settings again with their defaults.
-	if ( ! in_array( $wpdb->options, $opscrew_tables, true ) || ! get_option( 'db_version' ) ) {
+	$opscrew_version = in_array( $wpdb->options, $opscrew_tables, true ) ? get_option( 'db_version' ) : false;
+	opscrew_check_answer();
+	if ( ! $opscrew_version ) {
 		opscrew_fail( $opscrew_part );
 	}
-	if ( (int) get_option( 'db_version' ) >= (int) $wp_db_version ) {
+	if ( (int) $opscrew_version >= (int) $wp_db_version ) {
 		opscrew_done( 'WordPress is already installed.' );
 	}
 	wp_upgrade();
@@ -112,10 +121,21 @@ if ( $opscrew_users && ! $opscrew_stopped ) {
 	}
 	opscrew_done( "WordPress's database is upgraded." );
 }
-// No user, but content: a site that lost tables, never a new one.
-if ( ! $opscrew_stopped ) {
+if ( $opscrew_stopped ) {
+	// A site imported over a stopped install is there to stay. An install makes one user and three posts.
+	foreach ( array_intersect( array( $wpdb->users, $wpdb->posts ), $opscrew_tables ) as $opscrew_table ) {
+		$opscrew_more = $wpdb->get_var( $wpdb->prepare( 'SELECT ID FROM %i WHERE ID > 3 LIMIT 1', $opscrew_table ) );
+		opscrew_check_answer();
+		if ( null !== $opscrew_more ) {
+			opscrew_fail( "The database holds a site beside a stopped install, so nothing was changed. To keep the site, remove the table $opscrew_mark and deploy again." );
+		}
+	}
+} else {
+	// No user, but content: a site that lost tables, never a new one.
 	foreach ( $opscrew_tables as $opscrew_table ) {
-		if ( null !== $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i LIMIT 1', $opscrew_table ) ) || '' !== $wpdb->last_error ) {
+		$opscrew_row = $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i LIMIT 1', $opscrew_table ) );
+		opscrew_check_answer();
+		if ( null !== $opscrew_row ) {
 			opscrew_fail( $opscrew_part );
 		}
 	}
