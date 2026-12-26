@@ -729,8 +729,11 @@ interface Parts {
   imagesLeft: string[];
 }
 
-/** Whether the output of `template` for the core at `coreVersion` depends on its target. */
-function targetMatters(template: Template, coreVersion: string | undefined): boolean {
+/**
+ * Whether the output of `template` for the core at `coreVersion` depends on where it is deployed, so
+ * that {@link generate} needs its `target`.
+ */
+export function targetMatters(template: Template, coreVersion: string | undefined): boolean {
   return (
     coreDeploys("ownDatabase", coreVersion) &&
     template.targets.includes("portainer") &&

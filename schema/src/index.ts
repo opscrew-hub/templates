@@ -124,6 +124,7 @@ export {
   LOOPBACK_RCON_HOST,
   PUBLIC_PORTS_REFUSED_ON,
   sha256Hex,
+  targetMatters,
 } from "./generate";
 export { GIT_HOSTS, type GitHost, gitHostLimits } from "./git-hosts";
 export {
