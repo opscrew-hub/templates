@@ -11,6 +11,7 @@ if (!v.ok) throw new Error(JSON.stringify(v.problems, null, 2));
 const e = v.templates[0];
 const inputs = { ...e.sampleInputs };
 delete inputs.smtp;
+inputs.settings = { ...inputs.settings, ...JSON.parse(process.env.TPL_SETTINGS || "{}") };
 const g = generate(e.template, e.files, inputs, { commit: "0".repeat(40), coreVersion: "0.2.17" });
 if (!g.ok) throw new Error(JSON.stringify(g.problems, null, 2));
 console.log("blockers", JSON.stringify(g.generation.blockers));

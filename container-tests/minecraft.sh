@@ -1,0 +1,110 @@
+#!/bin/bash
+# minecraft.sh <loader>: plans a Minecraft template with the released core for a server and deploys
+# its own Compose file to this runner, unchanged. First start until Docker calls it healthy, a ping
+# from outside, restart, second release, OpsCrew's own snapshot and restore, a data folder of another
+# user, first starts killed at several moments, and a first start on two CPUs.
+# T is this folder, CATALOG the catalog under test. No CurseForge key: see `curseforge` below.
+set -o pipefail
+. "$T/lib.sh"
+l=$1 t=game-minecraft-$1 APP=mc-$1; P=$T/run/$APP; DIR=$OPSCREW_APPS_DIR/$APP; C=$APP-app-1; LOG=$T/$t.log
+export COMPOSE_PROJECT_NAME=$APP OPSCREW_HOME=$T/home
+ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; }
+is() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: '$1', not '$2'"; fi; }
+
+plan() {
+  set -e; mkdir -p "$P"; "$CATALOG/node_modules/.bin/tsx" "$T/gen.mts" "$CATALOG" $t "$P"
+  cd "$P"; git init -q -b main; git remote add origin https://github.com/example/$APP.git
+  git config user.name test; git config user.email test@example.com; git add -A; git commit -qm files
+  printf 'provider: hetzner\nregion: eu-central\nexpectedMonthlyUsers: <1k\nbudgetMonthly: 60 EUR\nuptime: standard\ndataCriticality: important\n' > ../$APP.answers.yaml
+  npx -y opscrew@0.2.17 analyze --no-ai; npx -y opscrew@0.2.17 interview --answers ../$APP.answers.yaml; npx -y opscrew@0.2.17 design
+  node "$T/render.mjs" "$P" "$T/run/$t.vars.json" $APP:test "$DIR"
+}
+uid() { docker exec $C stat -c %u /data; }
+rcon() { docker exec -u "$(uid)" -e HOME=/data $C rcon-cli "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | head -3; }
+block() { rcon "execute if block 0 200 0 minecraft:diamond_block"; }
+state() { docker inspect $C --format '{{.State.Status}} {{.State.Health.Status}} restarts {{.RestartCount}}'; }
+data() { docker run --rm -v "${1:-${APP}_files}:/d" debian:trixie-slim sh -c "$2"; }
+# As the deploy does: healthy within the start period and 90 s, without one restart.
+ready() {
+  S=$(date +%s)
+  while [ $(($(date +%s)-S)) -lt $LIMIT ]; do s=$(state)
+    case $s in "running healthy restarts 0") ok "$1: healthy after $(($(date +%s)-S)) s"; return 0;; "running "*" restarts 0") ;; *) break;; esac
+    sleep 1; done
+  bad "$1: $s after $(($(date +%s)-S)) s"; docker logs --tail 40 $C 2>&1 | cut -c1-250; return 1
+}
+up() { docker compose up -d --no-deps "$@" app > up.log 2>&1 || { cat up.log; return 1; }; }
+ping() { # as a player's game asks the published port
+  python3 -I - <<'Y'
+import json, socket
+v = lambda n: bytes([n]) if n < 128 else bytes([n & 127 | 128]) + v(n >> 7)
+p = lambda b: v(len(b)) + b
+s = socket.create_connection(("127.0.0.1", 25565), 10); f = s.makefile("rb")
+s.sendall(p(b"\0" + v(767) + p(b"localhost") + (25565).to_bytes(2, "big") + b"\1") + p(b"\0"))
+def r():
+    n = i = 0
+    while True:
+        b = f.read(1)[0]; n |= (b & 127) << i; i += 7
+        if b < 128: return n
+r(); r(); d = json.loads(f.read(r())); print("ok   a player's game sees", d["version"]["name"], d["players"]["max"], "places")
+Y
+  [ $? = 0 ] || bad "no answer on the published port"
+}
+checks() { # after every start
+  is "$(block)" "Test passed" "$1: the block set before is there"
+  is "$(docker exec $C cat /data/mods/owner.txt)" mine "$1: the owner's own file in mods is there"
+  rcon "whitelist list" | grep -q "1 whitelisted" && ok "$1: the whitelist is there" || bad "$1: whitelist: $(rcon 'whitelist list')"
+}
+secrets() { # what the game, and so a mod, can read
+  for v in GAMESRV_AGENT_TOKEN CURSEFORGE_API_KEY; do x=$(sed -n "s/^$v=//p" app.env); [ -n "$x" ] || continue
+    n=$(docker exec -u "$(uid)" -e $v= $C sh -c "cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n' | grep -c -e '$x'")
+    is "$n" "$2" "$v in the game's processes"
+    docker logs $C 2>&1 | grep -q -e "$x" && bad "$v in the log" || ok "$v isn't in the log"; done
+}
+curseforge() { # up to where it needs the member's key, then a start from a finished install's record
+  say "no key"; sed -i.bak 's/^CURSEFORGE_API_KEY=.*/CURSEFORGE_API_KEY=/' app.env; up; sleep 15
+  docker logs $C 2>&1 | grep "CurseForge pack:" | sort | uniq -c; docker logs $C 2>&1 | grep -q "there is no CurseForge API key" && ok "refused, and says why" || bad "no refusal"
+  mv app.env.bak app.env; docker compose down -v > /dev/null 2>&1
+  say "a key CurseForge doesn't know"; up; sleep 15
+  docker logs $C 2>&1 | grep "CurseForge pack:" | sort | uniq -c; docker logs $C 2>&1 | grep -q "CurseForge refused the API key" && ok "refused, and says why" || bad "no refusal"
+  docker logs $C 2>&1 | grep -q -e "$(sed -n 's/^CURSEFORGE_API_KEY=//p' app.env)" && bad "the key is in the log" || ok "the key isn't in the log"
+  docker kill $C > /dev/null 2>&1; is "$(data '' 'ls -A /d | grep -v "^.opscrew-pack.json$" | wc -l')" 0 "nothing was put in the server's folder"
+  docker compose rm -sf app > /dev/null 2>&1
+  say "NOT TESTED: the installation itself, which needs a member's key. From here on, a made-up record says it is done, with no mods."
+  data '' "printf '%s' '{\"wanted\":\"[\\\"curseforge\\\",\\\"1234567\\\",\\\"FABRIC\\\",\\\"1.21.1\\\"]\",\"lines\":[\"FABRIC_LOADER_VERSION=0.20.1\",\"FABRIC_LAUNCHER_VERSION=1.1.2\"],\"done\":true,\"files\":{}}' > /d/.opscrew-pack.json; chown -R 1000:1000 /d"
+}
+
+test_it() {
+  say "$t plan"; (plan) > "$T/plan.log" 2>&1; [ $? = 0 ] || { tail -40 "$T/plan.log"; bad "no plan"; return; }; grep blockers "$T/plan.log"; ok "planned by the released core"
+  cd "$DIR"; echo "RCON_PASSWORD=$(openssl rand -hex 12)" >> app.env
+  for x in $(grep -E '^(RCON_PASSWORD|GAMESRV_AGENT_TOKEN|CURSEFORGE_API_KEY)=' app.env | cut -d= -f2); do echo "::add-mask::$x"; done
+  LIMIT=$(($(sed -n 's/^ *start_period: \([0-9]*\)s$/\1/p' compose.yaml | head -1)+90)); echo "limit $LIMIT s, $(nproc) CPUs, $(grep ^MEMORY app.env)"
+  sh companions.sh; S=$(date +%s); build /data / > /dev/null || { bad "no image"; return; }; ok "image built after $(($(date +%s)-S)) s, $(docker image inspect $APP:test --format '{{.Size}}') bytes"
+  [ $l != curseforge ] || curseforge
+  say "first deploy"; up; ready "first start" || return; ping
+  docker compose up -d --no-deps agent > up.log 2>&1 || cat up.log; stats; secrets "" 0
+  docker exec $C ls -lnd /data /data/world /data/mods /data/server.properties; docker logs $C 2>&1 | grep -iE "Modrinth pack|Loading [0-9]+ mods|loader|Done \(" | cut -c1-200 | head -12
+  rcon "forceload add 0 0"; sleep 3; rcon "setblock 0 200 0 minecraft:diamond_block"; rcon "whitelist add jeb_"; docker exec -u "$(uid)" $C sh -c 'mkdir -p /data/mods; echo mine > /data/mods/owner.txt'
+  changed=$(docker exec $C sh -c 'grep -o "\"config/[^\"]*\"" /data/.opscrew-pack.json 2>/dev/null | head -1 | tr -d \"')
+  [ -z "$changed" ] || { docker exec -u "$(uid)" $C sh -c "echo >> '/data/$changed'"; sum=$(docker exec $C sha256sum "/data/$changed"); echo "the owner changes $changed"; }
+  sleep 3; checks "first start"
+  say "restart"; at=$(date -u +%FT%TZ); docker compose restart app > /dev/null 2>&1; ready restart || return; checks restart
+  docker logs --since "$at" $C 2>&1 | grep "pack: getting" && bad "the pack was downloaded again" || ok "nothing of a pack was downloaded again"
+  say "second release"; { echo "FROM $APP:base"; echo "LABEL second=release"; tail -n +2 "$P.seal"; } | docker build -q -t $APP:test - > /dev/null
+  up --force-recreate; ready "second release" || return; checks "second release"; ping
+  [ -z "$changed" ] || is "$(docker exec $C sha256sum "/data/$changed")" "$sum" "the owner's change to $changed stays"
+  say "OpsCrew's snapshot, a change, and its restore"; sh snapshot.sh take manual 2>&1 | tail -3; is "${PIPESTATUS[0]}" 0 "snapshot taken"; ready "after the snapshot" || return
+  id=$(ls .snapshots | grep -v '\.log$\|\.partial$\|\.taking$' | tail -1); du -sh ".snapshots/$id" 2>/dev/null
+  rcon "setblock 0 200 0 minecraft:dirt"; docker exec $C rm /data/mods/owner.txt
+  echo "$id - $(($(date +%s)+600))" > .restore-snapshot # what `opscrew restore` writes once its owner approves
+  sh snapshot.sh restore "$id" 2>&1 | tail -4; is "${PIPESTATUS[0]}" 0 "restored"; ready "after the restore" || { tail -20 .snapshots/snapshot.log; return; }; checks "after the restore"
+  say "agent"; docker inspect $APP-agent-1 --format '{{.State.Status}} restarts {{.RestartCount}}'; docker logs $APP-agent-1 2>&1 | cut -c1-200 | sort | uniq -c | sort -rn | head -4
+  say "the data folder belongs to another user, 1002"; docker compose down > /dev/null 2>&1; data '' 'chown -R 1002:1002 /d'; up; ready "as user 1002" && { is "$(docker exec $C sh -c 'stat -c %u /proc/1')" 1002 "the game runs as 1002"; checks "as user 1002"; is "$(data '' 'find /d ! -user 1002 | wc -l')" 0 "every file is 1002's"; }
+  say "denied or failed lines"; docker logs $C 2>&1 | grep -i "denied\|not permitted\|exception\|error" | cut -c1-200 | sort | uniq -c | sort -rn | head -8
+  [ $l != curseforge ] || return 0
+  say "first starts killed, each started again"
+  for s in 3 8 15 25 45; do docker compose down -v > /dev/null 2>&1; up; sleep $s; docker kill $C > /dev/null; echo "killed after $s s with $(data '' 'ls -A /d | wc -l') entries"; docker start $C > /dev/null; ready "started again after a kill at $s s"; done
+  say "a first start on two CPUs"; docker compose down -v > /dev/null 2>&1; printf 'services:\n  app:\n    cpus: 2\n' > compose.override.yaml; up; docker inspect $C --format '{{.HostConfig.NanoCpus}}'; ready "first start, two CPUs"
+}
+test_it 2>&1 | tee "$LOG"; echo "$t end"
+echo; echo "$(grep -c '^ok' "$LOG") checks passed"; if grep -E '^FAIL|^Traceback|Error response from daemon' "$LOG"; then exit 1; fi
+[ "$(grep -c 'healthy after' "$LOG")" -ge 6 ] || { echo "it didn't reach its end"; exit 1; }

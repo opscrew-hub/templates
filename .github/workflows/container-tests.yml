@@ -1,10 +1,10 @@
-name: Container tests
+name: Container tests, Minecraft
 
 # A throwaway branch's workflow: deploys templates to the runner as the released OpsCrew does, and
 # uses them. It has no secret; every password in it is generated for the run and masked.
 on:
   push:
-    branches: [claude/container-tests]
+    branches: [claude/container-tests-minecraft]
 
 permissions:
   contents: read
@@ -17,20 +17,19 @@ jobs:
   deploy:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "Stalwart, #93", template: stalwart, ref: refs/pull/93/head }
-          - name: "Pterodactyl, #91"
-            template: pterodactyl
-            ref: refs/pull/91/head
-            more: sleep 61; bash overlap.sh pterodactyl 8000 38080 /opscrew-health.php panel.example.com; bash pt-kill.sh
-          - name: Icecast with Liquidsoap, main
-            template: icecast-liquidsoap
-            ref: main
-            more: bash overlap.sh icecast-liquidsoap 8000 38077 /status-json.xsl stream.example.com
+          - { name: "Fabric, #84", loader: fabric, ref: refs/pull/84/head }
+          - { name: "Forge, #84", loader: forge, ref: refs/pull/84/head }
+          - { name: "NeoForge, #84", loader: neoforge, ref: refs/pull/84/head }
+          - name: "Modrinth pack, #84"
+            loader: modrinth
+            ref: refs/pull/84/head
+            settings: '{"modrinth-pack":"adrenaserver","modrinth-version":"7U9BhPKK"}'
+          - { name: "CurseForge pack without a key, #92", loader: curseforge, ref: refs/pull/92/head }
     env:
       T: ${{ github.workspace }}/tests/container-tests
       CATALOG: ${{ github.workspace }}/catalog
@@ -60,7 +59,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
         working-directory: core
       - run: node "$T/bundle.mjs"
-      - run: bash "$T/run.sh" "$TEMPLATE" "$MORE"
+      - run: bash "$T/minecraft.sh" "$LOADER"
         env:
-          TEMPLATE: ${{ matrix.template }}
-          MORE: ${{ matrix.more }}
+          LOADER: ${{ matrix.loader }}
+          TPL_SETTINGS: ${{ matrix.settings }}
