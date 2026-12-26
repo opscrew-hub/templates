@@ -52,7 +52,12 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   has a `repository` with its registry, the `tag` the digest was read from, and the `digest`.
 - **Running:** `workdir`, `web` (port, health route and an optional `maxBodyMb`), other public
   `ports`, `storage` (folders inside `workdir` kept across deploys), backing `services` (kind,
-  memory, licence), `workers`, `resources` and an optional `releaseCommand`.
+  memory, licence, `options`), `workers`, `resources` and an optional `releaseCommand`.
+  - A service's `options`: `extensions` for PostgreSQL, and a `mode` (`cache` or `queue`), which
+    Valkey, Redis and Dragonfly need.
+  - An app without `web` passes when its container keeps running. When that isn't enough, give a
+    `healthCheck`: a `command` that ends with 0 once the app is ready, and `startPeriodSeconds`
+    when it needs longer than a minute. Only for the target `server`.
   - With PostgreSQL, the running app's login can't create or change a table, not even with
     `CREATE TABLE IF NOT EXISTS`. Migrate in a `releaseCommand`, which gets a login that can, and
     turn migrations at start off. Grant there whatever else the app needs.
