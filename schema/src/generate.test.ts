@@ -1636,9 +1636,11 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("leaves them out for an older core, without a blocker", () => {
       const older = at("paperless-ngx", "0.2.17", own);
-      expect(older.declared).toEqual(at("paperless-ngx", "0.2.17", (t) => {
-        if (t.web !== undefined) delete t.web.healthTimeoutSeconds;
-      }).declared);
+      expect(older.declared).toEqual(
+        at("paperless-ngx", "0.2.17", (t) => {
+          if (t.web !== undefined) delete t.web.healthTimeoutSeconds;
+        }).declared,
+      );
       expect(codes(older)).toEqual([]);
     });
 
