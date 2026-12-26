@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
 import { coreCheck, NEXT_CORE } from "../core-check";
 import { readTree } from "../read-tree";
-import { AGENT_COMMAND, NODE_IMAGE } from "./generate";
+import { AGENT_COMMAND, NODE_IMAGE, starterModsScript } from "./generate";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const ID = "game-tmodloader";
@@ -64,6 +64,24 @@ describe(ID, () => {
     expect(dockerfile.indexOf("sha256sum --check")).toBeLessThan(dockerfile.indexOf("unzip -q"));
   });
 
+  it("carries SteamCMD from Valve's archive, checked by its hash, and the mod install script", () => {
+    const dockerfile = entry.files.Dockerfile ?? "";
+    const archive = dockerfile.indexOf(
+      "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz",
+    );
+    const checked = dockerfile.indexOf("sha256sum --check", archive);
+    expect(archive).toBeGreaterThan(-1);
+    expect(checked).toBeGreaterThan(archive);
+    expect(checked).toBeLessThan(dockerfile.indexOf("tar -xzf /tmp/steamcmd.tar.gz"));
+    expect(entry.files["gamesrv-mods.sh"]).toBe(starterModsScript("tmodloader"));
+    expect(dockerfile).toContain(
+      "\nCOPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh\n",
+    );
+    // The year and month of the release, which the script picks a mod's build by.
+    const [, month] = /^v(\d{4}\.\d{1,2})\./.exec(entry.template.version) ?? [];
+    expect(dockerfile).toContain(`\nENV TMODLOADER_VERSION=${month}\n`);
+  });
+
   it("refuses to build on anything but amd64, before it downloads anything", () => {
     const dockerfile = entry.files.Dockerfile ?? "";
     const guard = dockerfile.indexOf('if [ "$(dpkg --print-architecture)" != amd64 ]');
@@ -74,7 +92,7 @@ describe(ID, () => {
 
   it("tells its users how mods get in, and that its .NET is out of support", () => {
     expect(entry.template.storage?.[0]?.purpose).toMatch(/`\.tmod`.*`Mods\/enabled\.json`/);
-    expect(entry.template.summary).toContain("You add the mods' files yourself");
+    expect(entry.template.summary).toContain("mods from the Steam Workshop");
     expect(entry.template.summary).toContain("2026-11-10");
   });
 
@@ -153,7 +171,16 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     );
 
   beforeAll(() => {
-    for (const dir of ["bin", "tmp", "data", "opt/tmodloader", "opt/opscrew-game-agent"]) {
+    for (const dir of [
+      "bin",
+      "tmp",
+      "data",
+      "home",
+      "opt/tmodloader",
+      "opt/opscrew-game-agent",
+      "opt/gamesrv",
+      "opt/steamcmd",
+    ]) {
       mkdirSync(join(root, dir), { recursive: true });
     }
     writeFileSync(join(root, "entry.sh"), entry.files["opscrew-game-entrypoint.sh"] ?? "");
@@ -163,6 +190,46 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     };
     script("bin/dotnet", `${token}; echo "in $(pwd)"; echo "args $*"; cat "$4"; cat; exit 7`);
     script("opt/opscrew-game-agent/node", `${token}; echo "args $*"`);
+    writeFileSync(join(root, "opt/gamesrv/mods.sh"), entry.files["gamesrv-mods.sh"] ?? "");
+    chmodSync(join(root, "opt/gamesrv/mods.sh"), 0o755);
+    writeFileSync(join(root, "steamcmd.sh"), entry.files["opscrew-steamcmd.sh"] ?? "");
+    script("opt/steamcmd/steamcmd.sh", 'echo "from $0 args $*"; echo updated >> "$0.log"; exit 5');
+  });
+
+  it("installs the mods before the game, without the password, and stops when that fails", () => {
+    const mods = join(root, "opt/gamesrv/mods.sh");
+    const starter = readFileSync(mods, "utf8");
+    try {
+      writeFileSync(mods, `#!/bin/sh\n${token}; ls "$OPSCREW_GAME_ROOT/data/steamapps"\n`);
+      const ok = run();
+      expect(ok.stdout).toMatch(/^token UNSET\nworkshop\ntoken UNSET\nin .*\/opt\/tmodloader$/m);
+      expect(ok.status).toBe(7);
+      writeFileSync(mods, "#!/bin/sh\necho 'GameSrv mods: no space' >&2\nexit 3\n");
+      const failed = run();
+      expect(failed.status).toBe(1);
+      expect(failed.stdout).toBe("");
+      expect(failed.stderr).toMatch(/^GameSrv mods: no space\nOpsCrew: the server doesn't start/);
+    } finally {
+      writeFileSync(mods, starter);
+    }
+  });
+
+  it("runs SteamCMD from a copy in the user's home, which keeps its own updates", () => {
+    const steam = () =>
+      spawnSync(SH as string, ["-c", 'exec sh "$0" "$@"', `${posix}/steamcmd.sh`, "+quit"], {
+        env: { ...process.env, OPSCREW_GAME_ROOT: posix, HOME: `${posix}/home` },
+        encoding: "utf8",
+      });
+    for (let i = 0; i < 2; i += 1) {
+      expect(steam()).toMatchObject({
+        stdout: `from ${posix}/home/steamcmd/steamcmd.sh args +quit\n`,
+        status: 5,
+      });
+    }
+    expect(readFileSync(join(root, "home/steamcmd/steamcmd.sh.log"), "utf8")).toBe(
+      "updated\nupdated\n",
+    );
+    expect(existsSync(join(root, "opt/steamcmd/steamcmd.sh.log"))).toBe(false);
   });
 
   it("gives the agent's token to the agent's own command only, and the password to none", () => {
@@ -179,7 +246,7 @@ describe.skipIf(!SH || process.getuid?.() === 0)(`${ID}'s entrypoint`, () => {
     expect(game.stdout).toContain("token UNSET\n");
     expect(game.stdout).toMatch(/^in .*\/opt\/tmodloader$/m);
     expect(game.stdout).toContain(
-      `args tModLoader.dll -server -config ${posix}/tmp/opscrew-serverconfig.txt -tmlsavedirectory ${posix}/data -nosteam -noupnp\n`,
+      `args tModLoader.dll -server -config ${posix}/tmp/opscrew-serverconfig.txt -tmlsavedirectory ${posix}/data -steamworkshopfolder ${posix}/data/steamapps/workshop -nosteam -noupnp\n`,
     );
     // The settings the game reads are the owner's, with the password, and no log or list has it.
     expect(game.stdout.match(/^password=.*$/gm)).toEqual([`password=${PASSWORD}`]);

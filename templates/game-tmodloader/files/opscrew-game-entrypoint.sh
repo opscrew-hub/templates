@@ -14,6 +14,10 @@
 # file outside `/data`, for its own user only: tModLoader writes its start options to its log, and a
 # list of the container's processes shows them.
 #
+# Before the game starts, GameSrv's mod install script puts the mods it pinned in place
+# (/opt/gamesrv/mods.sh, which the image bakes in from the repository's gamesrv-mods.sh). When it
+# fails, the game doesn't start: it says why.
+#
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -eu
 
@@ -41,7 +45,8 @@ if [ "$(id -u)" -eq 0 ]; then
   exec setpriv --reuid="$(stat -c %u "$data")" --regid="$(stat -c %g "$data")" --clear-groups "$0"
 fi
 
-mkdir -p "$data/Worlds" "$data/Mods" "$data/tModLoader-Logs"
+workshop=$data/steamapps/workshop
+mkdir -p "$data/Worlds" "$data/Mods" "$data/tModLoader-Logs" "$workshop"
 
 # The first start writes the settings file; after that it is the server owner's and is never
 # written here. It can hold the server's password, so only the game's user and group read it.
@@ -103,9 +108,15 @@ if [ -z "$(lines | LC_ALL=C sed -n "s/$key//p" | LC_ALL=C tr -d '[:space:]')" ];
 fi
 unset TML_SERVER_PASSWORD
 
+"$root/opt/gamesrv/mods.sh" || {
+  printf 'OpsCrew: %s\n' "the server doesn't start, because its mods couldn't be installed; the line above says why." >&2
+  exit 1
+}
+
 # tModLoader finds its libraries through the folder it is started in. It reads its console from the
 # container's input, and saves the world before it ends when Docker stops the container (TERM).
 cd "$root/opt/tmodloader"
 export HOME="$data" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_EnableDiagnostics=0
 export LD_LIBRARY_PATH="$root/opt/tmodloader/Libraries/Native/Linux"
-exec dotnet tModLoader.dll -server -config "$settings" -tmlsavedirectory "$data" -nosteam -noupnp
+exec dotnet tModLoader.dll -server -config "$settings" -tmlsavedirectory "$data" \
+  -steamworkshopfolder "$workshop" -nosteam -noupnp
