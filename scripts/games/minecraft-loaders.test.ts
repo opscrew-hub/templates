@@ -281,7 +281,7 @@ describe("native Minecraft loader templates", () => {
         expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
         expect(declaredApp(next.generation.declared).game).toEqual({
           console: "rcon",
-          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
         });
         expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
       });
@@ -681,7 +681,7 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(declaredApp(next.generation.declared).app.capAdd).toEqual(CAPABILITIES);
     expect(declaredApp(next.generation.declared).game).toEqual({
       console: "rcon",
-      rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
     });
     expect(coreCheck(next.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
