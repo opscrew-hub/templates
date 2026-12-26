@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureTree } from "../schema/src/__fixtures__/catalog";
 import {
   type DeclaredApp,
+  declaredApp,
   generate,
   LINUXGSM_APT_ALLOWLIST,
   validateCatalog,
@@ -17,7 +18,7 @@ async function fixtureDeclared(): Promise<DeclaredApp> {
   if (entry === undefined) throw new Error("the fixture catalog has a template");
   const generated = generate(entry.template, entry.files, entry.sampleInputs, { commit: "test" });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems));
-  return generated.generation.declared;
+  return declaredApp(generated.generation.declared);
 }
 
 /** A declared app as the tests break it, on purpose. */

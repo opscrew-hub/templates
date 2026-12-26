@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -107,7 +108,7 @@ describe("the WordPress template", () => {
   });
 
   it("serves port 80, installs WordPress in its release command and keeps wp-content", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 80,
       healthPath: "/opscrew-health.php",
       maxBodyMb: 64,
@@ -116,7 +117,7 @@ describe("the WordPress template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /usr/src/wordpress");
-    expect(generation.declared.storage).toEqual({ files: { dir: "wp-content" } });
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "wp-content" } });
     const health = generation.files["opscrew-health.php"] ?? "";
     expect(health).toContain("define( 'SHORTINIT', true );");
     expect(health).toContain("require __DIR__ . '/wp-load.php';");
@@ -125,10 +126,10 @@ describe("the WordPress template", () => {
     expect(health).toContain("is_writable( $opscrew_folder )");
     expect(health).toContain("http_response_code( 503 );");
     expect(health).not.toMatch(/\$_(?:GET|POST|REQUEST|COOKIE|SERVER)|\beval\s*\(/);
-    expect(generation.declared.app.releaseCommand).toBe(
+    expect(declaredApp(generation.declared).app.releaseCommand).toBe(
       "/usr/local/bin/php /usr/src/wordpress/opscrew-install.php",
     );
-    expect(generation.declared.services).toEqual([
+    expect(declaredApp(generation.declared).services).toEqual([
       {
         kind: "mariadb",
         memoryMb: 384,
@@ -137,7 +138,7 @@ describe("the WordPress template", () => {
   });
 
   it("takes the authentication keys and salts as generated secrets and SMTP from the relay", () => {
-    expect(generation.declared.app.env).toEqual([
+    expect(declaredApp(generation.declared).app.env).toEqual([
       { name: "WORDPRESS_SITE_URL", secret: false },
       { name: "WORDPRESS_ADMIN_USERNAME", secret: false },
       { name: "WORDPRESS_ADMIN_EMAIL", secret: false },
@@ -192,6 +193,10 @@ describe("the WordPress template", () => {
     expect(install.indexOf("register_shutdown_function(")).toBeLessThan(
       install.indexOf("/wp-load.php"),
     );
+    // Before WordPress loads, too: its own error page would wait for the lost database for ever.
+    expect(install.indexOf("['wp_filter']['wp_die_handler']")).toBeLessThan(
+      install.indexOf("/wp-load.php"),
+    );
     expect(install).toMatch(/if \( false === .*'DROP TABLE %i', \$opscrew_mark/);
   });
 
@@ -218,7 +223,7 @@ describe("the WordPress template", () => {
     const without = run((inputs) => {
       delete inputs.smtp;
     });
-    expect(without.declared.app.env.map((variable) => variable.name)).toEqual([
+    expect(declaredApp(without.declared).app.env.map((variable) => variable.name)).toEqual([
       ...Object.keys(SITE),
       ...KEYS,
       "WORDPRESS_ADMIN_PASSWORD",

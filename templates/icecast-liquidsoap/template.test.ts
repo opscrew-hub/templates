@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
   type CatalogEntry,
+  declaredApp,
   findSecretShapes,
   type Generation,
   generate,
@@ -228,7 +229,7 @@ describe("the Icecast with Liquidsoap template", () => {
     });
 
     it("runs Liquidsoap as the companion `liquidsoap`, with the source password and its own folder", () => {
-      expect(generation.declared.companions).toEqual([
+      expect(declaredApp(generation.declared).companions).toEqual([
         {
           name: "liquidsoap",
           image: PINS.liquidsoap,
@@ -238,7 +239,7 @@ describe("the Icecast with Liquidsoap template", () => {
           volumes: [{ volume: "liquidsoap", target: LIQUIDSOAP_DIR }],
         },
       ]);
-      expect(generation.declared.storage).toEqual({
+      expect(declaredApp(generation.declared).storage).toEqual({
         volumes: [
           { name: "icecast", dir: "icecast", purpose: expect.any(String) },
           { name: "liquidsoap", dir: "liquidsoap", purpose: expect.any(String) },
@@ -248,11 +249,14 @@ describe("the Icecast with Liquidsoap template", () => {
 
     it("publishes no port but Icecast's web port: the live DJ harbor stays closed", () => {
       expect(entry.template.ports).toBeUndefined();
-      expect(generation.declared.app.publicPorts).toBeUndefined();
-      for (const companion of generation.declared.companions ?? []) {
+      expect(declaredApp(generation.declared).app.publicPorts).toBeUndefined();
+      for (const companion of declaredApp(generation.declared).companions ?? []) {
         expect(companion.publicPorts).toBeUndefined();
       }
-      expect(generation.declared.app).toMatchObject({ port: 8000, healthPath: "/status-json.xsl" });
+      expect(declaredApp(generation.declared).app).toMatchObject({
+        port: 8000,
+        healthPath: "/status-json.xsl",
+      });
       expect(script()).not.toMatch(/harbor/);
     });
 
@@ -364,9 +368,11 @@ describe("the Icecast with Liquidsoap template", () => {
       const worker = { name: "agent", command: AGENT_COMMAND, memoryMb: 128 };
       expect(entry.template.workers).toEqual([worker]);
       const generation = run(NEXT_CORE);
-      expect(generation.declared.processes.workers).toEqual([worker]);
+      expect(declaredApp(generation.declared).processes.workers).toEqual([worker]);
       expect(
-        (generation.declared.app.env ?? []).filter((e) => e.name.startsWith("OPSCREW_")),
+        (declaredApp(generation.declared).app.env ?? []).filter((e) =>
+          e.name.startsWith("OPSCREW_"),
+        ),
       ).toEqual([
         { name: "OPSCREW_RADIOSRV_URL", secret: false },
         { name: "OPSCREW_RADIO_STATION_ID", secret: false },

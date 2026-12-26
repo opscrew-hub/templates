@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type CatalogEntry,
+  declaredApp,
   type Generation,
   generate,
   validateCatalog,
@@ -91,7 +92,7 @@ describe("the Home Assistant template", () => {
   });
 
   it("serves port 8123 with /manifest.json, keeps /config, runs onboarding release command, and reports no blockers", () => {
-    expect(generation.declared.app).toMatchObject({
+    expect(declaredApp(generation.declared).app).toMatchObject({
       port: 8123,
       healthPath: "/manifest.json",
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
@@ -99,8 +100,8 @@ describe("the Home Assistant template", () => {
       memoryMb: 1024,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(generation.declared.storage).toEqual({ files: { dir: "config" } });
-    expect(generation.declared.services).toEqual([]);
+    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "config" } });
+    expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
   });
