@@ -126,6 +126,7 @@ launchThroughStep: true
 upgradeNote: >-
   The admin password is now a setting of the project, and the server gets it at every start: change
   it in the project's secrets. A change made in the game is lost at its next start.
+  This is also a good time to look through the game's list of administrators.
 rconSupported:
   value: true
   source: [settings]

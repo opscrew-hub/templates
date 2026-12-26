@@ -146,47 +146,71 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
     expect(lines(root, "calls.log")).toEqual(["shared update", "token "]);
   });
 
-  it("has LinuxGSM's own setting be random, once, and leaves the rest of common.cfg as it was", () => {
+  /** The password a start around the step would get: LinuxGSM's scripts read these files in this
+   * order, as shell code, each time they run. */
+  const read = (root: string) => {
+    const files = ["_default", "common", "secrets-common", "pzserver", "secrets-pzserver"];
+    const script = files.map((name) => `if [ -f ./${name}.cfg ]; then . ./${name}.cfg; fi`);
+    return spawnSync(SH, ["-c", [...script, 'printf %s "$adminpassword"'].join("\n")], {
+      cwd: join(root, "data/config-lgsm/pzserver"),
+      encoding: "utf8",
+      env: { ...process.env, configdirserver: "." },
+    }).stdout;
+  };
+  const RANDOM = /^not-used-[0-9a-f]{32}$/;
+
+  it("has LinuxGSM's own setting be random, once, and leaves the file's other lines as they were", () => {
     const root = container();
-    const common = join(root, "data/config-lgsm/pzserver/common.cfg");
-    writeFileSync(common, 'maxbackups="2"');
+    const last = join(root, "data/config-lgsm/pzserver/secrets-pzserver.cfg");
+    writeFileSync(last, 'maxbackups="2"');
     for (const args of [[], ["update"], []]) expect(run(root, args).status).toBe(0);
-    const written = readFileSync(common, "utf8");
+    const written = readFileSync(last, "utf8");
     expect(written.startsWith('maxbackups="2"\n# The admin password is')).toBe(true);
-    expect(written.match(/adminpassword=/g)).toHaveLength(1);
-    // LinuxGSM's scripts read the file as shell code, each time they run.
-    const read = () =>
-      spawnSync(SH, ["-c", '. ./common.cfg; printf %s "$adminpassword"'], {
-        cwd: join(root, "data/config-lgsm/pzserver"),
-        encoding: "utf8",
-      }).stdout;
-    const values = [read(), read()];
-    for (const value of values) expect(value).toMatch(/^not-used-[0-9a-f]{32}$/);
+    expect(written.split("\n")).toHaveLength(4);
+    // A line the owner adds at the file's end is read last only until the next start.
+    writeFileSync(last, `${written}adminpassword=""\n`);
+    expect(run(root, []).status).toBe(0);
+    expect(readFileSync(last, "utf8")).toBe(
+      written.replace('maxbackups="2"\n', 'maxbackups="2"\nadminpassword=""\n'),
+    );
+    const values = [read(root), read(root)];
+    for (const value of values) expect(value).toMatch(RANDOM);
     expect(values[0]).not.toBe(values[1]);
     const game = launch(root, ["-adminpassword", values[0] as string]);
     expect(game.args).toEqual(["-adminpassword", PASSWORD]);
   });
 
-  it("makes common.cfg before LinuxGSM's first start", () => {
+  it("has it be random before LinuxGSM's first start, and when the start is refused", () => {
     const root = container(null);
     rmSync(join(root, "data/config-lgsm"), { recursive: true });
-    expect(run(root, []).status).toBe(0);
-    expect(lines(root, "data/config-lgsm/pzserver/common.cfg")).toContain(
-      "# The admin password is the project's secret PZ_ADMIN_PASSWORD. This one isn't used.",
-    );
+    expect(run(root, [], "").status).toBe(1);
+    expect(read(root)).toMatch(RANDOM);
   });
 
-  it.each(["common.cfg", "secrets-common.cfg", "pzserver.cfg", "secrets-pzserver.cfg"])(
-    "leaves a password the owner set in %s alone",
+  describe.each(["common.cfg", "secrets-common.cfg", "pzserver.cfg", "secrets-pzserver.cfg"])(
+    "with a line of the owner's in %s",
     (name) => {
-      const root = container();
-      const file = join(root, "data/config-lgsm/pzserver", name);
-      writeFileSync(file, ' adminpassword="owners"\n');
-      expect(run(root, []).status).toBe(0);
-      expect(readFileSync(file, "utf8")).toBe(' adminpassword="owners"\n');
-      if (name !== "common.cfg") {
-        expect(existsSync(join(root, "data/config-lgsm/pzserver/common.cfg"))).toBe(false);
-      }
+      const start = (line: string) => {
+        const root = container();
+        const file = join(root, "data/config-lgsm/pzserver", name);
+        writeFileSync(file, `${line}\n`);
+        expect(run(root, []).status).toBe(0);
+        expect(readFileSync(file, "utf8").startsWith(`${line}\n`)).toBe(true);
+        return root;
+      };
+
+      it("leaves the owner's password alone", () => {
+        expect(read(start(' adminpassword="owners"'))).toBe("owners");
+      });
+
+      it.each([
+        'adminpassword=""',
+        "adminpassword=",
+        `adminpassword="${SETTING}"`,
+        `adminpassword='${SETTING}'`,
+      ])("takes %s for no password", (line) => {
+        expect(read(start(line))).toMatch(RANDOM);
+      });
     },
   );
 
@@ -194,10 +218,15 @@ describe("Project Zomboid's start step", { timeout: 60_000 }, () => {
   it.skipIf(process.platform === "win32")("leaves a link alone, and starts", () => {
     const root = container();
     writeFileSync(join(root, "other.cfg"), "other\n");
-    symlinkSync(join(root, "other.cfg"), join(root, "data/config-lgsm/pzserver/common.cfg"));
+    symlinkSync(
+      join(root, "other.cfg"),
+      join(root, "data/config-lgsm/pzserver/secrets-pzserver.cfg"),
+    );
     const started = run(root, []);
     expect(started.status).toBe(0);
-    expect(started.output).toContain("couldn't write to /data/config-lgsm/pzserver/common.cfg");
+    expect(started.output).toContain(
+      "couldn't write to /data/config-lgsm/pzserver/secrets-pzserver.cfg",
+    );
     expect(readFileSync(join(root, "other.cfg"), "utf8")).toBe("other\n");
   });
 
