@@ -16,6 +16,12 @@ RUN chown -R root:root /usr/src/paperless/src \
 # The image compiles its Python files at each start, but skips it for a container that isn't root's,
 # which then takes much longer to answer. Run that same step once, here.
 RUN PAPERLESS_SRC_DIR=/usr/src/paperless/src bash /etc/s6-overlay/s6-rc.d/init-compile-bytecode/run
+# `opscrew-release.sh` has done these three before a version starts. The build fails if a later image
+# names them otherwise.
+RUN for step in init-migrations init-superuser init-system-checks; do \
+      test -f "/etc/s6-overlay/s6-rc.d/$step/run" || exit 1; \
+      printf '#!/bin/sh\nexit 0\n' > "/etc/s6-overlay/s6-rc.d/$step/run"; \
+    done
 COPY --chown=root:root --chmod=0755 opscrew-env.sh opscrew-entrypoint.sh opscrew-release.sh /usr/local/bin/
 USER paperless
 

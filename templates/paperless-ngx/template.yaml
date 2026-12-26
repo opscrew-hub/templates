@@ -69,7 +69,7 @@
 #              the release command can)
 id: paperless-ngx
 name: Paperless-ngx
-summary: Self-hosted document management system with OCR, full-text search and automated classification, backed by PostgreSQL and Valkey.
+summary: Self-hosted document management system with OCR, full-text search and automated classification, backed by PostgreSQL and Valkey. Needs a server with 2 CPUs.
 category: files
 stage: available
 upstream:
@@ -139,13 +139,15 @@ services:
     memoryMb: 512
     licence: PostgreSQL
 # Migrates the database before the new version starts, with the login that may change its schema
-# ([core]); the image's own migration step at start then finds nothing left to do.
+# ([core]), checks it and makes the first administrator. The image repeats those steps at every start;
+# the starter Dockerfile turns that off, because a deploy waits 60 seconds for the app ([core]).
 releaseCommand: /usr/local/bin/opscrew-release.sh
 resources:
   memoryMb:
     # Template's own judgement: s6-overlay runs Granian, Celery worker, Celery beat, consumer,
     # OCRmyPDF/Tesseract and Tantivy search inside the app container (1 GB minimum, 2 GB
-    # recommended for concurrent OCR jobs).
+    # recommended for concurrent OCR jobs). The schema has no CPU minimum, so the summary names it: with
+    # 1 CPU the app took 54 to 66 seconds to answer, and a deploy waits 60; with 2 it took 19 to 38.
     minimum: 1024
     recommended: 2048
   # Template's own judgement: 20 GB starting disk for archived PDFs, thumbnails, index and database.
@@ -194,7 +196,7 @@ secrets:
     env: PAPERLESS_SECRET_KEY
     source: generated
   # [superuser], [config]: initial superuser password sealed in the vault and applied once on
-  # first boot by `init-superuser` so no public first-install state is left unclaimed.
+  # first boot by the release command so no public first-install state is left unclaimed.
   - key: admin-password
     label: Admin password
     env: PAPERLESS_ADMIN_PASSWORD

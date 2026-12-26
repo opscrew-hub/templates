@@ -103,10 +103,15 @@ describe("the paperless-ngx template", () => {
     });
     expect(generation.declared.services).toEqual([{ kind: "postgres", memoryMb: 512 }]);
     expect(coreCheck(generation.declared, "0.2.17")).toEqual({ ok: true });
-    // Only the release command's login may change the schema. Paperless's own check for a skipped
-    // version comes first.
-    expect(generation.files["opscrew-release.sh"]).toMatch(
-      /manage\.py check --tag compatibility paperless\nexec python3 manage\.py migrate --skip-checks --no-input\n/,
+    // Only the release command's login may change the schema. Paperless's own checks come first: one
+    // refuses a skipped version. They and the administrator are no longer part of each start.
+    expect(generation.files["opscrew-release.sh"]?.match(/manage\.py .*$/gm)).toEqual([
+      "manage.py check",
+      "manage.py migrate --skip-checks --no-input",
+      "manage.py manage_superuser --skip-checks",
+    ]);
+    expect(generation.files.Dockerfile).toContain(
+      "for step in init-migrations init-superuser init-system-checks; do",
     );
   });
 
