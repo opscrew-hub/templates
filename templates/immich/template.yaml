@@ -170,6 +170,7 @@ settings:
     env: TZ
     type: string
     default: Etc/UTC
+    fill: timezone
     required: true
   # [env], [db-image]: the server and the database read the same two names. Fixed at the first start.
   - key: db-username
@@ -177,18 +178,21 @@ settings:
     env: DB_USERNAME
     type: string
     default: postgres
+    advanced: true
     required: true
   - key: db-database-name
     label: Database name (never change it)
     env: DB_DATABASE_NAME
     type: string
     default: immich
+    advanced: true
     required: true
   # The administrator's address and name to sign in with, read once: at the first start.
   - key: admin-email
     label: Administrator email
     env: IMMICH_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
 secrets:
   # The administrator's first password, read once: at the first start.

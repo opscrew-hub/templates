@@ -147,6 +147,7 @@ settings:
     label: Admin email
     env: ICECAST_ADMIN_EMAIL
     type: email
+    fill: email
     required: true
   # [config]: administrator login username written to `<admin-user>`.
   - key: admin-user
@@ -161,6 +162,7 @@ settings:
     env: ICECAST_MAX_CLIENTS
     type: number
     default: 250
+    advanced: true
     required: true
   # [config]: maximum concurrent sources (`<limits><sources>`).
   - key: max-sources
@@ -168,6 +170,7 @@ settings:
     env: ICECAST_MAX_SOURCES
     type: number
     default: 2
+    advanced: true
     required: true
   # [config]: stays off by default so private stations do not announce to Xiph's YP directory.
   - key: public-directory
@@ -182,6 +185,8 @@ settings:
     label: RadioSrv's https address on the OpsCrew dashboard, which the radio agent reports to
     env: OPSCREW_RADIOSRV_URL
     type: string
+    fill: dashboard
+    module: radiosrv
     required: true
   - key: agent-station-id
     label: The station's id in RadioSrv, which the radio agent reports as

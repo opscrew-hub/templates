@@ -117,12 +117,14 @@ settings:
     env: GENERIC_TIMEZONE
     type: string
     default: UTC
+    fill: timezone
     required: true
   # [owner]: initial owner email promoted once by `opscrew-release.sh` so `/setup` never stays open.
   - key: owner-email
     label: Owner email
     env: N8N_OWNER_EMAIL
     type: email
+    fill: email
     required: true
   # [owner]: initial owner first name for first-deploy setup.
   - key: owner-first-name
@@ -130,6 +132,7 @@ settings:
     env: N8N_OWNER_FIRST_NAME
     type: string
     default: Admin
+    fill: first-name
     required: true
   # [owner]: initial owner last name for first-deploy setup.
   - key: owner-last-name
@@ -137,6 +140,7 @@ settings:
     env: N8N_OWNER_LAST_NAME
     type: string
     default: Owner
+    fill: last-name
     required: true
 secrets:
   # [config]: encrypts stored workflow credentials in PostgreSQL; generated and sealed in the vault.

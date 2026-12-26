@@ -28,6 +28,7 @@
 # [health]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/frontend/__init__.py
 #             (`ManifestJSONView`: `GET /manifest.json`, `requires_auth = False`, answers HTTP 200
 #             before and after onboarding without redirecting)
+# [languages] https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/generated/languages.py
 # [onboard]   https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/onboarding/views.py
 #             and homeassistant/auth/providers/homeassistant.py (`GET /api/onboarding`,
 #             `POST /api/onboarding/users` creates the initial admin user once and closes the
@@ -85,6 +86,7 @@ settings:
     env: TZ
     type: string
     default: UTC
+    fill: timezone
     required: true
   # [onboard]: display name of the initial administrator account created during `opscrew-release.sh`.
   - key: admin-name
@@ -92,6 +94,7 @@ settings:
     env: HA_ADMIN_NAME
     type: string
     default: Admin
+    fill: name
     required: true
   # [onboard]: login username (normalized to lower-case without spaces) for the initial admin user.
   - key: admin-username
@@ -106,6 +109,76 @@ settings:
     env: HA_LANGUAGE
     type: string
     default: en
+    # [languages]: the web tags Home Assistant has, and what browsers send for Chinese and Norwegian.
+    fill: language
+    languages:
+      af: af
+      ar: ar
+      bg: bg
+      bn: bn
+      bs: bs
+      ca: ca
+      cs: cs
+      cy: cy
+      da: da
+      de: de
+      el: el
+      en: en
+      en-GB: en-GB
+      eo: eo
+      es: es
+      es-419: es-419
+      et: et
+      eu: eu
+      fa: fa
+      fi: fi
+      fr: fr
+      fy: fy
+      ga: ga
+      gl: gl
+      gsw: gsw
+      he: he
+      hi: hi
+      hr: hr
+      hu: hu
+      hy: hy
+      id: id
+      is: is
+      it: it
+      ja: ja
+      ka: ka
+      ko: ko
+      lb: lb
+      lt: lt
+      lv: lv
+      mk: mk
+      ml: ml
+      nb: nb
+      nl: nl
+      nn: nn
+      pl: pl
+      pt: pt
+      pt-BR: pt-BR
+      ro: ro
+      ru: ru
+      sk: sk
+      sl: sl
+      sq: sq
+      sr: sr
+      sr-Latn: sr-Latn
+      sv: sv
+      ta: ta
+      te: te
+      th: th
+      tr: tr
+      uk: uk
+      ur: ur
+      vi: vi
+      zh-Hans: zh-Hans
+      zh-Hant: zh-Hant
+      "no": nb
+      zh-CN: zh-Hans
+      zh-TW: zh-Hant
     required: true
 secrets:
   # [onboard]: initial administrator password sealed in the member's vault and applied once on
