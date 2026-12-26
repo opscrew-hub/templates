@@ -146,12 +146,6 @@ export const GAME_ACTIONS = [
  */
 const SHARED_GAME_ACTIONS = ["deploy", "upgrade", "logs", "restore", "destroy"] as const;
 
-/**
- * The stage of a generated template. The schema's stages are `available` (offered) and `example`
- * (never offered); GameSrv and core 0.2.15 are live, so generated game templates are `available`.
- */
-const STAGE = "available";
-
 /** The columns of LinuxGSM's `serverlist.csv`. */
 const SERVERLIST_HEADER = "shortname,gameservername,gamename,os";
 
@@ -494,7 +488,8 @@ export function renderGame(input: {
     name: row.gamename,
     summary: overlay.summary,
     category: "game",
-    stage: STAGE,
+    // GameSrv and core 0.2.15 are live, so a template is offered unless its overlay says no.
+    stage: overlay.offered ? "available" : "example",
     upstream: {
       homepage: overlay.homepage,
       source: "https://github.com/GameServerManagers/docker-gameserver",

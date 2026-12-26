@@ -290,6 +290,14 @@ describe("the generated games' published ports", () => {
   }
 });
 
+describe("Terraria's Docker template", () => {
+  // LinuxGSM's install needs a Steam login, which OpsCrew can't use yet (opscrew-hub/opscrew#636).
+  it("isn't offered", () => {
+    const text = readFileSync(`${ROOT}/templates/game-terraria/template.yaml`, "utf8");
+    expect(parse(text).stage).toBe("example");
+  });
+});
+
 /**
  * Each game's query fact, verified against its own or Valve's pages (`false`: verified not to answer
  * A2S; a game not here is unknown). A change must change this list too, so it is never silent.
