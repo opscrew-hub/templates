@@ -27,6 +27,9 @@
 # - The old version keeps working while the release command migrates the database, and not every
 #   Paperless-ngx migration is written for that (`0016_sha256_checksums` recalculates every
 #   document's checksum). Take a snapshot first and add no documents until the update is done.
+# - A document still being read when the old version stops is lost from the queue, and its file has to
+#   be uploaded again. Those waiting behind it are kept, and read about an hour later: Celery's
+#   Valkey transport gives a stopped worker's documents out again only then.
 # - A version that changes the search index's format rebuilds the index at its first start. With many
 #   documents that can take longer than the 5 minutes a deploy waits, and the next deploy begins it
 #   again.
@@ -91,6 +94,9 @@ upstream:
   licence: GPL-3.0-only
 version: 3.6.3
 releaseNotes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3
+upgradeNote: Let Paperless-ngx finish its documents before the update, and add none until it is done.
+  One it is still reading when the new version takes over has to be uploaded again, and those waiting
+  behind it are read about an hour later.
 images:
   app:
     # [image], [release], [registry]: official multi-arch Paperless-ngx image (amd64 + arm64).
