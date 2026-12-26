@@ -173,7 +173,7 @@ ports:
 # [itzg-rcon], [core-backup], [props], [tutorial]: world saves live in `/data/world`, never `/data`.
 storage:
   - path: /data
-    purpose: "Server data folder: the installed mod loader, unpacked CurseForge pack files and mods
+    purpose: "Server data folder: the installed mod loader, unpacked pack files and mods
       in `mods`, config, logs, and world saves in `world` (never `/data` itself)."
 workers:
   - name: agent
