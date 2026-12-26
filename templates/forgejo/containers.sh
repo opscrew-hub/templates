@@ -26,7 +26,7 @@ for s in 1 2 3 4 5 6 8; do
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"
 done
 want "$(signs_in)" 200 "the administrator signs in after a stopped install"
-files ": > $conf/opscrew-first-admin"
+files ": > $conf/opscrew-first-admin"; sq 'update "user" set last_login_unix = 1700000000'
 account() { sq 'select passwd, salt, lower_name from "user"' | sha256sum; }
 kept_account() { # what
   local before; before=$(account); release a
