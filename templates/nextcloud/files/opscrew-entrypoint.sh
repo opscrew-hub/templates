@@ -38,7 +38,7 @@ elif [ -n "${DATABASE_URL:-}" ]; then
   export POSTGRES_PASSWORD="${dbpass}"
 fi
 
-# OpsCrew's one-off commands, such as opscrew-release.php: by full path on a server, inside `sh -c`
+# OpsCrew's one-off commands, such as opscrew-release: by full path on a server, inside `sh -c`
 # in a Portainer stack.
 case "${1:-}" in
   sh | /*) exec "$@" ;;

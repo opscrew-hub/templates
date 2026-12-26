@@ -4,6 +4,9 @@
 // changes tables while it runs: when it installs itself, when an app is added from its store and when
 // it upgrades. PostgreSQL lets only a table's owner change it, so one login has to make them all, and
 // that is the one Nextcloud runs with. It prints no secret.
+//
+// Its name has no `.php`: OpsCrew would then take the project for a PHP app and put PgBouncer between
+// Nextcloud and PostgreSQL.
 try {
     [$host, $port] = explode(':', getenv('POSTGRES_HOST'));
     $database = new PDO(

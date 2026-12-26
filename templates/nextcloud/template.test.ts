@@ -51,7 +51,7 @@ describe("the Nextcloud template", () => {
     expect(lines).toEqual([
       `FROM ${IMAGE}`,
       "COPY --chown=root:root --chmod=0755 opscrew-entrypoint.sh /usr/local/bin/opscrew-entrypoint.sh",
-      "COPY --chown=root:root --chmod=0755 opscrew-release.php /usr/local/bin/opscrew-release.php",
+      "COPY --chown=root:root --chmod=0755 opscrew-release /usr/local/bin/opscrew-release",
       "COPY --chown=root:root --chmod=0755 finish-upgrade.sh /docker-entrypoint-hooks.d/before-starting/",
       "USER www-data",
       "WORKDIR /var/www",
@@ -62,7 +62,7 @@ describe("the Nextcloud template", () => {
       "Dockerfile",
       "finish-upgrade.sh",
       "opscrew-entrypoint.sh",
-      "opscrew-release.php",
+      "opscrew-release",
       "opscrew/declared.yaml",
     ]);
     expect(generation.pins).toEqual({
@@ -112,8 +112,8 @@ describe("the Nextcloud template", () => {
   });
 
   it("lets the login Nextcloud runs with make tables, before each version starts", () => {
-    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release.php");
-    expect(generation.files["opscrew-release.php"]).toContain(
+    expect(generation.declared.app.releaseCommand).toBe("/usr/local/bin/opscrew-release");
+    expect(generation.files["opscrew-release"]).toContain(
       "GRANT USAGE, CREATE ON SCHEMA public TO app_runtime;",
     );
     // A server passes the command to the entrypoint, a Portainer stack inside `sh -c`.
