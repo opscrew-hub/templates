@@ -280,6 +280,8 @@ settings:
     label: MailSrv's https address on the OpsCrew dashboard, which the mail agent reports to
     env: OPSCREW_MAILSRV_URL
     type: string
+    fill: dashboard
+    module: mailsrv
     required: true
   - key: agent-server-id
     label: The mail server's id in MailSrv, which the mail agent reports as
@@ -292,6 +294,7 @@ settings:
     label: The mail domain, such as example.com
     env: OPSCREW_MAIL_DOMAIN
     type: hostname
+    fill: mail-domain
     required: true
   # [metrics]: the exporter's user name, which the member gives Stalwart's Metrics object once and
   # the mail agent sends with the password. Not a secret.
@@ -300,6 +303,7 @@ settings:
     env: OPSCREW_MAIL_METRICS_USER
     type: string
     default: opscrew
+    advanced: true
     required: true
 # Stalwart takes no secret at start: on its first start it prints a temporary administrator's
 # random password once to its output [docker], which the member reads with `logs`. Every other

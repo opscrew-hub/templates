@@ -44,6 +44,8 @@
 #             exposes `userManagement.showSetupOnFirstLoad`; `POST /rest/owner/setup` promotes the
 #             shell owner once with `email`, `firstName`, `lastName` and an 8-64 char password
 #             holding at least one uppercase letter and one digit)
+# [person]    https://github.com/n8n-io/n8n/blob/n8n%403.4.4/packages/%40n8n/db/src/entities/person.ts
+#             (`firstName` and `lastName` are columns of 32 characters)
 # [core]      OpsCrew v0.2.14, packages/iac-templates/src/catalog/entries.ts (PostgreSQL)
 id: n8n
 name: n8n
@@ -128,26 +130,31 @@ settings:
     env: GENERIC_TIMEZONE
     type: string
     default: UTC
+    fill: timezone
     required: true
   # [owner]: initial owner email promoted once by `opscrew-release.sh` so `/setup` never stays open.
   - key: owner-email
     label: Owner email
     env: N8N_OWNER_EMAIL
     type: email
+    fill: email
     required: true
-  # [owner]: initial owner first name for first-deploy setup.
+  # [owner]: initial owner first name for first-deploy setup, cut to the 32 characters n8n takes
+  # [person].
   - key: owner-first-name
     label: Owner first name
     env: N8N_OWNER_FIRST_NAME
     type: string
     default: Admin
+    fill: first-name
     required: true
-  # [owner]: initial owner last name for first-deploy setup.
+  # [owner]: initial owner last name for first-deploy setup, cut like the first name.
   - key: owner-last-name
     label: Owner last name
     env: N8N_OWNER_LAST_NAME
     type: string
     default: Owner
+    fill: last-name
     required: true
 secrets:
   # [config]: encrypts stored workflow credentials in PostgreSQL; generated and sealed in the vault.
