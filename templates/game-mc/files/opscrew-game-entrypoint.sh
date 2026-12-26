@@ -37,11 +37,12 @@
 #   restarts the container) installs again. On FiveM, whose start step goes on after a failed
 #   install, this is one more try before the start stops.
 # - A mark, the folder /data/.opscrew-installing, is made before that install and removed once it
-#   succeeded, with exit status 0 or with 3, LinuxGSM's "completed with warnings". A start that finds it runs the install again, whatever serverfiles holds: the last
-#   one was cut off (a restart of the server, a full disk) or failed halfway. LinuxGSM's install then
-#   completes what is there: it copies a game's config only where there is none, and Steam and the
-#   other downloads write only the game's own files, so a file of the owner's stays. A game installed
-#   before this mark existed has none, and is left as it is.
+#   succeeded, with exit status 0 or with 3, LinuxGSM's "completed with warnings". A start that finds
+#   it runs the install again, whatever serverfiles holds: the last one was cut off (a restart of the
+#   server, a full disk) or failed halfway. LinuxGSM's install then completes what is there: it
+#   copies a game's config only where there is none, and Steam and the other downloads write only the
+#   game's own files, so a file of the owner's stays. A game installed before this mark existed has
+#   none, and is left as it is.
 # - Then the script runs as the game's user, through the image's gosu, as LinuxGSM's own commands
 #   run (LinuxGSM refuses root). It has ended before LinuxGSM's entrypoint changes that user.
 # - When it fails, the start stops (exit 1): the game never starts without its pinned mods. The

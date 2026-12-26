@@ -1306,10 +1306,13 @@ describe("generateGames", () => {
 
     it("gives FOWNER only to a game whose overlay says why its start step needs it", async () => {
       const fownerFor = "the step sets the mode of the game's settings file.";
-      const files = async (with_: object, steps: [string, string][] = [["tg", STEP]]) =>
+      const files = async (
+        facts: Record<string, unknown>,
+        steps: [string, string][] = [["tg", STEP]],
+      ) =>
         generateGames({
           tag: TAG,
-          overlays: new Map([["overlays/games/tg.yaml", stringify(overlay(with_))]]),
+          overlays: new Map([["overlays/games/tg.yaml", stringify(overlay(facts))]]),
           fetch: fakeFetch(),
           entrypoint: ENTRYPOINT,
           agent: AGENT,
