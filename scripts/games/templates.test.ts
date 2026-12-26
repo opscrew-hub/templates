@@ -74,6 +74,7 @@ const DOCKER_NATIVE_GAMES = [
   "game-minecraft-forge",
   "game-minecraft-modrinth",
   "game-minecraft-neoforge",
+  "game-terraria",
   "game-tmodloader",
 ] as const;
 
@@ -219,6 +220,7 @@ describe("the generated game templates", () => {
           UPDATE_CHECK: "0",
           UPDATE_ON_START: "false",
           ...(overlay.eula === undefined ? {} : { EULA: "true" }),
+          ...Object.fromEntries(overlay.choices.map((choice) => [choice.env, choice.default])),
           GAMESRV_URL: "https://dashboard.example.com/m/gamesrv",
           GAMESRV_SERVER_ID: "00000000-0000-4000-8000-000000000000",
           GAMESRV_DATA_DIR: "/data",
@@ -332,19 +334,22 @@ describe("the generated games' published ports", () => {
   }
 });
 
-describe("Terraria's Docker template", () => {
-  // LinuxGSM's install needs a Steam login, which OpsCrew can't use yet (opscrew-hub/opscrew#636).
-  it("isn't offered", () => {
-    const text = readFileSync(`${ROOT}/templates/game-terraria/template.yaml`, "utf8");
-    expect(parse(text).stage).toBe("example");
-  });
-});
-
 describe("7 Days to Die's Docker template", () => {
-  // Epic Online Services refuses new servers since late December 2026, so a first start fails.
-  it("isn't offered", () => {
-    const text = readFileSync(`${ROOT}/templates/game-sdtd/template.yaml`, "utf8");
-    expect(parse(text).stage).toBe("example");
+  // Epic Online Services refuses new servers since late December 2026, so Epic is a choice.
+  it("asks who can join, Steam players by default", () => {
+    const template = parse(readFileSync(`${ROOT}/templates/game-sdtd/template.yaml`, "utf8"));
+    expect(template.stage).toBe("available");
+    expect(template.settings).toContainEqual(
+      expect.objectContaining({
+        env: "SDTD_PLAYERS",
+        values: ["steam", "crossplay"],
+        default: "steam",
+        required: true,
+      }),
+    );
+    expect(readFileSync(`${ROOT}/templates/game-sdtd/files/Dockerfile`, "utf8")).toContain(
+      'ENV preexecutable="/usr/local/bin/opscrew-game-start-step.sh --launch-game"',
+    );
   });
 });
 

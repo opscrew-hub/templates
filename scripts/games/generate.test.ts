@@ -71,6 +71,12 @@ const AGENT_LINES = [
   "COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-agent/opscrew-game-agent.mjs",
 ];
 
+/** The Dockerfile's lines that have LinuxGSM's scripts drop the agent's variables. */
+const BASH_ENV_LINES = [
+  "RUN echo 'unset GAMESRV_AGENT_TOKEN' > /usr/local/lib/opscrew-bash-env.sh",
+  "ENV BASH_ENV=/usr/local/lib/opscrew-bash-env.sh",
+];
+
 /** The Dockerfile's line that bakes GameSrv's mod install script into the image, owned by root. */
 const MODS_COPY = "COPY --chown=root:root --chmod=0755 gamesrv-mods.sh /opt/gamesrv/mods.sh";
 
@@ -722,6 +728,7 @@ describe("generateGames", () => {
       "FROM {{image:app}}",
       ...AGENT_LINES,
       "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
+      ...BASH_ENV_LINES,
       MODS_COPY,
       "ENTRYPOINT []",
       'CMD ["/usr/local/bin/opscrew-game-entrypoint.sh"]',
@@ -1272,6 +1279,7 @@ describe("generateGames", () => {
           ...AGENT_LINES,
           "COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/",
           "COPY --chown=root:root --chmod=0755 opscrew-game-start-step.sh /usr/local/bin/",
+          ...BASH_ENV_LINES,
           MODS_COPY,
           "ENTRYPOINT []",
           'CMD ["/usr/local/bin/opscrew-game-start-step.sh"]',
@@ -1327,6 +1335,47 @@ describe("generateGames", () => {
       await expect(files({ fownerFor }, [])).rejects.toThrow(
         "overlays/games/tg.yaml: `fownerFor` needs the game's start step",
       );
+    });
+
+    it("asks for the overlay's choices as settings the start step reads", async () => {
+      const choice = {
+        key: "players",
+        label: "Who can join: friends or all",
+        env: "GAME_PLAYERS",
+        values: ["friends", "all"],
+        default: "friends",
+      };
+      const input = {
+        tag: TAG,
+        overlays: new Map([
+          [
+            "overlays/games/tg.yaml",
+            stringify(overlay({ choices: [{ ...choice, source: ["guide"] }] })),
+          ],
+        ]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      };
+      const files = await generateGames({ ...input, startSteps: new Map([["tg", STEP]]) });
+      expect(parse(files.get("templates/game-tg/template.yaml") ?? "").settings).toContainEqual({
+        ...choice,
+        type: "enum",
+        required: true,
+      });
+      await expect(generateGames(input)).rejects.toThrow(
+        "overlays/games/tg.yaml: `choices` needs the game's start step",
+      );
+      const wrong = stringify(
+        overlay({ choices: [{ ...choice, default: "none", source: ["guide"] }] }),
+      );
+      await expect(
+        generateGames({
+          ...input,
+          overlays: new Map([["overlays/games/tg.yaml", wrong]]),
+          startSteps: new Map([["tg", STEP]]),
+        }),
+      ).rejects.toThrow("must be one of `values`");
     });
 
     it("copies the overlay's upgrade note", async () => {

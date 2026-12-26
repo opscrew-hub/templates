@@ -283,7 +283,7 @@ sources:
   terraria-wiki:
     url: https://terraria.wiki.gg/wiki/Server
     says: >-
-      The wiki's server guide describes no remote console. As overlays/games/terraria.yaml
+      The wiki's server guide describes no remote console. As templates/game-terraria/template.yaml
       cites it.
   valheim-guide:
     url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/

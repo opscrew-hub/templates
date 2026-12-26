@@ -391,6 +391,47 @@ describe("the game templates' entrypoint", { timeout: 120_000 }, () => {
     });
   });
 
+  it("keeps passwords out of the container's log, and leaves the rest and the exit code", () => {
+    const root = container();
+    // LinuxGSM's colours, and a letter in another encoding.
+    const printed = [
+      "\\033[94mMaxplayers:\\t\\033[0m70",
+      "\\033[94mServer password:\\t\\033[0mfixture one",
+      "\\033[94mAdmin password:\\t\\033[0mfixt\\351ure",
+      "Server password enabled:\\ttrue",
+      "./game -name 'My server' -password fixture -port 1",
+      './game +rcon.password "fixture two" +server.tags x',
+      '"Map?listen?ServerAdminPassword=fixt\\351ure?Port=1 -log"',
+    ];
+    writeFileSync(
+      join(root, "app", "entrypoint.sh"),
+      `#!/bin/bash\nprintf '%b\\n' ${printed.map((line) => `'${line.replaceAll("'", "'\\''")}'`).join(" ")}\necho failed >&2\nexit 7\n`,
+    );
+    const started = start(root);
+    expect(started.status).toBe(7);
+    expect(started.output.split("\n")).toEqual([
+      "\u001b[94mMaxplayers:\t\u001b[0m70",
+      "\u001b[94mServer password: [hidden]",
+      "\u001b[94mAdmin password: [hidden]",
+      "Server password enabled:\ttrue",
+      "./game -name 'My server' -password [hidden] -port 1",
+      "./game +rcon.password [hidden] +server.tags x",
+      '"Map?listen?ServerAdminPassword=[hidden]?Port=1 -log"',
+      "failed",
+      "",
+    ]);
+  });
+
+  it("doesn't start the game when it can't hide them", () => {
+    const root = container();
+    writeFileSync(join(root, "bin", "mkfifo"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const started = start(root);
+    expect(started).toMatchObject({ status: 1, calls: [MODS] });
+    expect(started.output).toContain("the pipe that keeps passwords out of this log");
+    // A LinuxGSM command needs none.
+    expect(start(root, { args: ["update"] }).status).toBe(0);
+  });
+
   it("runs LinuxGSM's update once for a new id, then records the id and starts the game", () => {
     const root = container({ request: "req-2026.12.07_1\n" });
     const started = start(root);

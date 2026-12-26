@@ -49,6 +49,16 @@ sources:
       servercfgdir="${HOME}/Zomboid/Server" and servercfg="${selfname}.ini", so the server's
       settings are Zomboid/Server/pzserver.ini; querymode 2 with querytype "protocol-valve"
       (Steam's A2S); SteamCMD appid 380870, with no Steam login.
+  lgsm-game-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/pz/server.ini
+    says: >-
+      The settings file LinuxGSM installs as Zomboid/Server/pzserver.ini: RCONPort=27015, and
+      RCONPassword=ADMINPASSWORD, a placeholder. Read on 2026-12-27.
+  lgsm-install:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/install_config.sh
+    says: >-
+      For `pz`, the install downloads that settings file and puts a password it makes at random in
+      the placeholder's place (fn_set_config_vars). Read on 2026-12-27.
   lgsm-image:
     url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
     says: >-
@@ -140,7 +150,7 @@ upgradeNote: >-
   This is also a good time to look through the game's list of administrators.
 rconSupported:
   value: true
-  source: [settings]
+  source: [settings, lgsm-game-config, lgsm-install]
 srvSupported:
   value: false
   source: [no-srv]
@@ -161,7 +171,8 @@ notes:
     and the mods, so a backup keeps them together.
   - >-
     RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON is
-    off until pzserver.ini sets an RCON password (settings).
+    on from the first start: LinuxGSM's install writes pzserver.ini with an RCON password it makes
+    at random (lgsm-game-config, lgsm-install). With an empty one there, RCON is off (settings).
   - >-
     Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the RCON
     and join passwords, which come from the vault, and GameSrv's config editor shows and writes

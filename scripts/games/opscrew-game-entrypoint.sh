@@ -121,6 +121,12 @@
 # that fails at once would otherwise run again every few seconds for as long as a download site is
 # away.
 #
+# The container's log holds no password: what LinuxGSM's entrypoint prints as it starts the game goes
+# through sed, which puts `[hidden]` in place of the value in a line of LinuxGSM's `details` that
+# names a password (`Server password:`), and of a password among the start options it shows
+# (`-password x`, `+rcon.password "x"`, `?ServerPassword=x`). LinuxGSM's entrypoint keeps this
+# script's process, so a stop still reaches it. Without that pipe the game doesn't start.
+#
 # The game agent's token: the app's variables reach this container too, GAMESRV_AGENT_TOKEN
 # among them, but the token is the agent worker's alone. It leaves the environment as this script
 # starts, so LinuxGSM, the game and its mods never inherit it.
@@ -492,5 +498,19 @@ while sleep 30 && kill -0 "$game_pid" 2>/dev/null; do
   # template had the KILL capability doesn't let this one signal that user's processes.
   gosu "$game_user" sh -c 'kill -HUP "$1"' sh "$user_pid"
 done 3>&1 </dev/null >/dev/null 2>&1 &
+
+if [ "$#" -eq 0 ]; then
+  if ! { pipe=$(mktemp -d) && mkfifo "$pipe/log"; }; then
+    log "the game didn't start because the pipe that keeps passwords out of this log couldn't be made; it tries again at its next start"
+    start_failed
+  fi
+  # `LC_ALL=C`: a value may have letters in another encoding.
+  LC_ALL=C sed -u \
+    -e 's/^\(\(\x1b\[[0-9;]*m\)*[a-z ]*password:\).*/\1 [hidden]/I' \
+    -e 's/\([-+][a-z_.]*password[= ]\)\("[^"]*"\|[^ ]*\)/\1[hidden]/Ig' \
+    -e 's/\(?[a-z_]*password=\)[^? "]*/\1[hidden]/Ig' <"$pipe/log" &
+  exec >"$pipe/log" 2>&1
+  rm -rf -- "$pipe"
+fi
 
 exec /bin/bash "$linuxgsm" "$@"
