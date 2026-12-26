@@ -64,6 +64,8 @@ describe("the Nextcloud template", () => {
       "COPY --chown=root:root --chmod=0755 opscrew-database /usr/local/bin/opscrew-database",
       "COPY --chown=root:root --chmod=0755 opscrew-foreign /usr/local/bin/opscrew-foreign",
       "COPY --chown=root:root --chmod=0755 before-starting.sh /docker-entrypoint-hooks.d/before-starting/",
+      "RUN touch /usr/local/etc/php/conf.d/redis-session.ini \\",
+      "  && chown www-data /usr/local/etc/php/conf.d/redis-session.ini",
       "USER www-data",
       "WORKDIR /var/www",
       'ENTRYPOINT ["/usr/local/bin/opscrew-entrypoint.sh"]',
@@ -86,7 +88,7 @@ describe("the Nextcloud template", () => {
     });
   });
 
-  it("serves port 80 with /status.php, pairs with PostgreSQL, and reports no blockers", () => {
+  it("serves port 80 with /status.php, pairs with PostgreSQL and a cache, and reports no blockers", () => {
     expect(declaredApp(generation.declared).app).toMatchObject({
       port: 80,
       healthPath: "/status.php",
@@ -97,6 +99,7 @@ describe("the Nextcloud template", () => {
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "html" } });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
+      { kind: "valkey", memoryMb: 128, options: { mode: "cache" } },
     ]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
@@ -140,6 +143,23 @@ describe("the Nextcloud template", () => {
     );
     // A server passes the command to the entrypoint, a Portainer stack inside `sh -c`.
     expect(generation.files["opscrew-entrypoint.sh"]).toContain('sh | /*) exec "$@" ;;');
+  });
+
+  // The release command, and Nextcloud's `occ` run by full path; the jobs and the site come after.
+  it("gives OpsCrew's one-off commands the cache too", () => {
+    const ran = spawnSync(
+      SH,
+      [
+        "-c",
+        generation.files["opscrew-entrypoint.sh"] ?? "",
+        "opscrew-entrypoint.sh",
+        "sh",
+        "-c",
+        'echo "$REDIS_HOST $REDIS_HOST_PORT $REDIS_HOST_PASSWORD"',
+      ],
+      { env: { ...process.env, REDIS_URL: `redis://:${REAL}@cache:6379` }, encoding: "utf8" },
+    );
+    expect([ran.stdout, ran.stderr]).toEqual([`cache 6379 ${REAL}\n`, ""]);
   });
 
   it("empties the database only after everything that isn't a stopped install's was refused", () => {
