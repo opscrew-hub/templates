@@ -17,16 +17,13 @@ try() { # <name> <file> <lines>
   docker create --name bds --network bds -i -p 19132:19132/tcp -p 19132:19132/udp bds > /dev/null; docker cp -q p bds:/bds/server.properties; docker start bds > /dev/null
   for i in $(seq 1 60); do docker logs bds 2>&1 | grep -q "Server started" && break; sleep 1; done; sleep 4
   docker logs bds 2>&1 | grep -iE "port|address|ip|error|warn|started|nethernet|listen|transport" | cut -c1-200 | head -20; ports
-  venv/bin/python -I "$T/bedrock-join.py" "$IP" 2>&1 | tail -20; ports; docker logs bds 2>&1 | tail -4 | cut -c1-200
 }
 sed -i 's/^compression-threshold/content-log-console-output-enabled=true\n&/' linuxgsm.properties
 offers() { for o in "$@"; do echo "--- offer $o"; venv/bin/python -I "$T/bedrock-join.py" "$IP" $o 2>&1 | tail -90; ports; done; }
-try "LinuxGSM's file" linuxgsm.properties ""
-offers "-real" "-one" "-one -real"
-try "the public address" linuxgsm.properties "server-public-ip=$IP\n"
-offers "-real -v" "-one" "-one -real"
+echo "code 37 is the open NetherNet implementations' IdentityNotAllowed, so the offers here are signed"
 sed -i 's/^online-mode=.*/online-mode=false/' linuxgsm.properties
-try "the public address, no sign-in" linuxgsm.properties "server-public-ip=$IP\n"
-offers "-real -v" "-one" "-one -real"
-docker logs bds 2>&1 | tail -30 | cut -c1-300
-try "the public address, no sign-in, the UDP port written" linuxgsm.properties "server-public-ip=$IP\nserver-udp-ports=19132\n"
+for f in "" "server-udp-ports=19132\n" "server-public-ip=$IP\n" "server-public-ip=$IP\nserver-udp-ports=19132\n"; do
+  try "no sign-in" linuxgsm.properties "$f"
+  offers "-id -v" "-id"
+  docker logs bds 2>&1 | tail -6 | cut -c1-300
+done
