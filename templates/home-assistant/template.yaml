@@ -37,7 +37,9 @@ id: home-assistant
 name: Home Assistant
 summary: Open-source home automation platform for devices, dashboards and automations (bridged networking behind HTTPS; HTTP, cloud, MQTT and IP integrations work without host mDNS).
 category: automation
-stage: available
+# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): two copies of Home Assistant can't share one
+# data folder, so the old one has to stop before the new one starts (opscrew-hub/opscrew#623).
+stage: example
 upstream:
   homepage: https://www.home-assistant.io
   source: https://github.com/home-assistant/core
