@@ -1,276 +1,72 @@
 #!/bin/sh
-# OpsCrew's entrypoint for a LinuxGSM game server. Before the game server starts, it runs the
-# game's own update once when OpsCrew's game agent asked for one, installs the game at its first
-# start, runs the game's mod install script, starts a loop that keeps a liveness file fresh while
-# the game runs and ends a container whose game never started, then starts the game through
-# LinuxGSM's entrypoint.
+# OpsCrew's entrypoint for a native tModLoader server.
 #
-# `pnpm games:generate` copies this file from the catalog's `scripts/games/` into every LinuxGSM
-# game template. Edit it there and run the generator again; never edit a template's copy.
+# Any arguments: a worker's own command (such as the game agent), handed straight to `exec "$@"`.
+# Only the exact game agent command keeps `GAMESRV_AGENT_TOKEN`; any other has it unset first.
 #
-# The request (OpsCrew's game server agent guide, "The game's own update"): the file
-# /opscrew-control/update-request holds one line, a request id and a newline. Its folder is
-# read-only here and is mounted only when the server's agent may update the game. The agent
-# writes the file atomically, after the world backup succeeded, then starts this container. No
-# file means no update was asked for.
-#
-# At each start:
-# - no file, or an id already applied: nothing is updated;
-# - a new id: LinuxGSM's `update` runs once, through LinuxGSM's entrypoint (which prepares the
-#   container and runs the command as the `linuxgsm` user). The id is then recorded as applied in
-#   the game's data folder, even when the update failed, so a broken update doesn't run again at
-#   every restart; a new request brings a new id;
-# - an id that isn't 1 to 128 letters, digits, `.`, `_` or `-`, starting with a letter or a
-#   digit, is ignored and logged. The file's text is never run, and only a checked id is printed.
-# Then LinuxGSM's entrypoint replaces this script and starts the game with the container's
-# arguments. LinuxGSM's own update at each start (`UPDATE_ON_START`) stays off.
-#
-# The mods: when it starts the game (no arguments), after the update request, it runs GameSrv's mod
-# install script, /opt/gamesrv/mods.sh, which the image bakes in from the repository's
-# gamesrv-mods.sh (owned by root, outside /data, so neither the game nor a mod can change it). The
-# template's starter script installs nothing; GameSrv replaces it, in a pull request, when a member
-# pins a mod.
-# - First, when serverfiles is empty, LinuxGSM's `auto-install` runs, as FiveM's start step runs
-#   it. A mod folder made before the install (serverfiles/plugins) would leave serverfiles
-#   non-empty, and LinuxGSM's entrypoint installs the game only while it is empty. When the
-#   install fails, the start stops (exit 1) and the script doesn't run: an empty serverfiles must
-#   stay empty, so the next start (Compose restarts the container) installs again. On FiveM, whose
-#   start step goes on after a failed install, this is one more try before the start stops.
-# - Then the script runs as the game's user, through the image's gosu, as LinuxGSM's own commands
-#   run (LinuxGSM refuses root). It has ended before LinuxGSM's entrypoint changes that user.
-# - When it fails, the start stops (exit 1): the game never starts without its pinned mods. The
-#   reason is in the script's own output, and in /data/.opscrew-mods-failed for the game agent.
-# Given arguments (one LinuxGSM command, such as `update`), it runs neither the install nor the
-# script.
-#
-# The liveness file: OpsCrew's game agent runs in a container of its own and can't see the game's
-# processes, so it tells a running game from a crashed one by the time /data/.opscrew-alive was
-# last written. Before handing over, this script starts a loop in the background that every 30
-# seconds runs the check LinuxGSM's own status uses (check_status.sh: whether the tmux server on
-# LinuxGSM's socket for the game lists the game's session) and, when it does, writes the word
-# `alive` to that file. Once the session is gone (the game stopped or crashed) the file is left as
-# it is. Before the game's first start there is no socket yet, and nothing is written.
-# - Each round (the check and the write) runs as the game's user, through the image's gosu as
-#   LinuxGSM's own commands do: the socket is that user's, and the file gets no more rights than
-#   the game has. The loop itself only waits, as this script's user: as it starts, LinuxGSM's
-#   entrypoint moves the game's user to its home, /data, and sets its ids (usermod), which usermod
-#   refuses while it sees a process of that user. So no such process runs between rounds, and
-#   the first round comes after the first 30 seconds too.
-# - It ends when LinuxGSM's entrypoint ends (it keeps this script's process), and goes with the
-#   container, so it never keeps it up or delays a stop.
-#
-# A start that never became a game: LinuxGSM's entrypoint keeps the container running after its
-# `start` failed (a file it couldn't download, for example), so Compose would see nothing to start
-# again. The same loop ends such a container, with one line in its log and an exit code other than
-# 0, and Compose starts it again:
-# - about a minute after `start` ended, when the game isn't running. LinuxGSM's entrypoint then
-#   follows the log files with `tail`, which is how the loop knows;
-# - after 10 minutes when `start` is still busy. The time counts from the moment LinuxGSM's
-#   entrypoint, done preparing the container, goes on as the game's user; the game is installed by
-#   then.
-# The loop looks every 30 seconds, and once it has seen the game run it never ends the container: a
-# game that was stopped or crashed after that stays as it is. A game that crashed before the first
-# look counts as one that never ran, so it is started again. One stopped on purpose that early
-# doesn't: LinuxGSM's `stop` leaves the mark of the start and removes the one its monitor needs.
-# Any tmux server of the game's user counts as the game here, because an owner's config, or a later
-# LinuxGSM, may name the session or its socket differently.
-#
-# While LinuxGSM installs, updates or validates the game, by hand or at its start, no time counts,
-# for 4 hours at most, as for an update request; about a minute counts from its end. The loop goes
-# by the processes: LinuxGSM's lock files outlive a container that was killed.
-#
-# A stop of the container works at any moment as it does without this.
-#
-# The next try: the container keeps its files, so nothing installed is installed again. LinuxGSM
-# takes a file it finds for a whole one, also when its download broke off, so after a failed start
-# the files it downloads for itself are removed first and downloaded again. Tries start at least a
-# minute apart, also after a failed install or mod install: a start that fails at once would
-# otherwise run again every few seconds for as long as a download site is away.
-#
-# The game agent's token: the app's variables reach this container too, GAMESRV_AGENT_TOKEN
-# among them, but the token is the agent worker's alone. It leaves the environment as this script
-# starts, so LinuxGSM, the game and its mods never inherit it.
+# No arguments: the game. It starts as root only to leave root: the game runs as the user who owns
+# `/data`, so OpsCrew's config edits, made as the server's deploy user, and the game write the same
+# files. A folder that belongs to root (a fresh volume) goes to 1000:1000 first.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
-set -u
+set -eu
+
+root=${OPSCREW_GAME_ROOT:-}
+agent_bin=$root/opt/opscrew-game-agent/node
+agent_script=$root/opt/opscrew-game-agent/opscrew-game-agent.mjs
+
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -ne 2 ] || [ "$1" != "$agent_bin" ] || [ "$2" != "$agent_script" ]; then
+    unset GAMESRV_AGENT_TOKEN
+  fi
+  exec "$@"
+fi
 
 unset GAMESRV_AGENT_TOKEN
 
-root=${OPSCREW_GAME_ROOT:-}
-request=$root/opscrew-control/update-request
-applied=$root/data/.opscrew-update-applied
-linuxgsm=$root/app/entrypoint.sh
-alive=$root/data/.opscrew-alive
-serverfiles=$root${LGSM_SERVERFILES:-/data/serverfiles}
-mods=$root/opt/gamesrv/mods.sh
-# Written when a start failed: when that try began, in seconds. It goes with the container, and
-# only this script's user can write in its folder.
-failed=$root/var/opscrew-start-failed
+data=$root/data
 
-# LinuxGSM's names (linuxgsm.sh): the game's tmux session is named after its game script, which
-# the image names in GAMESERVER (such as `vhserver`), and its socket is `<session>-<id>`, with the
-# id in `<session>.uid` in LinuxGSM's data folder, LGSM_DATADIR. The game's user is USER, whom
-# LinuxGSM's entrypoint runs the game as.
-session=${GAMESERVER:-}
-uid_file=$root${LGSM_DATADIR:-/app/lgsm/data}/$session.uid
-game_user=${USER:-linuxgsm}
-locks=$root/app/lgsm/lock
-# LinuxGSM's commands that install, update or validate the game, long names and short (its
-# core_getopt.sh), as their processes show them: `/bin/bash ./vhserver update`.
-busy_command="[ /]$session (i|install|ai|auto-install|u|update|fu|force-update|ur|update-restart|v|validate)( |\$)"
-
-# The characters of a request id, spelled out so no locale's ranges widen them (in three parts:
-# one run of all 62 would read as an opaque token to a secret scanner).
-upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
-lower=abcdefghijklmnopqrstuvwxyz
-digits=0123456789
-alnum=$upper$lower$digits
-
-log() {
-  printf 'OpsCrew: %s\n' "$1"
-}
-
-# Whether $1 is a request id: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$.
-is_request_id() {
-  case $1 in
-    "" | [!$alnum]* | *[!$alnum._-]*) return 1 ;;
-  esac
-  [ "${#1}" -le 128 ]
-}
-
-# The first 256 bytes of the file $1 (an id is one short line); nothing when it can't be read.
-# Read through $(...), which drops the trailing newline.
-read_short() {
-  head -c 256 -- "$1" 2>/dev/null || :
-}
-
-# Records $1 as the applied request: a temporary file renamed into place.
-record() {
-  tmp=
-  if tmp=$(mktemp "$applied.XXXXXX") && printf '%s\n' "$1" >"$tmp" && mv -f -- "$tmp" "$applied"
-  then
-    return 0
+if [ "$(id -u)" -eq 0 ]; then
+  if [ "$(stat -c %u "$data")" -eq 0 ]; then
+    chown 1000:1000 "$data"
   fi
-  if [ -n "$tmp" ]; then rm -f -- "$tmp"; fi
-  log "couldn't record the update request $1 as applied, so the next start runs the update again"
-}
-
-# Ends a try to start the game: the next one, in this container, sees when it began.
-start_failed() {
-  printf '%s\n' "$began" >"$failed"
-  exit 1
-}
-
-# After a failed start: removes the files LinuxGSM downloads for itself, as the game's user (they
-# are that user's), and waits until a minute after that try began.
-if [ "$#" -eq 0 ] && [ -f "$failed" ]; then
-  gosu "$game_user" sh -c 'rm -rf -- "$1/tmp/"* "$1/config-default/config-lgsm/$2/_default.cfg"' \
-    sh "$root/app/lgsm" "$session"
-  left=$(($(read_short "$failed") + 60 - $(date +%s)))
-  rm -f -- "$failed"
-  if [ "$left" -gt 0 ] && [ "$left" -le 60 ]; then
-    log "the last start failed; trying again in $left seconds"
-    # In the background, so a stop of the container ends the wait at once.
-    trap 'exit 143' TERM INT QUIT
-    sleep "$left" &
-    wait "$!"
-    trap - TERM INT QUIT
-  fi
-fi
-began=$(date +%s)
-
-if [ -f "$request" ]; then
-  id=$(read_short "$request")
-  if ! is_request_id "$id"; then
-    log "the update request doesn't hold a valid request id (1 to 128 letters, digits, '.', '_' or '-', starting with a letter or a digit), so it is ignored and the game starts without an update"
-  elif [ -f "$applied" ] && [ "$id" = "$(read_short "$applied")" ]; then
-    log "the update request $id was applied already"
-  else
-    log "running LinuxGSM's update for the update request $id"
-    # At most 4 hours: a hung SteamCMD (a Steam outage, a stuck login) must not keep the game down.
-    timeout -s INT 4h /bin/bash "$linuxgsm" update
-    status=$?
-    if [ "$status" -eq 0 ]; then
-      log "LinuxGSM's update finished"
-    else
-      log "LinuxGSM's update failed (exit status $status); the game starts with the build it has (on a fresh install, the start installs the latest build), and a new update request tries again"
-    fi
-    record "$id"
-  fi
+  # This same script again, now as the game's user.
+  exec setpriv --reuid="$(stat -c %u "$data")" --regid="$(stat -c %g "$data")" --clear-groups "$0"
 fi
 
-if [ "$#" -eq 0 ]; then
-  if [ -z "$(ls -A -- "$serverfiles" 2>/dev/null)" ]; then
-    log "installing the game before its first start, so its mods go in after LinuxGSM's install"
-    /bin/bash "$linuxgsm" auto-install
-    status=$?
-    if [ "$status" -ne 0 ]; then
-      log "LinuxGSM's install failed (exit status $status), so the game didn't start; the next start installs it again"
-      start_failed
-    fi
-  fi
-  if ! gosu "$game_user" "$mods"; then
-    log "the game didn't start because its mods didn't install (the mod install script's output above says why); it tries again at its next start"
-    start_failed
-  fi
+mkdir -p "$data/Worlds" "$data/Mods" "$data/tModLoader-Logs"
+
+# The first start writes the settings file; after that it is the server owner's and is never
+# written here. It can hold the server's password, so only the game's user and group read it.
+config=$data/serverconfig.txt
+if [ ! -e "$config" ] && [ ! -L "$config" ]; then
+  rm -f "$config.new"
+  (
+    umask 027
+    cat > "$config.new" << EOF
+world=$data/Worlds/world.wld
+worldname=world
+autocreate=${WORLD_SIZE:-2}
+difficulty=${WORLD_DIFFICULTY:-0}
+worldpath=$data/Worlds
+port=7777
+maxplayers=8
+password=
+motd=
+secure=1
+language=en-US
+upnp=0
+npcstream=60
+priority=1
+banlist=$data/banlist.txt
+EOF
+  )
+  mv "$config.new" "$config"
 fi
 
-# One round of the liveness loop, run as the game's user with $1 the socket's id file, $2 the
-# session and $3 the liveness file: LinuxGSM's check, then the write while the session runs. It
-# fails only when there is no session.
-check_alive='uid=$(cat -- "$1" 2>/dev/null) || exit 1
-status=$(TERM=screen tmux -L "$2-$uid" list-sessions -F "#{session_name}" 2>/dev/null | grep -Ecx "^$2")
-if [ "${status:-0}" = 0 ]; then exit 1; fi
-printf "alive\n" >"$3"
-exit 0'
-
-# Whether the game was started in this try and then stopped on purpose, by LinuxGSM's own marks.
-was_stopped() {
-  [ ! -e "$locks/$session-monitoring.lock" ] || return 1
-  [ "$(read_short "$locks/$session-last-started.lock")" -ge "$began" ]
-}
-
-# Whether LinuxGSM is installing, updating or validating the game, or SteamCMD runs.
-is_busy() {
-  pgrep -u "$game_user" -f "$busy_command" || pgrep -u "$game_user" steamcmd
-}
-
-# The loop, in the background while this process runs; after the exec below, LinuxGSM's
-# entrypoint is this process. `seen` is set once the game ran; `waited` counts the rounds without
-# it, `ended` those of them after LinuxGSM's `start` ended, and `busy` those that don't count
-# because LinuxGSM is at work: 480 rounds, 4 hours.
-game_pid=$$
-seen= waited=0 ended=0 busy=0
-if [ "$#" -gt 0 ]; then seen=1; fi
-while sleep 30 && kill -0 "$game_pid" 2>/dev/null; do
-  if gosu "$game_user" sh -c "$check_alive" sh "$uid_file" "$session" "$alive"; then
-    seen=1
-  elif [ -z "$seen" ] && { pgrep -u "$game_user" -x "tmux: server" || was_stopped; }; then
-    seen=1
-  fi
-  if [ -n "$seen" ]; then continue; fi
-  # LinuxGSM's part that runs as the game's user. Its end is the container's end.
-  user_pid=$(pgrep -P "$game_pid" -f entrypoint-user.sh) || continue
-  if [ "$busy" -lt 480 ] && is_busy; then
-    busy=$((busy + 1)) ended=0
-    continue
-  fi
-  waited=$((waited + 1))
-  if pgrep -P "$user_pid" -x tail; then ended=$((ended + 1)); fi
-  if [ "$ended" -ge 2 ]; then
-    why="the game isn't running about a minute after LinuxGSM's start (its output above may say why)"
-  elif [ "$waited" -ge 20 ]; then
-    why="the game didn't start within 10 minutes"
-  else
-    continue
-  fi
-  log "$why, so this container ends and starts again" >&3
-  printf '%s\n' "$began" >"$failed"
-  # A hang-up, which LinuxGSM's entrypoint doesn't handle, so the container ends with 129. Its own
-  # stop would end with 0, and a kill with 137, which OpsCrew's snapshots read as a game Docker
-  # killed while it was writing. Sent as the game's user, because a server set up before the
-  # template had the KILL capability doesn't let this one signal that user's processes.
-  gosu "$game_user" sh -c 'kill -HUP "$1"' sh "$user_pid"
-done 3>&1 </dev/null >/dev/null 2>&1 &
-
-exec /bin/bash "$linuxgsm" "$@"
+# tModLoader finds its libraries through the folder it is started in. It reads its console from the
+# container's input, and saves the world before it ends when Docker stops the container (TERM).
+cd "$root/opt/tmodloader"
+export HOME="$data" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_EnableDiagnostics=0
+export LD_LIBRARY_PATH="$root/opt/tmodloader/Libraries/Native/Linux"
+exec dotnet tModLoader.dll -server -config "$config" -tmlsavedirectory "$data" -nosteam -noupnp
