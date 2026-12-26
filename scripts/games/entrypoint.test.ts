@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -30,7 +30,7 @@ const SH =
  * `FAKE_UPDATE_STATUS`. Its `auto-install` ends with `FAKE_INSTALL_STATUS`, and installs the game
  * (a server.cfg in serverfiles) only when that is 0. With `FAKE_RUNS` set, a start keeps running
  * until the file `stop` exists. It also logs to `token.log` whether it got the game agent's token,
- * GAMESRV_AGENT_TOKEN.
+ * GAMESRV_AGENT_TOKEN. An `update` installs what the folder `next` holds, if there is one.
  */
 const FAKE_LINUXGSM = [
   "#!/bin/bash",
@@ -41,7 +41,10 @@ const FAKE_LINUXGSM = [
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR+set}`, in a script.
   'token="${GAMESRV_AGENT_TOKEN+set}"',
   'printf \'%s [token: %s]\\n\' "$call" "$token" >> "$OPSCREW_GAME_ROOT/token.log"',
-  'if [ "$call" = update ]; then exit "$FAKE_UPDATE_STATUS"; fi',
+  'if [ "$call" = update ]; then',
+  '  if [ -d "$OPSCREW_GAME_ROOT/next" ]; then cp -R "$OPSCREW_GAME_ROOT/next/." "$OPSCREW_GAME_ROOT/data"; fi',
+  '  exit "$FAKE_UPDATE_STATUS"',
+  "fi",
   'if [ "$call" = auto-install ]; then',
   '  if [ "$FAKE_INSTALL_STATUS" = 0 ]; then',
   '    mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
@@ -87,7 +90,8 @@ const MODS = "mods [as: linuxgsm] [installed: yes]";
  * command's file name), in order, to `loop.log`. `tmux -L <socket> …` logs its call to `tmux.log`
  * and prints the session names in the file `tmux/<socket>`; without that file it fails as tmux
  * does when no server runs on the socket. `chown`, which FiveM's start step runs, only logs its
- * call: tests don't run as root.
+ * call: tests don't run as root. `unzip -p <jar> version.json` prints the stand-in jar itself, and
+ * `jq` runs the one filter the entrypoint has.
  */
 const FAKE_COMMANDS = {
   gosu: [
@@ -97,6 +101,12 @@ const FAKE_COMMANDS = {
     "OPSCREW_AS=$1; export OPSCREW_AS",
     "shift",
     'exec "$@"',
+  ],
+  unzip: ["#!/bin/sh", '[ "$1 $3" = "-p version.json" ] && exec cat -- "$2"'],
+  jq: [
+    "#!/bin/sh",
+    '[ "$*" = "-r .id // empty" ] || exit 2',
+    `exec node -e 'const { id } = JSON.parse(require("fs").readFileSync(0, "utf8")); if (id) console.log(id)'`,
   ],
   chown: ["#!/bin/sh", 'printf \'%s\\n\' "$*" >> "$OPSCREW_GAME_ROOT/chown.log"'],
   tmux: [
@@ -424,8 +434,11 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       calls: ["auto-install [applied: ]", MODS, "start [applied: ]"],
     });
     expect(started.output).toContain("OpsCrew: installing the game before its first start");
-    // It ran, and ended, before the liveness loop started.
-    expect(lines(root, "loop.log")[0]).toBe("gosu linuxgsm mods.sh");
+    // The build was written, and the script ran and ended, before the liveness loop started.
+    expect(lines(root, "loop.log").slice(0, 2)).toEqual([
+      "gosu linuxgsm sh",
+      "gosu linuxgsm mods.sh",
+    ]);
   });
 
   it("runs at every later start, without an install", () => {
@@ -453,7 +466,7 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       "OpsCrew: the game didn't start because its mods didn't install",
     );
     // No liveness loop either.
-    expect(lines(root, "loop.log")).toEqual(["gosu linuxgsm mods.sh"]);
+    expect(lines(root, "loop.log")).toEqual(["gosu linuxgsm sh", "gosu linuxgsm mods.sh"]);
   });
 
   it("stops the start, without running the script, when LinuxGSM's first install fails", () => {
@@ -537,6 +550,124 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
   });
 });
 
+describe("the game templates' build file", { timeout: 120_000 }, () => {
+  /** Writes `files` under the container's folder `base`, the game's data by default. */
+  function put(root: string, files: Record<string, string>, base = "data"): void {
+    for (const [name, text] of Object.entries(files)) {
+      const path = join(root, base, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text);
+    }
+  }
+  const written = (root: string) => {
+    const path = join(root, "data", "opscrew-build.txt");
+    return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  };
+  const env = (server: string) => ({ GAMESERVER: server, LGSM_CONFIG: "/data/config-lgsm" });
+  /** A Steam game's config and manifest, as LinuxGSM and SteamCMD write them. */
+  const steam = (server: string, appid: string, build: string) => ({
+    [`config-lgsm/${server}/_default.cfg`]: `## App ID\nappid="${appid}"\nbranch=""\n`,
+    [`serverfiles/steamapps/appmanifest_${appid}.acf`]: `"AppState"\n{\n\t"appid"\t\t"${appid}"\n\t"buildid"\t\t"${build}"\n\t"TargetBuildID"\t\t"9"\n}\n`,
+  });
+  const jar = (id: string) => ({
+    "serverfiles/minecraft_server.jar": JSON.stringify({ id, name: `Release ${id}` }, null, 2),
+  });
+
+  it("holds the installed build of each kind of game, written as the game's user", () => {
+    const cases: [string, Record<string, string>, string][] = [
+      ["mcserver", jar("1.21.8"), "1.21.8"],
+      ["pmcserver", { "serverfiles/build.txt": "1.21.8-133\n" }, "1.21.8-133"],
+      ["fivemserver", { "data/fivemserver-fivem-version": "17000\r\n" }, "17000"],
+      [
+        "vhserver",
+        {
+          ...steam("vhserver", "896660", "20661528"),
+          // Another Steam app's manifest beside the game's own
+          "serverfiles/steamapps/appmanifest_1007.acf": '"buildid"\t\t"333"\n',
+        },
+        "20661528",
+      ],
+    ];
+    for (const [server, files, build] of cases) {
+      const root = container();
+      put(root, files);
+      const started = start(root, { env: env(server) });
+      expect(started, server).toMatchObject({ status: 0, output: "" });
+      expect(written(root), server).toBe(`${build}\n`);
+      expect(lines(root, "loop.log")[0], server).toBe("gosu linuxgsm sh");
+      expect(filesUnder(join(root, "data")), server).not.toContain("opscrew-build.txt.new");
+    }
+  });
+
+  it("holds the new build before the update's id is recorded, and the old one after a failed update", () => {
+    const root = container({ request: "req-1\n" });
+    put(root, steam("vhserver", "896660", "100"));
+    put(root, steam("vhserver", "896660", "101"), "next");
+    // A command of its own, so only the update's own write is seen
+    start(root, { env: env("vhserver"), args: ["details"] });
+    expect(written(root)).toBe("101\n");
+    expect(lines(root, "calls.log")).toEqual(["update [applied: ]", "details [applied: req-1]"]);
+
+    const failed = container({ request: "req-1\n" });
+    put(failed, steam("vhserver", "896660", "100"));
+    start(failed, { env: env("vhserver"), updateStatus: 7 });
+    expect(written(failed)).toBe("100\n");
+  });
+
+  it("is there after a first start's install, and neither read nor written for a command", () => {
+    const root = container({ installed: false });
+    put(root, { "config-lgsm/vhserver/_default.cfg": 'appid="896660"\n' });
+    start(root, { env: env("vhserver") });
+    expect(written(root)).toBeUndefined();
+    put(root, steam("vhserver", "896660", "100"));
+    start(root, { env: env("vhserver"), args: ["details"] });
+    expect(written(root)).toBeUndefined();
+    start(root, { env: env("vhserver") });
+    expect(written(root)).toBe("100\n");
+  });
+
+  it("is removed, and the game still starts, when the build isn't known or isn't a plain version", () => {
+    const pmc = (text: string) => ({ "serverfiles/build.txt": text });
+    const cases: [string, Record<string, string>][] = [
+      ["mcbserver", {}],
+      ["mcserver", {}],
+      ["mcserver", { "serverfiles/minecraft_server.jar": "not a jar" }],
+      ["mcserver", jar("")],
+      ["mcserver", jar("1.21 $(touch pwned)")],
+      ["vhserver", {}],
+      ["vhserver", { "config-lgsm/vhserver/_default.cfg": 'appid="896660"\n' }],
+      ["pmcserver", pmc("")],
+      ["pmcserver", pmc("\n1.21.8\n")],
+      ["pmcserver", pmc("-1\n")],
+      ["pmcserver", pmc("1.21 8\n")],
+      ["pmcserver", pmc("1.21\u20288\n")],
+      ["pmcserver", pmc(`${"1".repeat(65)}\n`)],
+      ["pmcserver", pmc("1".repeat(5_000))],
+    ];
+    for (const [server, files] of cases) {
+      const root = container();
+      put(root, { ...files, "opscrew-build.txt": "old\n" });
+      const what = `${server} ${JSON.stringify(files).slice(0, 80)}`;
+      expect(start(root, { env: env(server) }), what).toMatchObject({
+        status: 0,
+        calls: [MODS, "start [applied: ]"],
+        output: "",
+      });
+      expect(written(root), what).toBeUndefined();
+    }
+  });
+
+  it("says so, and starts the game, when the file can't be written", () => {
+    const root = container();
+    put(root, { "serverfiles/build.txt": "1.21.8-133\n" });
+    // A folder where the temporary file goes
+    mkdirSync(join(root, "data", "opscrew-build.txt.new"));
+    const started = start(root, { env: env("pmcserver") });
+    expect(started).toMatchObject({ status: 0, calls: [MODS, "start [applied: ]"] });
+    expect(started.output).toContain("OpsCrew: couldn't write the game's installed build");
+  });
+});
+
 describe("the game templates' liveness file", { timeout: 120_000 }, () => {
   const LONG_AGO = new Date("2026-01-01T00:00:00Z");
 
@@ -576,13 +707,13 @@ describe("the game templates' liveness file", { timeout: 120_000 }, () => {
     expect(statSync(alive).mtimeMs).toBe(LONG_AGO.getTime());
     expect(readFileSync(alive, "utf8")).toBe("alive\n");
 
-    // The mod install script ran, and ended, before the loop started. The loop waits 30 seconds
+    // The build was written and the mod install script ran, and both ended, before the loop started. The loop waits 30 seconds
     // before each round, the first too, so no process of the game's user runs while LinuxGSM's
     // entrypoint changes that user. Each round runs as the game's user, only lists the sessions,
     // and writes only that file.
     const loop = lines(root, "loop.log");
-    expect(loop.slice(0, 2)).toEqual(["gosu linuxgsm mods.sh", "sleep 30"]);
-    expect(new Set(loop.slice(1))).toEqual(new Set(["sleep 30", "gosu linuxgsm sh"]));
+    expect(loop.slice(0, 3)).toEqual(["gosu linuxgsm sh", "gosu linuxgsm mods.sh", "sleep 30"]);
+    expect(new Set(loop.slice(2))).toEqual(new Set(["sleep 30", "gosu linuxgsm sh"]));
     expect(new Set(lines(root, "tmux.log"))).toEqual(
       new Set(["-L vhserver-1a2b3c4d list-sessions -F #{session_name}"]),
     );
