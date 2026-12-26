@@ -59,11 +59,12 @@ When LinuxGSM moves, check those places again (`update_mc.sh`, `update_pmc.sh`, 
 `core_steamcmd.sh`). Bedrock has no such file: LinuxGSM reads its build from the console's log.
 
 The game's container starts as root with every capability dropped but the ones OpsCrew gives a
-LinuxGSM image (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`, `KILL`). The start
+LinuxGSM image (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `KILL`). The start
 steps and the shared entrypoint rely on `CHOWN` and `DAC_OVERRIDE`: as root, they give files to the
-game's user, and read and replace files that user owns under `/data`. FiveM's and Project Zomboid's
-start steps need `FOWNER` as well, to set the mode of what that user owns. Keep all three when one of
-them changes.
+game's user, and read and replace files that user owns under `/data`. A start
+step that also sets the mode of what that user owns needs `FOWNER`: say why in the overlay's
+`fownerFor`, which adds it for that game alone (FiveM and Project Zomboid). Check these when one of
+the scripts changes.
 
 An overlay may also declare an optional `gameControls` block referencing version-pinned shared
 descriptors from `catalog/game-controls.yaml` (with `source` citations). Note that

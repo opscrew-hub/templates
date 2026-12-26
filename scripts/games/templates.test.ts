@@ -10,11 +10,11 @@ import { readTree } from "../read-tree";
 import {
   AGENT_COMMAND,
   AGENT_FILE,
+  capabilitiesFor,
   ENTRYPOINT_FILE,
   GAME_ACTIONS,
   IMAGE_REPOSITORY,
   installSecondsFor,
-  LINUXGSM_CAPABILITIES,
   LINUXGSM_FILE,
   NODE_IMAGE,
   OVERLAY_DIR,
@@ -123,7 +123,7 @@ describe("the generated game templates", () => {
         const { template } = entry();
         expect(template.images.app).toMatchObject({ repository: IMAGE_REPOSITORY, tag: shortname });
         expect(template.targets).toEqual(["server"]);
-        expect(template.app).toEqual({ capAdd: [...LINUXGSM_CAPABILITIES] });
+        expect(template.app).toEqual({ capAdd: capabilitiesFor(overlay) });
         expect(template.ports).toEqual(
           overlay.ports.map(({ port, protocol, purpose }) => ({ port, protocol, purpose })),
         );
@@ -250,9 +250,7 @@ describe("the generated game templates", () => {
         });
         if (!current.ok) throw new Error(JSON.stringify(current.problems));
         expect(current.generation.blockers).toEqual([]);
-        expect(declaredApp(current.generation.declared).app.capAdd).toEqual([
-          ...LINUXGSM_CAPABILITIES,
-        ]);
+        expect(declaredApp(current.generation.declared).app.capAdd).toEqual(capabilitiesFor(overlay));
       });
 
       it("has a deploy wait until the game runs, from core 0.2.18", () => {

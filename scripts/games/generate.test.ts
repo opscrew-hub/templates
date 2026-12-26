@@ -1304,6 +1304,28 @@ describe("generateGames", () => {
       );
     });
 
+    it("gives FOWNER only to a game whose overlay says why its start step needs it", async () => {
+      const fownerFor = "the step sets the mode of the game's settings file.";
+      const files = async (with_: object, steps: [string, string][] = [["tg", STEP]]) =>
+        generateGames({
+          tag: TAG,
+          overlays: new Map([["overlays/games/tg.yaml", stringify(overlay(with_))]]),
+          fetch: fakeFetch(),
+          entrypoint: ENTRYPOINT,
+          agent: AGENT,
+          startSteps: new Map(steps),
+        });
+      const template = (made: Map<string, string>) =>
+        made.get("templates/game-tg/template.yaml") ?? "";
+      const given = template(await files({ fownerFor }));
+      expect(parse(given).app.capAdd).toContain("FOWNER");
+      expect(given.replace(/\n# /g, " ")).toContain(`\`FOWNER\`: ${fownerFor}`);
+      expect(template(await files({}))).not.toContain("FOWNER");
+      await expect(files({ fownerFor }, [])).rejects.toThrow(
+        "overlays/games/tg.yaml: `fownerFor` needs the game's start step",
+      );
+    });
+
     it("copies the overlay's upgrade note", async () => {
       const upgradeNote = "The admin password is now a setting of the project.";
       const files = await generateGames({
