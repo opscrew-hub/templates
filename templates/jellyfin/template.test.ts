@@ -47,9 +47,10 @@ beforeAll(async () => {
 });
 
 describe("the Jellyfin template", () => {
-  it("validates as an available media template with GPL-2.0-only licence", () => {
+  it("validates as an media template with GPL-2.0-only licence", () => {
     expect(entry.template.id).toBe("jellyfin");
-    expect(entry.template.stage).toBe("available");
+    // Offered again once its first deploy ends by itself (opscrew-hub/templates#67).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("media");
     expect(entry.template.version).toBe("12.4");
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only");

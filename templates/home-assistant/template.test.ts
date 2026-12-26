@@ -56,9 +56,10 @@ beforeAll(async () => {
 });
 
 describe("the Home Assistant template", () => {
-  it("validates as an available automation template under Apache-2.0", () => {
+  it("validates as an automation template under Apache-2.0", () => {
     expect(entry.template.id).toBe("home-assistant");
-    expect(entry.template.stage).toBe("available");
+    // Offered with OpsCrew 0.2.18, which stops the old copy first (opscrew-hub/opscrew#623).
+    expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("automation");
     expect(entry.template.version).toBe("2026.12.0");
     expect(entry.template.upstream.licence).toBe("Apache-2.0");
