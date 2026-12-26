@@ -114,6 +114,9 @@
 #   or disk figure. The overlay's own judgement, chosen high: 4 GB least and 8 GB recommended
 #   memory (the wiki's example), and 20 GB disk for the server's files, the world, mods and
 #   LinuxGSM's backups.
+# [admin-password] https://pzwiki.net/wiki/Startup_Parameters
+#   The server's start option -adminpassword sets the password of its admin account, `admin`. The
+#   game's own server (LinuxGSM's pz image, seen on 2026-12-26) sets it at every start.
 # [no-srv] https://pzwiki.net/wiki/Dedicated_server
 #   Not published: the wiki names no DNS SRV lookup; players join by address and port. False, so
 #   GameSrv publishes no SRV record.
@@ -151,9 +154,14 @@
 # loads, so a free edit there would run code; its sandbox settings come with GameSrv's settings
 # editor.
 
-# Note: The admin password is a start parameter in LinuxGSM's instance config,
-# config-lgsm/pzserver/pzserver.cfg (lgsm-config), which is left out of the editable configs
-# because it holds that password.
+# Note: The admin password is a required setting: OpsCrew generates it, the owner reads or changes
+# it in the project's secrets, and the start step hands it to the server at every start as its
+# start option (admin-password), so a change counts from the next start. The server doesn't start
+# without one of at least 12 characters. LinuxGSM's own listing doesn't show it.
+
+# Note: A password the owner sets as `adminpassword` in LinuxGSM's config,
+# config-lgsm/pzserver/pzserver.cfg (lgsm-config), is used instead. That file is left out of the
+# editable configs because it can hold that password.
 
 # Note: No `saveCommand`: although the console has `save`, Project Zomboid documents no command to
 # pause autosave while the world is copied (admin-commands), so a backup stops the server first.
@@ -168,8 +176,7 @@ name: Project Zomboid
 summary: A dedicated server for Project Zomboid, the open-world zombie survival game, where friends
   hold out together.
 category: game
-# Not offered until the admin password is a required setting.
-stage: example
+stage: available
 upstream:
   homepage: https://projectzomboid.com
   source: https://github.com/GameServerManagers/docker-gameserver
@@ -181,6 +188,9 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
+upgradeNote: "The admin password is now a setting of the project, and the server gets it at every
+  start: change it in the project's secrets. A change made in the game is lost at its next start.
+  This is also a good time to look through the game's list of administrators."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
@@ -293,9 +303,15 @@ settings:
     default: "16261"
     required: true
 secrets:
+  # [admin-password], [lgsm-config]: OpsCrew generates it; the vault fills PZ_ADMIN_PASSWORD in
+  # the app, and no template file holds its value.
+  - key: admin-password
+    label: Admin password of the Project Zomboid server (the account is admin)
+    env: PZ_ADMIN_PASSWORD
+    source: generated
   # [agent]: the member's browser makes a token of the project's agents for GameSrv, registers it
   # and seals it into the vault, which fills GAMESRV_AGENT_TOKEN in the app, so the worker gets
-  # it too [core-env]. The start-up script unsets it before LinuxGSM starts, so the game and its
+  # it too [core-env]. The start-up scripts unset it before LinuxGSM starts, so the game and its
   # mods never inherit it.
   - key: agent-token
     label: A token of one of the project's agents, from the OpsCrew dashboard, which the game agent
