@@ -91,7 +91,7 @@ describe("7 Days to Die's start step", { timeout: 60_000 }, () => {
     expect(run("steam", "update").stdout).toBe("shared [update] token=unset\n");
   });
 
-  it("drops the agent's variables before it starts the game", () => {
+  it("starts the game without the agent's variable", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR-word}`, in a script.
     const game = run("steam", "--launch-game", SH, "-c", "echo token=${GAMESRV_AGENT_TOKEN-unset}");
     expect(game.stdout).toBe("token=unset\n");
