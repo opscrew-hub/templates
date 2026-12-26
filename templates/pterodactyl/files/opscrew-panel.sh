@@ -64,6 +64,10 @@ case "${1:-web}" in
   release)
     # OpsCrew runs this before it starts the containers beside the app, so it must not need Redis.
     export CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync MAIL_MAILER=array
+    # One release at a time: a second one would take the first for a stopped install. The lock goes
+    # with the process, however it ends.
+    exec 9> storage/app/.opscrew-release.lock
+    flock 9
     php opscrew-admin.php prepare
     php artisan migrate --seed --force --no-interaction
     exec php opscrew-admin.php administrator

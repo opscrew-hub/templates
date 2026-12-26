@@ -125,6 +125,7 @@ describe("the Pterodactyl template", () => {
   it("starts a stopped first install over, and leaves any other database as it is", () => {
     const release = (generation.files["opscrew-panel.sh"] ?? "").split("\n  release)\n")[1] ?? "";
     const steps = [
+      "flock 9",
       "php opscrew-admin.php prepare",
       "php artisan migrate --seed --force --no-interaction",
       "exec php opscrew-admin.php administrator",
@@ -143,6 +144,7 @@ describe("the Pterodactyl template", () => {
       "if ($tables === [])",
       "! in_array(MARK, $tables, true)",
       "$used && onlyOurs()",
+      "whereNotIn('author', SEEDED)",
       "DB::table($table)->exists()",
     ].map((check) => prepare.indexOf(check));
     expect(checks.every((at) => at >= 0 && at < wipe)).toBe(true);
