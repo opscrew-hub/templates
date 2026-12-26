@@ -132,18 +132,17 @@ diskGb:
 choices:
   - key: players
     label: >-
-      Who can join: steam (Steam players only, Easy Anti-Cheat off) or crossplay (Steam and
-      console players through Epic Online Services, which refuses new servers since December 2026).
-      Choose before you play: after a change, players may start with a new character
+      Who can join: steam (Steam players only, Easy Anti-Cheat off) or crossplay (Steam and console
+      players through Epic Online Services, which since December 2026 refuses servers that are new to
+      it, and may refuse one moved with only its world backup). After a change, players may start
+      with a new character
     env: SDTD_PLAYERS
     values: [steam, crossplay]
     default: steam
     source: [epic, crossplay, characters]
 launchThroughStep: true
 upgradeNote: >-
-  Who can join is now a setting of the project, and its default is Steam players only, with Easy
-  Anti-Cheat off. A server that already runs and has players should choose crossplay, which keeps
-  their characters: with steam, players may start with a new one.
+  Who can join is now a setting of the project, and its default is Steam players only.
 saves:
   path: .local/share/7DaysToDie
   source: [saves, lgsm-image]
@@ -170,6 +169,10 @@ notes:
     An option the owner sets in LinuxGSM's own `startparameters` is used instead. With `crossplay`,
     the rest of the game's list for consoles (at most 8 players, sanctions not ignored) stays the
     owner's, in the server's config.
+  - >-
+    The world backup takes the one folder of `saves`. What the server needs to be known to Epic is in
+    .local/share/.eos_sdk, beside it, which OpsCrew's snapshots of `/data` keep and that backup
+    doesn't: the setting's label says so.
   - >-
     The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by default,
     and telnet without a password listens only on the server itself.

@@ -247,7 +247,8 @@ export const OverlaySchema = z
       .default([]),
     /**
      * Choices the game's start step reads, such as who can join: the template asks for each as an
-     * `enum` setting with a default. `label` says what each value does.
+     * `enum` setting with a default. `label` says what each value does. The start step refuses any
+     * other value (start-steps/choices.test.ts).
      */
     choices: z
       .array(

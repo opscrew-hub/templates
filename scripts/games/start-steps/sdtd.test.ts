@@ -83,10 +83,4 @@ describe("7 Days to Die's start step", { timeout: 60_000 }, () => {
     expect(run("crossplay").stdout).toContain("Steam and console players can join");
     expect(run("steam", "update").stdout).toBe("shared [update] token=unset\n");
   });
-
-  it("refuses another value", () => {
-    const { status, stdout, stderr } = run("everyone");
-    expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
-    expect(stderr).toContain("SDTD_PLAYERS has to be steam or crossplay");
-  });
 });
