@@ -42,14 +42,17 @@ bedrock() { # the runner's public address isn't reachable, so the join uses one 
   docker exec $C sh -c 'cat /proc/net/tcp /proc/net/tcp6 | grep -c ":4ABC .* 0A "; cat /proc/net/udp /proc/net/udp6 | grep -c ":4ABC "' | tr '\n' ' '; echo "listeners on 19132, TCP and UDP"
   [ -d "$T/venv" ] || { python3 -m venv "$T/venv" && "$T/venv/bin/pip" -q install aiortc; }
   for i in 1 2 3 4 5 6; do curl -fsS -m 5 "http://$IP:19132/v1/join" > /dev/null 2>&1 && break; sleep 10; done
-  if [ -z "$OWN" ]; then
+  mark=/data/.opscrew-public-ip; N=$((${N:-0}+1))
+  if [ $N -le 2 ]; then
     seen=$(docker exec $C sed -n 's/^{"ip":"\([^"]*\)".*/\1/p' /app/lgsm/tmp/publicip.json)
     [ -n "$seen" ] && [ "$(address)" = "$seen" ] && ok "server-public-ip is the address LinuxGSM looked up" || bad "server-public-ip isn't the address LinuxGSM looked up"
     curl -fsS -m 5 "http://$IP:19132/v1/join" && ok "answers from outside" || bad "no answer on TCP 19132"
-    OWN=1; docker exec -u 1000 $C sed -i "s/^server-public-ip=.*/server-public-ip=$IP/" $F; return
+    if [ $N = 1 ]; then # as if the step had written it before the server moved, the lookup's answer included
+      docker exec -u 1000 $C sh -c "sed -i 's/^server-public-ip=.*/server-public-ip=203.0.113.9/' $F; echo 203.0.113.9 > $mark; sed -i 's/\"ip\":\"[^\"]*\"/\"ip\":\"203.0.113.9\"/' /app/lgsm/tmp/publicip.json; cat /app/lgsm/tmp/publicip.json | cut -c1-30"; echo "now an old address: $(address)"
+    else docker exec -u 1000 $C sed -i "s/^server-public-ip=.*/server-public-ip=$IP/; s/^online-mode=.*/online-mode=false/" $F; fi; return # no sign-in: the test's client has no Microsoft account
   fi
   [ "$(address)" = "$IP" ] && ok "the owner's address stays" || bad "the owner's address was replaced"
-  "$T/venv/bin/python" -I "$T/bedrock-join.py" "$IP" && ok "joins from outside, over UDP" || bad "no join from outside"
+  for i in 1 2; do "$T/venv/bin/python" -I "$T/bedrock-join.py" "$IP" -id | tee join.log; grep -q "^RESULT connected" join.log && ok "joins from outside, over UDP" || bad "no join from outside"; done
 }
 alive() { # <what> <since>: LinuxGSM's own check saw the game run after <since>, without a restart
   S=$(date +%s)
