@@ -189,7 +189,8 @@ upstream:
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
 upgradeNote: "The admin password is now a setting of the project, and the server gets it at every
-  start: change it in the project's secrets. A change made in the game is lost at its next start."
+  start: change it in the project's secrets. A change made in the game is lost at its next start.
+  This is also a good time to look through the game's list of administrators."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
