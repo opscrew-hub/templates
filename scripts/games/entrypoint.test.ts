@@ -653,7 +653,9 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
     const ended = await run(root).stopped;
 
     expect(ended).toEqual({ status: 129, output: startingWith(ENDED) });
-    expect(waits(root)).toBe(2);
+    // The loop waits once more before it sees that the container ended.
+    await loopEnded(root);
+    expect(waits(root)).toBe(2 + 1);
     expect(readFileSync(join(root, "var", "opscrew-start-failed"), "utf8")).toMatch(/^\d+\n$/);
   });
 
@@ -662,7 +664,9 @@ describe("a start that never became a game", { timeout: 120_000 }, () => {
     const ended = await run(root).stopped;
 
     expect(ended).toEqual({ status: 129, output: startingWith(TOO_LONG) });
-    expect(waits(root)).toBe(20);
+    // The loop waits once more before it sees that the container ended.
+    await loopEnded(root);
+    expect(waits(root)).toBe(20 + 1);
   });
 
   it("leaves a game that ran and was stopped alone", async () => {
