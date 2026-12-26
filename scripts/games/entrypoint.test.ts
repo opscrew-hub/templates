@@ -59,7 +59,7 @@ const FAKE_LINUXGSM = [
   '  if [ "$FAKE_INSTALL_STATUS" = 0 ]; then',
   '    mkdir -p "$OPSCREW_GAME_ROOT/data/serverfiles"',
   '    cfg="$OPSCREW_GAME_ROOT/data/serverfiles/server.cfg"',
-  "    [ -e \"$cfg\" ] || printf '# installed by LinuxGSM\\n' > \"$cfg\"",
+  '    [ -e "$cfg" ] || printf \'# installed by LinuxGSM\\n\' > "$cfg"',
   "    printf 'whole' > \"$OPSCREW_GAME_ROOT/data/serverfiles/game.pak\"",
   "  fi",
   '  exit "$FAKE_INSTALL_STATUS"',
@@ -539,12 +539,7 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       const next = start(root);
       expect(next).toMatchObject({
         status: 0,
-        calls: [
-          "auto-install [applied: ]",
-          "auto-install [applied: ]",
-          MODS,
-          "start [applied: ]",
-        ],
+        calls: ["auto-install [applied: ]", "auto-install [applied: ]", MODS, "start [applied: ]"],
       });
       expect(next.output).toContain("OpsCrew: the game's first install didn't finish");
       expect(readFileSync(game(root, "game.pak"), "utf8")).toBe("whole");
@@ -667,12 +662,7 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
       const next = start(root, { script: FIVEM_STEP, env });
       expect(next).toMatchObject({
         status: 0,
-        calls: [
-          "auto-install [applied: ]",
-          "auto-install [applied: ]",
-          MODS,
-          "start [applied: ]",
-        ],
+        calls: ["auto-install [applied: ]", "auto-install [applied: ]", MODS, "start [applied: ]"],
       });
       expect(readFileSync(join(root, "seen.cfg"), "utf8")).toContain('sv_licenseKey "from-vault"');
       expect(existsSync(join(root, "data", ".opscrew-installing"))).toBe(false);
