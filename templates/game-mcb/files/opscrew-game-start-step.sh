@@ -13,13 +13,12 @@
 # requires port forwarding". In a container it always is: without the line, the server names only
 # its container's own address. LinuxGSM's server.properties doesn't have it.
 #
-# What it writes, each time the game starts:
-# - `server-public-ip`: the address LinuxGSM looked up for its own messages, from the file LinuxGSM
-#   keeps it in, /app/lgsm/tmp/publicip.json (info_game.sh, which runs before the game starts). It
-#   takes an IP address only, no host name. It is written when the line is missing or empty, or
-#   still holds the address this step wrote before (/data/.opscrew-public-ip), so it follows the
-#   server to a new address. Any other value is the owner's and stays.
-# - `server-ip=`, empty, when the line is missing: the server then listens on every interface.
+# So each time the game starts, it writes the address LinuxGSM looked up for its own messages, from
+# the file LinuxGSM keeps it in, /app/lgsm/tmp/publicip.json (info_game.sh, which runs before the
+# game starts). It writes only when the line is missing or empty, or still holds the address this
+# step wrote before (/data/.opscrew-public-ip), so it follows the server to a new address. Any
+# other value is the owner's and stays. The line takes an IP address only: with a host name in it,
+# the server doesn't start.
 # Without an address the game starts anyway, and the log says which line to set.
 #
 # How it runs at that moment (LinuxGSM v26.6.0, lgsm/modules/command_start.sh): LinuxGSM starts the
@@ -47,35 +46,34 @@ log() {
   printf 'OpsCrew: %s\n' "$1"
 }
 
-# Writes the missing lines to a copy, then the copy over the file, only when they differ.
+# An IP address, as the server takes it: it refuses to start with anything else in the line.
+is_address() {
+  printf '%s\n' "$1" |
+    grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-fA-F]*:[0-9a-fA-F:]*:[0-9a-fA-F:]*'
+}
+
 complete() {
   set_now=$(sed -n 's/^server-public-ip=//p' "$properties" | tail -n 1 | tr -d '\r')
-  address=
-  if [ -z "$set_now" ] || [ "$set_now" = "$(cat "$ours" 2>/dev/null)" ]; then
-    address=$(sed -n 's/^{"ip":"\([^"]*\)".*/\1/p' "$lookup" 2>/dev/null)
-    case $address in
-      *[!0-9a-fA-F.:]*) address= ;;
-      *.*.*.* | *:*:*) ;;
-      *) address= ;;
-    esac
-    if [ -z "$address" ] && [ -z "$set_now" ]; then
+  if [ -n "$set_now" ] && [ "$set_now" != "$(cat "$ours" 2>/dev/null)" ]; then return 0; fi
+  address=$(sed -n 's/^{"ip":"\([^"]*\)".*/\1/p' "$lookup" 2>/dev/null)
+  if ! is_address "$address"; then
+    if [ -z "$set_now" ]; then
       log "LinuxGSM couldn't look up the server's public address, so players may not be able to join: set server-public-ip in server.properties to the IP address they connect to, then restart the game"
     fi
+    return 0
   fi
-  new=$(mktemp) || return 1
-  if [ -n "$address" ] && [ "$address" != "$set_now" ]; then
-    grep -v '^server-public-ip=' "$properties" >"$new"
-    printf 'server-public-ip=%s\n' "$address" >>"$new"
-    printf '%s\n' "$address" >"$ours"
+  if [ "$address" = "$set_now" ]; then return 0; fi
+  # A copy with the file's own mode, renamed over it only when it is whole.
+  new=$properties.opscrew
+  if cp -p "$properties" "$new" && {
+    grep -v '^server-public-ip=' "$properties"
+    [ "$?" -le 1 ] && printf 'server-public-ip=%s\n' "$address"
+  } >"$new" && mv -f "$new" "$properties" && printf '%s\n' "$address" >"$ours"; then
     log "wrote the server's public address to server.properties (server-public-ip)"
-  else
-    grep '' "$properties" >"$new"
+    return 0
   fi
-  grep -q '^server-ip=' "$new" || printf 'server-ip=\n' >>"$new"
-  cmp -s "$new" "$properties" || cat "$new" >"$properties"
-  done=$?
   rm -f "$new"
-  return "$done"
+  return 1
 }
 
 if [ "${1:-}" = --launch-game ]; then

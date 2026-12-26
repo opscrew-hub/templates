@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -21,7 +22,7 @@ const SH =
     ? "C:\\Program Files\\Git\\bin\\sh.exe"
     : "sh";
 
-/** As LinuxGSM installs it: without the lines the step adds. */
+/** As LinuxGSM installs it: without the line the step adds. */
 const INSTALLED = "server-name=Test\nserver-port=19132\nserver-portv6=19133\n";
 const PROPERTIES = "data/serverfiles/server.properties";
 const LOOKUP = "app/lgsm/tmp/publicip.json";
@@ -43,6 +44,7 @@ beforeEach(() => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own `${VAR-word}`, in a script.
     '#!/bin/sh\necho "shared [$*] $preexecutable token=${GAMESRV_AGENT_TOKEN-unset}"\n',
   );
+  chmodSync(join(root, "usr/local/bin/opscrew-game-entrypoint.sh"), 0o755);
   write(PROPERTIES, INSTALLED);
   write(LOOKUP, found("203.0.113.7"));
 });
@@ -74,7 +76,7 @@ describe("Minecraft Bedrock's start step", () => {
 
   it("writes the address LinuxGSM looked up, then starts the game", () => {
     expect(launch()).toMatch(/server-public-ip\)\ngame started\n$/);
-    expect(properties()).toBe(`${INSTALLED}server-public-ip=203.0.113.7\nserver-ip=\n`);
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=203.0.113.7\n`);
   });
 
   it("leaves the file alone at the next start, and follows a new address", () => {
@@ -85,7 +87,7 @@ describe("Minecraft Bedrock's start step", () => {
     expect(statSync(file).mtimeMs).toBe(1000);
     write(LOOKUP, found("2001:db8::7"));
     launch();
-    expect(properties()).toBe(`${INSTALLED}server-ip=\nserver-public-ip=2001:db8::7\n`);
+    expect(properties()).toBe(`${INSTALLED}server-public-ip=2001:db8::7\n`);
   });
 
   it("keeps the owner's own values and lines", () => {
@@ -104,13 +106,14 @@ describe("Minecraft Bedrock's start step", () => {
   it("fills an empty line with a CRLF end, in a file without a newline at its end", () => {
     write(PROPERTIES, "server-public-ip=\r\nmax-players=5");
     launch();
-    expect(properties()).toBe("max-players=5\nserver-public-ip=203.0.113.7\nserver-ip=\n");
+    expect(properties()).toBe("max-players=5\nserver-public-ip=203.0.113.7\n");
   });
 
   it.each([
     ["no file", undefined],
     ["no address in it", found("null")],
     ["a host name", found("play.example.com")],
+    ["too many numbers", found("192.0.2.1.5")],
     ["an error page", "<html>"],
   ])("starts the game and says which line to set: %s", (_, lookup) => {
     if (lookup === undefined) rmSync(join(root, LOOKUP));
@@ -118,7 +121,7 @@ describe("Minecraft Bedrock's start step", () => {
     const log = launch();
     expect(log).toContain("set server-public-ip in server.properties to the IP address");
     expect(log).toMatch(/game started\n$/);
-    expect(properties()).toBe(`${INSTALLED}server-ip=\n`);
+    expect(properties()).toBe(INSTALLED);
   });
 
   it("keeps the address it wrote when a later lookup fails", () => {
