@@ -325,8 +325,9 @@ describe("the generated game templates", () => {
         ["cs2server", 27015],
         ["fivemserver", 30120],
       ]).get(name);
-      const settings = body.includes("turn_telnet_on") ? entrypoint : body;
-      const port = gamePort ?? /(?:rcon\.port=|RCONPort=|TelnetPort )(\d+)/.exec(settings)?.[1];
+      const port = body.includes("turn_telnet_on")
+        ? /TelnetPort (\d+)/.exec(entrypoint)?.[1]
+        : (gamePort ?? /(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1]);
       expect(Number(port), name).toBe(ports.get(name));
     }
   });
