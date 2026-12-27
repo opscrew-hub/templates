@@ -1071,11 +1071,32 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
     expect(output).toContain("turned FiveM's remote console off");
     expect(files.filter((name) => name.startsWith("server.cfg"))).toEqual(["server.cfg"]);
 
-    // Lines the owner added later stay, also a password of their own and one after the mark alone.
-    writeFileSync(path, `${on}rcon_password "theirs"\n`);
-    expect(begin({}).text).toBe(`${before}rcon_password "theirs"\n`);
-    writeFileSync(path, `${FIVEM_MARK}ensure chat\nrcon_password "theirs"\n`);
-    expect(begin({}).text).toBe('ensure chat\nrcon_password "theirs"\n');
+    // The mark and its line may have been indented, and an empty password is none.
+    const indented = `  ${FIVEM_MARK}\trcon_password "${one}"\nrcon_password ""\n`;
+    writeFileSync(path, indented);
+    const without = begin({});
+    expect(without.text).toBe('rcon_password ""\n');
+    expect(without.output).toContain("turned FiveM's remote console off");
+
+    // Lines the owner added later stay, also a password of their own and one after the mark alone, and
+    // so does OpsCrew's own line once someone edited it. The log says what they do.
+    for (const [text, left] of [
+      [`${on}rcon_password "theirs"\n`, `${before}rcon_password "theirs"\n`],
+      [`${on}set rcon_password theirs\n`, `${before}set rcon_password theirs\n`],
+      [
+        `${FIVEM_MARK}ensure chat\nrcon_password "theirs"\n`,
+        'ensure chat\nrcon_password "theirs"\n',
+      ],
+      [`${FIVEM_MARK}rcon_password "theirs" # note\n`, 'rcon_password "theirs" # note\n'],
+    ] as const) {
+      writeFileSync(path, text);
+      const kept = begin({});
+      expect(kept.text).toBe(left);
+      expect(kept.output).toContain(
+        "another line there still sets rcon_password, so the console stays open to the internet",
+      );
+      expect(kept.output).not.toMatch(/turned FiveM's remote console off|theirs/);
+    }
 
     const theirs = '# rcon\nrcon_password "theirs"\n';
     const own = settings("fivemserver", FIVEM, theirs).begin();

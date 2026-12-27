@@ -109,7 +109,8 @@ sources:
       This catalog's own check on 2026-12-27, with OpsCrew's clients in the Docker templates'
       containers: Project Zomboid, Counter-Strike 2 and ARK answer known and unknown commands with the
       command's id, and refuse a wrong password. 7 Days to Die answers both too, and lets no wrong
-      password in. Rust answers its own commands alone, and refuses a wrong password.
+      password in. Rust answers its own commands alone, and refuses a wrong password; its
+      `find password` and `find rcon` listed no password, so `find` isn't in its `hiddenAnswers`.
       Counter-Strike 2 answers on its game port number, on LinuxGSM's own start line.
   cs2-client:
     url: https://github.com/v9rt3x/cs2-rcon-mcp/blob/c7344e57143f86dcd6100d9dbe59d0f4bfc4357d/src/rcon_mcp/commands.py
