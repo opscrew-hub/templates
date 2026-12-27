@@ -150,3 +150,29 @@ the default console is accepted and only recorded with the inputs: the output ha
 In Docker, a template with `game.console: rcon` names the dialect in `game.rcon.dialect` when its game
 has one there, and lists the controls under `gameControls`. The declared app gets it, with its
 protocol, from OpsCrew 0.2.18; an older one gets what it always did.
+
+## Answers from a LinuxGSM image
+
+A Docker template on a LinuxGSM image keeps `game.console: linuxgsm`, which types a command into the
+game's tmux session and gets no answer back. With `rcon.commands` the core sends it over the game's
+RCON instead, and the reply has the game's answer (OpsCrew 0.2.18):
+
+```yaml
+game:
+  console: linuxgsm
+  rcon: { port: 25575, passwordVar: RCON_PASSWORD, commands: true }
+```
+
+- **From 0.2.18 only.** Below it the declared app has `console: linuxgsm` alone, as before. The owner of
+  an existing project approves a new plan for it, so the template says so in `upgradeNote`.
+- **The image must turn RCON on itself.** OpsCrew makes the password and puts it in `passwordVar`; a
+  LinuxGSM image doesn't read it. The shared start script, `scripts/games/opscrew-game-entrypoint.sh`,
+  writes it into the game's settings before each start. For another game, add its settings there, or a
+  start step of its own.
+- **A command fails while RCON does.** It is never typed into the session instead, so a game whose RCON
+  may be off, or on much later than the game, keeps the session.
+- **Only for a password that is RCON's alone.** OpsCrew refuses a `passwordVar` the template declares
+  itself, as ARK's and Palworld's admin password is.
+- **The overlay asks for it** with `rconCommands: { port, source }`. Prove it first in a container: a
+  command, its answer, and a wrong password.
+- It gives no controls over players: those need `console: rcon`.

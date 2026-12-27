@@ -161,9 +161,17 @@ eula:
   url: https://www.minecraft.net/en-us/eula
   label: The server operator accepts Mojang's Minecraft EULA
   source: [eula, lgsm-eula]
+upgradeNote: >-
+  With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go over the
+  game's private remote console (RCON), so you approve a new plan before the deploy. The server gets
+  a new RCON password at its next start, in place of one you set in server.properties. Players see
+  messages sent with `say` as coming from Rcon.
 rconSupported:
   value: true
   source: [props, lgsm-ports]
+rconCommands:
+  port: 25575
+  source: [props, lgsm-game-config]
 srvSupported:
   value: true
   source: [tutorial]
@@ -188,8 +196,13 @@ notes:
     Paper too (lgsm-eula), so the template asks for the acceptance first and doesn't generate
     without it.
   - >-
-    RCON's TCP 25575 (props, lgsm-game-config) stays private: GameSrv reaches RCON on the server
-    itself. LinuxGSM's server.properties leaves RCON off (enable-rcon=false).
+    RCON's TCP 25575 (props, lgsm-game-config) stays private: only the project's own containers
+    reach it. LinuxGSM's server.properties leaves RCON off (enable-rcon=false). From OpsCrew 0.2.18
+    the start-up script turns it on in that file before each start, with the password OpsCrew
+    generates, and changes nothing else there.
+  - >-
+    RCON answers a few seconds after the game starts, up to about half a minute. A console command
+    sent before that fails and says so: send it again.
   - >-
     server.properties isn't an editable config: it holds rcon.password (props, lgsm-game-config),
     and GameSrv's config editor shows and writes the whole file. Its keys that aren't secret are

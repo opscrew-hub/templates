@@ -74,6 +74,13 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
 # [props] https://minecraft.wiki/w/Server.properties
 #   The Minecraft Wiki's server.properties page, Java Edition: server-port defaults to 25565,
 #   "The TCP port number the server listens on"; rcon.port defaults to 25575, "The TCP port
@@ -178,8 +185,13 @@
 # Paper too (lgsm-eula), so the template asks for the acceptance first and doesn't generate without
 # it.
 
-# Note: RCON's TCP 25575 (props, lgsm-game-config) stays private: GameSrv reaches RCON on the
-# server itself. LinuxGSM's server.properties leaves RCON off (enable-rcon=false).
+# Note: RCON's TCP 25575 (props, lgsm-game-config) stays private: only the project's own containers
+# reach it. LinuxGSM's server.properties leaves RCON off (enable-rcon=false). From OpsCrew 0.2.18
+# the start-up script turns it on in that file before each start, with the password OpsCrew
+# generates, and changes nothing else there.
+
+# Note: RCON answers a few seconds after the game starts, up to about half a minute. A console
+# command sent before that fails and says so: send it again.
 
 # Note: server.properties isn't an editable config: it holds rcon.password (props,
 # lgsm-game-config), and GameSrv's config editor shows and writes the whole file. Its keys that
@@ -225,6 +237,10 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
+upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go
+  over the game's private remote console (RCON), so you approve a new plan before the deploy. The
+  server gets a new RCON password at its next start, in place of one you set in server.properties.
+  Players see messages sent with `say` as coming from Rcon."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
@@ -431,3 +447,12 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [props], [lgsm-game-config]: from core 0.2.18 a console command goes over the
+  # game's RCON, and the reply has the game's answer. OpsCrew generates the password in
+  # RCON_PASSWORD, and the start-up script turns RCON on with it before each start of the game. The
+  # port isn't in `ports`, so nothing publishes it. An earlier core gets the console alone, and
+  # RCON stays as LinuxGSM set it.
+  rcon:
+    port: 25575
+    passwordVar: RCON_PASSWORD
+    commands: true

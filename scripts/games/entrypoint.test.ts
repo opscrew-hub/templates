@@ -982,6 +982,110 @@ describe("the game templates' mod install script", { timeout: 120_000 }, () => {
   });
 });
 
+describe("RCON for console commands", { timeout: 120_000 }, () => {
+  const MINECRAFT = "serverfiles/server.properties";
+  const ZOMBOID = "Zomboid/Server/pzserver.ini";
+  const one = "a".repeat(32);
+  const other = "b".repeat(32);
+  /** Starts `game` whose settings are `before`, and gives them as the game finds them. */
+  const settings = (game: string, file: string, before: string | undefined, env = {}) => {
+    const root = container();
+    const path = join(root, "data", file);
+    if (before !== undefined) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, before);
+    }
+    // The jar the entrypoint checks before Minecraft starts.
+    for (const jar of ["minecraft_server.jar", "paper.jar"]) {
+      writeFileSync(join(root, "data", "serverfiles", jar), "whole");
+    }
+    const begin = (extra: Record<string, string> = env) => {
+      const { status, output, calls } = start(root, { env: { GAMESERVER: game, ...extra } });
+      expect(status).toBe(0);
+      expect(calls.at(-1)).toMatch(/^start /);
+      expect(output).not.toContain(one);
+      return {
+        output,
+        text: existsSync(path) && statSync(path).isFile() ? readFileSync(path, "utf8") : undefined,
+        files: existsSync(dirname(path)) ? readdirSync(dirname(path)) : [],
+      };
+    };
+    return { root, path, begin };
+  };
+
+  it.each(["mcserver", "pmcserver"])(
+    "turns it on in %s's settings, and changes nothing else",
+    (game) => {
+      const before =
+        "#Minecraft server properties\nenable-rcon=false\nmotd=caf\u00e9 enable-rcon=no\nrcon.password=theirs\nrcon.port=1\nserver-port=25565\n";
+      const { begin } = settings(game, MINECRAFT, before, { RCON_PASSWORD: one });
+      const { text, files } = begin();
+      expect(text).toBe(
+        `#Minecraft server properties\nmotd=caf\u00e9 enable-rcon=no\nserver-port=25565\nenable-rcon=true\nrcon.port=25575\nrcon.password=${one}\n`,
+      );
+      expect(files.filter((name) => name.startsWith("server.properties"))).toEqual([
+        "server.properties",
+      ]);
+      // The next start gives a new password in the old one's place.
+      expect(begin({ RCON_PASSWORD: other }).text).toBe(text?.replace(one, other));
+    },
+  );
+
+  it("sets Project Zomboid's port and password", () => {
+    const before = "PVP=true\nRCONPort=27015\nRCONPassword=made-by-linuxgsm\nPublic=false\n";
+    const { begin } = settings("pzserver", ZOMBOID, before, { RCON_PASSWORD: one });
+    expect(begin().text).toBe(`PVP=true\nPublic=false\nRCONPort=27015\nRCONPassword=${one}\n`);
+  });
+
+  it("writes the settings of a game that has none yet", () => {
+    const { begin } = settings("mcserver", MINECRAFT, undefined, { RCON_PASSWORD: one });
+    expect(begin().text).toBe(`enable-rcon=true\nrcon.port=25575\nrcon.password=${one}\n`);
+  });
+
+  it("leaves the settings as they are without the variable, and another game's with it", () => {
+    const before = "enable-rcon=false\nrcon.password=theirs\n";
+    expect(settings("mcserver", MINECRAFT, before).begin().text).toBe(before);
+    expect(settings("vhserver", MINECRAFT, before, { RCON_PASSWORD: one }).begin().text).toBe(
+      before,
+    );
+  });
+
+  it("starts the game when it can't write them, and says that commands won't arrive", () => {
+    const { root, path, begin } = settings("mcserver", MINECRAFT, undefined, {
+      RCON_PASSWORD: one,
+    });
+    mkdirSync(path);
+    const { output } = begin();
+    expect(output).toContain(
+      "couldn't turn RCON on in /data/serverfiles/server.properties, so console commands don't reach the game",
+    );
+    expect(readdirSync(join(root, "data", "serverfiles"))).toContain("server.properties");
+  });
+
+  it("does none of it for one LinuxGSM command", () => {
+    const before = "enable-rcon=false\n";
+    const { root, path } = settings("mcserver", MINECRAFT, before);
+    start(root, { args: ["details"], env: { GAMESERVER: "mcserver", RCON_PASSWORD: one } });
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("hands the variable to neither LinuxGSM nor the mod install script", () => {
+    const { root, begin } = settings("mcserver", MINECRAFT, "enable-rcon=false\n", {
+      RCON_PASSWORD: one,
+    });
+    const spy = 'printf \'%s\\n\' "$RCON_PASSWORD$RCON_LINES" >> "$OPSCREW_GAME_ROOT/seen.log"\n';
+    for (const [folder, name] of [
+      ["app", "entrypoint.sh"],
+      ["opt/gamesrv", "mods.sh"],
+    ] as const) {
+      const script = join(root, folder, name);
+      writeFileSync(script, readFileSync(script, "utf8").replace("\n", `\n${spy}`));
+    }
+    begin();
+    expect(readFileSync(join(root, "seen.log"), "utf8")).toBe("\n\n");
+  });
+});
+
 describe("the game templates' build file", { timeout: 120_000 }, () => {
   /** Writes `files` under the container's folder `base`, the game's data by default. */
   function put(root: string, files: Record<string, string>, base = "data"): void {

@@ -31,6 +31,7 @@ export const GENERATOR_LABELS: readonly string[] = [
   "core-mounts",
   "core-deploys",
   "core-console",
+  "core-answers",
   "core-health",
 ];
 
@@ -294,6 +295,15 @@ export const OverlaySchema = z
     upgradeNote: z.string().min(1).optional(),
     /** Whether the server takes remote console commands over RCON. */
     rconSupported: FlagSchema,
+    /**
+     * Console commands go over the game's RCON, on this private TCP port, so their answers come
+     * back (the template's `game.rcon.commands`). Only for a game whose RCON the shared entrypoint,
+     * or its own start step, turns on with the password in `RCON_PASSWORD`: while RCON doesn't
+     * answer, no command reaches the game.
+     */
+    rconCommands: z
+      .strictObject({ port: z.int().min(1).max(65535), source: CitesSchema })
+      .optional(),
     /** Whether the game's client finds the server through a DNS SRV record. */
     srvSupported: FlagSchema,
     /**
@@ -410,6 +420,7 @@ export const OverlaySchema = z
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }
+    if (overlay.rconCommands !== undefined) cites(["rconCommands"], overlay.rconCommands.source);
     if (overlay.queryPort !== undefined) cites(["queryPort"], overlay.queryPort.source);
     if (overlay.gameControls !== undefined) cites(["gameControls"], overlay.gameControls.source);
     for (const field of [
@@ -451,6 +462,12 @@ export const OverlaySchema = z
       const key = `${port}/${protocol}`;
       if (ports.has(key)) issue(["ports", i], `lists ${key} twice`);
       ports.add(key);
+    }
+    if (overlay.rconCommands !== undefined && !overlay.rconSupported.value) {
+      issue(["rconCommands"], "is only for a server that takes RCON (`rconSupported`)");
+    }
+    if (overlay.rconCommands !== undefined && ports.has(`${overlay.rconCommands.port}/tcp`)) {
+      issue(["rconCommands", "port"], "is in `ports` over TCP, which would publish RCON");
     }
     const { queryPort } = overlay;
     if (overlay.a2sQueryProtection.value && queryPort === undefined) {

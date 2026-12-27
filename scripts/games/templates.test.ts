@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
-import { coreCheck, LATEST_CORE, NEXT_CORE } from "../core-check";
+import { coreCheck, LATEST_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import {
   AGENT_COMMAND,
@@ -283,17 +283,38 @@ describe("the generated game templates", () => {
 
       it("names LinuxGSM's console, which its declared app carries from core 0.2.15", () => {
         const { template, files, sampleInputs } = entry();
-        expect(template.game).toEqual({ console: "linuxgsm" });
-        const result = generate(template, files, sampleInputs, {
-          commit: "0".repeat(40),
-          coreVersion: NEXT_CORE,
-        });
-        if (!result.ok) throw new Error(JSON.stringify(result.problems));
-        expect(declaredApp(result.generation.declared).game).toEqual({ console: "linuxgsm" });
-        expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+        const { rcon, ...others } = template.game ?? {};
+        expect(others).toEqual({ console: "linuxgsm" });
+        const at = (coreVersion: string) => {
+          const result = generate(template, files, sampleInputs, {
+            commit: "0".repeat(40),
+            coreVersion,
+          });
+          if (!result.ok) throw new Error(JSON.stringify(result.problems));
+          expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+          return declaredApp(result.generation.declared).game;
+        };
+        expect(at("0.2.17")).toEqual({ console: "linuxgsm" });
+        expect(at("0.2.18")).toEqual({ console: "linuxgsm", ...(rcon && { rcon }) });
       });
     });
   }
+
+  it("send commands over RCON exactly where the shared start script turns RCON on", () => {
+    const turnsOn = /^turn_rcon_on\(\) \{\n[\s\S]*?\n\}\n/m.exec(entrypoint)?.[0] ?? "";
+    const scripted = [...turnsOn.matchAll(/^ {4}([a-z0-9 |]+)\)\n([\s\S]*?);;/gm)].flatMap(
+      ([, names = "", body = ""]) =>
+        names
+          .split(" | ")
+          .map((name) => [name, Number(/(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1])]),
+    );
+    const templates = [...overlays.keys()].flatMap((shortname) => {
+      const { game, extensions } = entries.get(`game-${shortname}`)?.template ?? {};
+      return game?.rcon ? [[extensions?.gamesrv?.linuxgsmCode, game.rcon.port]] : [];
+    });
+    expect(scripted.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(scripted)).toEqual(Object.fromEntries(templates));
+  });
 });
 
 /**
