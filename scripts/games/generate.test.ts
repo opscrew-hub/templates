@@ -811,7 +811,7 @@ describe("generateGames", () => {
     });
     const text = files.get("templates/game-tg/template.yaml") ?? "";
     expect(text).toContain(
-      "# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md",
+      "# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md",
     );
     // LinuxGSM's own scripts, such as its scheduled monitor, get the container's variables.
     expect(files.get("templates/game-tg/files/Dockerfile")).toContain(
@@ -847,6 +847,45 @@ describe("generateGames", () => {
         ports: [{ port: 27015, protocol: "tcp", purpose: "RCON.", source: ["guide"] }],
       }),
     ).toEqual([expect.stringMatching(/^rconCommands\.port: .*would publish RCON/)]);
+  });
+
+  it("takes another protocol, and a generated secret as the password", () => {
+    const messages = (rcon: object, changes: Record<string, unknown> = {}) =>
+      OverlaySchema.safeParse(
+        overlay({
+          rconSupported: { value: true, source: ["guide"] },
+          ports: [
+            { port: 7777, protocol: "tcp", purpose: "Game information.", source: ["guide"] },
+            { port: 7777, protocol: "udp", purpose: "Game traffic.", source: ["guide"] },
+          ],
+          secrets: [
+            {
+              key: "admin-password",
+              label: "Admin password",
+              env: "ADMIN_PASSWORD",
+              generated: true,
+              source: ["guide"],
+            },
+            { key: "license-key", label: "License key", env: "LICENSE_KEY", source: ["guide"] },
+          ],
+          rconCommands: { port: 27015, source: ["guide"], ...rcon },
+          ...changes,
+        }),
+      ).error?.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    expect(messages({ protocol: "webrcon", passwordVar: "ADMIN_PASSWORD" })).toBeUndefined();
+    expect(messages({ protocol: "fivem", port: 7777 })).toBeUndefined();
+    // Telnet isn't RCON.
+    const without = { rconSupported: { value: false, source: ["guide"] } };
+    expect(messages({ protocol: "telnet" }, without)).toBeUndefined();
+
+    const port = [expect.stringMatching(/^rconCommands\.port: must be the game's own UDP port/)];
+    expect(messages({ protocol: "fivem" })).toEqual(port);
+    const variable = [expect.stringMatching(/^rconCommands\.passwordVar: must be the variable/)];
+    expect(messages({ passwordVar: "LICENSE_KEY" })).toEqual(variable);
+    expect(messages({ passwordVar: "OTHER" })).toEqual(variable);
+    expect(messages({ protocol: "fivem", port: 7777, passwordVar: "ADMIN_PASSWORD" })).toEqual(
+      variable,
+    );
   });
 
   it("has a deploy wait for the game, as long as its download needs, and says why", async () => {

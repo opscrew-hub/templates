@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -180,39 +179,29 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
     password,
     "+server.tags",
   ];
-  const given = (password: string) =>
-    ["+server.hostname", "My server", "+server.tags", "+rcon.password", password]
+  const given = (...others: string[]) =>
+    [...others, "+rcon.port", "28016", "+rcon.web", "1", "+rcon.password", PASSWORD]
       .map((argument) => `<${argument}>\n`)
       .join("");
+  const GIVEN = given("+server.hostname", "My server", "+server.tags");
   const config = (root: string, line: string) =>
     write(root, "data/config-lgsm/rustserver/_default.cfg", `port="28015"\n${line}\n`);
 
-  it("is the project's, in the option's place, and not a variable", () => {
+  it("is the project's, whatever LinuxGSM's config gives, and not a variable", () => {
     const root = container();
     config(root, `rconpassword="${SETTING}"`);
-    expect(launch("rust", root, options(SETTING))).toEqual({
-      status: 0,
-      output: given(PASSWORD),
-    });
-    for (const none of ["", "NOT SET"]) {
-      expect(launch("rust", root, options(none)).output).toBe(given(PASSWORD));
+    for (const configured of [SETTING, "owners", "", "NOT SET"]) {
+      expect(launch("rust", root, options(configured))).toEqual({ status: 0, output: GIVEN });
     }
-    expect(launch("rust", root).output).toBe(`<+rcon.password>\n<${PASSWORD}>\n`);
+    expect(launch("rust", root).output).toBe(given());
   });
 
-  it("is the owner's when LinuxGSM's config sets one", () => {
-    const root = container();
-    config(root, `rconpassword="${SETTING}" # a note`);
-    const at = Date.now();
-    const started = launch("rust", root, options("owners"));
-    expect(started.output).toBe(
-      `OpsCrew: the RCON password is the one set in LinuxGSM's config\n${given("owners")}`,
-    );
-    // LinuxGSM starts the console log just after the game, so the line waits for it.
-    expect(Date.now() - at).toBeGreaterThanOrEqual(1_000);
+  it("comes with the port and the kind of console OpsCrew uses", () => {
+    const args = ["+rcon.port", "1", "+rcon.web", "0", "+rcon.ip", "0.0.0.0", "+rcon.password"];
+    expect(launch("rust", container(), args).output).toBe(given("+rcon.ip", "0.0.0.0"));
   });
 
-  it("is random in LinuxGSM's own setting, unless the owner set one", () => {
+  it("is random in LinuxGSM's own setting, whatever the owner set", () => {
     const folder = "data/config-lgsm/rustserver";
     // What LinuxGSM's scripts read, in their order, as shell code, each time they run.
     const read = (root: string) => {
@@ -231,21 +220,28 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
     expect(read(root)).toMatch(random);
     expect(run("rust", root, [], PASSWORD).status).toBe(0);
     expect(readFileSync(join(root, folder, "secrets-rustserver.cfg"), "utf8")).toMatch(
-      /^# The RCON password is .*\ncase .*\n$/,
+      /^# The RCON password is .*\nrconpassword=.*\n$/,
     );
     config(root, `rconpassword="${SETTING}"`);
     const value = read(root);
     expect(value).toMatch(random);
-    expect(launch("rust", root, options(value)).output).toBe(given(PASSWORD));
+    expect(launch("rust", root, options(value)).output).toBe(GIVEN);
 
-    write(root, `${folder}/rustserver.cfg`, 'rconpassword=""\n');
-    expect(read(root)).toMatch(random);
     write(root, `${folder}/rustserver.cfg`, 'rconpassword="owners"\n');
-    expect(read(root)).toBe("owners");
-  });
+    expect(read(root)).toMatch(random);
 
-  it("is the project's when _default.cfg can't tell", () => {
-    expect(launch("rust", container(), options(SETTING)).output).toBe(given(PASSWORD));
+    // The lines of the version before go, and the owner's stay.
+    const secrets = `${folder}/secrets-rustserver.cfg`;
+    const now = readFileSync(join(root, secrets), "utf8");
+    write(
+      root,
+      secrets,
+      `# mine\n# The RCON password is the project's secret RUST_RCON_PASSWORD, unless you set one in these files.\ncase \${rconpassword:-} in "" | "x") rconpassword="not-used-1" ;; esac\n`,
+    );
+    run("rust", root, [], PASSWORD);
+    expect(readFileSync(join(root, secrets), "utf8")).toBe(`# mine\n${now}`);
+    run("rust", root, [], PASSWORD);
+    expect(readFileSync(join(root, secrets), "utf8")).toBe(`# mine\n${now}`);
   });
 });
 
@@ -256,47 +252,50 @@ const FILES = {
   ark: {
     path: "data/serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini",
     created: (password: string) =>
-      `[ServerSettings]\nServerAdminPassword=${password}\n\n${VERSION}`,
-    without: `[ServerSettings]\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
-    empty: `[ServerSettings]\nServerAdminPassword=\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
-    // Other ways an owner may write it.
-    others: [
-      `\u00EF\u00BB\u00BF[ServerSettings]\nServerAdminPassword=owners\n${VERSION}`,
-      `[serversettings]\nserveradminpassword = owners\n${VERSION}`,
-      `[ServerSettings]\nRCONPort=27020\n${VERSION}[ServerSettings]\nServerAdminPassword=owners\n`,
+      `[ServerSettings]\nServerAdminPassword=${password}\nRCONEnabled=True\nRCONPort=27020\n\n${VERSION}`,
+    without: `[ServerSettings]\nXPMultiplier=2\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
+    // Other ways an owner may write them.
+    others: (password: string) => [
+      [
+        `\u00EF\u00BB\u00BF[ServerSettings]\nRCONEnabled=False\nServerAdminPassword=owners\nRCONPort=1\n${VERSION}`,
+        `\u00EF\u00BB\u00BF[ServerSettings]\nRCONEnabled=True\nServerAdminPassword=${password}\nRCONPort=27020\n${VERSION}`,
+      ],
+      [
+        `[serversettings]\nserveradminpassword = owners\n${VERSION}`,
+        `[serversettings]\nRCONEnabled=True\nRCONPort=27020\nServerAdminPassword=${password}\n${VERSION}`,
+      ],
     ],
     with: (password: string) =>
-      `[ServerSettings]\nServerAdminPassword=${password}\nRCONPort=27020\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
+      `[ServerSettings]\nServerAdminPassword=${password}\nRCONEnabled=True\nRCONPort=27020\nXPMultiplier=2\n\n[SessionSettings]\nSessionName=ARK é\n${VERSION}`,
   },
   pw: {
     path: "data/serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini",
     created: (password: string) =>
-      `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="${password}")\n`,
+      `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="${password}",RCONEnabled=True,RCONPort=25575)\n`,
     without:
       '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n',
-    empty:
-      '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="",ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n',
-    others: [
-      '\u00EF\u00BB\u00BFOptionSettings=(AdminPassword="owners",Port=8211)\n',
-      '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(Port=8211, AdminPassword = "owners")\n',
-      '[/Script/Pal.PalGameWorldSettings]\noptionsettings=(adminpassword="owners",Port=8211)\n',
+    others: (password: string) => [
+      [
+        '\u00EF\u00BB\u00BFOptionSettings=(AdminPassword="owners",RCONEnabled=False,RCONPort=1,Port=8211)\n',
+        `\u00EF\u00BB\u00BFOptionSettings=(AdminPassword="${password}",RCONEnabled=True,RCONPort=25575,Port=8211)\n`,
+      ],
+      [
+        '[/Script/Pal.PalGameWorldSettings]\noptionsettings=(Port=8211, adminpassword = "owners")\n',
+        `[/Script/Pal.PalGameWorldSettings]\noptionsettings=(RCONEnabled=True,RCONPort=25575,Port=8211, AdminPassword="${password}")\n`,
+      ],
     ],
     with: (password: string) =>
-      `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="${password}",ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n`,
+      `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(AdminPassword="${password}",RCONEnabled=True,RCONPort=25575,ServerName="Pal é, AdminPassword=x",Platforms=(Steam,Mac),Port=8211)\n`,
   },
 };
 
 describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (game) => {
   const file = FILES[game];
   const read = (root: string) => readFileSync(join(root, file.path), "utf8");
-  const OWNERS = "OpsCrew: the admin password is the one set in the server's settings\n";
 
-  it.each([
-    ["has none", file.without],
-    ["has an empty one", file.empty],
-  ])("is written when the file %s, and the game starts", { timeout: 60_000 }, (_name, text) => {
+  it("is written with RCON's settings, and the game starts", { timeout: 60_000 }, () => {
     const root = container();
-    write(root, file.path, text, 0o600);
+    write(root, file.path, file.without, 0o600);
     expect(launch(game, root, ["-port=1", "two words"])).toEqual({
       status: 0,
       output: "<-port=1>\n<two words>\n",
@@ -305,46 +304,25 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
     if (process.platform !== "win32") {
       expect(statSync(join(root, file.path)).mode & 0o777).toBe(0o600);
     }
-    // The mark that tells it from the owner's holds no password.
-    expect(readFileSync(join(root, "data/.opscrew-admin-password"), "utf8")).toMatch(
-      /^[0-9a-f]{64}\n$/,
-    );
   });
 
-  it("follows the project's, and stays when it is the owner's", { timeout: 60_000 }, () => {
+  it("follows the project's, also over one the owner set", { timeout: 60_000 }, () => {
     const root = container();
-    write(root, file.path, file.without);
-    launch(game, root);
+    write(root, file.path, file.with("owners"));
     launch(game, root);
     expect(read(root)).toBe(file.with(PASSWORD));
+    const before = statSync(join(root, file.path)).mtimeMs;
+    launch(game, root);
+    expect(statSync(join(root, file.path)).mtimeMs).toBe(before);
     launch(game, root, [], NEXT_PASSWORD);
     expect(read(root)).toBe(file.with(NEXT_PASSWORD));
-
-    write(root, file.path, file.with("owners"));
-    expect(launch(game, root).output).toBe(`${OWNERS}<>\n`);
-    expect(read(root)).toBe(file.with("owners"));
   });
 
-  it.each(file.others)("is the owner's in %j", { timeout: 60_000 }, (text) => {
+  it.each(file.others(PASSWORD))("replaces the owner's in %j", { timeout: 60_000 }, (text, after) => {
     const root = container();
-    write(root, file.path, Buffer.from(text, "latin1"));
-    expect(launch(game, root).output).toBe(`${OWNERS}<>\n`);
-    expect(readFileSync(join(root, file.path), "latin1")).toBe(text);
-  });
-
-  it("follows the project's after a start that ended halfway", { timeout: 60_000 }, () => {
-    const root = container();
-    const mark = "data/.opscrew-admin-password";
-    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-    // The mark comes first, with both passwords; the settings still have the old one, or already
-    // the new one.
-    for (const password of [PASSWORD, NEXT_PASSWORD]) {
-      write(root, mark, `${hash(NEXT_PASSWORD)}\n${hash(PASSWORD)}\n`);
-      write(root, file.path, file.with(password));
-      expect(launch(game, root, [], "fixture-third-password").output).toBe("<>\n");
-      expect(read(root)).toBe(file.with("fixture-third-password"));
-      expect(readFileSync(join(root, mark), "utf8")).toBe(`${hash("fixture-third-password")}\n`);
-    }
+    write(root, file.path, Buffer.from(text ?? "", "latin1"));
+    expect(launch(game, root).output).toBe("<>\n");
+    expect(readFileSync(join(root, file.path), "latin1")).toBe(after);
   });
 
   it("is written into a file that isn't there yet", { timeout: 60_000 }, () => {
@@ -362,9 +340,7 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
     expect(readFileSync(join(root, file.path))).toEqual(utf16(file.with(PASSWORD)));
   });
 
-  it("stops the game's start when it can't be written and there is none", {
-    timeout: 60_000,
-  }, () => {
+  it("stops the game's start when it can't be written", { timeout: 60_000 }, () => {
     const root = container();
     mkdirSync(join(root, file.path), { recursive: true });
     const started = launch(game, root);
@@ -384,9 +360,6 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
       symlinkSync(join(root, "elsewhere"), join(root, file.path));
       expect(launch(game, root).status).toBe(1);
       expect(readFileSync(join(root, "elsewhere"), "utf8")).toBe(file.without);
-
-      write(root, "elsewhere", file.with("owners"));
-      expect(launch(game, root)).toEqual({ status: 0, output: `${OWNERS}<>\n` });
     },
   );
 });
@@ -400,26 +373,26 @@ describe("ARK's settings, as the game reads them", { timeout: 60_000 }, () => {
     expect(game.status).toBe(0);
     return readFileSync(join(root, path), "utf8");
   };
-  const mine = `ServerAdminPassword=${PASSWORD}\n`;
+  const mine = `ServerAdminPassword=${PASSWORD}\nRCONEnabled=True\nRCONPort=27020\n`;
 
   it.each(["[ServerSettings] ; mine", "  [ServerSettings]"])("begin no section with %j", (name) => {
     const text = `${name}\nServerAdminPassword=owners\n${VERSION}`;
     expect(started(text)).toBe(`${text}\n[ServerSettings]\n${mine}`);
   });
 
-  it("count the last of several passwords", () => {
-    const two = (first: string, last: string) =>
-      `[ServerSettings]\nServerAdminPassword=${first}\n${VERSION}[ServerSettings]\nServerAdminPassword=${last}\n`;
-    expect(started(two("one", "owners"))).toBe(two("one", "owners"));
-    expect(started(two("one", ""))).toBe(`[ServerSettings]\n${mine}${VERSION}[ServerSettings]\n`);
+  it("have each setting once", () => {
+    expect(
+      started(
+        `[ServerSettings]\nServerAdminPassword=one\n${VERSION}[ServerSettings]\nServerAdminPassword=two\nRCONPort=1\n`,
+      ),
+    ).toBe(
+      `[ServerSettings]\nRCONEnabled=True\nServerAdminPassword=${PASSWORD}\n${VERSION}[ServerSettings]\nRCONPort=27020\n`,
+    );
   });
 
   it("get the game's version line when they have none, so the game keeps them", () => {
-    expect(started("[ServerSettings]\nRCONEnabled=True\n")).toBe(
-      `[ServerSettings]\n${mine}RCONEnabled=True\n\n${VERSION}`,
-    );
-    expect(started("[ServerSettings]\nServerAdminPassword=owners\n")).toBe(
-      `[ServerSettings]\nServerAdminPassword=owners\n\n${VERSION}`,
+    expect(started("[ServerSettings]\nXPMultiplier=2\n")).toBe(
+      `[ServerSettings]\n${mine}XPMultiplier=2\n\n${VERSION}`,
     );
     // Another section's line isn't the game's.
     expect(started("[Other]\nVersion=5\n")).toContain(VERSION);

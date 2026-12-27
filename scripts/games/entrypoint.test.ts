@@ -1047,6 +1047,61 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
     );
   });
 
+  it("sets FiveM's password in its config, and leaves the license key's line", () => {
+    const before = 'sv_licenseKey "from-vault"\n#rcon_password ""\nrcon_password "theirs"\n';
+    const { begin } = settings("fivemserver", "serverfiles/server.cfg", before, {
+      RCON_PASSWORD: one,
+    });
+    expect(begin().text).toBe(
+      `sv_licenseKey "from-vault"\n#rcon_password ""\nrcon_password "${one}"\n`,
+    );
+  });
+
+  it("turns 7 Days to Die's Telnet on in its config, and changes nothing else", () => {
+    const before = [
+      '<?xml version="1.0"?>',
+      "<ServerSettings>",
+      '\t<property name="ServerName" value="Caf\u00e9 & co"/>',
+      '\t<property name="TelnetEnabled"\t\tvalue="false"/>\t<!-- Turns it on -->',
+      '\t<property name="TelnetPort" value="1"/>',
+      '\t<property name="TelnetPassword" value="theirs"/><property name="TelnetFailedLoginLimit" value="10"/>',
+      "</ServerSettings>",
+      "",
+    ].join("\n");
+    const file = "serverfiles/sdtdserver.xml";
+    const { begin } = settings("sdtdserver", file, before, { RCON_PASSWORD: one });
+    const { text, files } = begin();
+    expect(text).toBe(
+      [
+        '<?xml version="1.0"?>',
+        "<ServerSettings>",
+        '\t<property name="ServerName" value="Caf\u00e9 & co"/>',
+        "\t\t<!-- Turns it on -->",
+        '\t<property name="TelnetFailedLoginLimit" value="10"/>',
+        '  <property name="TelnetEnabled" value="true"/>',
+        '  <property name="TelnetPort" value="8081"/>',
+        `  <property name="TelnetPassword" value="${one}"/>`,
+        "</ServerSettings>",
+        "",
+      ].join("\n"),
+    );
+    expect(files).toEqual(["sdtdserver.xml"]);
+    // The next start puts a new password in the old one's place.
+    expect(begin({ RCON_PASSWORD: other }).text).toBe(text?.replace(one, other));
+  });
+
+  it.each([undefined, "<ServerSettings>\n"])(
+    "leaves 7 Days to Die's config as it is when it can't take the lines (%j)",
+    (before) => {
+      const { begin } = settings("sdtdserver", "serverfiles/sdtdserver.xml", before, {
+        RCON_PASSWORD: one,
+      });
+      const { output, text } = begin();
+      expect(output).toContain("couldn't turn RCON on in /data/serverfiles/sdtdserver.xml");
+      expect(text).toBe(before);
+    },
+  );
+
   it("writes the settings of a game that has none yet", () => {
     const { begin } = settings("mcserver", MINECRAFT, undefined, { RCON_PASSWORD: one });
     expect(begin().text).toBe(`enable-rcon=true\nrcon.port=25575\nrcon.password=${one}\n`);

@@ -275,8 +275,8 @@ function readSharedFile<T>(
 
 /**
  * Checks a game template against the consoles' file: its game is classified there, and a template
- * that takes commands over RCON is for a game verified to speak the one protocol a template can
- * name, Source RCON.
+ * that takes commands over RCON is for a game verified to speak the template's protocol, which is
+ * Source RCON when it names none.
  */
 function checkGameConsole(
   template: Template,
@@ -295,7 +295,8 @@ function checkGameConsole(
   }
   if (template.game?.rcon === undefined) return;
   const fact = gameConsoleOf(consoles, game);
-  if (fact?.status === "verified" && fact.protocol === "source") {
+  const protocol = template.game.rcon.protocol ?? "source";
+  if (fact?.status === "verified" && fact.protocol === protocol) {
     // Beside LinuxGSM's console RCON is for commands alone, which need no command set.
     if (template.game.console === "linuxgsm") return;
     const own = fact.dialect && GAME_RCON_DIALECTS[fact.dialect].docker ? fact.dialect : undefined;
@@ -310,9 +311,10 @@ function checkGameConsole(
     }
     return;
   }
+  const wanted = protocol === "source" ? "Source RCON" : `\`${protocol}\``;
   report(
     path,
-    `game.rcon: is for Source RCON, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; remove it, or verify the game first`,
+    `game.rcon: is for ${wanted}, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; remove it, or verify the game first`,
   );
 }
 

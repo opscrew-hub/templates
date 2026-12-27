@@ -485,7 +485,7 @@ describe("a dialect's controls", () => {
         resolveGameControls(descriptors, refs, gameControlContextFor(template, server));
       expect(resolved({ shortname: nativeGame, rconPort: 19999 }).ok).toBe(true);
       expect(resolved({ shortname: nativeGame }).ok).toBe(false);
-      expect(resolved({ shortname: "css", rconPort: 27015 }).ok).toBe(false);
+      expect(resolved({ shortname: "vh", rconPort: 27015 }).ok).toBe(false);
       expect(resolved(undefined).ok).toBe(false);
     }
   });

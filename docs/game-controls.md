@@ -194,7 +194,8 @@ A `string` input's optional `pattern` must satisfy all of the following:
 - **No quantified groups containing any quantifier or alternation** — for example `(a+)+`,
   `(a|aa)*`, `(a?a?)+`, `(?:a?){1,128}`.
 - **At most 3 branching choice points** (`*`, `+`, non-lazy `?`, `{n,}`, `{n,m}` with `m > n`, or
-  `|`) across the whole pattern.
+  `|`) across the whole pattern. More are fine when all are bounded and leave at most 10,000 ways to
+  try, as in `^(?:A[0-9]{1,2}:[0-9]{1,10}|B[0-9]{1,10})$`.
 - **Supported escapes and group headers:** well-formed Unicode code-point escapes (`\u{41}`),
   Unicode property escapes (`\p{L}`, `\P{L}`), non-capturing groups (`(?:...)`), and named capture
   groups (`(?<name>...)`) are supported without false positives.

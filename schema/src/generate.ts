@@ -230,7 +230,7 @@ export type DeclaredGame =
       rcon?: {
         port: number;
         passwordVar: string;
-        /** From core 0.2.18, with the game's own command set: it speaks this protocol. */
+        /** From core 0.2.18, with the game's own command set or `commands`: it speaks this protocol. */
         protocol?: GameRconProtocol;
         dialect?: GameRconDialect;
         /** From core 0.2.18, beside LinuxGSM's console: commands go over RCON. */

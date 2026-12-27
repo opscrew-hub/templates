@@ -171,6 +171,7 @@ export {
   CAP_ADD_ALLOWLIST,
   type CatalogFile,
   CatalogFileSchema,
+  DOCKER_COMMAND_RCON_PROTOCOLS,
   gameControlContextFor,
   IMAGE_PLACEHOLDER,
   SHARED_ACTIONS,

@@ -44,15 +44,16 @@ old version before the new one starts (`app.single`), and where the edge looks f
 probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
 app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
 a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
-RCON dialects of more games (`game.rcon.dialect`). Its schema is copied
+RCON dialects of more games (`game.rcon.dialect`), and the answers of Rust, 7 Days to Die and FiveM
+in Docker (`game.rcon.protocol`). Its schema is copied
 byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
-`c556bf7d7d9814b89fd616deb0367fbf95dc3865`, SHA-256
-`0e9ec6fa2fbdeea7ba0948b6f8a71e98f59d74c760b0da44e4b568fc96e65e95`); replace with the file at tag
+`dcd800607228ef4b5717bd7261f9e69c4ffe6e83`, SHA-256
+`87171f1ab5c3d305eb67110881f0ca17ce0a1a7e48661d062322fb64b7eb5b19`); replace with the file at tag
 `v0.2.18` when it is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `1a12c731cf3e20a10c41e2165e9c05ab1af415a0` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `43ab19800d2e1acdfe97bca1caed28109782cceb` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

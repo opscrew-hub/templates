@@ -864,7 +864,16 @@ describe("game-controls schema and resolver (#45)", () => {
       expect(res.success).toBe(false);
     });
 
-    it.each(["^(\\u{41})+$", "^\\u{41}*$", "^\\p{L}+$", "^\\P{L}+$", "^(?:abc)+$", "^[a-z0-9-]+$"])(
+    it.each([
+      "^(\\u{41})+$",
+      "^\\u{41}*$",
+      "^\\p{L}+$",
+      "^\\P{L}+$",
+      "^(?:abc)+$",
+      "^[a-z0-9-]+$",
+      // Four choices, all of them short.
+      "^(?:\\[U:[0-9]{1,2}:[0-9]{1,10}\\]|STEAM_[0-5]:[01]:[0-9]{1,10})$",
+    ])(
       "accepts valid ReDoS-safe Unicode escape and non-capturing regex pattern `%s`",
       (safePattern) => {
         const res = GameControlDescriptorSchema.safeParse({
@@ -904,6 +913,8 @@ describe("game-controls schema and resolver (#45)", () => {
       `^${"a?".repeat(100)}a{100}$`,
       `^${"(a|a)".repeat(50)}$`,
       `^${"a{0,40}".repeat(6)}b$`,
+      `^${"a{0,9}".repeat(4)}a?b$`,
+      "^a?b?c?d*$",
       "^a++$",
       "^(a)\\1$",
       "^(?=a)a$",

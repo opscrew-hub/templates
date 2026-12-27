@@ -1,8 +1,7 @@
 #!/bin/sh
-# OpsCrew's start step for ARK (LinuxGSM's `arkserver`). It sees to it that the server has an
-# admin password: at each start it writes the one from the vault into the server's settings, unless
-# the owner set another there. Then it hands over to the shared entrypoint,
-# /usr/local/bin/opscrew-game-entrypoint.sh.
+# OpsCrew's start step for ARK (LinuxGSM's `arkserver`). At each start it writes the admin password
+# from the vault into the server's settings and turns its remote console (RCON) on, which takes that
+# password. Then it hands over to the shared entrypoint, /usr/local/bin/opscrew-game-entrypoint.sh.
 #
 # `pnpm games:generate` copies this file from the catalog's `scripts/games/start-steps/` into the
 # ARK template. Edit it there and run the generator again; never edit the template's copy.
@@ -19,12 +18,11 @@
 # overlay's `launchThroughStep`). Run so, with `--launch-game`, as the game's user and after
 # LinuxGSM's install and update, it writes the setting and becomes the game.
 #
-# What it changes: only that setting, and only when it's missing, empty, or still the one this step
-# wrote. It knows its own by a SHA-256 of it in /data/.opscrew-admin-password. Any other password
-# is the owner's and stays; of several, the last one counts, as in the game. A file without the
+# What it changes: that setting, `RCONEnabled=True` and `RCONPort=27020`, each in place of any other
+# value, because OpsCrew sends console commands there with the project's password. A file without the
 # game's `Version` line gets it too, as ARK puts its own defaults in place of such a file. The file
-# is replaced in one step, with its other settings, encoding and mode. When the password can't be
-# written and there is none, the server doesn't start and the log says why.
+# is replaced in one step, with its other settings, encoding and mode, and only when something in it
+# changes. When it can't be written, the server doesn't start and the log says why.
 #
 # It writes with the Node.js binary the image carries for the game agent, as Unreal Engine saves
 # this file as UTF-16 once a setting has a letter outside ASCII, which sed and awk can't read.
@@ -43,7 +41,6 @@ root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
 node=$root/opt/opscrew-game-agent/node
 settings=$root${LGSM_SERVERFILES:-/data/serverfiles}/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
-written=$root/data/.opscrew-admin-password
 
 server=${GAMESERVER:-arkserver}
 config=$root/data/config-lgsm/$server
@@ -85,24 +82,23 @@ check_launch() {
   exit 1
 }
 
-# Writes the password into the settings, or finds the owner's own there; fails when there is none.
+# Writes the password and RCON's settings.
 set_password() {
-  OPSCREW_PASSWORD=$password "$node" --input-type=module - "$settings" "$written" <<'JS'
-import { createHash } from "node:crypto";
+  OPSCREW_PASSWORD=$password "$node" --input-type=module - "$settings" <<'JS'
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-const [file, written] = process.argv.slice(2);
+const [file] = process.argv.slice(2);
 const password = process.env.OPSCREW_PASSWORD;
-const hash = (text) => createHash("sha256").update(text).digest("hex");
+const OWN = [["ServerAdminPassword", password], ["RCONEnabled", "True"], ["RCONPort", "27020"]];
 // ARK puts its defaults in place of a file without this line, so of every setting in it.
 const VERSION_SECTION = "/Script/ShooterGame.ShooterGameUserSettings";
 const say = (text) => console.log(`OpsCrew: ${text}`);
 
-/** The text of `path`, `undefined` when it doesn't exist. */
-const read = (path, encoding) => {
+/** The bytes of `path`, `undefined` when it doesn't exist. */
+const read = (path) => {
   try {
-    return readFileSync(path, encoding);
+    return readFileSync(path);
   } catch (error) {
     if (error.code === "ENOENT") return undefined;
     throw error;
@@ -116,76 +112,46 @@ const write = (path, data, mode) => {
   renameSync(part, path);
 };
 
-/**
- * What ARK reads in `text`: `last`, the password that counts (of several, the last one; "" for
- * none), whether it is there `once`, and whether the game takes the file as its own (`versioned`).
- * `text` again with this password in place of any (`complete`), and with the version
- * (`kept`).
- */
-function parse(text) {
+/** `text` with this step's settings, each once, and with the version. */
+function complete(text) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text === "" ? [] : text.split(/\r?\n/);
-  const passwords = [];
+  const lines = [];
+  const seen = new Set();
   let section = "";
   let start = -1;
-  let last = "";
   let versioned = false;
-  lines.forEach((line, index) => {
+  for (const line of text === "" ? [] : text.split(/\r?\n/)) {
     // The first line may begin with a byte order mark, UTF-8's as Latin-1 reads it. For ARK a name
     // with blanks before it, or text after it such as a comment, begins no section.
     const name = /^(?:\xEF\xBB\xBF|\uFEFF)?\[(.*)\]\s*$/.exec(line);
     if (name) section = name[1].toLowerCase();
-    if (section === "serversettings") {
-      if (name && start < 0) start = index + 1;
-      const setting = /^\s*ServerAdminPassword\s*=(.*)$/i.exec(line);
-      if (setting) {
-        passwords.push(index);
-        last = setting[1].trim();
-      }
+    const key = /^\s*(\w+)\s*=/.exec(line)?.[1].toLowerCase();
+    if (section === VERSION_SECTION.toLowerCase() && key === "version") versioned = true;
+    const own = section === "serversettings" && OWN.find(([one]) => one.toLowerCase() === key);
+    if (!own) lines.push(line);
+    else if (!seen.has(own[0])) {
+      seen.add(own[0]);
+      lines.push(own.join("="));
     }
-    if (section === VERSION_SECTION.toLowerCase() && /^\s*Version\s*=/i.test(line)) versioned = true;
-  });
-  const setting = `ServerAdminPassword=${password}`;
-  const complete = () => {
-    const others = lines.filter((_, index) => !passwords.includes(index));
-    const at = passwords[0] ?? start;
-    if (at >= 0) others.splice(at, 0, setting);
-    else others.push("[ServerSettings]", setting, "");
-    return others;
-  };
-  const kept = (some) =>
-    versioned ? some : [...some, `[${VERSION_SECTION}]`, "Version=5", ""];
-  return {
-    last,
-    once: passwords.length === 1,
-    versioned,
-    complete: () => kept(complete()).join(eol),
-    kept: () => kept(lines).join(eol),
-  };
+    if (name && section === "serversettings" && start < 0) start = lines.length;
+  }
+  const missing = OWN.filter(([one]) => !seen.has(one)).map((own) => own.join("="));
+  if (start >= 0) lines.splice(start, 0, ...missing);
+  else lines.push("[ServerSettings]", ...missing, "");
+  if (!versioned) lines.push(`[${VERSION_SECTION}]`, "Version=5", "");
+  return lines.join(eol);
 }
 
 try {
   const bytes = read(file) ?? Buffer.alloc(0);
   // Latin-1 keeps every byte of any other encoding as it is.
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "latin1";
-  const { last, once, versioned, complete, kept } = parse(bytes.toString(encoding));
-  const linked = bytes.length > 0 && lstatSync(file).isSymbolicLink();
-  const mode = bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640;
-  const own = (read(written, "utf8") ?? "").split("\n").filter(Boolean);
-  const mark = (hashes) => write(written, `${hashes.join("\n")}\n`, 0o600);
-  if (last !== "" && last !== password && !own.includes(hash(last))) {
-    if (!versioned && !linked) write(file, Buffer.from(kept(), encoding), mode);
-    say("the admin password is the one set in the server's settings");
-  } else {
-    if (!once || last !== password || !versioned) {
-      if (linked) throw new Error("it is a link");
-      // The mark has the new password beside the old one first, so either is this step's if this
-      // ends in between.
-      mark([...new Set([hash(password), ...own])]);
-      mkdirSync(dirname(file), { recursive: true });
-      write(file, Buffer.from(complete(), encoding), mode);
-    }
-    if (own.length !== 1 || own[0] !== hash(password)) mark([hash(password)]);
+  const text = bytes.toString(encoding);
+  const changed = complete(text);
+  if (changed !== text) {
+    if (bytes.length > 0 && lstatSync(file).isSymbolicLink()) throw new Error("it is a link");
+    mkdirSync(dirname(file), { recursive: true });
+    write(file, Buffer.from(changed, encoding), bytes.length > 0 ? statSync(file).mode & 0o777 : 0o640);
   }
 } catch (error) {
   say(`the server doesn't start without an admin password, and it can't be written to ${file}: ${error.message}`);
@@ -205,7 +171,7 @@ fi
 if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
   (check_launch) || exit 1
-  printf 'OpsCrew: %s\n' "the admin password is the project's secret ARK_ADMIN_PASSWORD, unless the server's settings have another"
+  printf 'OpsCrew: %s\n' "the admin password is the project's secret ARK_ADMIN_PASSWORD"
 fi
 
 exec "$next" "$@"

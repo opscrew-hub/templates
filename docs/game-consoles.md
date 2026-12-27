@@ -182,9 +182,16 @@ game:
   start step of its own.
 - **A command fails while RCON does.** It is never typed into the session instead, so a game whose RCON
   may be off, or on much later than the game, keeps the session.
-- **Only for a password that is RCON's alone.** OpsCrew refuses a `passwordVar` the template declares
-  itself, as ARK's and Palworld's admin password is.
-- **The overlay asks for it** with `rconCommands: { port, source }`. Prove it first in a container: a
+- **A game with another protocol** names it in `rcon.protocol`: `webrcon` (Rust), `telnet` (7 Days to
+  Die) or `fivem`. Without it the game speaks Source RCON.
+- **A game whose console takes its admin password,** as ARK and Palworld, names that secret's variable in
+  `passwordVar`. The secret must be `generated`. The game's start step writes it at every start in place
+  of one the owner set, so `upgradeNote` says so.
+- **FiveM's console is open to the internet,** because the game has it on the port players use. It is
+  the only one OpsCrew takes on a public port in Docker. The template's summary and `upgradeNote` say so
+  before anyone chooses it.
+- **The overlay asks for it** with `rconCommands: { port, source }`, and `protocol` or `passwordVar`
+  where the game needs them. Prove it first in a container: a
   command, its answer, and a wrong password.
 - It gives no controls over players: those need `console: rcon`.
 
@@ -196,6 +203,6 @@ What the templates' containers showed on 2026-12-27, with OpsCrew's own client:
 | Project Zomboid | 52 to 75 seconds | The same |
 | Counter-Strike 2 | 4 to 15 seconds | The same, on LinuxGSM's own start line, without `-usercon` |
 
-Rust, FiveM and 7 Days to Die have a remote console of another kind, which OpsCrew's agent doesn't
-speak in Docker; ARK's and Palworld's password is the server's admin password; Valheim and Minecraft
-Bedrock have no RCON. Their templates keep the session.
+FiveM needs a licence key of its owner, so nobody has checked it in a container yet
+([live-checks.md](live-checks.md)). Valheim and Minecraft Bedrock have no RCON, so their templates keep
+the session.
