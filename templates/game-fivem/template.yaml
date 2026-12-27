@@ -220,10 +220,11 @@
 # GameSrv's settings editor.
 
 # Note: RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config), which
-# the start-up script does from OpsCrew 0.2.18. FXServer's RCON uses UDP (cfx-commands), and no
-# separate port for it is named, so it answers on the public game port: the console is open to the
-# internet, and anyone can try passwords there. OpsCrew's has 32 random characters. An answer that
-# doesn't come can also mean a wrong password.
+# the start-up script does from OpsCrew 0.2.18, always, with a comment line over it. A start
+# without OpsCrew's password takes out the line under that comment, and no line of the owner's.
+# FXServer's RCON uses UDP (cfx-commands), and no separate port for it is named, so it answers on
+# the public game port: the console is open to the internet, and anyone can try passwords there.
+# OpsCrew's has 32 random characters. An answer that doesn't come can also mean a wrong password.
 
 # Note: The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
 # LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,
@@ -248,8 +249,8 @@ id: game-fivem
 # [serverlist]: the game's name.
 name: FiveM
 summary: A dedicated server for FiveM, Cfx.re's multiplayer modification framework for Grand Theft
-  Auto V; each player needs their own copy of GTA V. Its password-protected remote console is on the
-  port players use, open to the internet.
+  Auto V; each player needs their own copy of GTA V. From OpsCrew 0.2.18, its password-protected
+  remote console is on the port players use, open to the internet.
 category: game
 stage: available
 upstream:
@@ -263,11 +264,12 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
-upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer, over FiveM's
-  remote console (RCON). This turns that console on, and it is open to the internet, because FiveM
-  has it on the port players use: anyone can try passwords there. Approve the new plan only if you
-  want that. The server gets a new password at its next start, in place of a rcon_password line in
-  server.cfg."
+upgradeNote: "With OpsCrew 0.2.18 or later, this version always turns FiveM's remote console (RCON)
+  on, and there is no setting to keep it off. The internet reaches it, because FiveM has it on the
+  port players use: anyone can try passwords there. A password OpsCrew makes protects it, and
+  replaces a rcon_password line in server.cfg at the next start. A console command then shows the
+  game's answer. If you don't want that console, don't approve the new plan, and stay on the version
+  you have."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.

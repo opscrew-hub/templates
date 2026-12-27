@@ -7,7 +7,9 @@
 # ARK template. Edit it there and run the generator again; never edit the template's copy.
 #
 # The password is the variable ARK_ADMIN_PASSWORD. The server doesn't start without it: 12 or more
-# letters, digits, `.`, `_` or `-`, not beginning with `-`.
+# letters, digits, `.`, `_` or `-`, not beginning with `-`. OpsCrew sends console commands only with 24
+# to 128 letters and digits, so with any other password the game starts and the log says that they
+# won't work.
 #
 # ARK reads it as `ServerAdminPassword` in [ServerSettings] of
 # serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
@@ -41,6 +43,8 @@ root=${OPSCREW_GAME_ROOT:-}
 next=$root/usr/local/bin/opscrew-game-entrypoint.sh
 node=$root/opt/opscrew-game-agent/node
 settings=$root${LGSM_SERVERFILES:-/data/serverfiles}/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
+# Where an earlier version of this step kept a hash of the password it wrote.
+mark=$root/data/.opscrew-admin-password
 
 server=${GAMESERVER:-arkserver}
 config=$root/data/config-lgsm/$server
@@ -51,7 +55,8 @@ password=${ARK_ADMIN_PASSWORD:-}
 upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
 lower=abcdefghijklmnopqrstuvwxyz
 digits=0123456789
-allowed=$upper$lower$digits._-
+alnum=$upper$lower$digits
+allowed=$alnum._-
 
 # Ends the start unless the password is one the server can use. It never prints the password.
 check_password() {
@@ -65,6 +70,15 @@ check_password() {
   esac
   printf 'OpsCrew: %s\n' "ARK doesn't start: its admin password (ARK_ADMIN_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
   exit 1
+}
+
+# Says so when OpsCrew's console can't use the password, though the game can. It never prints it.
+check_console() {
+  case $password in
+    *[!$alnum]*) ;;
+    *) if [ "${#password}" -ge 24 ] && [ "${#password}" -le 128 ]; then return 0; fi ;;
+  esac
+  printf 'OpsCrew: %s\n' "with OpsCrew 0.2.18 or later, console commands don't reach the game: they need a password of 24 to 128 letters and digits, and ARK_ADMIN_PASSWORD isn't one. To have OpsCrew make one, run: opscrew rotate app:ARK_ADMIN_PASSWORD"
 }
 
 # The files of LinuxGSM's config that are the owner's and set $1, one path a line.
@@ -165,6 +179,7 @@ if [ "${1:-}" = --launch-game ]; then
   (check_password) || exit 1
   unset ARK_ADMIN_PASSWORD
   set_password || exit 1
+  if [ -f "$mark" ] && [ ! -L "$mark" ]; then rm -f -- "$mark"; fi
   exec "$@"
 fi
 
@@ -172,6 +187,7 @@ if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
   (check_launch) || exit 1
   printf 'OpsCrew: %s\n' "the admin password is the project's secret ARK_ADMIN_PASSWORD"
+  check_console
 fi
 
 exec "$next" "$@"

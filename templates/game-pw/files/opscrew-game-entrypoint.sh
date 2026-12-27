@@ -135,10 +135,15 @@
 # generated password in RCON_PASSWORD, this script turns RCON on in the game's settings before each
 # start of the game, with that password, and changes nothing else there. OpsCrew's agent logs in with
 # the same variable, so a password an owner set there is replaced. For the games whose settings are
-# one `name=value` or `name "value"` a line: Minecraft, PaperMC, Project Zomboid and Counter-Strike 2.
+# one `name=value` or `name "value"` a line (Minecraft, PaperMC, Project Zomboid, Counter-Strike 2 and
+# FiveM), and for 7 Days to Die, whose console is Telnet and whose settings are XML.
 # The variable then leaves the environment. Without it (OpsCrew before 0.2.18) the settings stay as
 # they are, and so they do when it can't write them: the game starts, and its log says why commands
 # get no answer.
+# - FiveM's console is open to the internet, so without the variable the password this script wrote
+#   earlier goes again. A comment over it marks it; a line of the owner's stays.
+# - Counter-Strike 2's and FiveM's settings are never made here: LinuxGSM puts its default ones in
+#   place only where there are none, at its install, or else as it starts the game.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
@@ -388,10 +393,16 @@ jar_is_whole() {
   return 1
 }
 
+# The comment that marks the line after it, FiveM's password, as this script's own.
+own_line="# OpsCrew: the next line turns the remote console on. OpsCrew writes both at each start."
+
 # Turns RCON on in the game's settings, with the password in RCON_PASSWORD. The lines go in as the
 # game's user, whose file it is, through the environment, so no process list shows them.
 turn_rcon_on() {
-  [ -n "$rcon_password" ] || return 0
+  if [ -z "$rcon_password" ]; then
+    if [ "$session" = fivemserver ]; then turn_fivem_off; fi
+    return 0
+  fi
   case $session in
     mcserver | pmcserver)
       settings=$serverfiles/server.properties
@@ -404,12 +415,14 @@ turn_rcon_on() {
     cs2server)
       # On the port the game starts with.
       settings=$serverfiles/game/csgo/cfg/$session.cfg
+      settings_are_there || return 0
       set -- "rcon_password \"$rcon_password\""
       ;;
     fivemserver)
       # On the port players use, over UDP.
       settings=$serverfiles/server.cfg
-      set -- "rcon_password \"$rcon_password\""
+      settings_are_there || return 0
+      set -- "$own_line" "rcon_password \"$rcon_password\""
       ;;
     sdtdserver)
       turn_telnet_on
@@ -418,12 +431,13 @@ turn_rcon_on() {
     *) return 0 ;;
   esac
   RCON_LINES=$(printf '%s\n' "$@") gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
-names=$(printf "%s\n" "$RCON_LINES" | sed -e "s/[= ].*//" -e "s/[.]/[.]/g" | tr "\n" "|")
+gone=$(printf "%s\n" "$RCON_LINES" | sed -e "s/[.]/[.]/g" -e "/^#/!s/[= ].*/[[:blank:]]*[=:[:blank:]]/" \
+  -e "s/^/^[[:blank:]]*/")
 [ ! -L "$file" ] && { [ -f "$file" ] || [ ! -e "$file" ]; } && mkdir -p -- "$(dirname -- "$file")" && rm -f -- "$new" || exit 1
 if [ -f "$file" ]; then cp -p -- "$file" "$new"; else (umask 077 && : >"$new"); fi || exit 1
 {
   if [ -f "$file" ]; then
-    LC_ALL=C grep -avE "^[[:blank:]]*(${names%|})[[:blank:]]*[=:[:blank:]]" "$file"
+    LC_ALL=C grep -avE "$gone" "$file"
     [ "$?" -le 1 ] || exit 1
   fi
   printf "%s\n" "$RCON_LINES"
@@ -434,9 +448,37 @@ rcon_failed() {
   log "couldn't turn RCON on in ${settings#"$root"}, so console commands don't reach the game until a start that can"
 }
 
+# For a game whose default settings LinuxGSM writes only where there are none.
+settings_are_there() {
+  if [ -e "$settings" ] || [ -L "$settings" ]; then return 0; fi
+  log "there is no ${settings#"$root"} yet, so RCON is off and console commands don't reach the game: LinuxGSM writes the file as it starts the game, and the next start turns RCON on"
+  return 1
+}
+
+# Takes the password this script wrote out of FiveM's settings, with the comment that marks it.
+turn_fivem_off() {
+  settings=$serverfiles/server.cfg
+  if [ ! -f "$settings" ] || ! LC_ALL=C grep -aqF -- "$own_line" "$settings"; then return 0; fi
+  if OWN_LINE=$own_line gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
+[ ! -L "$file" ] && rm -f -- "$new" && cp -p -- "$file" "$new" || exit 1
+LC_ALL=C awk "$2" "$file" >"$new" && mv -f -- "$new" "$file" && exit 0
+rm -f -- "$new"
+exit 1' sh "$settings" '
+{
+  ours = marked && /^rcon_password "[^"]*"[ \t\r]*$/
+  marked = index($0, ENVIRON["OWN_LINE"]) == 1
+}
+!ours && !marked'; then
+    log "turned FiveM's remote console off, because it isn't set up for this project any more"
+  else
+    log "couldn't take OpsCrew's rcon_password out of ${settings#"$root"}, so FiveM's remote console stays open to the internet: remove that line, then start the app again"
+  fi
+}
+
 # 7 Days to Die's remote console is Telnet, which listens beyond the container's own address only
 # with a password. Its settings are XML: any of the three that are there go, and OpsCrew's go in
-# before the closing tag.
+# before the closing tag. Comments stay as they are. A file that isn't whole, or that names one of the
+# three in a way this doesn't read, stays as it is.
 turn_telnet_on() {
   settings=$serverfiles/sdtdserver.xml
   case $rcon_password in
@@ -451,18 +493,52 @@ turn_telnet_on() {
 LC_ALL=C awk "$2" "$file" >"$new" && mv -f -- "$new" "$file" && exit 0
 rm -f -- "$new"
 exit 1' sh "$settings" '
-{
-  gone = gsub(/<property[^>]*name="Telnet(Enabled|Port|Password)"[^>]*>/, "")
-  if (gone && $0 ~ /^[ \t\r]*$/) next
-  at = done ? 0 : index($0, "</ServerSettings>")
-  if (at) {
-    done = 1
-    print substr($0, 1, at - 1) ENVIRON["RCON_LINES"]
-    $0 = substr($0, at)
+{ text = text $0 "\n" }
+END {
+  blank = "[ \t\r\n]"
+  value = "(\"[^\"]*\"|\047[^\047]*\047)"
+  tag = "^<property(" blank "+[^ \t\r\n=>\"\047/]+" blank "*=" blank "*" value ")*"
+  own = "telnet(enabled|port|password)"
+  named = tag blank "+name" blank "*=" blank "*(\"" own "\"|\047" own "\047)"
+  while (match(text, /<(!--|property[ \t\r\n]|\/ServerSettings[ \t\r\n]*>)/)) {
+    before = substr(text, 1, RSTART - 1)
+    out = out before
+    rest = rest before
+    text = substr(text, RSTART)
+    if (text ~ /^<!--/) {
+      size = index(text, "-->")
+      if (!size) exit 1
+      out = out substr(text, 1, size + 2)
+      text = substr(text, size + 3)
+    } else if (text ~ /^<\//) {
+      if (!done) out = out ENVIRON["RCON_LINES"] "\n"
+      done = 1
+      out = out "</"
+      text = substr(text, 3)
+    } else {
+      if (!match(text, tag blank "*/?>")) exit 1
+      part = substr(text, 1, RLENGTH)
+      text = substr(text, RLENGTH + 1)
+      if (tolower(part) !~ named) {
+        out = out part
+        rest = rest part
+        continue
+      }
+      if (part !~ /\/>$/) {
+        if (!match(text, "^" blank "*</property" blank "*>")) exit 1
+        text = substr(text, RLENGTH + 1)
+      }
+      # A line that had nothing else goes with it.
+      if (out ~ /(^|\n)[ \t]*$/ && match(text, /^[ \t\r]*\n/)) {
+        text = substr(text, RLENGTH + 1)
+        sub(/[ \t]*$/, "", out)
+      }
+    }
   }
-  print
-}
-END { exit !done }' || rcon_failed
+  if (!done || tolower(rest text) ~ own) exit 1
+  ORS = ""
+  print out text
+}' || rcon_failed
 }
 
 # The id of an update request the install that runs again fulfils.
