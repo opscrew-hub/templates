@@ -133,10 +133,28 @@ edited by hand. Nothing else in the catalog's code names these games.
 | `minecraft-java` | yes | yes | no | yes | yes, all at once | yes | yes |
 | `cod4x` | yes | yes | yes, up to 30 days | yes | no | yes, by the id the ban gave | yes |
 | `quake3`, `rtcw`, `quake2`, `quakeworld` | yes | yes | no | no | no | no | no |
-| `enemy-territory`, `rust` | yes | no | no | no | no | no | no |
+| `enemy-territory` | yes | no | no | no | no | no | no |
+| `rust` | yes | yes | no | yes | yes, all at once | yes | no |
+| `source-engine` | yes | yes | yes, up to 365 days | yes | yes, all at once | yes | yes |
+| `goldsrc` | yes | yes | yes, up to 365 days | yes | yes, all at once | yes | no |
+| `battleye` | yes | yes | yes, up to 365 days | yes | yes, all at once | yes | yes |
+| `sandstorm`, `factorio` | yes | yes | no | yes | yes, all at once | yes | yes |
+| `squad`, `ark` | yes | yes | no | yes | no | no | yes |
+| `cs2`, `zomboid` | yes | yes | no | no | no | no | yes |
+| `conan`, `palworld`, `seven-days` | yes | yes | no | no | no | no | no |
 
-"In Docker" is what OpsCrew itself can do. The catalog has no Docker template of Call of Duty 4, so
-here `cod4x` is only for a server without Docker.
+Only Factorio and Project Zomboid act on a player by name. OpsCrew sends nothing when the name can't be
+sent safely, or when it fits more than one player. Every other game, Arma 3 and DayZ too, acts by the
+player's number on the server or by an id.
+
+In a `source-engine` or `goldsrc` game a ban for good is saved to a file, and it lasts over a restart
+only when the server's config loads that file: `exec banned_user.cfg` in a Source game, `exec banned.cfg`
+in a GoldSrc one.
+
+"In Docker" is what OpsCrew itself can do. Here only Minecraft's and Arma Reforger's Docker templates
+set RCON up for controls. LinuxGSM's Docker templates use RCON for console commands alone
+([game-consoles.md](game-consoles.md#answers-from-a-linuxgsm-image)), so the other games have their
+controls only on a server without Docker.
 
 None of them has been tried with real players yet: see [live-checks.md](live-checks.md).
 
@@ -181,7 +199,8 @@ A `string` input's optional `pattern` must satisfy all of the following:
 - **No quantified groups containing any quantifier or alternation** — for example `(a+)+`,
   `(a|aa)*`, `(a?a?)+`, `(?:a?){1,128}`.
 - **At most 3 branching choice points** (`*`, `+`, non-lazy `?`, `{n,}`, `{n,m}` with `m > n`, or
-  `|`) across the whole pattern.
+  `|`) across the whole pattern. More are fine when all are bounded and leave at most 10,000 ways to
+  try, as in `^(?:A[0-9]{1,2}:[0-9]{1,10}|B[0-9]{1,10})$`.
 - **Supported escapes and group headers:** well-formed Unicode code-point escapes (`\u{41}`),
   Unicode property escapes (`\p{L}`, `\P{L}`), non-capturing groups (`(?:...)`), and named capture
   groups (`(?<name>...)`) are supported without false positives.

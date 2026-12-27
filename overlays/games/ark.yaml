@@ -124,13 +124,19 @@ secrets:
     source: [config, lgsm-config]
 launchThroughStep: true
 upgradeNote: >-
-  The admin password is now a setting of the project, and the server gets it at every start: change
-  it in the project's secrets. An admin password you set in the server's settings yourself stays.
-  If LinuxGSM's config sets preexecutable, remove that line,
+  With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go over the
+  game's private remote console (RCON), so you approve a new plan before the deploy. The console takes
+  the admin password, which is a secret of the project. At every start it replaces one you set in
+  GameUserSettings.ini, so give your admins the project's. Console commands need the password OpsCrew made,
+  or one of 24 to 128 letters and digits. If LinuxGSM's config sets preexecutable, remove that line,
   or the server doesn't start.
 rconSupported:
   value: true
   source: [wiki, lgsm-ports]
+rconCommands:
+  port: 27020
+  passwordVar: ARK_ADMIN_PASSWORD
+  source: [wiki, config, lgsm-ports]
 srvSupported:
   value: false
   source: [no-srv]
@@ -155,9 +161,10 @@ notes:
   - >-
     The admin password is a required setting: OpsCrew generates it, the owner reads or changes it in
     the project's secrets, and the start step (scripts/games/start-steps/ark.sh, copied into the
-    starter files) writes it to ServerAdminPassword in GameUserSettings.ini (config) at every start.
-    The server doesn't start without one of at least 12 characters. A password the owner set in that
-    file stays.
+    starter files) writes it to ServerAdminPassword in GameUserSettings.ini (config) at every start,
+    in place of any other, with RCONEnabled and RCONPort. The server doesn't start without one of at
+    least 12 characters, and console commands need 24 to 128 letters and digits:
+    with any other the server starts, and its log says so.
   - >-
     serverfiles/ShooterGame/Saved/Config/LinuxServer/Game.ini stays editable: none of its options
     is a password, token or key (config).

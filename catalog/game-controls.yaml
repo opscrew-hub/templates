@@ -4,8 +4,11 @@
 # See docs/game-controls.md for schema rules, confirmation minimums, and ReDoS-safe regex limits.
 # These are the moderation controls OpsCrew's agent runs over a game's RCON, with its own widest
 # limits. A control has the core's name. Where a game's inputs differ, a second one adds after a
-# hyphen what its ids look like: `-uuid`, `-slot` (0 to 1023), `-slot64` (0 to 63), `-steam3`, or
-# `-whole` for a list without pages. No descriptor is a game's own.
+# hyphen what its ids look like: `-uuid`, `-slot` (0 to 1023), `-slot64` (0 to 63), `-slot65535` (0
+# to 65534), `-userid` (from 1), `-steam3`, `-steam2`, `-steamid` (either of those two), `-steam64`,
+# `-steam-prefix` (that with or without `steam_`), `-eos-steam64` (Epic's or that), `-platform`,
+# `-hash` (32 hex digits: an id the game gives, or one OpsCrew makes of the name), or `-whole` for a
+# list without pages. No descriptor is a game's own.
 # Which games run them is in schema/src/core-rcon-dialects.ts, which `pnpm rcon:sync` writes from
 # the core's own table. It stops when a game takes inputs that no descriptor here has.
 # They require only `rcon`: that is all the agent says it has. Whether it runs one of them is in the
@@ -339,6 +342,417 @@ descriptors:
         required: true
         maxLength: 20
         pattern: "^\\[U:(?:1|3[2-9]):(?:0|[1-9][0-9]{0,9})\\]$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: standard
+      prompt: Lift this player's ban?
+  - id: players.kick-userid
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 1
+        max: 2147483647
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.kick-slot65535
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 0
+        max: 65534
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.kick-steam64
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's account
+        description: The account's id in the current list.
+        required: true
+        maxLength: 17
+        pattern: "^[0-9]{17}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.kick-eos-steam64
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's account
+        description: The account's id in the current list.
+        required: true
+        maxLength: 32
+        pattern: "^(?:[0-9a-f]{32}|[0-9]{17})$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.kick-steam-prefix
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's account
+        description: The account's id in the current list.
+        required: true
+        maxLength: 23
+        pattern: "^(?:steam_)?[0-9]{17}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.kick-platform
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's account
+        description: The account's id in the current list.
+        required: true
+        maxLength: 64
+        pattern: "^[A-Za-z0-9_-]{4,64}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.kick-hash
+    version: 1
+    label: Kick player
+    description: Removes a player from the server. They can join again.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's id
+        description: The id beside the player in the current list.
+        required: true
+        maxLength: 32
+        pattern: "^[0-9a-f]{32}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: player-impact
+      prompt: Kick this player from the server?
+  - id: players.ban-userid
+    version: 1
+    label: Ban player for a time
+    description: Removes a player and keeps them out until the ban ends.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 1
+        max: 2147483647
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+      - key: durationSeconds
+        type: integer
+        label: Length in seconds
+        description: From one minute to one year.
+        required: true
+        min: 60
+        max: 31536000
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for the chosen time?
+  - id: players.ban-hash
+    version: 1
+    label: Ban player for a time
+    description: Removes a player and keeps them out until the ban ends.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's id
+        description: The id beside the player in the current list.
+        required: true
+        maxLength: 32
+        pattern: "^[0-9a-f]{32}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+      - key: durationSeconds
+        type: integer
+        label: Length in seconds
+        description: From one minute to one year.
+        required: true
+        min: 60
+        max: 31536000
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for the chosen time?
+  - id: players.ban-permanent-userid
+    version: 1
+    label: Ban player for good
+    description: Removes a player and keeps them out until someone lifts the ban. After a restart the ban holds only when the server's config loads the saved bans.
+    inputs:
+      - key: playerId
+        type: integer
+        label: Player number
+        description: The player's number in the current list.
+        required: true
+        min: 1
+        max: 2147483647
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that number as the list gives it, even an empty one, so a number that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for good?
+  - id: players.ban-permanent-steam64
+    version: 1
+    label: Ban player for good
+    description: Removes a player and keeps them out until someone lifts the ban.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's account
+        description: The account's id in the current list.
+        required: true
+        maxLength: 17
+        pattern: "^[0-9]{17}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for good?
+  - id: players.ban-permanent-eos-steam64
+    version: 1
+    label: Ban player for good
+    description: Removes a player and keeps them out until someone lifts the ban.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's account
+        description: The account's id in the current list.
+        required: true
+        maxLength: 32
+        pattern: "^(?:[0-9a-f]{32}|[0-9]{17})$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for good?
+  - id: players.ban-permanent-hash
+    version: 1
+    label: Ban player for good
+    description: Removes a player and keeps them out until someone lifts the ban.
+    inputs:
+      - key: playerId
+        type: string
+        label: Player's id
+        description: The id beside the player in the current list.
+        required: true
+        maxLength: 32
+        pattern: "^[0-9a-f]{32}$"
+      - key: playerName
+        type: string
+        label: Player name
+        description: The name beside that id as the list gives it, even an empty one, so an id that changed hands is refused.
+        required: true
+        maxLength: 64
+        pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: destructive
+      prompt: Ban this player for good?
+  - id: bans.remove-steam64
+    version: 1
+    label: Lift a ban
+    description: Lets a banned player join again.
+    inputs:
+      - key: identityId
+        type: string
+        label: Player's account
+        description: The account's id in the ban list.
+        required: true
+        maxLength: 17
+        pattern: "^[0-9]{17}$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: standard
+      prompt: Lift this player's ban?
+  - id: bans.remove-steamid
+    version: 1
+    label: Lift a ban
+    description: Lets a banned player join again.
+    inputs:
+      - key: identityId
+        type: string
+        label: Player's account
+        description: The account's id in the ban list, such as [U:1:123] or STEAM_0:1:123.
+        required: true
+        maxLength: 32
+        pattern: "^(?:\\[U:[0-9]{1,2}:[0-9]{1,10}\\]|STEAM_[0-5]:[01]:[0-9]{1,10})$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: standard
+      prompt: Lift this player's ban?
+  - id: bans.remove-steam2
+    version: 1
+    label: Lift a ban
+    description: Lets a banned player join again.
+    inputs:
+      - key: identityId
+        type: string
+        label: Player's account
+        description: The account's id in the ban list, such as STEAM_0:1:123.
+        required: true
+        maxLength: 40
+        pattern: "^(?:STEAM_[0-5]:[01]:[0-9]{1,10}|VALVE_[0-9A-Za-z_:-]{1,32})$"
+    requires:
+      capabilities: [rcon]
+    confirmation:
+      required: true
+      kind: standard
+      prompt: Lift this player's ban?
+  - id: bans.remove-hash
+    version: 1
+    label: Lift a ban
+    description: Lets a banned player join again.
+    inputs:
+      - key: identityId
+        type: string
+        label: Ban's id
+        description: The id beside the ban in the ban list.
+        required: true
+        maxLength: 32
+        pattern: "^[0-9a-f]{32}$"
     requires:
       capabilities: [rcon]
     confirmation:

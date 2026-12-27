@@ -226,7 +226,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: mcb
-    digest: sha256:f39bbcb38d5dac49fdb94778a4e097264ca1c9521630d86e7d72fb8385867d3a
+    digest: sha256:f3063f1ed2bdef18b5aaa6b861ff9faa4ad57f98e7dfde468822ef475eaadbeb
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

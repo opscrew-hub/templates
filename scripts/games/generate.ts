@@ -27,6 +27,7 @@ import {
   type GameSettings,
   GameSettingsSchema,
   gameControlContextFor,
+  gameHasZeroId,
   resolveGameControls,
 } from "../../schema/src/index";
 import { hasSourceBesidesLinuxGsm, type Overlay, OverlaySchema } from "./overlay";
@@ -125,8 +126,11 @@ const CORE_CONSOLE_COMMIT = "97485c95077af6b3e2b9d81dc89bce53358b1fe7";
 const CORE_HEALTH_COMMIT = "c556bf7d7d9814b89fd616deb0367fbf95dc3865";
 
 /** The core's guide on a LinuxGSM image's answers over RCON (`game.rcon.commands`, 0.2.18). */
-const CORE_ANSWERS_COMMIT = "c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87";
-/** The variable OpsCrew generates RCON's password in, which the start-up script reads. */
+const CORE_ANSWERS_COMMIT = "dcd800607228ef4b5717bd7261f9e69c4ffe6e83";
+/**
+ * The variable OpsCrew generates RCON's password in, which the start-up script reads. A game whose
+ * own start step gives it the password has another one, a secret of the template.
+ */
 const RCON_PASSWORD_VAR = "RCON_PASSWORD";
 
 /** LinuxGSM's base image's scripts, at the commit they were read. */
@@ -547,6 +551,8 @@ export function renderGame(input: {
     ...(overlay.notes ?? []).flatMap((note) => ["", comment(`Note: ${note}`)]),
   ].join("\n");
 
+  const rconVar = overlay.rconCommands?.passwordVar ?? RCON_PASSWORD_VAR;
+  const sharedRcon = overlay.rconCommands !== undefined && rconVar === RCON_PASSWORD_VAR;
   const template = {
     id: `game-${shortname}`,
     name: row.gamename,
@@ -714,7 +720,15 @@ export function renderGame(input: {
     game: {
       ...LINUXGSM_RENDERED_GAME,
       ...(overlay.rconCommands !== undefined && {
-        rcon: { port: overlay.rconCommands.port, passwordVar: RCON_PASSWORD_VAR, commands: true },
+        rcon: {
+          ...(overlay.rconCommands.protocol !== undefined && {
+            protocol: overlay.rconCommands.protocol,
+          }),
+          port: overlay.rconCommands.port,
+          passwordVar: rconVar,
+          commands: true,
+          ...(gameHasZeroId(shortname) && { zeroId: true }),
+        },
       }),
     },
     ...(overlay.gameControls !== undefined && {
@@ -904,7 +918,19 @@ export function renderGame(input: {
   if (overlay.rconCommands !== undefined) {
     note(
       ["game", "rcon"],
-      `[core-answers], ${cite(overlay.rconCommands.source)}: from core 0.2.18 a console command goes over the game's RCON, and the reply has the game's answer. OpsCrew generates the password in ${RCON_PASSWORD_VAR}, and the start-up script turns RCON on with it before each start of the game. The port isn't in \`ports\`, so nothing publishes it. An earlier core gets the console alone, and RCON stays as LinuxGSM set it.`,
+      `[core-answers], ${cite(overlay.rconCommands.source)}: from core 0.2.18 a console command goes over the game's RCON, and the reply has the game's answer. ${
+        sharedRcon
+          ? `OpsCrew generates the password in ${RCON_PASSWORD_VAR}, and the start-up script`
+          : `The password is the secret in ${rconVar}, which OpsCrew generates, and the game's own start step`
+      } turns RCON on with it before each start of the game. ${
+        overlay.rconCommands.protocol === "fivem"
+          ? "FiveM has its RCON on the port players use, over UDP, so anyone on the internet can try passwords there, and only OpsCrew's 32 random characters protect it. After several wrong passwords the game gives no answer for a while, so an answer that doesn't come can also mean a wrong password."
+          : "The port isn't in `ports`, so nothing publishes it."
+      }${
+        gameHasZeroId(shortname)
+          ? " The game's answers carry packet id 0 or the login's instead of the command's, as OpsCrew's own list of RCON games says, so `zeroId` has the agent take those."
+          : ""
+      } An earlier core gets the console alone${sharedRcon ? ", and RCON stays as LinuxGSM set it" : ""}.`,
     );
   }
   if (overlay.gameControls !== undefined) {
@@ -969,9 +995,9 @@ export function renderGame(input: {
       : []),
     "",
     hash(
-      `LinuxGSM's scripts drop the agent's variables${overlay.rconCommands === undefined ? "" : " and RCON's password"} before they start the game: Bash reads this file as each of them starts.`,
+      `LinuxGSM's scripts drop the agent's variables${sharedRcon ? " and RCON's password" : ""} before they start the game: Bash reads this file as each of them starts.`,
     ),
-    ...bashEnvLines(overlay.rconCommands !== undefined),
+    ...bashEnvLines(sharedRcon),
     "",
     hash(
       `GameSrv's mod install script, which ${ENTRYPOINT_NAME} runs as the game's user at each start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root and outside \`/data\`, so neither the game nor a mod can change it.`,

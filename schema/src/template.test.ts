@@ -1289,6 +1289,7 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
       { console: "attach" },
       { console: "rcon", rcon: validRcon },
       { console: "linuxgsm", rcon: { ...validRcon, commands: true } },
+      { console: "linuxgsm", rcon: { ...validRcon, commands: true, zeroId: true } },
     ]) {
       expect(problems({ ...fixtureTemplate(), game })).toEqual([]);
     }
@@ -1326,6 +1327,24 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
       { ...validRcon, commands: true, dialect: "minecraft-java" },
       /^game\.rcon\.dialect: is only for `console: rcon`/,
     ],
+    ["rcon", { ...validRcon, protocol: "telnet" }, /^game\.rcon\.protocol: is only for/],
+    ["linuxgsm", { ...validRcon, commands: true, protocol: "quake" }, /^game\.rcon\.protocol: /],
+    ["linuxgsm", { ...validRcon, commands: true, zeroId: false }, /^game\.rcon\.zeroId: /],
+    [
+      "linuxgsm",
+      { ...validRcon, commands: true, zeroId: true, protocol: "webrcon" },
+      /^game\.rcon\.zeroId: is only for Source RCON/,
+    ],
+    [
+      "rcon",
+      { ...validRcon, zeroId: true },
+      /^game\.rcon\.zeroId: is only for `console: linuxgsm`/,
+    ],
+    [
+      "rcon",
+      { ...validRcon, zeroId: true, dialect: "minecraft-java" },
+      /^game\.rcon\.zeroId: can't be set with `dialect: minecraft-java`/,
+    ],
   ])("refuses `console: %s` with `rcon` %j", (console, rcon, message) => {
     expect(problems({ ...fixtureTemplate(), game: { console, rcon } })).toEqual([
       expect.stringMatching(message),
@@ -1335,11 +1354,52 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
   it("checks the port and the variable of commands over RCON as RCON's own", () => {
     const t = fixtureTemplate();
     t.ports = [{ port: 25575, protocol: "tcp", purpose: "RCON." }];
-    const rcon = { port: 25575, passwordVar: t.secrets[0].env, commands: true };
+    const rcon = { port: 25575, passwordVar: t.settings[0].env, commands: true };
     expect(problems({ ...t, game: { console: "linuxgsm", rcon } })).toEqual([
       expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/),
       expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),
     ]);
+  });
+
+  it("takes a generated secret as the password of commands, but not for FiveM", () => {
+    const t = fixtureTemplate();
+    const secret = { ...t.secrets[0], source: "generated" };
+    const found = (own: object, more: object = {}) =>
+      problems({
+        ...t,
+        secrets: [own, ...t.secrets.slice(1)],
+        game: {
+          console: "linuxgsm",
+          rcon: { port: 25575, passwordVar: secret.env, commands: true, ...more },
+        },
+      });
+    const declared = [expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/)];
+    expect(found(secret)).toEqual([]);
+    expect(found(secret, { protocol: "webrcon" })).toEqual([]);
+    expect(found(secret, { protocol: "fivem" })).toEqual(declared);
+    expect(found({ ...secret, source: "user" })).toEqual(declared);
+  });
+
+  it("takes the players' port for FiveM's console alone", () => {
+    const t = fixtureTemplate();
+    t.ports = [
+      { port: 30120, protocol: "tcp", purpose: "Game information." },
+      { port: 30120, protocol: "udp", purpose: "Game traffic." },
+    ];
+    const found = (protocol: string) =>
+      problems({
+        ...t,
+        game: {
+          console: "linuxgsm",
+          rcon: { port: 30120, passwordVar: "RCON_PASSWORD", commands: true, protocol },
+        },
+      });
+    expect(found("fivem")).toEqual([]);
+    for (const other of ["webrcon", "telnet"]) {
+      expect(found(other)).toEqual([
+        expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),
+      ]);
+    }
   });
 
   it("gives no control RCON for commands over it", () => {

@@ -9,7 +9,7 @@ import { CORE_RCON_DIALECTS } from "./core-rcon-dialects";
 import { CORE_RCON_GAMES, CORE_RCON_PROTOCOLS, CORE_RCON_REFUSALS } from "./core-rcon-games";
 import { coreAtLeast } from "./core-version";
 import { PortSchema } from "./smtp";
-import { type Template, templateRuntime } from "./template";
+import { DOCKER_COMMAND_RCON_PROTOCOLS, type Template, templateRuntime } from "./template";
 
 /** Where the consoles' file is in the catalog. */
 export const GAME_CONSOLES_CATALOG_FILE = "catalog/game-consoles.yaml";
@@ -58,8 +58,11 @@ export interface CoreRconGame {
   /** RCON's password is the game's own admin password too. */
   readonly adminPassword?: true;
   readonly keepPassword?: true;
+  /** Nothing else turns the console on: it is OpsCrew that opens it. */
+  readonly offAtFirst?: true;
   readonly logsPassword?: true;
   readonly token?: true;
+  /** The game's answers carry packet id 0 or the login's instead of the command's. */
   readonly zeroId?: true;
   /** The password is a start parameter, which every login on the server can read. */
   readonly startParameter?: true;
@@ -77,6 +80,14 @@ export function nativeRconGame(
 ): CoreRconGame | undefined {
   const game = Object.hasOwn(CORE_RCON_GAMES, shortname) ? CORE_RCON_GAMES[shortname] : undefined;
   return game !== undefined && coreAtLeast(coreVersion, game.since) ? game : undefined;
+}
+
+/**
+ * Whether the core's list says that the answers of `shortname`'s RCON carry packet id 0 or the
+ * login's. Such a game's Docker template needs `game.rcon.zeroId`, and no other may have it.
+ */
+export function gameHasZeroId(shortname: string): boolean {
+  return Object.hasOwn(CORE_RCON_GAMES, shortname) && CORE_RCON_GAMES[shortname]?.zeroId === true;
 }
 
 /** The core's own reason for setting up no RCON for `shortname` on bare metal, as a sentence. */
@@ -471,6 +482,11 @@ const AGENT_SPEAKS: Readonly<Partial<Record<GameRconProtocol, string>>> = {
   bercon: "0.2.18",
 };
 
+/** Whether the core speaks `protocol` in Docker for a LinuxGSM image's console commands alone. */
+function isDockerCommandProtocol(protocol: GameRconProtocol): boolean {
+  return (DOCKER_COMMAND_RCON_PROTOCOLS as readonly GameRconProtocol[]).includes(protocol);
+}
+
 /** The first core release that sends a LinuxGSM image's console commands over RCON in Docker. */
 export const RCON_COMMANDS_SINCE = "0.2.18";
 
@@ -554,7 +570,10 @@ export function gameRconSupport(
     );
   }
   const speaks = AGENT_SPEAKS[fact.protocol];
-  const needsCore = speaks === undefined || !answers ? speaks : RCON_COMMANDS_SINCE;
+  const needsCore =
+    answers && (speaks !== undefined || isDockerCommandProtocol(fact.protocol))
+      ? RCON_COMMANDS_SINCE
+      : speaks;
   if (needsCore === undefined) {
     return none("OpsCrew speaks this game's RCON only on a server without Docker.");
   }
@@ -571,10 +590,14 @@ export function gameRconSupport(
       ...controlsOf(dialect, coreVersion),
     };
   }
+  // The one protocol whose console a container has on the port players use.
+  const isPublic = fact.protocol === "fivem";
   return {
     use: "console",
-    recommended: fact.repliesConfirmed,
-    reason: fact.reason ?? CONFIRMED,
+    recommended: fact.repliesConfirmed && !isPublic,
+    reason: isPublic
+      ? [fact.reason, ALWAYS_OPENED, PUBLIC_CONSOLE].filter((line) => line !== undefined).join(" ")
+      : (fact.reason ?? CONFIRMED),
     ...(dialect !== undefined &&
       !answers &&
       GAME_RCON_DIALECTS[dialect].docker &&
@@ -583,6 +606,10 @@ export function gameRconSupport(
 }
 
 const CONFIRMED = "Commands go over the game's private RCON, and the game confirms each one.";
+const OPENED = "The game has its console off, and it is OpsCrew that opens it.";
+const ALWAYS_OPENED = "The game has its console off, and this template always opens it.";
+const PUBLIC_CONSOLE =
+  "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.";
 const INFERRED =
   "Where the game reads its RCON settings has not been checked yet, so RCON may stay off.";
 const UNCONFIRMED =
@@ -611,8 +638,8 @@ function nativeWarnings(game: CoreRconGame): string[] {
     game.startParameter &&
       "LinuxGSM passes its RCON password as a start parameter, so every login on the server can read it.",
     game.logsPassword && "The game writes its RCON password to its own log.",
-    isReachable(game) &&
-      "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.",
+    game.offAtFirst && OPENED,
+    isReachable(game) && PUBLIC_CONSOLE,
     game.token &&
       "The game makes the console's token itself: after the first deploy you make one in the game and give it to OpsCrew.",
   ].filter((line) => typeof line === "string");

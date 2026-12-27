@@ -19,6 +19,7 @@ import {
   GameControlCatalogSchema,
   gameConsoleOf,
   gameControlContextFor,
+  gameHasZeroId,
   gameRconSupport,
   generate,
   inputsSchemaFor,
@@ -137,15 +138,38 @@ describe("what public server code and official docs settled", () => {
     ],
     ["qw", { protocol: "quakeworld" }],
     ["xnt", { protocol: "darkplaces" }],
-    ["rust", { protocol: "webrcon", transport: "tcp", defaultPort: 28016 }],
-    ["sdtd", { protocol: "telnet", defaultPort: 8081 }],
+    [
+      "rust",
+      {
+        protocol: "webrcon",
+        transport: "tcp",
+        defaultPort: 28016,
+        repliesConfirmed: false,
+        reason: expect.stringMatching(/no answer to a command it doesn't know/),
+        hiddenAnswers: ["rcon.password"],
+      },
+    ],
+    [
+      "sdtd",
+      {
+        protocol: "telnet",
+        defaultPort: 8081,
+        repliesConfirmed: true,
+        hiddenAnswers: ["webtokens"],
+      },
+    ],
+    ["fivem", { hiddenAnswers: expect.arrayContaining(["sv_licensekeytoken", "vstr"]) }],
     ["sf", { protocol: "satisfactory", transport: "tcp" }],
     ["pc2", { status: "unsupported" }],
-    ...["ark", "pw", "mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
+    ["pw", { status: "verified", protocol: "source", repliesConfirmed: true }],
+    ...["mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
       name,
       { status: "verified", protocol: "source", repliesConfirmed: false },
     ]),
-    ["ark", { reason: expect.stringMatching(/admins/) }],
+    [
+      "ark",
+      { protocol: "source", repliesConfirmed: true, reason: expect.stringMatching(/admins/) },
+    ],
     ["pw", { reason: expect.stringMatching(/deprecated/) }],
     [
       "cs2",
@@ -341,6 +365,39 @@ describe("a catalog and its consoles", () => {
       expect(problems.map((problem) => problem.message)).toEqual([expect.stringContaining(says)]);
     }
   });
+
+  it("is refused unless `zeroId` is on exactly the games whose answers carry no command's id", () => {
+    const withRcon = (id: string, change: (rcon: Record<string, unknown>) => void) => {
+      const path = `templates/${id}/template.yaml`;
+      const template = parse(read(path));
+      change(template.game.rcon);
+      const tree = new Map(files);
+      tree.set(path, new TextEncoder().encode(stringify(template)));
+      const result = validateCatalog(tree);
+      return result.ok ? [] : result.problems.filter((problem) => problem.path === path);
+    };
+    const problem = (path: string, message: RegExp) => [
+      { path, message: expect.stringMatching(message) },
+    ];
+    expect(withRcon("game-pw", () => {})).toEqual([]);
+    expect(
+      withRcon("game-pw", (rcon) => {
+        delete rcon.zeroId;
+      }),
+    ).toEqual(
+      problem("templates/game-pw/template.yaml", /^game\.rcon\.zeroId: must be `true`: `pw`/),
+    );
+    expect(
+      withRcon("game-ark", (rcon) => {
+        rcon.zeroId = true;
+      }),
+    ).toEqual(problem("templates/game-ark/template.yaml", /^game\.rcon\.zeroId: isn't for `ark`/));
+    expect(["ark", "ce", "constructor", "hz", "pw", "vh"].filter(gameHasZeroId)).toEqual([
+      "ce",
+      "hz",
+      "pw",
+    ]);
+  });
 });
 
 describe("gameRconSupport", () => {
@@ -362,7 +419,7 @@ describe("gameRconSupport", () => {
         expect(support(LGSM, name, "0.2.17"), name).not.toHaveProperty("controls");
       }
     }
-    expect(support(LGSM, "css")).not.toHaveProperty("controls");
+    expect(support(LGSM, "bb2")).not.toHaveProperty("controls");
     // In Docker only where the template sets RCON up, and from the release that has them.
     const { controls } = GAME_RCON_DIALECTS["minecraft-java"];
     expect(support("game-minecraft-fabric").controls).toEqual(controls);
@@ -394,12 +451,32 @@ describe("gameRconSupport", () => {
     });
   });
 
+  it("says that it is OpsCrew that opens FiveM's console, and that the internet reaches it", () => {
+    for (const [given, opens] of [
+      [support("game-fivem"), /this template always opens it\..*anyone on the internet/],
+      [support(LGSM, "fivem"), /it is OpsCrew that opens it\..*anyone on the internet/],
+    ] as const) {
+      expect(given).toMatchObject({
+        use: "console",
+        recommended: false,
+        reason: expect.stringMatching(opens),
+      });
+    }
+    expect(support(LGSM, "cs").reason).not.toMatch(/OpsCrew that opens it/);
+  });
+
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {
-    expect(support("game-ark").reason).toMatch(/doesn't set up RCON/);
+    const ark = structuredClone(entry("game-ark").template);
+    delete ark.game?.rcon;
+    expect(gameRconSupport(consoles, ark, { coreVersion: NEXT })).toMatchObject({
+      use: "none",
+      recommended: false,
+      reason: expect.stringMatching(/doesn't set up RCON/),
+    });
     expect(support(LGSM, "ql").reason).toMatch(/ZeroMQ/);
     expect(support(LGSM, "nosuchgame").reason).toMatch(/Nobody has checked/);
     for (const [id, name] of [
-      ["game-ark", undefined],
+      ["game-vh", undefined],
       [LGSM, "ql"],
       [LGSM, "nosuchgame"],
     ] as const) {
@@ -485,7 +562,7 @@ describe("a dialect's controls", () => {
         resolveGameControls(descriptors, refs, gameControlContextFor(template, server));
       expect(resolved({ shortname: nativeGame, rconPort: 19999 }).ok).toBe(true);
       expect(resolved({ shortname: nativeGame }).ok).toBe(false);
-      expect(resolved({ shortname: "css", rconPort: 27015 }).ok).toBe(false);
+      expect(resolved({ shortname: "vh", rconPort: 27015 }).ok).toBe(false);
       expect(resolved(undefined).ok).toBe(false);
     }
   });
@@ -756,13 +833,13 @@ describe("the plan's agent RCON on bare metal", () => {
 
   it("says to remove a port that this console doesn't use", () => {
     const message = inputsSchemaFor(entry(LGSM).template).safeParse(
-      inputs("css", { rconPort: 27015 }),
+      inputs("bb2", { rconPort: 27015 }),
     ).error?.issues[0]?.message;
     expect(message).toMatch(/remove `rconPort`/);
   });
 
   it("refuses the port for another game, and one the server already uses", () => {
-    expect(refusedAt(inputs("css", { rconPort: 27015 }))).toEqual(["linuxgsm.rconPort"]);
+    expect(refusedAt(inputs("bb2", { rconPort: 27015 }))).toEqual(["linuxgsm.rconPort"]);
     expect(refusedAt(inputs("armar", { rconPort: 17777 }, { queryPort: 17777 }))).toEqual([
       "linuxgsm.rconPort",
     ]);

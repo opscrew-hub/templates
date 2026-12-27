@@ -1534,6 +1534,21 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(file).toEqual(generation.declared);
       expect(coreCheck(file, "0.2.18")).toEqual({ ok: true });
       expect(at("game-mcb", "0.2.17", answers)).toEqual(at("game-mcb", "0.2.17", linuxgsm));
+
+      // `zeroId` is written with it, and changes nothing below that.
+      const zeroId = (t: Template) => {
+        answers(t);
+        if (t.game?.rcon !== undefined) t.game.rcon.zeroId = true;
+      };
+      const zero = at("game-mcb", "0.2.18", zeroId);
+      expect(declaredApp(zero.declared).game).toEqual({
+        console: "linuxgsm",
+        rcon: { port: 25575, passwordVar: "RCON_PASSWORD", commands: true, zeroId: true },
+      });
+      expect(coreCheck(parse(zero.files["opscrew/declared.yaml"] ?? ""), "0.2.18")).toEqual({
+        ok: true,
+      });
+      expect(at("game-mcb", "0.2.17", zeroId)).toEqual(at("game-mcb", "0.2.17", linuxgsm));
     });
 
     it("is left out of a template without one", () => {

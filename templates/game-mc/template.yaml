@@ -74,7 +74,7 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
-# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md
 #   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
 #   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
 #   it in the variable `passwordVar` names", and the app's own start script must "write the
@@ -230,7 +230,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: mc
-    digest: sha256:05abf6d9ca118896938d971b2cf0538e2f1328eaedb56abea0d0d4e46fd2ff14
+    digest: sha256:a4911d5129b6546cab2a34bc8707280c60e019bdfbf45377aac654bde17ae476
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

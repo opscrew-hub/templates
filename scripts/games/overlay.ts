@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import {
+  DOCKER_COMMAND_RCON_PROTOCOLS,
   GAME_CONTROLS_SCHEMA_VERSION,
   GAME_QUERY_PROTOCOLS,
   GameControlRefsSchema,
@@ -297,12 +298,18 @@ export const OverlaySchema = z
     rconSupported: FlagSchema,
     /**
      * Console commands go over the game's RCON, on this private TCP port, so their answers come
-     * back (the template's `game.rcon.commands`). Only for a game whose RCON the shared entrypoint,
-     * or its own start step, turns on with the password in `RCON_PASSWORD`: while RCON doesn't
-     * answer, no command reaches the game.
+     * back (the template's `game.rcon.commands`). Only for a game whose RCON the shared entrypoint
+     * turns on with the password in `RCON_PASSWORD`, or its own start step with the generated secret
+     * `passwordVar` names: while RCON doesn't answer, no command reaches the game. `protocol` is what
+     * the game speaks when that isn't Source RCON; `fivem` is on the game's own public port, over UDP.
      */
     rconCommands: z
-      .strictObject({ port: z.int().min(1).max(65535), source: CitesSchema })
+      .strictObject({
+        port: z.int().min(1).max(65535),
+        protocol: z.enum(DOCKER_COMMAND_RCON_PROTOCOLS).optional(),
+        passwordVar: z.string().optional(),
+        source: CitesSchema,
+      })
       .optional(),
     /** Whether the game's client finds the server through a DNS SRV record. */
     srvSupported: FlagSchema,
@@ -463,11 +470,33 @@ export const OverlaySchema = z
       if (ports.has(key)) issue(["ports", i], `lists ${key} twice`);
       ports.add(key);
     }
-    if (overlay.rconCommands !== undefined && !overlay.rconSupported.value) {
-      issue(["rconCommands"], "is only for a server that takes RCON (`rconSupported`)");
-    }
-    if (overlay.rconCommands !== undefined && ports.has(`${overlay.rconCommands.port}/tcp`)) {
-      issue(["rconCommands", "port"], "is in `ports` over TCP, which would publish RCON");
+    if (overlay.rconCommands !== undefined) {
+      const { port, protocol, passwordVar } = overlay.rconCommands;
+      // 7 Days to Die's console is Telnet, which `rconSupported` doesn't count as RCON.
+      if (!overlay.rconSupported.value && protocol !== "telnet") {
+        issue(["rconCommands"], "is only for a server that takes RCON (`rconSupported`)");
+      }
+      if (protocol === "fivem") {
+        if (!ports.has(`${port}/udp`)) {
+          issue(
+            ["rconCommands", "port"],
+            "must be the game's own UDP port, where FiveM has its RCON",
+          );
+        }
+      } else if (ports.has(`${port}/tcp`)) {
+        issue(["rconCommands", "port"], "is in `ports` over TCP, which would publish RCON");
+      }
+      if (passwordVar !== undefined) {
+        const own = overlay.secrets.some(
+          (secret) => secret.env === passwordVar && secret.generated,
+        );
+        if (!own || protocol === "fivem") {
+          issue(
+            ["rconCommands", "passwordVar"],
+            "must be the variable of a `generated` secret of this overlay, and FiveM takes none",
+          );
+        }
+      }
     }
     const { queryPort } = overlay;
     if (overlay.a2sQueryProtection.value && queryPort === undefined) {

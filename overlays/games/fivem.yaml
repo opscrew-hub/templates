@@ -2,7 +2,7 @@
 # scripts/games/overlay.ts; `pnpm games:generate` writes templates/game-fivem from it, with FiveM's
 # own start step, scripts/games/start-steps/fivem.sh.
 shortname: fivem
-summary: A dedicated server for FiveM, Cfx.re's multiplayer modification framework for Grand Theft Auto V; each player needs their own copy of GTA V.
+summary: A dedicated server for FiveM, Cfx.re's multiplayer modification framework for Grand Theft Auto V; each player needs their own copy of GTA V. From OpsCrew 0.2.18, its password-protected remote console is on the port players use, open to the internet.
 homepage: https://fivem.net
 licence:
   id: LicenseRef-Rockstar-Creator-PLA
@@ -163,8 +163,18 @@ eula:
   url: https://fivem.net/terms
   label: The server operator accepts FiveM's terms, Rockstar's Creator Platform License Agreement
   source: [terms]
+upgradeNote: >-
+  With OpsCrew 0.2.18 or later, this version always turns FiveM's remote console (RCON) on, and there is
+  no setting to keep it off. The internet reaches it, because FiveM has it on the port players use:
+  anyone can try passwords there. A password OpsCrew makes protects it, and replaces a rcon_password
+  line in server.cfg at the next start. A console command then shows the game's answer. If you don't
+  want that console, don't approve the new plan, and stay on the version you have.
 rconSupported:
   value: true
+  source: [cfx-commands, lgsm-ports, lgsm-game-config]
+rconCommands:
+  port: 30120
+  protocol: fivem
   source: [cfx-commands, lgsm-ports, lgsm-game-config]
 srvSupported:
   value: false
@@ -213,9 +223,12 @@ notes:
     editor shows and writes the whole file. Its settings that aren't secret are edited through
     GameSrv's settings editor.
   - >-
-    RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config); FXServer's
-    RCON uses UDP (cfx-commands), and no separate port for it is named, so with a password set it
-    answers on the public game port.
+    RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config), which the
+    start-up script does from OpsCrew 0.2.18, always, with a comment line over it. A start without
+    OpsCrew's password takes out the line under that comment, and no line of the owner's. FXServer's
+    RCON uses UDP (cfx-commands), and no separate port for it is named, so it answers on the public
+    game port: the console is open to the internet, and anyone can try passwords there. OpsCrew's
+    has 32 random characters. An answer that doesn't come can also mean a wrong password.
   - >-
     The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
     LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,

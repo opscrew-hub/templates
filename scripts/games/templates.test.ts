@@ -300,7 +300,7 @@ describe("the generated game templates", () => {
     });
   }
 
-  it("send commands over RCON exactly where the shared start script turns RCON on", () => {
+  it("send commands over RCON exactly where a start script turns RCON on", () => {
     const turnsOn = /^turn_rcon_on\(\) \{\n[\s\S]*?\n\}\n/m.exec(entrypoint)?.[0] ?? "";
     const scripted = [...turnsOn.matchAll(/^ {4}([a-z0-9 |]+)\)\n([\s\S]*?);;/gm)].flatMap(
       ([, names = "", body = ""]) => names.split(" | ").map((name) => ({ name, body })),
@@ -308,14 +308,26 @@ describe("the generated game templates", () => {
     const ports = new Map(
       [...overlays.keys()].flatMap((shortname) => {
         const { game, extensions } = entries.get(`game-${shortname}`)?.template ?? {};
+        // A game with a password variable of its own sets its console up in its start step.
+        if (game?.rcon && game.rcon.passwordVar !== "RCON_PASSWORD") {
+          expect(startSteps.get(shortname), shortname).toMatch(
+            new RegExp(`(?:rcon\\.port |"RCONPort", ")${game.rcon.port}\\b`),
+          );
+          return [];
+        }
         return game?.rcon ? [[String(extensions?.gamesrv?.linuxgsmCode), game.rcon.port]] : [];
       }),
     );
     expect(scripted.map(({ name }) => name).sort()).toEqual([...ports.keys()].sort());
     for (const { name, body } of scripted) {
-      // Counter-Strike 2 has no setting for it: RCON is on the game's own port number.
-      const port =
-        /(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1] ?? (name === "cs2server" && 27015);
+      // Counter-Strike 2 and FiveM have no setting for it: RCON is on the game's own port number.
+      const gamePort = new Map([
+        ["cs2server", 27015],
+        ["fivemserver", 30120],
+      ]).get(name);
+      const port = body.includes("turn_telnet_on")
+        ? /TelnetPort (\d+)/.exec(entrypoint)?.[1]
+        : (gamePort ?? /(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1]);
       expect(Number(port), name).toBe(ports.get(name));
     }
   });
