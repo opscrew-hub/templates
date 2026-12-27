@@ -161,7 +161,8 @@ describe("what public server code and official docs settled", () => {
     ["fivem", { hiddenAnswers: expect.arrayContaining(["sv_licensekeytoken", "vstr"]) }],
     ["sf", { protocol: "satisfactory", transport: "tcp" }],
     ["pc2", { status: "unsupported" }],
-    ...["pw", "mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
+    ["pw", { status: "verified", protocol: "source", repliesConfirmed: true }],
+    ...["mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
       name,
       { status: "verified", protocol: "source", repliesConfirmed: false },
     ]),
@@ -451,11 +452,14 @@ describe("gameRconSupport", () => {
   });
 
   it("says that it is OpsCrew that opens FiveM's console, and that the internet reaches it", () => {
-    for (const given of [support("game-fivem"), support(LGSM, "fivem")]) {
+    for (const [given, opens] of [
+      [support("game-fivem"), /this template always opens it\..*anyone on the internet/],
+      [support(LGSM, "fivem"), /it is OpsCrew that opens it\..*anyone on the internet/],
+    ] as const) {
       expect(given).toMatchObject({
         use: "console",
         recommended: false,
-        reason: expect.stringMatching(/OpsCrew that opens it\..*anyone on the internet/),
+        reason: expect.stringMatching(opens),
       });
     }
     expect(support(LGSM, "cs").reason).not.toMatch(/OpsCrew that opens it/);

@@ -213,6 +213,7 @@ What the templates' containers showed on 2026-12-27, with OpsCrew's own client:
 | Project Zomboid | 52 to 75 seconds | The same |
 | Counter-Strike 2 | 4 to 15 seconds | The same, on LinuxGSM's own start line, without `-usercon` |
 | ARK: Survival Evolved | 178 to 452 seconds | The same as Minecraft. A command with nothing to say is answered with "Server received, But no response!!" |
+| Palworld | 13 to 97 seconds | The same as Minecraft. Its answers carry packet id 0, so its template has `zeroId: true` |
 | Rust | 27 to 219 seconds | The same as Minecraft, except that a command the game doesn't know gets no answer: it is reported as unknown after about 10 seconds |
 | 7 Days to Die | 12 to 340 seconds | The same as Minecraft, except that only the first wrong login after a start is refused in words; later ones get no answer, and never get in |
 

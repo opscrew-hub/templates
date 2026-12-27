@@ -111,6 +111,7 @@ sources:
       command's id, and refuse a wrong password. 7 Days to Die answers both too, and lets no wrong
       password in. Rust answers its own commands alone, and refuses a wrong password; its
       `find password` and `find rcon` listed no password, so `find` isn't in its `hiddenAnswers`.
+      Palworld answers known and unknown commands with packet id 0, and refuses a wrong password.
       Counter-Strike 2 answers on its game port number, on LinuxGSM's own start line.
   cs2-client:
     url: https://github.com/v9rt3x/cs2-rcon-mcp/blob/c7344e57143f86dcd6100d9dbe59d0f4bfc4357d/src/rcon_mcp/commands.py
@@ -574,7 +575,7 @@ profiles:
   palworld:
     status: verified
     protocol: source
-    repliesConfirmed: false
+    repliesConfirmed: true
     zeroId: true
     settings:
       file: serverfiles/Pal/Saved/Config/LinuxServer/PalWorldSettings.ini
@@ -584,9 +585,8 @@ profiles:
       portName: RCONPort
     reason: >-
       Its developer has deprecated RCON and says it will stop working in a later update. Its RCON
-      password is also the password players become admins with in the game. It has not been checked
-      on a live server yet.
-    source: [palworld-rcon, gorcon]
+      password is also the password players become admins with in the game.
+    source: [palworld-rcon, gorcon, container-check]
   project-zomboid:
     status: verified
     protocol: source

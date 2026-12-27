@@ -596,7 +596,7 @@ export function gameRconSupport(
     use: "console",
     recommended: fact.repliesConfirmed && !isPublic,
     reason: isPublic
-      ? [fact.reason, OPENED, PUBLIC_CONSOLE].filter((line) => line !== undefined).join(" ")
+      ? [fact.reason, ALWAYS_OPENED, PUBLIC_CONSOLE].filter((line) => line !== undefined).join(" ")
       : (fact.reason ?? CONFIRMED),
     ...(dialect !== undefined &&
       !answers &&
@@ -607,6 +607,7 @@ export function gameRconSupport(
 
 const CONFIRMED = "Commands go over the game's private RCON, and the game confirms each one.";
 const OPENED = "The game has its console off, and it is OpsCrew that opens it.";
+const ALWAYS_OPENED = "The game has its console off, and this template always opens it.";
 const PUBLIC_CONSOLE =
   "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.";
 const INFERRED =
