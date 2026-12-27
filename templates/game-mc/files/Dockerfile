@@ -25,9 +25,9 @@ COPY --chown=root:root --chmod=0644 opscrew-game-agent.mjs /opt/opscrew-game-age
 
 COPY --chown=root:root --chmod=0755 opscrew-game-entrypoint.sh /usr/local/bin/
 
-# LinuxGSM's scripts drop the agent's variables before they start the game: Bash reads this file as
-# each of them starts.
-RUN echo 'unset GAMESRV_AGENT_TOKEN' > /usr/local/lib/opscrew-bash-env.sh
+# LinuxGSM's scripts drop the agent's variables and RCON's password before they start the game:
+# Bash reads this file as each of them starts.
+RUN echo 'unset GAMESRV_AGENT_TOKEN RCON_PASSWORD' > /usr/local/lib/opscrew-bash-env.sh
 ENV BASH_ENV=/usr/local/lib/opscrew-bash-env.sh
 
 # GameSrv's mod install script, which opscrew-game-entrypoint.sh runs as the game's user at each

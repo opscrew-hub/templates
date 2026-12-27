@@ -120,6 +120,11 @@ sources:
     says: >-
       Steam's own data on app 730 (a public mirror of SteamCMD's app_info), read on 2026-12-26: its
       Linux and shared depots download 60.39 GB in the public branch.
+  console-check:
+    url: https://github.com/opscrew-hub/templates/blob/main/docs/game-consoles.md
+    says: >-
+      This catalog's check in this template's container on 2026-12-27: with a password in
+      cs2server.cfg the game answers RCON on LinuxGSM's own start line.
 ports:
   - port: 27015
     protocol: udp
@@ -148,9 +153,17 @@ modFolders:
     source: [cssharp-gamedata, plugin-layouts, lgsm-config, lgsm-image]
   - path: serverfiles/game/csgo/addons/metamod
     source: [mms-vdf, plugin-layouts, lgsm-config, lgsm-image]
+upgradeNote: >-
+  With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go over the
+  game's private remote console (RCON), so you approve a new plan before the deploy. The server gets
+  a new RCON password at its next start, in place of one you set in cs2server.cfg; remove
+  rcon_password from any other config file, or console commands may not reach the game.
 rconSupported:
   value: true
   source: [steam-ports, lgsm-ports]
+rconCommands:
+  port: 27015
+  source: [steam-ports, console-check, lgsm-config]
 srvSupported:
   value: false
   source: [no-srv]
@@ -177,8 +190,13 @@ notes:
     save command, and a backup stops the server first.
   - >-
     RCON's TCP 27015 (steam-ports; LinuxGSM's "Query" tcp) stays private, though the image's
-    example publishes it (readme): GameSrv reaches RCON on the server itself. SourceTV's 27020/udp
-    and the client port 27005/udp aren't published either.
+    example publishes it (readme): only the project's own containers reach it. SourceTV's 27020/udp
+    and the client port 27005/udp aren't published either. From OpsCrew 0.2.18 the start-up script
+    puts the password OpsCrew generates in cs2server.cfg before each start, which turns RCON on
+    (console-check).
+  - >-
+    RCON answers up to about half a minute after the game starts. A console command sent before that
+    fails and says so: send it again.
   - >-
     A public server needs a Game Server Login Token (lgsm-config), a secret the template doesn't
     carry: it goes in LinuxGSM's instance config, config-lgsm/cs2server/cs2server.cfg.

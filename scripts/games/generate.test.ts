@@ -813,11 +813,15 @@ describe("generateGames", () => {
     expect(text).toContain(
       "# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md",
     );
+    // LinuxGSM's own scripts, such as its scheduled monitor, get the container's variables.
+    expect(files.get("templates/game-tg/files/Dockerfile")).toContain(
+      "\nRUN echo 'unset GAMESRV_AGENT_TOKEN RCON_PASSWORD' > /usr/local/lib/opscrew-bash-env.sh\n",
+    );
     const [entry] = checked(files);
     if (entry === undefined) throw new Error("the generated template is in the catalog");
     const rcon = { port: 27015, passwordVar: "RCON_PASSWORD", commands: true };
     expect(entry.template.game).toEqual({ console: "linuxgsm", rcon });
-    const at = (coreVersion: string) => {
+    const at = (coreVersion: "0.2.17" | "0.2.18") => {
       const result = generate(entry.template, entry.files, entry.sampleInputs, {
         commit: "0".repeat(40),
         coreVersion,

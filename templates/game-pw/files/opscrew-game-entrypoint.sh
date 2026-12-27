@@ -135,9 +135,10 @@
 # generated password in RCON_PASSWORD, this script turns RCON on in the game's settings before each
 # start of the game, with that password, and changes nothing else there. OpsCrew's agent logs in with
 # the same variable, so a password an owner set there is replaced. For the games whose settings are
-# `name=value` lines: Minecraft, PaperMC and Project Zomboid. The variable then leaves the
-# environment. Without it (OpsCrew before 0.2.18) the settings stay as they are, and so they do when
-# it can't write them: the game starts, and its log says why commands get no answer.
+# one `name=value` or `name "value"` a line: Minecraft, PaperMC, Project Zomboid and Counter-Strike 2.
+# The variable then leaves the environment. Without it (OpsCrew before 0.2.18) the settings stay as
+# they are, and so they do when it can't write them: the game starts, and its log says why commands
+# get no answer.
 #
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
@@ -400,15 +401,20 @@ turn_rcon_on() {
       settings=$root/data/Zomboid/Server/$session.ini
       set -- RCONPort=27015 "RCONPassword=$rcon_password"
       ;;
+    cs2server)
+      # On the port the game starts with.
+      settings=$serverfiles/game/csgo/cfg/$session.cfg
+      set -- "rcon_password \"$rcon_password\""
+      ;;
     *) return 0 ;;
   esac
   RCON_LINES=$(printf '%s\n' "$@") gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
-names=$(printf "%s\n" "$RCON_LINES" | sed -e "s/=.*//" -e "s/[.]/[.]/g" | tr "\n" "|")
+names=$(printf "%s\n" "$RCON_LINES" | sed -e "s/[= ].*//" -e "s/[.]/[.]/g" | tr "\n" "|")
 [ ! -L "$file" ] && { [ -f "$file" ] || [ ! -e "$file" ]; } && mkdir -p -- "$(dirname -- "$file")" && rm -f -- "$new" || exit 1
 if [ -f "$file" ]; then cp -p -- "$file" "$new"; else (umask 077 && : >"$new"); fi || exit 1
 {
   if [ -f "$file" ]; then
-    LC_ALL=C grep -avE "^[[:blank:]]*(${names%|})[[:blank:]]*[=:]" "$file"
+    LC_ALL=C grep -avE "^[[:blank:]]*(${names%|})[[:blank:]]*[=:[:blank:]]" "$file"
     [ "$?" -le 1 ] || exit 1
   fi
   printf "%s\n" "$RCON_LINES"

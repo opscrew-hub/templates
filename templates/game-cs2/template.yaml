@@ -74,6 +74,13 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
 # [lgsm-ports] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/info_messages.sh
 #   fn_info_messages_cs2 lists Game `port` udp and Query `queryport` tcp; info_game.sh
 #   (fn_info_game_cs2) sets the query port to the game port.
@@ -149,6 +156,9 @@
 # [download] https://api.steamcmd.net/v1/info/730
 #   Steam's own data on app 730 (a public mirror of SteamCMD's app_info), read on 2026-12-26: its
 #   Linux and shared depots download 60.39 GB in the public branch.
+# [console-check] https://github.com/opscrew-hub/templates/blob/main/docs/game-consoles.md
+#   This catalog's check in this template's container on 2026-12-27: with a password in
+#   cs2server.cfg the game answers RCON on LinuxGSM's own start line.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -175,8 +185,13 @@
 # has no save command, and a backup stops the server first.
 
 # Note: RCON's TCP 27015 (steam-ports; LinuxGSM's "Query" tcp) stays private, though the image's
-# example publishes it (readme): GameSrv reaches RCON on the server itself. SourceTV's 27020/udp
-# and the client port 27005/udp aren't published either.
+# example publishes it (readme): only the project's own containers reach it. SourceTV's 27020/udp
+# and the client port 27005/udp aren't published either. From OpsCrew 0.2.18 the start-up script
+# puts the password OpsCrew generates in cs2server.cfg before each start, which turns RCON on
+# (console-check).
+
+# Note: RCON answers up to about half a minute after the game starts. A console command sent before
+# that fails and says so: send it again.
 
 # Note: A public server needs a Game Server Login Token (lgsm-config), a secret the template
 # doesn't carry: it goes in LinuxGSM's instance config, config-lgsm/cs2server/cs2server.cfg.
@@ -212,6 +227,10 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
+upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go
+  over the game's private remote console (RCON), so you approve a new plan before the deploy. The
+  server gets a new RCON password at its next start, in place of one you set in cs2server.cfg;
+  remove rcon_password from any other config file, or console commands may not reach the game."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
@@ -420,3 +439,12 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [steam-ports], [console-check], [lgsm-config]: from core 0.2.18 a console
+  # command goes over the game's RCON, and the reply has the game's answer. OpsCrew generates the
+  # password in RCON_PASSWORD, and the start-up script turns RCON on with it before each start of
+  # the game. The port isn't in `ports`, so nothing publishes it. An earlier core gets the console
+  # alone, and RCON stays as LinuxGSM set it.
+  rcon:
+    port: 27015
+    passwordVar: RCON_PASSWORD
+    commands: true

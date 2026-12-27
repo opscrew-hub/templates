@@ -49,8 +49,8 @@ export const OVERLAY_DIR = "overlays/games";
 export const ENTRYPOINT_FILE = "scripts/games/opscrew-game-entrypoint.sh";
 const ENTRYPOINT_NAME = "opscrew-game-entrypoint.sh";
 /** What every Bash script in the image runs first, LinuxGSM's own among them. */
-const BASH_ENV_LINES = [
-  "RUN echo 'unset GAMESRV_AGENT_TOKEN' > /usr/local/lib/opscrew-bash-env.sh",
+const bashEnvLines = (rcon: boolean) => [
+  `RUN echo 'unset GAMESRV_AGENT_TOKEN${rcon ? ` ${RCON_PASSWORD_VAR}` : ""}' > /usr/local/lib/opscrew-bash-env.sh`,
   "ENV BASH_ENV=/usr/local/lib/opscrew-bash-env.sh",
 ];
 
@@ -969,9 +969,9 @@ export function renderGame(input: {
       : []),
     "",
     hash(
-      "LinuxGSM's scripts drop the agent's variables before they start the game: Bash reads this file as each of them starts.",
+      `LinuxGSM's scripts drop the agent's variables${overlay.rconCommands === undefined ? "" : " and RCON's password"} before they start the game: Bash reads this file as each of them starts.`,
     ),
-    ...BASH_ENV_LINES,
+    ...bashEnvLines(overlay.rconCommands !== undefined),
     "",
     hash(
       `GameSrv's mod install script, which ${ENTRYPOINT_NAME} runs as the game's user at each start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root and outside \`/data\`, so neither the game nor a mod can change it.`,

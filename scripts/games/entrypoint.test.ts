@@ -1037,6 +1037,16 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
     expect(begin().text).toBe(`PVP=true\nPublic=false\nRCONPort=27015\nRCONPassword=${one}\n`);
   });
 
+  it("sets Counter-Strike 2's password in its config, in the config's own form", () => {
+    const file = "serverfiles/game/csgo/cfg/cs2server.cfg";
+    const before =
+      'hostname "ours"\nrcon_password "theirs"\n// rcon_password is set below\nrcon_password theirs\nsv_password ""\n';
+    const { begin } = settings("cs2server", file, before, { RCON_PASSWORD: one });
+    expect(begin().text).toBe(
+      `hostname "ours"\n// rcon_password is set below\nsv_password ""\nrcon_password "${one}"\n`,
+    );
+  });
+
   it("writes the settings of a game that has none yet", () => {
     const { begin } = settings("mcserver", MINECRAFT, undefined, { RCON_PASSWORD: one });
     expect(begin().text).toBe(`enable-rcon=true\nrcon.port=25575\nrcon.password=${one}\n`);

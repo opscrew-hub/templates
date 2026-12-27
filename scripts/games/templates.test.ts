@@ -285,7 +285,7 @@ describe("the generated game templates", () => {
         const { template, files, sampleInputs } = entry();
         const { rcon, ...others } = template.game ?? {};
         expect(others).toEqual({ console: "linuxgsm" });
-        const at = (coreVersion: string) => {
+        const at = (coreVersion: "0.2.17" | "0.2.18") => {
           const result = generate(template, files, sampleInputs, {
             commit: "0".repeat(40),
             coreVersion,
@@ -303,17 +303,21 @@ describe("the generated game templates", () => {
   it("send commands over RCON exactly where the shared start script turns RCON on", () => {
     const turnsOn = /^turn_rcon_on\(\) \{\n[\s\S]*?\n\}\n/m.exec(entrypoint)?.[0] ?? "";
     const scripted = [...turnsOn.matchAll(/^ {4}([a-z0-9 |]+)\)\n([\s\S]*?);;/gm)].flatMap(
-      ([, names = "", body = ""]) =>
-        names
-          .split(" | ")
-          .map((name) => [name, Number(/(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1])]),
+      ([, names = "", body = ""]) => names.split(" | ").map((name) => ({ name, body })),
     );
-    const templates = [...overlays.keys()].flatMap((shortname) => {
-      const { game, extensions } = entries.get(`game-${shortname}`)?.template ?? {};
-      return game?.rcon ? [[extensions?.gamesrv?.linuxgsmCode, game.rcon.port]] : [];
-    });
-    expect(scripted.length).toBeGreaterThan(0);
-    expect(Object.fromEntries(scripted)).toEqual(Object.fromEntries(templates));
+    const ports = new Map(
+      [...overlays.keys()].flatMap((shortname) => {
+        const { game, extensions } = entries.get(`game-${shortname}`)?.template ?? {};
+        return game?.rcon ? [[String(extensions?.gamesrv?.linuxgsmCode), game.rcon.port]] : [];
+      }),
+    );
+    expect(scripted.map(({ name }) => name).sort()).toEqual([...ports.keys()].sort());
+    for (const { name, body } of scripted) {
+      // Counter-Strike 2 has no setting for it: RCON is on the game's own port number.
+      const port =
+        /(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1] ?? (name === "cs2server" && 27015);
+      expect(Number(port), name).toBe(ports.get(name));
+    }
   });
 });
 

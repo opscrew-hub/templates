@@ -74,6 +74,13 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
 # [wiki] https://pzwiki.net/wiki/Dedicated_server
 #   The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
 #   Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
@@ -161,9 +168,15 @@
 # world (Zomboid/Saves/Multiplayer/pzserver, wiki), the server's settings (Zomboid/Server,
 # settings) and the mods, so a backup keeps them together.
 
-# Note: RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON
+# Note: RCON's TCP 27015 (settings) stays private: only the project's own containers reach it. RCON
 # is on from the first start: LinuxGSM's install writes pzserver.ini with an RCON password it makes
-# at random (lgsm-game-config, lgsm-install). With an empty one there, RCON is off (settings).
+# at random (lgsm-game-config, lgsm-install). With an empty one there, RCON is off (settings). From
+# OpsCrew 0.2.18 the start-up script puts the password OpsCrew generates there before each start,
+# with the port, and changes nothing else.
+
+# Note: RCON answers about a minute after the game starts, while it still loads its world. A
+# console command sent before that fails, and one sent while the world loads can take too long:
+# send it again once the server is up.
 
 # Note: Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the
 # RCON and join passwords, which come from the vault, and GameSrv's config editor shows and writes
@@ -210,7 +223,10 @@ upstream:
 version: v26.6.0
 upgradeNote: "The admin password is now a setting of the project, and the server gets it at every
   start: change it in the project's secrets. A change made in the game is lost at its next start.
-  This is also a good time to look through the game's list of administrators."
+  This is also a good time to look through the game's list of administrators. With OpsCrew 0.2.18 or
+  later, a console command shows the game's answer: commands go over the game's private remote
+  console (RCON), so you approve a new plan before the deploy. The server gets a new RCON password
+  at its next start, in place of one you set in pzserver.ini."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
@@ -419,3 +435,12 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [settings], [lgsm-game-config]: from core 0.2.18 a console command goes over
+  # the game's RCON, and the reply has the game's answer. OpsCrew generates the password in
+  # RCON_PASSWORD, and the start-up script turns RCON on with it before each start of the game. The
+  # port isn't in `ports`, so nothing publishes it. An earlier core gets the console alone, and
+  # RCON stays as LinuxGSM set it.
+  rcon:
+    port: 27015
+    passwordVar: RCON_PASSWORD
+    commands: true
