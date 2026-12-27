@@ -256,7 +256,9 @@ export const CORE_RCON_DIALECTS = ${json(dialects)} as const satisfies Record<st
  */
 export function besideContracts(source: string): string {
   const text = source.replace(/ from "@opscrew\/contracts";$/gm, ' from "./contracts.ts";');
-  const other = [...text.matchAll(/ from "([^"]+)";$/gm)].find(([, name]) => name !== "./contracts.ts");
+  const other = [...text.matchAll(/ from "([^"]+)";$/gm)].find(
+    ([, name]) => name !== "./contracts.ts",
+  );
   if (other !== undefined) throw new Error(`${CORE_FILE} imports ${other[1]} now; fetch that too`);
   return text;
 }

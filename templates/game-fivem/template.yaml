@@ -259,7 +259,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: fivem
-    digest: sha256:ff0888b86592839bda03301e4abdef73eb05aee1403510bc5b4fe7a05e1e62ff
+    digest: sha256:5978921cd9895d4d7eb8ff15e04ed35353eed74ef0d311ff378ad78380b2c74f
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

@@ -221,7 +221,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: sdtd
-    digest: sha256:a323a7e4642e21ae1f20f72a068ff33a6185670f7acbb74424c0f5b1ecd11bf3
+    digest: sha256:efe8f6147de20450007df6d26f72ace5908b1414b55276cf50a90aaa1a1b684d
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

@@ -206,7 +206,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: vh
-    digest: sha256:3216f8ce592c03255d411b43c72bdb2211e6fc662daa92e7878c70d8070c2070
+    digest: sha256:abff4d14ef16db26d1823c35f85bdc955b77d6f403dfdd0a22992198ad86166c
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

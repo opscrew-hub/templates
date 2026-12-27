@@ -47,4 +47,9 @@ OpsCrew release it needs, note the date and result here, and open an issue for w
 | Quake 2's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | The same as Quake III Arena. | Not run |
 | QuakeWorld's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | The same as Quake III Arena, with a spectator on the server too. | Not run |
 | Wolfenstein: Enemy Territory's and ET: Legacy's player list | OpsCrew 0.2.18, a server without Docker and a second player | List the players on each of the two servers. No other control may show. | Not run |
-| Rust's player list | OpsCrew 0.2.18, a server without Docker and a second player | List the players. No other control may show, and no player's address. | Not run |
+| Rust's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | List, kick, ban for good, list the bans and lift one; the player joins again after the kick and after the lift. No player's address may show. | Not run |
+| Controls over players in Team Fortress 2 and one GoldSrc game | OpsCrew 0.2.18, a server without Docker and a second player | List, kick, ban for a few minutes and for good, list the bans and lift them, and join again. | Not run |
+| Arma 3's or DayZ's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | The same. A name with quotes must be refused, never cut. | Not run |
+| Insurgency: Sandstorm's and Factorio's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | List, kick, ban for good, list the bans and lift one, and join again. | Not run |
+| Squad's and ARK's controls over players | OpsCrew 0.2.18, a server without Docker and a second player | List, kick, and ban for good; lift the ban in the game's own console, and join again. | Not run |
+| Controls over players in Counter-Strike 2, Project Zomboid, Conan Exiles, Palworld and 7 Days to Die | OpsCrew 0.2.18, a server without Docker and a second player | List and kick. A name that fits two players must send nothing. | Not run |

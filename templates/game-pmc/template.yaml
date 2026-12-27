@@ -249,7 +249,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: pmc
-    digest: sha256:c45452454668752a8538e3f3ad095a758b9fe6bdbd15682111e7b79b1a5073c0
+    digest: sha256:d9c1a12013b46158f2c41e7aa6b12ddadc059951d1ecd21f4d6dca4797c272b3
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

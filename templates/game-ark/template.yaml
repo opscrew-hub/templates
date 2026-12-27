@@ -200,7 +200,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: ark
-    digest: sha256:b7bc8eb79bc858d2b2a734c4777947ce5775fb6265851c3e7fcb5f9c665c94b9
+    digest: sha256:ece52f9d120c1ab4ba087f08e1ac05cdeb398d5bd241ff92cf001743948f2f7a
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:

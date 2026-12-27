@@ -233,7 +233,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: pz
-    digest: sha256:4718a6c6678a3b34143dbb01db3ae30e309e24498df0b7ceb5b0285543a61d45
+    digest: sha256:f3fd829b891108a63f6a7769f4976b012035c172447e4ad22607494f4ba5d08c
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:
