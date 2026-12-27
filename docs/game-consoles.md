@@ -55,10 +55,16 @@ games:
 - `tokenCommands` are the commands of the game's own console that make such a token and end them all.
 - `repliesConfirmed` is whether the game is known to answer each command. It is `false` for a game
   whose protocol only a client made by someone else shows.
-- `hiddenAnswers`, on a game, are the commands whose answer the console doesn't show, each by its
-  first word in lower case. Any game can have it, in Docker or not, also one without RCON.
-  `gameConsoleOf(consoles, shortname)?.hiddenAnswers` gives it, and `consoleGameOf` the game of a
-  template.
+- `hiddenAnswers`, on a game, are the commands whose answer the console doesn't show, each by the
+  words it starts with: one word, or several with one space between them, in lower case. A game that
+  translates its commands lists each language's. Any game can have it, in Docker or not, also one
+  without RCON. `gameConsoleOf(consoles, shortname)?.hiddenAnswers` gives it, and `consoleGameOf` the
+  game of a template.
+- `commandSeparator` is what stands between several commands on one line. Such a console takes words
+  in double quotes too, where it separates nothing. A reader of `hiddenAnswers` splits a line there,
+  takes the quotes off, and compares each command.
+- `colorCodes: section` says that the game's answers can have Minecraft's colour codes: `§` and one
+  character after it.
 - `defaultPort` is the documented port. It is private and publishes nothing: only `ports` publishes
   a port, so never add RCON's there.
 - `templates` gives the game of a template whose id isn't `game-<shortname>`.

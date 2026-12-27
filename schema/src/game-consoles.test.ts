@@ -111,7 +111,7 @@ describe("the catalog's consoles", () => {
     // tModLoader's template has Terraria's entry, and most games have no answer to hide.
     const template = { id: "game-tmodloader", runtime: undefined };
     expect(gameConsoleOf(consoles, consoleGameOf(consoles, template) ?? "")).toMatchObject({
-      hiddenAnswers: ["password"],
+      hiddenAnswers: expect.arrayContaining(["password", "密码"]),
     });
     expect(gameConsoleOf(consoles, "css")).not.toHaveProperty("hiddenAnswers");
   });
@@ -148,7 +148,16 @@ describe("what public server code and official docs settled", () => {
       },
     ],
     ["pz", { protocol: "source", repliesConfirmed: true }],
-    ["terraria", { status: "none", hiddenAnswers: ["password"] }],
+    [
+      "terraria",
+      {
+        status: "none",
+        // English's (six languages), German's, French's, Russian's, both Chinese scripts', Korean's.
+        hiddenAnswers: ["password", "passwort", "mot de passe", "пароль", "密码", "密碼", "암호"],
+      },
+    ],
+    ...["mc", "pmc"].map((name): [string, object] => [name, { colorCodes: "section" }]),
+    ...["cs2", "css", "gmod"].map((name): [string, object] => [name, { commandSeparator: ";" }]),
     ["hz", { zeroId: true }],
     ["ce", { zeroId: true }],
     ["eco", { repliesConfirmed: false }],
@@ -168,14 +177,27 @@ describe("the consoles' schema", () => {
     return (result.error?.issues ?? []).map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   };
 
-  it("takes the commands whose answers aren't shown as single words", () => {
+  it("takes the commands whose answers aren't shown by their words, in any script", () => {
     const hidden = (...words: string[]) =>
       problems((raw) => {
         raw.games.vh.hiddenAnswers = words;
       });
-    expect(hidden("one", "two_words")).toEqual([]);
+    expect(
+      hidden("one", "one_word", "three short words", "\u043f\u0430\u0440\u043e\u043b\u044c"),
+    ).toEqual([]);
     expect(hidden()).toHaveLength(1);
-    expect(hidden("two words")).toHaveLength(1);
+    for (const words of [
+      "Upper",
+      "two  spaces",
+      " before",
+      "after ",
+      "a;b",
+      '"quoted"',
+      "e\u0301",
+    ]) {
+      expect(hidden(words), words).toHaveLength(1);
+    }
+    expect(hidden("twice", "twice")).toHaveLength(1);
   });
 
   it("takes a new compatible game as metadata only", () => {

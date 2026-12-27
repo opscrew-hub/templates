@@ -179,10 +179,20 @@ const KeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9._-]*$/, {
   message: "must be the setting's name, never its value",
 });
 
-/** A console command's first word, in lower case. */
-const CommandWordSchema = z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/, {
-  message: "must be a command's first word in lower case, such as `showoptions`",
-});
+/**
+ * The words a console command starts with, in lower case and in any script, with one space between
+ * them: `find`, `mot de passe`, `пароль`.
+ */
+const CommandWordsSchema = z
+  .string()
+  .max(64)
+  .regex(/^\p{L}[\p{L}\p{M}\p{N}_.-]*(?: [\p{L}\p{M}\p{N}_.-]+)*$/u, {
+    message:
+      "must be the words a command starts with, such as `showoptions`, one space between them",
+  })
+  .refine((words) => words === words.normalize("NFC").toLowerCase(), {
+    message: "must be in lower case and in Unicode's composed form (NFC)",
+  });
 
 /** A part of a config file, such as `RconPlugin`, `/Script/Pal.PalGameWorldSettings` or `Host Settings`. */
 const SectionSchema = z.string().regex(/^[A-Za-z/][A-Za-z0-9._/ -]*$/, {
@@ -233,6 +243,13 @@ const VerifiedSchema = z.strictObject({
   defaultPort: PortSchema.optional(),
   /** Left out for a game that has none, because it makes its console's token itself. */
   settings: SettingsSchema.optional(),
+  /** The colour codes the game's answers can have: `section` is `§` and one character after it. */
+  colorCodes: z.enum(["section"]).optional(),
+  /**
+   * What stands between several commands on one line. A console with one takes words in double
+   * quotes too, and there the character separates nothing: `say "a; b"` is one command.
+   */
+  commandSeparator: z.literal(";").optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -264,10 +281,14 @@ const GameSchema = z.strictObject({
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
   /**
-   * The commands whose answer the console doesn't show, each by its first word. For any game, also
-   * one without RCON.
+   * The commands whose answer the console doesn't show, each by the words it starts with, in every
+   * language the server's console takes. For any game, also one without RCON.
    */
-  hiddenAnswers: z.array(CommandWordSchema).min(1).optional(),
+  hiddenAnswers: z
+    .array(CommandWordsSchema)
+    .min(1)
+    .refine((list) => new Set(list).size === list.length, { message: "lists a command twice" })
+    .optional(),
 });
 
 /** Pages that are LinuxGSM's: they show where a game's settings are, never which protocol it speaks. */
@@ -372,8 +393,10 @@ export type GameConsoles = z.infer<typeof GameConsolesSchema>;
 /** What is known of one game's remote console: its profile with the game's own overrides. */
 export type GameConsoleFact = {
   /**
-   * The console commands whose answer isn't shown, each by its first word in lower case: compare
-   * the first word of a command, in lower case. Left out for a game that has none.
+   * The console commands whose answer isn't shown; left out for a game that has none. An entry is
+   * one word or several with one space between them, and matches a command that is the entry, or
+   * starts with it and a space. Before comparing, split the line at `commandSeparator`, take the
+   * quotes off, and put the command in lower case and NFC with one space between its words.
    */
   hiddenAnswers?: string[];
 } & (

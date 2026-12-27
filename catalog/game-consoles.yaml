@@ -25,6 +25,12 @@ sources:
       Valve: `rcon_password` is the remote console's password, and an address is banned
       after repeated wrong ones (`sv_rcon_maxfailures`). Read through a web search's
       extract: the page refuses automated reads.
+  valve-cfg:
+    url: https://developer.valvesoftware.com/wiki/.cfg
+    says: >-
+      Valve: `;` puts several commands on one line, and quotes hold a value with spaces; the pages on
+      `alias` and `bind` show that a `;` inside quotes doesn't end the command. Read through a web
+      search's extract: the page refuses automated reads.
   valve-ports:
     url: https://help.steampowered.com/en/faqs/view/2EA8-4D75-DA21-31EB
     says: >-
@@ -36,6 +42,11 @@ sources:
       RCON is a TCP protocol, "an implementation of the Source RCON protocol for Minecraft",
       in Java Edition only. Its settings are `enable-rcon`, `rcon.port` (25575 by default)
       and `rcon.password` in server.properties.
+  minecraft-codes:
+    url: https://minecraft.wiki/w/Formatting_codes
+    says: >-
+      Formatting codes are the section sign (`§`) and one character after it, in Java Edition's texts
+      too.
   factorio-post:
     url: https://forums.factorio.com/viewtopic.php?f=3&t=27101
     says: >-
@@ -292,6 +303,17 @@ sources:
     says: >-
       The wiki's server guide describes no remote console. As templates/game-terraria/template.yaml
       cites it.
+  terraria-server:
+    url: https://terraria.org/api/download/pc-dedicated-server/terraria-server-1462.zip
+    says: >-
+      Terraria's dedicated server 1.4.6.2, the file templates/game-terraria pins: TerrariaServer.exe
+      holds the console's texts in 12 languages, where `Password_Command` and `SetPassword_Command`
+      are the command's words in each.
+  tmodloader-server:
+    url: https://github.com/tModLoader/tModLoader/releases/download/v2026.10.3.1/tModLoader.zip
+    says: >-
+      tModLoader v2026.10.3.1, the file templates/game-tmodloader pins: tModLoader.dll holds the same
+      texts in 9 languages.
   valheim-guide:
     url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
     says: >-
@@ -419,7 +441,8 @@ profiles:
     repliesConfirmed: true
     settings:
       passwordName: rcon_password
-    source: [valve-rcon, valve-commands, lgsm-config]
+    commandSeparator: ";"
+    source: [valve-rcon, valve-commands, valve-cfg, lgsm-config]
   minecraft:
     status: verified
     protocol: source
@@ -429,7 +452,8 @@ profiles:
       enableName: enable-rcon
       passwordName: rcon.password
       portName: rcon.port
-    source: [minecraft-wiki]
+    colorCodes: section
+    source: [minecraft-wiki, minecraft-codes]
   # Start parameters, which LinuxGSM keeps in its own config.
   factorio:
     status: verified
@@ -513,7 +537,8 @@ profiles:
     settings:
       file: serverfiles/game/csgo/cfg/cs2server.cfg
       passwordName: rcon_password
-    source: [valve-ports, cs2-client, container-check]
+    commandSeparator: ";"
+    source: [valve-ports, valve-cfg, cs2-client, container-check]
   ark:
     status: verified
     protocol: source
@@ -819,7 +844,8 @@ profiles:
       No official page has been found yet that says whether this game has a remote console.
 # Every game in LinuxGSM's list, by shortname. An entry may override its profile's `reason`,
 # `source`, `defaultPort` and settings `file`, only with evidence. `hiddenAnswers` are the game's own
-# console commands whose answer the console doesn't show, with or without RCON.
+# console commands whose answer the console doesn't show, with or without RCON, each by the words it
+# starts with.
 games:
   # Assetto Corsa
   ac: { profile: not-checked }
@@ -1260,11 +1286,14 @@ games:
   sven:
     profile: goldsrc
     file: serverfiles/svencoop/svenserver.cfg
-  # Terraria, and tModLoader, whose server takes Terraria's commands
+  # Terraria, and tModLoader, whose server takes Terraria's commands. The server translates them, so
+  # `hiddenAnswers` has one command in the words of each language, in the order: English, Spanish,
+  # Italian, Polish, Portuguese and Japanese; German; French; Russian; simplified Chinese (tModLoader's;
+  # Terraria 1.4.6.2 has the English word); traditional Chinese; Korean.
   terraria:
     profile: no-console
-    hiddenAnswers: [password]
-    source: [terraria-wiki]
+    hiddenAnswers: [password, passwort, mot de passe, пароль, 密码, 密碼, 암호]
+    source: [terraria-wiki, terraria-server, tmodloader-server]
   # The Front
   tf: { profile: not-checked }
   # Team Fortress 2
