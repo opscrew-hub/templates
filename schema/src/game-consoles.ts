@@ -58,6 +58,8 @@ export interface CoreRconGame {
   /** RCON's password is the game's own admin password too. */
   readonly adminPassword?: true;
   readonly keepPassword?: true;
+  /** Nothing else turns the console on: it is OpsCrew that opens it. */
+  readonly offAtFirst?: true;
   readonly logsPassword?: true;
   readonly token?: true;
   readonly zeroId?: true;

@@ -79,9 +79,10 @@ check_launch() {
 random_setting() {
   last=$config/secrets-$server.cfg
   new=$last.opscrew
-  line=$(cat <<'LINES'
+  setting=rconpassword
+  line=$(cat <<LINES
 # The RCON password is the project's secret RUST_RCON_PASSWORD. One set in these files isn't used.
-rconpassword="not-used-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+$setting="not-used-\$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 LINES
   )
   if [ -f "$last" ] && [ "$(tail -n 2 "$last")" = "$line" ]; then return 0; fi

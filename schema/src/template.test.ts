@@ -1337,7 +1337,7 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
   it("checks the port and the variable of commands over RCON as RCON's own", () => {
     const t = fixtureTemplate();
     t.ports = [{ port: 25575, protocol: "tcp", purpose: "RCON." }];
-    const rcon = { port: 25575, passwordVar: t.secrets[0].env, commands: true };
+    const rcon = { port: 25575, passwordVar: t.settings[0].env, commands: true };
     expect(problems({ ...t, game: { console: "linuxgsm", rcon } })).toEqual([
       expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/),
       expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),

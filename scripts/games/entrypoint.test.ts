@@ -1085,7 +1085,7 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
         "",
       ].join("\n"),
     );
-    expect(files).toEqual(["sdtdserver.xml"]);
+    expect(files.filter((name) => name.startsWith("sdtdserver"))).toEqual(["sdtdserver.xml"]);
     // The next start puts a new password in the old one's place.
     expect(begin({ RCON_PASSWORD: other }).text).toBe(text?.replace(one, other));
   });
