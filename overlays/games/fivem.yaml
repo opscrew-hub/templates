@@ -225,10 +225,10 @@ notes:
   - >-
     RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config), which the
     start-up script does from OpsCrew 0.2.18, always, with a comment line over it. A start without
-    OpsCrew's password takes out the line under that comment, and no line of the owner's. FXServer's RCON uses UDP (cfx-commands), and no separate
-    port for it is named, so it answers on the public game port: the console is open to the internet,
-    and anyone can try passwords there. OpsCrew's has 32 random characters. An answer that doesn't come
-    can also mean a wrong password.
+    OpsCrew's password takes out the line under that comment, and no line of the owner's. FXServer's
+    RCON uses UDP (cfx-commands), and no separate port for it is named, so it answers on the public
+    game port: the console is open to the internet, and anyone can try passwords there. OpsCrew's
+    has 32 random characters. An answer that doesn't come can also mean a wrong password.
   - >-
     The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
     LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,
