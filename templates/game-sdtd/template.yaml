@@ -217,15 +217,13 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
-upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go
-  over the game's private Telnet console, so you approve a new plan before the deploy. The server
-  gets a new Telnet password at every start, in place of TelnetEnabled, TelnetPort and
-  TelnetPassword in sdtdserver.xml. Who can join is now a setting. With steam, the default, console
-  players can't join and Easy Anti-Cheat is off. If Epic already accepts your server and you want
-  either, choose crossplay. EACEnabled and ServerAllowCrossplay in sdtdserver.xml no longer count;
-  to change one, add it to LinuxGSM's startparameters. If LinuxGSM's config sets preexecutable,
-  remove that line, or the server doesn't start. The world stays, and players keep their characters
-  unless they turn Epic off in their own game."
+upgradeNote: "With OpsCrew 0.2.18, console commands show the game's answer: approve the new plan
+  before the deploy. OpsCrew sets Telnet's port and password in sdtdserver.xml. Who can join is now
+  a setting. With steam, the default, console players can't join and Easy Anti-Cheat is off; if Epic
+  already accepts your server, you can choose crossplay. EACEnabled and ServerAllowCrossplay in the
+  file no longer count: use LinuxGSM's startparameters. If LinuxGSM's config sets preexecutable,
+  remove that line, or the server doesn't start. Players keep their characters unless they turn Epic
+  off in their own game."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
