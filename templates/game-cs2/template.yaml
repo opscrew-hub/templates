@@ -229,8 +229,9 @@ upstream:
 version: v26.6.0
 upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go
   over the game's private remote console (RCON), so you approve a new plan before the deploy. The
-  server gets a new RCON password at its next start, in place of one you set in cs2server.cfg;
-  remove rcon_password from any other config file, or console commands may not reach the game."
+  server gets a new RCON password at its next start, in place of one you set in cs2server.cfg: the
+  whole rcon_password line is replaced, with any other command on it. Remove rcon_password from any
+  other config file, or console commands may not reach the game."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.

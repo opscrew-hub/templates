@@ -191,7 +191,9 @@
 # generates, and changes nothing else there.
 
 # Note: RCON answers a few seconds after the game starts, up to about half a minute. A console
-# command sent before that fails and says so: send it again.
+# command sent before that fails and says so: send it again. The answer to `save-all flush` comes
+# only once the world is saved, and OpsCrew's agent waits 5 seconds for it. For a large world the
+# reply can say that the command may have run, although the save goes on and finishes.
 
 # Note: server.properties isn't an editable config: it holds rcon.password (props,
 # lgsm-game-config), and GameSrv's config editor shows and writes the whole file. Its keys that
