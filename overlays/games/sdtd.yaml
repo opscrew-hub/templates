@@ -151,8 +151,8 @@ choices:
     source: [epic, crossplay, characters]
 launchThroughStep: true
 upgradeNote: >-
-  With OpsCrew 0.2.18, console commands show the game's answer: approve the new plan before the
-  deploy. OpsCrew sets Telnet's port and password in sdtdserver.xml. Who can join is now a setting.
+  With OpsCrew 0.2.18 or later, console commands show the game's answer: approve the new plan first.
+  OpsCrew sets Telnet's port and password in sdtdserver.xml. Who can join is now a setting.
   With steam, the default, console players can't join and Easy Anti-Cheat is off; if Epic already
   accepts your server, you can choose crossplay. EACEnabled and ServerAllowCrossplay in the file no
   longer count: use LinuxGSM's startparameters. If LinuxGSM's config sets preexecutable, remove that
