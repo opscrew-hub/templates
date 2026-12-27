@@ -44,16 +44,17 @@ old version before the new one starts (`app.single`), and where the edge looks f
 probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
 app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
 a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
-RCON dialects of more games (`game.rcon.dialect`), and the answers of Rust, 7 Days to Die and FiveM
-in Docker (`game.rcon.protocol`). Its schema is copied
-byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
-`dcd800607228ef4b5717bd7261f9e69c4ffe6e83`, SHA-256
-`87171f1ab5c3d305eb67110881f0ca17ce0a1a7e48661d062322fb64b7eb5b19`); replace with the file at tag
-`v0.2.18` when it is released:
+RCON dialects of more games (`game.rcon.dialect`), the answers of Rust, 7 Days to Die and FiveM
+in Docker (`game.rcon.protocol`), and those of a game that sends them with packet id 0
+(`game.rcon.zeroId`). Its schema is copied
+byte for byte from `opscrew-hub/opscrew` at commit `ef1569b3833e5189c4cd3056fa42d3845160fe31`
+(SHA-256 `4a8f77d288dd9b1bfb8e26e984754a91ccd9530752a2e4b9b89b134920c609cc`), the head of pull request
+[#695](https://github.com/opscrew-hub/opscrew/pull/695), which isn't merged yet. Replace it with the
+file on main once it is, and with the one at tag `v0.2.18` when that is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `43ab19800d2e1acdfe97bca1caed28109782cceb` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `2d2fb215165b630dbc4294a79847b64d7c4cfb16` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

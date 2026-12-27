@@ -19,6 +19,7 @@ import {
   GameControlCatalogSchema,
   gameConsoleOf,
   gameControlContextFor,
+  gameHasZeroId,
   gameRconSupport,
   generate,
   inputsSchemaFor,
@@ -362,6 +363,39 @@ describe("a catalog and its consoles", () => {
       });
       expect(problems.map((problem) => problem.message)).toEqual([expect.stringContaining(says)]);
     }
+  });
+
+  it("is refused unless `zeroId` is on exactly the games whose answers carry no command's id", () => {
+    const withRcon = (id: string, change: (rcon: Record<string, unknown>) => void) => {
+      const path = `templates/${id}/template.yaml`;
+      const template = parse(read(path));
+      change(template.game.rcon);
+      const tree = new Map(files);
+      tree.set(path, new TextEncoder().encode(stringify(template)));
+      const result = validateCatalog(tree);
+      return result.ok ? [] : result.problems.filter((problem) => problem.path === path);
+    };
+    const problem = (path: string, message: RegExp) => [
+      { path, message: expect.stringMatching(message) },
+    ];
+    expect(withRcon("game-pw", () => {})).toEqual([]);
+    expect(
+      withRcon("game-pw", (rcon) => {
+        delete rcon.zeroId;
+      }),
+    ).toEqual(
+      problem("templates/game-pw/template.yaml", /^game\.rcon\.zeroId: must be `true`: `pw`/),
+    );
+    expect(
+      withRcon("game-ark", (rcon) => {
+        rcon.zeroId = true;
+      }),
+    ).toEqual(problem("templates/game-ark/template.yaml", /^game\.rcon\.zeroId: isn't for `ark`/));
+    expect(["ark", "ce", "constructor", "hz", "pw", "vh"].filter(gameHasZeroId)).toEqual([
+      "ce",
+      "hz",
+      "pw",
+    ]);
   });
 });
 

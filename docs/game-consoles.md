@@ -184,6 +184,9 @@ game:
   may be off, or on much later than the game, keeps the session.
 - **A game with another protocol** names it in `rcon.protocol`: `webrcon` (Rust), `telnet` (7 Days to
   Die) or `fivem`. Without it the game speaks Source RCON.
+- **Palworld, Conan Exiles and HumanitZ need `zeroId: true`** too, because their answers don't carry the
+  command's id: the generator sets it for the games OpsCrew's own list marks so, and `pnpm validate`
+  refuses it for any other.
 - **A game whose console takes its admin password,** as ARK and Palworld, names that secret's variable in
   `passwordVar`. The secret must be `generated`. The game's start step writes it at every start in place
   of one the owner set, so `upgradeNote` says so. OpsCrew's agent sends commands only with 24 to 128

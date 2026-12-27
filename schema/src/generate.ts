@@ -235,6 +235,8 @@ export type DeclaredGame =
         dialect?: GameRconDialect;
         /** From core 0.2.18, beside LinuxGSM's console: commands go over RCON. */
         commands?: true;
+        /** With `commands`: the game's answers carry packet id 0 or the login's. */
+        zeroId?: true;
       };
     })
   | {

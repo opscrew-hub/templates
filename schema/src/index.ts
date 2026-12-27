@@ -25,6 +25,7 @@ export {
   type GameRconProtocol,
   type GameRconSupport,
   gameConsoleOf,
+  gameHasZeroId,
   gameRconSupport,
   nativeRconDialect,
   nativeRconGame,

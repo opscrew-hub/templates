@@ -27,6 +27,7 @@ import {
   type GameSettings,
   GameSettingsSchema,
   gameControlContextFor,
+  gameHasZeroId,
   resolveGameControls,
 } from "../../schema/src/index";
 import { hasSourceBesidesLinuxGsm, type Overlay, OverlaySchema } from "./overlay";
@@ -726,6 +727,7 @@ export function renderGame(input: {
           port: overlay.rconCommands.port,
           passwordVar: rconVar,
           commands: true,
+          ...(gameHasZeroId(shortname) && { zeroId: true }),
         },
       }),
     },
@@ -924,6 +926,10 @@ export function renderGame(input: {
         overlay.rconCommands.protocol === "fivem"
           ? "FiveM has its RCON on the port players use, over UDP, so anyone on the internet can try passwords there, and only OpsCrew's 32 random characters protect it. After several wrong passwords the game gives no answer for a while, so an answer that doesn't come can also mean a wrong password."
           : "The port isn't in `ports`, so nothing publishes it."
+      }${
+        gameHasZeroId(shortname)
+          ? " The game's answers carry packet id 0 or the login's instead of the command's, as OpsCrew's own list of RCON games says, so `zeroId` has the agent take those."
+          : ""
       } An earlier core gets the console alone${sharedRcon ? ", and RCON stays as LinuxGSM set it" : ""}.`,
     );
   }

@@ -11,6 +11,7 @@ import {
   type GameConsoles,
   GameConsolesSchema,
   gameConsoleOf,
+  gameHasZeroId,
 } from "./game-consoles";
 import {
   GAME_CONTROLS_CATALOG_FILE,
@@ -276,7 +277,7 @@ function readSharedFile<T>(
 /**
  * Checks a game template against the consoles' file: its game is classified there, and a template
  * that takes commands over RCON is for a game verified to speak the template's protocol, which is
- * Source RCON when it names none.
+ * Source RCON when it names none, and says so when the game's answers carry no command's id.
  */
 function checkGameConsole(
   template: Template,
@@ -297,6 +298,14 @@ function checkGameConsole(
   const fact = gameConsoleOf(consoles, game);
   const protocol = template.game.rcon.protocol ?? "source";
   if (fact?.status === "verified" && fact.protocol === protocol) {
+    if (gameHasZeroId(game) !== (template.game.rcon.zeroId === true)) {
+      report(
+        path,
+        gameHasZeroId(game)
+          ? `game.rcon.zeroId: must be \`true\`: \`${game}\`'s answers carry packet id 0 or the login's, so without it none arrives`
+          : `game.rcon.zeroId: isn't for \`${game}\`, whose answers carry the command's id; remove it`,
+      );
+    }
     // Beside LinuxGSM's console RCON is for commands alone, which need no command set.
     if (template.game.console === "linuxgsm") return;
     const own = fact.dialect && GAME_RCON_DIALECTS[fact.dialect].docker ? fact.dialect : undefined;

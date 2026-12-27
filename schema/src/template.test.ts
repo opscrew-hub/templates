@@ -1289,6 +1289,7 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
       { console: "attach" },
       { console: "rcon", rcon: validRcon },
       { console: "linuxgsm", rcon: { ...validRcon, commands: true } },
+      { console: "linuxgsm", rcon: { ...validRcon, commands: true, zeroId: true } },
     ]) {
       expect(problems({ ...fixtureTemplate(), game })).toEqual([]);
     }
@@ -1328,6 +1329,18 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
     ],
     ["rcon", { ...validRcon, protocol: "telnet" }, /^game\.rcon\.protocol: is only for/],
     ["linuxgsm", { ...validRcon, commands: true, protocol: "quake" }, /^game\.rcon\.protocol: /],
+    ["linuxgsm", { ...validRcon, commands: true, zeroId: false }, /^game\.rcon\.zeroId: /],
+    [
+      "linuxgsm",
+      { ...validRcon, commands: true, zeroId: true, protocol: "webrcon" },
+      /^game\.rcon\.zeroId: is only for Source RCON/,
+    ],
+    ["rcon", { ...validRcon, zeroId: true }, /^game\.rcon\.zeroId: is only for `console: linuxgsm`/],
+    [
+      "rcon",
+      { ...validRcon, zeroId: true, dialect: "minecraft-java" },
+      /^game\.rcon\.zeroId: can't be set with `dialect: minecraft-java`/,
+    ],
   ])("refuses `console: %s` with `rcon` %j", (console, rcon, message) => {
     expect(problems({ ...fixtureTemplate(), game: { console, rcon } })).toEqual([
       expect.stringMatching(message),

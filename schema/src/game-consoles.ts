@@ -62,6 +62,7 @@ export interface CoreRconGame {
   readonly offAtFirst?: true;
   readonly logsPassword?: true;
   readonly token?: true;
+  /** The game's answers carry packet id 0 or the login's instead of the command's. */
   readonly zeroId?: true;
   /** The password is a start parameter, which every login on the server can read. */
   readonly startParameter?: true;
@@ -79,6 +80,14 @@ export function nativeRconGame(
 ): CoreRconGame | undefined {
   const game = Object.hasOwn(CORE_RCON_GAMES, shortname) ? CORE_RCON_GAMES[shortname] : undefined;
   return game !== undefined && coreAtLeast(coreVersion, game.since) ? game : undefined;
+}
+
+/**
+ * Whether the core's list says that the answers of `shortname`'s RCON carry packet id 0 or the
+ * login's. Such a game's Docker template needs `game.rcon.zeroId`, and no other may have it.
+ */
+export function gameHasZeroId(shortname: string): boolean {
+  return Object.hasOwn(CORE_RCON_GAMES, shortname) && CORE_RCON_GAMES[shortname]?.zeroId === true;
 }
 
 /** The core's own reason for setting up no RCON for `shortname` on bare metal, as a sentence. */

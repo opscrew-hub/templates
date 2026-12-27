@@ -1094,6 +1094,13 @@ export const TemplateSchema = z
              * must turn RCON on, with the password in `passwordVar`, before the game starts.
              */
             commands: z.literal(true).optional(),
+            /**
+             * With `commands` and Source RCON only: the game's answers carry packet id 0 or the
+             * login's instead of the command's, as Palworld's do, and without this no answer arrives
+             * (the core's 0.2.18). For exactly the games the core's own list marks so, since others
+             * send unasked packets with these ids: {@link gameHasZeroId}.
+             */
+            zeroId: z.literal(true).optional(),
           })
           .optional(),
       })
@@ -1415,6 +1422,23 @@ export const TemplateSchema = z
           message:
             "is only for `console: rcon`, or for `console: linuxgsm` with `commands: true`; remove it, or set `console: rcon`",
         });
+      }
+      if (rcon?.zeroId !== undefined) {
+        const problem =
+          rcon.protocol !== undefined
+            ? `is only for Source RCON, and \`protocol\` is \`${rcon.protocol}\``
+            : rcon.dialect !== undefined
+              ? `can't be set with \`dialect: ${rcon.dialect}\`, which already says how its game answers`
+              : rcon.commands === undefined
+                ? "is only for `console: linuxgsm` with `commands: true`"
+                : undefined;
+        if (problem !== undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["game", "rcon", "zeroId"],
+            message: `${problem}; remove it`,
+          });
+        }
       }
       if (rcon !== undefined) {
         const declaredVariables = new Set([
