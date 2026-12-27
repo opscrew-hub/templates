@@ -106,9 +106,10 @@ sources:
   container-check:
     url: https://github.com/opscrew-hub/templates/blob/main/docs/game-consoles.md
     says: >-
-      This catalog's own check on 2026-12-27, with OpsCrew's client in the Docker templates'
-      containers: Project Zomboid and Counter-Strike 2 answer known and unknown commands with the
-      command's id, and refuse a wrong password. Counter-Strike 2 does so on its game port number,
+      This catalog's own check on 2026-12-27, with OpsCrew's clients in the Docker templates'
+      containers: Project Zomboid, Counter-Strike 2 and ARK answer known and unknown commands with the
+      command's id, and refuse a wrong password. 7 Days to Die answers both too, and lets no wrong
+      password in. Rust answers its own commands alone. Counter-Strike 2 does so on its game port number,
       on LinuxGSM's own start line.
   cs2-client:
     url: https://github.com/v9rt3x/cs2-rcon-mcp/blob/c7344e57143f86dcd6100d9dbe59d0f4bfc4357d/src/rcon_mcp/commands.py
@@ -558,7 +559,7 @@ profiles:
   ark:
     status: verified
     protocol: source
-    repliesConfirmed: false
+    repliesConfirmed: true
     defaultPort: 27020
     settings:
       file: serverfiles/ShooterGame/Saved/Config/LinuxServer/GameUserSettings.ini
@@ -567,9 +568,8 @@ profiles:
       passwordName: ServerAdminPassword
       portName: RCONPort
     reason: >-
-      Its RCON password is also the password players become admins with in the game. A client made
-      for the game shows the protocol; it has not been checked on a live server yet.
-    source: [ark-wiki, gorcon]
+      Its RCON password is also the password players become admins with in the game.
+    source: [ark-wiki, gorcon, container-check]
   palworld:
     status: verified
     protocol: source
@@ -751,16 +751,15 @@ profiles:
       passwordName: rconpassword
       portName: rconport
     reason: >-
-      The developer's own web console shows the protocol; it has not been checked on a live server
-      yet.
+      The game answers its own commands, but gives no answer to a command it doesn't know, so OpsCrew
+      reports that one as unknown after about 10 seconds.
     hiddenAnswers:
-      - find
       - rcon.password
-    source: [webrcon, lgsm-config]
+    source: [webrcon, lgsm-config, container-check]
   seven-days-to-die:
     status: verified
     protocol: telnet
-    repliesConfirmed: false
+    repliesConfirmed: true
     defaultPort: 8081
     settings:
       file: serverfiles/sdtdserver.xml
@@ -769,12 +768,10 @@ profiles:
       passwordName: TelnetPassword
       portName: TelnetPort
     reason: >-
-      Its remote console is telnet, and LinuxGSM stops the game through it. It has not been checked
-      on a live server yet.
+      Its remote console is telnet, and LinuxGSM stops the game through it.
     hiddenAnswers:
-      - getgamepref
-      - gg
-    source: [sdtd-wiki, lgsm-config]
+      - webtokens
+    source: [sdtd-wiki, lgsm-config, container-check]
   # On the game's own port, over UDP.
   fivem:
     status: verified
@@ -792,9 +789,11 @@ profiles:
       - rcon_password
       - steam_webapikey
       - sv_licensekey
+      - sv_licensekeytoken
       - sv_playerstoken
       - sv_profiledatatoken
       - sv_tebexsecret
+      - vstr
     source: [cfx, fxserver]
   # The game makes the token itself, so there is no settings file.
   satisfactory:

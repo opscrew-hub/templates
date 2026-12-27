@@ -137,15 +137,37 @@ describe("what public server code and official docs settled", () => {
     ],
     ["qw", { protocol: "quakeworld" }],
     ["xnt", { protocol: "darkplaces" }],
-    ["rust", { protocol: "webrcon", transport: "tcp", defaultPort: 28016 }],
-    ["sdtd", { protocol: "telnet", defaultPort: 8081 }],
+    [
+      "rust",
+      {
+        protocol: "webrcon",
+        transport: "tcp",
+        defaultPort: 28016,
+        repliesConfirmed: false,
+        reason: expect.stringMatching(/no answer to a command it doesn't know/),
+        hiddenAnswers: ["rcon.password"],
+      },
+    ],
+    [
+      "sdtd",
+      {
+        protocol: "telnet",
+        defaultPort: 8081,
+        repliesConfirmed: true,
+        hiddenAnswers: ["webtokens"],
+      },
+    ],
+    ["fivem", { hiddenAnswers: expect.arrayContaining(["sv_licensekeytoken", "vstr"]) }],
     ["sf", { protocol: "satisfactory", transport: "tcp" }],
     ["pc2", { status: "unsupported" }],
-    ...["ark", "pw", "mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
+    ...["pw", "mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
       name,
       { status: "verified", protocol: "source", repliesConfirmed: false },
     ]),
-    ["ark", { reason: expect.stringMatching(/admins/) }],
+    [
+      "ark",
+      { protocol: "source", repliesConfirmed: true, reason: expect.stringMatching(/admins/) },
+    ],
     ["pw", { reason: expect.stringMatching(/deprecated/) }],
     [
       "cs2",
@@ -392,6 +414,17 @@ describe("gameRconSupport", () => {
       use: "none",
       needsCore: "0.2.18",
     });
+  });
+
+  it("says that it is OpsCrew that opens FiveM's console, and that the internet reaches it", () => {
+    for (const given of [support("game-fivem"), support(LGSM, "fivem")]) {
+      expect(given).toMatchObject({
+        use: "console",
+        recommended: false,
+        reason: expect.stringMatching(/OpsCrew that opens it\..*anyone on the internet/),
+      });
+    }
+    expect(support(LGSM, "cs").reason).not.toMatch(/OpsCrew that opens it/);
   });
 
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {

@@ -587,7 +587,7 @@ export function gameRconSupport(
     use: "console",
     recommended: fact.repliesConfirmed && !isPublic,
     reason: isPublic
-      ? [fact.reason, PUBLIC_CONSOLE].filter((line) => line !== undefined).join(" ")
+      ? [fact.reason, OPENED, PUBLIC_CONSOLE].filter((line) => line !== undefined).join(" ")
       : (fact.reason ?? CONFIRMED),
     ...(dialect !== undefined &&
       !answers &&
@@ -597,6 +597,7 @@ export function gameRconSupport(
 }
 
 const CONFIRMED = "Commands go over the game's private RCON, and the game confirms each one.";
+const OPENED = "The game has its console off, and it is OpsCrew that opens it.";
 const PUBLIC_CONSOLE =
   "Its console answers on the port players use, so it can't be private: anyone on the internet can try passwords there.";
 const INFERRED =
@@ -627,6 +628,7 @@ function nativeWarnings(game: CoreRconGame): string[] {
     game.startParameter &&
       "LinuxGSM passes its RCON password as a start parameter, so every login on the server can read it.",
     game.logsPassword && "The game writes its RCON password to its own log.",
+    game.offAtFirst && OPENED,
     isReachable(game) && PUBLIC_CONSOLE,
     game.token &&
       "The game makes the console's token itself: after the first deploy you make one in the game and give it to OpsCrew.",
