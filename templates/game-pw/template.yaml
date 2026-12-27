@@ -383,9 +383,11 @@ game:
   # [core-answers], [configuration]: from core 0.2.18 a console command goes over the game's RCON,
   # and the reply has the game's answer. The password is the secret in PW_ADMIN_PASSWORD, which
   # OpsCrew generates, and the game's own start step turns RCON on with it before each start of the
-  # game. The port isn't in `ports`, so nothing publishes it. An earlier core gets the console
-  # alone.
+  # game. The port isn't in `ports`, so nothing publishes it. The game's answers carry packet id 0
+  # or the login's instead of the command's, as OpsCrew's own list of RCON games says, so `zeroId`
+  # has the agent take those. An earlier core gets the console alone.
   rcon:
     port: 25575
     passwordVar: PW_ADMIN_PASSWORD
     commands: true
+    zeroId: true

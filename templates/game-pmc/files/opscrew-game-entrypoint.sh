@@ -455,23 +455,28 @@ settings_are_there() {
   return 1
 }
 
-# Takes the password this script wrote out of FiveM's settings, with the comment that marks it.
+# Takes the password this script wrote out of FiveM's settings, with the comment that marks it. Any
+# other line that sets one stays, and the log says that it keeps the console open.
 turn_fivem_off() {
   settings=$serverfiles/server.cfg
-  if [ ! -f "$settings" ] || ! LC_ALL=C grep -aqF -- "$own_line" "$settings"; then return 0; fi
-  if OWN_LINE=$own_line gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
+  if [ ! -f "$settings" ] || ! LC_ALL=C grep -aq "^[[:blank:]]*$own_line" "$settings"; then return 0; fi
+  if ! OWN_LINE=$own_line gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
 [ ! -L "$file" ] && rm -f -- "$new" && cp -p -- "$file" "$new" || exit 1
 LC_ALL=C awk "$2" "$file" >"$new" && mv -f -- "$new" "$file" && exit 0
 rm -f -- "$new"
 exit 1' sh "$settings" '
 {
-  ours = marked && /^rcon_password "[^"]*"[ \t\r]*$/
-  marked = index($0, ENVIRON["OWN_LINE"]) == 1
+  ours = marked && /^[ \t]*rcon_password "[^"]*"[ \t\r]*$/
+  line = $0
+  sub(/^[ \t]*/, "", line)
+  marked = index(line, ENVIRON["OWN_LINE"]) == 1
 }
 !ours && !marked'; then
-    log "turned FiveM's remote console off, because it isn't set up for this project any more"
-  else
     log "couldn't take OpsCrew's rcon_password out of ${settings#"$root"}, so FiveM's remote console stays open to the internet: remove that line, then start the app again"
+  elif LC_ALL=C grep -aqE '^[[:blank:]]*(set[a-z]?[[:blank:]]+)?rcon_password[[:blank:]]+("[^"]|[^"[:blank:]])' "$settings"; then
+    log "took what OpsCrew wrote for FiveM's remote console out of ${settings#"$root"}, but another line there still sets rcon_password, so the console stays open to the internet: remove that line, then start the app again"
+  else
+    log "turned FiveM's remote console off, because it isn't set up for this project any more"
   fi
 }
 
