@@ -362,7 +362,7 @@ describe("gameRconSupport", () => {
         expect(support(LGSM, name, "0.2.17"), name).not.toHaveProperty("controls");
       }
     }
-    expect(support(LGSM, "css")).not.toHaveProperty("controls");
+    expect(support(LGSM, "bb2")).not.toHaveProperty("controls");
     // In Docker only where the template sets RCON up, and from the release that has them.
     const { controls } = GAME_RCON_DIALECTS["minecraft-java"];
     expect(support("game-minecraft-fabric").controls).toEqual(controls);
@@ -395,11 +395,17 @@ describe("gameRconSupport", () => {
   });
 
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {
-    expect(support("game-ark").reason).toMatch(/doesn't set up RCON/);
+    const ark = structuredClone(entry("game-ark").template);
+    delete ark.game?.rcon;
+    expect(gameRconSupport(consoles, ark, { coreVersion: NEXT })).toMatchObject({
+      use: "none",
+      recommended: false,
+      reason: expect.stringMatching(/doesn't set up RCON/),
+    });
     expect(support(LGSM, "ql").reason).toMatch(/ZeroMQ/);
     expect(support(LGSM, "nosuchgame").reason).toMatch(/Nobody has checked/);
     for (const [id, name] of [
-      ["game-ark", undefined],
+      ["game-vh", undefined],
       [LGSM, "ql"],
       [LGSM, "nosuchgame"],
     ] as const) {
@@ -756,13 +762,13 @@ describe("the plan's agent RCON on bare metal", () => {
 
   it("says to remove a port that this console doesn't use", () => {
     const message = inputsSchemaFor(entry(LGSM).template).safeParse(
-      inputs("css", { rconPort: 27015 }),
+      inputs("bb2", { rconPort: 27015 }),
     ).error?.issues[0]?.message;
     expect(message).toMatch(/remove `rconPort`/);
   });
 
   it("refuses the port for another game, and one the server already uses", () => {
-    expect(refusedAt(inputs("css", { rconPort: 27015 }))).toEqual(["linuxgsm.rconPort"]);
+    expect(refusedAt(inputs("bb2", { rconPort: 27015 }))).toEqual(["linuxgsm.rconPort"]);
     expect(refusedAt(inputs("armar", { rconPort: 17777 }, { queryPort: 17777 }))).toEqual([
       "linuxgsm.rconPort",
     ]);
