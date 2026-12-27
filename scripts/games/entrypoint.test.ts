@@ -1047,13 +1047,66 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
     );
   });
 
+  const FIVEM = "serverfiles/server.cfg";
+  const FIVEM_MARK =
+    "# OpsCrew: the next line turns the remote console on. OpsCrew writes both at each start.\n";
+
   it("sets FiveM's password in its config, and leaves the license key's line", () => {
     const before = 'sv_licenseKey "from-vault"\n#rcon_password ""\nrcon_password "theirs"\n';
-    const { begin } = settings("fivemserver", "serverfiles/server.cfg", before, {
-      RCON_PASSWORD: one,
+    const { begin } = settings("fivemserver", FIVEM, before, { RCON_PASSWORD: one });
+    const { text } = begin();
+    expect(text).toBe(
+      `sv_licenseKey "from-vault"\n#rcon_password ""\n${FIVEM_MARK}rcon_password "${one}"\n`,
+    );
+    // The next start has both lines once, with the new password.
+    expect(begin({ RCON_PASSWORD: other }).text).toBe(text?.replace(one, other));
+  });
+
+  it("turns FiveM's console off again without the variable, and touches no line of the owner's", () => {
+    const before = '# mine\nsv_hostname "caf\u00e9"\n';
+    const { path, begin } = settings("fivemserver", FIVEM, before, { RCON_PASSWORD: one });
+    const on = begin().text ?? "";
+    const { output, text, files } = begin({});
+    expect(text).toBe(before);
+    expect(output).toContain("turned FiveM's remote console off");
+    expect(files.filter((name) => name.startsWith("server.cfg"))).toEqual(["server.cfg"]);
+
+    // Lines the owner added later stay, also a password of their own and one after the mark alone.
+    writeFileSync(path, `${on}rcon_password "theirs"\n`);
+    expect(begin({}).text).toBe(`${before}rcon_password "theirs"\n`);
+    writeFileSync(path, `${FIVEM_MARK}ensure chat\nrcon_password "theirs"\n`);
+    expect(begin({}).text).toBe('ensure chat\nrcon_password "theirs"\n');
+
+    const theirs = '# rcon\nrcon_password "theirs"\n';
+    const own = settings("fivemserver", FIVEM, theirs).begin();
+    expect(own.text).toBe(theirs);
+    expect(own.output).not.toContain("remote console");
+  });
+
+  it.each([
+    ["cs2server", "serverfiles/game/csgo/cfg/cs2server.cfg"],
+    ["fivemserver", FIVEM],
+  ])("makes no settings for %s, whose default ones LinuxGSM then writes", (game, file) => {
+    const { path, begin } = settings(game, file, undefined, { RCON_PASSWORD: one });
+    rmSync(path, { force: true });
+    const { output, text } = begin();
+    expect(text).toBeUndefined();
+    expect(output).toContain(`there is no /data/${file} yet, so RCON is off`);
+    // LinuxGSM wrote it as it started the game.
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "// the default\n");
+    expect(begin().text).toContain(`rcon_password "${one}"\n`);
+  });
+
+  it("turns FiveM's console on at the very first start, after LinuxGSM's install", () => {
+    const root = container({ installed: false });
+    const { status, calls } = start(root, {
+      env: { GAMESERVER: "fivemserver", RCON_PASSWORD: one },
     });
-    expect(begin().text).toBe(
-      `sv_licenseKey "from-vault"\n#rcon_password ""\nrcon_password "${one}"\n`,
+    expect(status).toBe(0);
+    expect(calls[0]).toMatch(/^auto-install /);
+    expect(readFileSync(join(root, "data", FIVEM), "utf8")).toBe(
+      `# installed by LinuxGSM\n${FIVEM_MARK}rcon_password "${one}"\n`,
     );
   });
 
@@ -1090,7 +1143,71 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
     expect(begin({ RCON_PASSWORD: other }).text).toBe(text?.replace(one, other));
   });
 
-  it.each([undefined, "<ServerSettings>\n"])(
+  const TELNET = [
+    '  <property name="TelnetEnabled" value="true"/>',
+    '  <property name="TelnetPort" value="8081"/>',
+    `  <property name="TelnetPassword" value="${one}"/>`,
+    "",
+  ].join("\n");
+  const NAME = '<property name="ServerName" value="Ours"/>';
+
+  it.each<[string, string, string]>([
+    [
+      "a closing tag of its own",
+      `<ServerSettings>\n<property name="TelnetPort" value="1"></property>\n${NAME}\n</ServerSettings>\n`,
+      `<ServerSettings>\n${NAME}\n${TELNET}</ServerSettings>\n`,
+    ],
+    [
+      "single quotes, and spaces around `=`",
+      `<ServerSettings>\n<property name = 'TelnetPassword' value\t=\t'theirs' />\n${NAME}\n</ServerSettings>\n`,
+      `<ServerSettings>\n${NAME}\n${TELNET}</ServerSettings>\n`,
+    ],
+    [
+      "`>` and quotes in a value",
+      `<ServerSettings>\n<property value='a > "b"' name="TelnetPassword"/>\n<property name="ServerName" value="a > b's"/>\n</ServerSettings>\n`,
+      `<ServerSettings>\n<property name="ServerName" value="a > b's"/>\n${TELNET}</ServerSettings>\n`,
+    ],
+    [
+      "tags over several lines",
+      `<ServerSettings>\n  <property\n    name="TelnetEnabled"\n    value="false"\n  >\n  </property>\n<property\n  name="ServerName" value="Ours"/>\n</ServerSettings>\n`,
+      `<ServerSettings>\n<property\n  name="ServerName" value="Ours"/>\n${TELNET}</ServerSettings>\n`,
+    ],
+    [
+      "Windows' line ends",
+      `<ServerSettings>\r\n\t<property name="TelnetPort" value="1"/>\r\n\t${NAME}\r\n</ServerSettings>\r\n`,
+      `<ServerSettings>\r\n\t${NAME}\r\n${TELNET}</ServerSettings>\r\n`,
+    ],
+    [
+      "one line",
+      `<?xml version="1.0"?><ServerSettings>${NAME}<property name="TelnetPort" value="1"/><property name="TelnetPassword" value="theirs"></property></ServerSettings>\n`,
+      `<?xml version="1.0"?><ServerSettings>${NAME}${TELNET}</ServerSettings>\n`,
+    ],
+    [
+      "comments, which stay",
+      `<ServerSettings>\n<!-- <property name="TelnetPort" value="1"/> </ServerSettings> -->\n${NAME}\n</ServerSettings>\n`,
+      `<ServerSettings>\n<!-- <property name="TelnetPort" value="1"/> </ServerSettings> -->\n${NAME}\n${TELNET}</ServerSettings>\n`,
+    ],
+  ])("reads 7 Days to Die's config with %s", (_what, before, after) => {
+    const { begin } = settings("sdtdserver", "serverfiles/sdtdserver.xml", before, {
+      RCON_PASSWORD: one,
+    });
+    expect(begin().text).toBe(after);
+    // The next starts keep it, but for the password.
+    begin();
+    const { text } = begin();
+    expect(text?.split('name="Telnet')).toHaveLength(after.split('name="Telnet').length);
+    expect(begin({ RCON_PASSWORD: other }).text).toBe(text?.replace(one, other));
+  });
+
+  it.each([
+    undefined,
+    "<ServerSettings>\n",
+    "<ServerSettings>\n<!-- </ServerSettings>\n",
+    // A Telnet setting that would be left over beside OpsCrew's.
+    '<ServerSettings>\n<Property name="TelnetPort" value="1"/>\n</ServerSettings>\n',
+    '<ServerSettings>\n<property name="TelnetPort">1</property>\n</ServerSettings>\n',
+    "<ServerSettings>\n<property name=TelnetPort value=1/>\n</ServerSettings>\n",
+  ])(
     "leaves 7 Days to Die's config as it is when it can't take the lines (%j)",
     (before) => {
       const { begin } = settings("sdtdserver", "serverfiles/sdtdserver.xml", before, {
