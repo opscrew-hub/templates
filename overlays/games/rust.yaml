@@ -130,7 +130,8 @@ upgradeNote: >-
   With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go over the
   game's private remote console (RCON), so you approve a new plan before the deploy. Its password is
   a secret of the project, and the server gets it at every start. One you set in LinuxGSM's config is
-  no longer used, nor are rconport and rconweb: connect with the project's password on port 28016. If
+  no longer used, nor are rconport and rconweb: connect with the project's password on port 28016.
+  Console commands need the password OpsCrew made, or one of 24 to 128 letters and digits. If
   LinuxGSM's config sets preexecutable, remove that line, or the server doesn't start.
 rconSupported:
   value: true
@@ -159,8 +160,9 @@ notes:
     The RCON password is a required setting: OpsCrew generates it, the owner reads or changes it in
     the project's secrets, and the start step (scripts/games/start-steps/rust.sh, copied into the
     starter files) hands it to the server at every start as its start option +rcon.password. The
-    server doesn't start without one of at least 12 characters, and console commands need 24 or more.
-    LinuxGSM's own listing doesn't show it.
+    server doesn't start without one of at least 12 characters, and console commands need 24 to 128
+    letters and digits: with any other the server starts, and its log says so. LinuxGSM's own listing
+    doesn't show it.
   - >-
     The start step also gives the console's port (+rcon.port 28016) and its kind (+rcon.web 1), so
     `rconpassword`, `rconport` and `rconweb` in LinuxGSM's config, config-lgsm/rustserver/rustserver.cfg

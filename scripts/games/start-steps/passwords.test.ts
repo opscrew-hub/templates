@@ -141,6 +141,35 @@ describe("the start steps with a password", { timeout: 60_000 }, () => {
   });
 });
 
+describe("a password OpsCrew's console can't use", { timeout: 60_000 }, () => {
+  const NOTE = "console commands don't reach the game";
+
+  it.each(
+    all.flatMap((game) =>
+      [PASSWORD, "a".repeat(23), "a".repeat(129), `${"a".repeat(24)}-`].map(
+        (password) => [game, password] as [Game, string],
+      ),
+    ),
+  )("starts the game, and the log says it once (%s, %j)", (game, password) => {
+    const root = container();
+    const started = run(game, root, [], password);
+    expect(started.status).toBe(0);
+    expect(started.output.split(NOTE)).toHaveLength(2);
+    expect(started.output).toContain(`opscrew rotate app:${GAMES[game].env}`);
+    expect(started.output).toMatch(/\nshared \[\]/);
+    expect(started.output).not.toContain(password);
+    expect(launch(game, root, [], password).output).not.toContain(NOTE);
+  });
+
+  it.each(all)("isn't one of 24 to 128 letters and digits (%s)", (game) => {
+    for (const password of ["aB3".repeat(8), "a".repeat(128)]) {
+      const started = run(game, container(), [], password);
+      expect(started.status).toBe(0);
+      expect(started.output).not.toContain(NOTE);
+    }
+  });
+});
+
 const STEPS = fileURLToPath(new URL("./", import.meta.url));
 const launching = readdirSync(STEPS).filter(
   (name) =>
@@ -199,6 +228,13 @@ describe("Rust's RCON password", { timeout: 60_000 }, () => {
   it("comes with the port and the kind of console OpsCrew uses", () => {
     const args = ["+rcon.port", "1", "+rcon.web", "0", "+rcon.ip", "0.0.0.0", "+rcon.password"];
     expect(launch("rust", container(), args).output).toBe(given("+rcon.ip", "0.0.0.0"));
+  });
+
+  it("takes the place of the options Rust reads after a `-` too", () => {
+    const args = ["-rcon.port", "1", "-batchmode", "-rcon.web", "0", "-rcon.password", "owners"];
+    expect(launch("rust", container(), [...args, "-rcon.ip", "0.0.0.0"]).output).toBe(
+      given("-batchmode", "-rcon.ip", "0.0.0.0"),
+    );
   });
 
   it("is random in LinuxGSM's own setting, whatever the owner set", () => {
@@ -342,6 +378,20 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
     write(root, file.path, utf16(file.without));
     expect(launch(game, root).status).toBe(0);
     expect(readFileSync(join(root, file.path))).toEqual(utf16(file.with(PASSWORD)));
+  });
+
+  it("leaves no hash of an earlier version's behind", { timeout: 60_000 }, () => {
+    const mark = "data/.opscrew-admin-password";
+    const root = container();
+    write(root, mark, "fixture\n", 0o600);
+    write(root, `${mark}.owners`, "fixture\n");
+    expect(launch(game, root).status).toBe(0);
+    expect(existsSync(join(root, mark))).toBe(false);
+    expect(existsSync(join(root, `${mark}.owners`))).toBe(true);
+    // Only a file of that name.
+    mkdirSync(join(root, mark));
+    expect(launch(game, root).output).toBe("<>\n");
+    expect(existsSync(join(root, mark))).toBe(true);
   });
 
   it("stops the game's start when it can't be written", { timeout: 60_000 }, () => {

@@ -8,7 +8,8 @@
 #
 # The password is the variable RUST_RCON_PASSWORD. The server doesn't start without it: 12 or more
 # letters, digits, `.`, `_` or `-`, because a client of Rust's console sends it as a part of the
-# address it opens, and not beginning with `-`.
+# address it opens, and not beginning with `-`. OpsCrew sends console commands only with 24 to 128
+# letters and digits, so with any other password the game starts and the log says that they won't work.
 #
 # Rust takes it as its start option `+rcon.password <password>`. The image has LinuxGSM start the
 # game through this script (its `preexecutable` setting; the overlay's `launchThroughStep`), so
@@ -41,7 +42,8 @@ password=${RUST_RCON_PASSWORD:-}
 upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
 lower=abcdefghijklmnopqrstuvwxyz
 digits=0123456789
-allowed=$upper$lower$digits._-
+alnum=$upper$lower$digits
+allowed=$alnum._-
 
 # Ends the start unless the password is one the server can use. It never prints the password.
 check_password() {
@@ -55,6 +57,15 @@ check_password() {
   esac
   printf 'OpsCrew: %s\n' "Rust doesn't start: its RCON password (RUST_RCON_PASSWORD) $problem. Set it in the project's secrets, then deploy again." >&2
   exit 1
+}
+
+# Says so when OpsCrew's console can't use the password, though the game can. It never prints it.
+check_console() {
+  case $password in
+    *[!$alnum]*) ;;
+    *) if [ "${#password}" -ge 24 ] && [ "${#password}" -le 128 ]; then return 0; fi ;;
+  esac
+  printf 'OpsCrew: %s\n' "with OpsCrew 0.2.18 or later, console commands don't reach the game: they need a password of 24 to 128 letters and digits, and RUST_RCON_PASSWORD isn't one. To have OpsCrew make one, run: opscrew rotate app:RUST_RCON_PASSWORD"
 }
 
 # The files of LinuxGSM's config that are the owner's and set $1, one path a line.
@@ -103,14 +114,14 @@ if [ "${1:-}" = --launch-game ]; then
   (check_password) || exit 1
   unset RUST_RCON_PASSWORD
 
-  # The game's arguments without LinuxGSM's own values of the three.
+  # The game's arguments without LinuxGSM's own values of the three, which Rust takes after a `-` too.
   left=$#
   while [ "$left" -gt 0 ]; do
     argument=$1
     shift
     left=$((left - 1))
     case $argument in
-      +rcon.password | +rcon.port | +rcon.web)
+      [-+]rcon.password | [-+]rcon.port | [-+]rcon.web)
         if [ "$left" -gt 0 ]; then
           shift
           left=$((left - 1))
@@ -129,6 +140,7 @@ if [ "$#" -eq 0 ]; then
   (check_password) || exit 1
   (check_launch) || exit 1
   printf 'OpsCrew: %s\n' "the RCON password is the project's secret RUST_RCON_PASSWORD"
+  check_console
 fi
 
 exec "$next" "$@"
