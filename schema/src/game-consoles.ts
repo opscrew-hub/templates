@@ -233,8 +233,6 @@ const VerifiedSchema = z.strictObject({
   defaultPort: PortSchema.optional(),
   /** Left out for a game that has none, because it makes its console's token itself. */
   settings: SettingsSchema.optional(),
-  /** The commands whose answer the console doesn't show, each by its first word. */
-  hiddenAnswers: z.array(CommandWordSchema).min(1).optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -265,6 +263,11 @@ const GameSchema = z.strictObject({
   defaultPort: PortSchema.optional(),
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
+  /**
+   * The commands whose answer the console doesn't show, each by its first word. For any game, also
+   * one without RCON.
+   */
+  hiddenAnswers: z.array(CommandWordSchema).min(1).optional(),
 });
 
 /** Pages that are LinuxGSM's: they show where a game's settings are, never which protocol it speaks. */
@@ -367,7 +370,13 @@ export const GameConsolesSchema = z
 export type GameConsoles = z.infer<typeof GameConsolesSchema>;
 
 /** What is known of one game's remote console: its profile with the game's own overrides. */
-export type GameConsoleFact =
+export type GameConsoleFact = {
+  /**
+   * The console commands whose answer isn't shown, each by its first word in lower case: compare
+   * the first word of a command, in lower case. Left out for a game that has none.
+   */
+  hiddenAnswers?: string[];
+} & (
   | (Omit<z.infer<typeof VerifiedSchema>, "settings" | "source"> & {
       transport: "tcp" | "udp";
       /** The core's own command set for the game, when OpsCrew can act on its players. */
@@ -376,7 +385,8 @@ export type GameConsoleFact =
       /** The pages it comes from. */
       evidence: string[];
     })
-  | { status: "unsupported" | "none" | "unknown"; reason: string; evidence: string[] };
+  | { status: "unsupported" | "none" | "unknown"; reason: string; evidence: string[] }
+);
 
 /** What the file says of the LinuxGSM game `shortname`; undefined when it doesn't list it. */
 export function gameConsoleOf(
@@ -389,8 +399,9 @@ export function gameConsoleOf(
   const evidence = (game.source ?? profile.source ?? []).flatMap(
     (label) => consoles.sources[label]?.url ?? [],
   );
+  const hidden = game.hiddenAnswers && { hiddenAnswers: game.hiddenAnswers };
   if (profile.status !== "verified") {
-    return { status: profile.status, reason: game.reason ?? profile.reason, evidence };
+    return { status: profile.status, reason: game.reason ?? profile.reason, evidence, ...hidden };
   }
   const { source: _source, settings, ...rest } = profile;
   const reason = game.reason ?? profile.reason;
@@ -405,6 +416,7 @@ export function gameConsoleOf(
     ...(settings !== undefined && {
       settings: { ...settings, file: game.file ?? settings.file ?? "" },
     }),
+    ...hidden,
     evidence,
   };
 }

@@ -108,6 +108,12 @@ describe("the catalog's consoles", () => {
     // The game makes its console's token itself, so there are no settings to name.
     expect(gameConsoleOf(consoles, "sf")).not.toHaveProperty("settings");
     expect(gameConsoleOf(consoles, "constructor")).toBeUndefined();
+    // tModLoader's template has Terraria's entry, and most games have no answer to hide.
+    const template = { id: "game-tmodloader", runtime: undefined };
+    expect(gameConsoleOf(consoles, consoleGameOf(consoles, template) ?? "")).toMatchObject({
+      hiddenAnswers: ["password"],
+    });
+    expect(gameConsoleOf(consoles, "css")).not.toHaveProperty("hiddenAnswers");
   });
 });
 
@@ -142,6 +148,7 @@ describe("what public server code and official docs settled", () => {
       },
     ],
     ["pz", { protocol: "source", repliesConfirmed: true }],
+    ["terraria", { status: "none", hiddenAnswers: ["password"] }],
     ["hz", { zeroId: true }],
     ["ce", { zeroId: true }],
     ["eco", { repliesConfirmed: false }],
@@ -164,7 +171,7 @@ describe("the consoles' schema", () => {
   it("takes the commands whose answers aren't shown as single words", () => {
     const hidden = (...words: string[]) =>
       problems((raw) => {
-        raw.profiles["project-zomboid"].hiddenAnswers = words;
+        raw.games.vh.hiddenAnswers = words;
       });
     expect(hidden("one", "two_words")).toEqual([]);
     expect(hidden()).toHaveLength(1);

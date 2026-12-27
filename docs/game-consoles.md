@@ -27,7 +27,8 @@ own table, never from this file.
 ## Profiles and games
 
 A profile holds what games share. A game names its profile, and overrides only what is verified to
-differ: the settings' `file`, `defaultPort`, `reason` and `source`.
+differ: the settings' `file`, `defaultPort`, `reason` and `source`. `hiddenAnswers` is always the
+game's own.
 
 ```yaml
 profiles:
@@ -54,8 +55,10 @@ games:
 - `tokenCommands` are the commands of the game's own console that make such a token and end them all.
 - `repliesConfirmed` is whether the game is known to answer each command. It is `false` for a game
   whose protocol only a client made by someone else shows.
-- `hiddenAnswers` are the commands whose answer the console doesn't show, each by its first word
-  in lower case.
+- `hiddenAnswers`, on a game, are the commands whose answer the console doesn't show, each by its
+  first word in lower case. Any game can have it, in Docker or not, also one without RCON.
+  `gameConsoleOf(consoles, shortname)?.hiddenAnswers` gives it, and `consoleGameOf` the game of a
+  template.
 - `defaultPort` is the documented port. It is private and publishes nothing: only `ports` publishes
   a port, so never add RCON's there.
 - `templates` gives the game of a template whose id isn't `game-<shortname>`.

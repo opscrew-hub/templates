@@ -513,17 +513,6 @@ profiles:
     settings:
       file: serverfiles/game/csgo/cfg/cs2server.cfg
       passwordName: rcon_password
-    hiddenAnswers:
-      - cvarlist
-      - differences
-      - find
-      - help
-      - password
-      - rcon_password
-      - sv_password
-      - tv_password
-      - tv_password1
-      - tv_relaypassword
     source: [valve-ports, cs2-client, container-check]
   ark:
     status: verified
@@ -829,7 +818,8 @@ profiles:
     reason: >-
       No official page has been found yet that says whether this game has a remote console.
 # Every game in LinuxGSM's list, by shortname. An entry may override its profile's `reason`,
-# `source`, `defaultPort` and settings `file`, only with evidence.
+# `source`, `defaultPort` and settings `file`, only with evidence. `hiddenAnswers` are the game's own
+# console commands whose answer the console doesn't show, with or without RCON.
 games:
   # Assetto Corsa
   ac: { profile: not-checked }
@@ -933,7 +923,19 @@ games:
     profile: goldsrc
     file: serverfiles/cstrike/csserver.cfg
   # Counter-Strike 2
-  cs2: { profile: counter-strike-2 }
+  cs2:
+    profile: counter-strike-2
+    hiddenAnswers:
+      - cvarlist
+      - differences
+      - find
+      - help
+      - password
+      - rcon_password
+      - sv_password
+      - tv_password
+      - tv_password1
+      - tv_relaypassword
   # Counter-Strike: Condition Zero
   cscz:
     profile: goldsrc
@@ -1258,9 +1260,10 @@ games:
   sven:
     profile: goldsrc
     file: serverfiles/svencoop/svenserver.cfg
-  # Terraria
+  # Terraria, and tModLoader, whose server takes Terraria's commands
   terraria:
     profile: no-console
+    hiddenAnswers: [password]
     source: [terraria-wiki]
   # The Front
   tf: { profile: not-checked }
