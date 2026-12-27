@@ -5,6 +5,7 @@ import { CORE_RCON_DIALECTS } from "../schema/src/core-rcon-dialects";
 import type { CoreRconDialect } from "../schema/src/game-consoles";
 import { GameControlCatalogSchema } from "../schema/src/game-controls";
 import {
+  besideContracts,
   type CoreRconModule,
   controlOf,
   coreDialectsSource,
@@ -122,6 +123,19 @@ describe("the copy of the core's dialects", () => {
     expect(find("players.ban", { ...others, durationSeconds: longer } as typeof params)).toBe(
       undefined,
     );
+  });
+});
+
+describe("besideContracts", () => {
+  it("takes the core's lists from the file fetched beside it", () => {
+    const source = 'import {\n  A,\n} from "@opscrew/contracts";\nexport { A };\n';
+    expect(besideContracts(source)).toBe(
+      'import {\n  A,\n} from "./contracts.ts";\nexport { A };\n',
+    );
+  });
+
+  it("refuses an import that nothing fetches", () => {
+    expect(() => besideContracts('import { z } from "zod";\n')).toThrow(/imports zod now/);
   });
 });
 

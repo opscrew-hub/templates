@@ -31,11 +31,12 @@ import {
 } from "../schema/src/game-controls";
 
 const CORE_FILE = "packages/plan-schema/src/linuxgsm-rcon.ts";
+const CORE_CONTRACTS_FILE = "packages/contracts/src/game-server.ts";
 const CORE_DIALECTS_FILE = "packages/plan-schema/src/game-server.ts";
 const OUT = fileURLToPath(new URL("../schema/src/core-rcon-games.ts", import.meta.url));
 const DIALECTS_OUT = fileURLToPath(new URL("../schema/src/core-rcon-dialects.ts", import.meta.url));
 
-/** What the copy reads of the core's module, which imports nothing. */
+/** What the copy reads of the core's module. */
 export interface CoreRconModule {
   LINUXGSM_RCON_GAMES: Readonly<
     Record<string, Omit<CoreRconGame, "since"> & { evidence: string; checkedLive: boolean }>
@@ -249,6 +250,17 @@ export const CORE_RCON_DIALECTS = ${json(dialects)} as const satisfies Record<st
 `;
 }
 
+/**
+ * The core's `source` as a file beside `contracts.ts`, the one file of `@opscrew/contracts` it
+ * takes its lists from. It may import nothing else, since nothing else is fetched.
+ */
+export function besideContracts(source: string): string {
+  const text = source.replace(/ from "@opscrew\/contracts";$/gm, ' from "./contracts.ts";');
+  const other = [...text.matchAll(/ from "([^"]+)";$/gm)].find(([, name]) => name !== "./contracts.ts");
+  if (other !== undefined) throw new Error(`${CORE_FILE} imports ${other[1]} now; fetch that too`);
+  return text;
+}
+
 /** The text of `path` in the core at `commit`. */
 async function coreFile(commit: string, path: string): Promise<string> {
   const url = `https://raw.githubusercontent.com/opscrew-hub/opscrew/${commit}/${path}`;
@@ -270,7 +282,8 @@ async function sync(commit: string | undefined, release: string | undefined): Pr
   const folder = await mkdtemp(join(tmpdir(), "core-rcon-"));
   try {
     const file = join(folder, "linuxgsm-rcon.ts");
-    await writeFile(file, await coreFile(commit, CORE_FILE));
+    await writeFile(join(folder, "contracts.ts"), await coreFile(commit, CORE_CONTRACTS_FILE));
+    await writeFile(file, besideContracts(await coreFile(commit, CORE_FILE)));
     const core = (await import(pathToFileURL(file).href)) as CoreRconModule;
     const dialects = join(folder, "dialects.ts");
     await writeFile(dialects, dialectsModule(await coreFile(commit, CORE_DIALECTS_FILE)));
