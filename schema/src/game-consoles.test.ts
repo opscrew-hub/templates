@@ -325,12 +325,24 @@ describe("gameRconSupport", () => {
     });
   });
 
+  it("recommends it on a LinuxGSM image whose commands go over RCON, for commands alone", () => {
+    expect(support("game-mc")).toEqual({
+      use: "console",
+      recommended: true,
+      reason: "Commands go over the game's private RCON, and the game confirms each one.",
+    });
+    expect(support("game-mc", undefined, "0.2.17")).toMatchObject({
+      use: "none",
+      needsCore: "0.2.18",
+    });
+  });
+
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {
-    expect(support("game-mc").reason).toMatch(/doesn't set up RCON/);
+    expect(support("game-ark").reason).toMatch(/doesn't set up RCON/);
     expect(support(LGSM, "ql").reason).toMatch(/ZeroMQ/);
     expect(support(LGSM, "nosuchgame").reason).toMatch(/Nobody has checked/);
     for (const [id, name] of [
-      ["game-mc", undefined],
+      ["game-ark", undefined],
       [LGSM, "ql"],
       [LGSM, "nosuchgame"],
     ] as const) {

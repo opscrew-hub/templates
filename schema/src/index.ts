@@ -29,6 +29,7 @@ export {
   nativeRconDialect,
   nativeRconGame,
   nativeRconRefusal,
+  RCON_COMMANDS_SINCE,
 } from "./game-consoles";
 export {
   CAPABILITY_MIN_CONFIRMATION,

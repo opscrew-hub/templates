@@ -293,11 +293,13 @@ function checkGameConsole(
     );
     return;
   }
-  if (template.game?.console !== "rcon") return;
+  if (template.game?.rcon === undefined) return;
   const fact = gameConsoleOf(consoles, game);
   if (fact?.status === "verified" && fact.protocol === "source") {
+    // Beside LinuxGSM's console RCON is for commands alone, which need no command set.
+    if (template.game.console === "linuxgsm") return;
     const own = fact.dialect && GAME_RCON_DIALECTS[fact.dialect].docker ? fact.dialect : undefined;
-    const { dialect } = template.game.rcon ?? {};
+    const { dialect } = template.game.rcon;
     if (dialect !== own) {
       report(
         path,
@@ -310,7 +312,7 @@ function checkGameConsole(
   }
   report(
     path,
-    `game.console: is \`rcon\`, which speaks Source RCON, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; choose another console, or verify the game first`,
+    `game.rcon: is for Source RCON, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; remove it, or verify the game first`,
   );
 }
 

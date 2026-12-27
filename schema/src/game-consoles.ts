@@ -179,6 +179,11 @@ const KeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9._-]*$/, {
   message: "must be the setting's name, never its value",
 });
 
+/** A console command's first word, in lower case. */
+const CommandWordSchema = z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/, {
+  message: "must be a command's first word in lower case, such as `showoptions`",
+});
+
 /** A part of a config file, such as `RconPlugin`, `/Script/Pal.PalGameWorldSettings` or `Host Settings`. */
 const SectionSchema = z.string().regex(/^[A-Za-z/][A-Za-z0-9._/ -]*$/, {
   message: "must be the section's name, without brackets",
@@ -228,6 +233,8 @@ const VerifiedSchema = z.strictObject({
   defaultPort: PortSchema.optional(),
   /** Left out for a game that has none, because it makes its console's token itself. */
   settings: SettingsSchema.optional(),
+  /** The commands whose answer the console doesn't show, each by its first word. */
+  hiddenAnswers: z.array(CommandWordSchema).min(1).optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -425,6 +432,9 @@ const AGENT_SPEAKS: Readonly<Partial<Record<GameRconProtocol, string>>> = {
   bercon: "0.2.18",
 };
 
+/** The first core release that sends a LinuxGSM image's console commands over RCON in Docker. */
+export const RCON_COMMANDS_SINCE = "0.2.18";
+
 /** What OpsCrew can do over RCON with a new server of a template, and why not more. */
 export interface GameRconSupport {
   /**
@@ -497,12 +507,15 @@ export function gameRconSupport(
       "OpsCrew can't set up this game's RCON on a server without Docker yet, so commands go through the server's own console.",
     );
   }
-  if (!native && template.game?.console !== "rcon") {
+  // Beside LinuxGSM's own console, `game.rcon` is for commands, which the core takes later.
+  const answers = template.game?.console === "linuxgsm" && template.game.rcon !== undefined;
+  if (!native && template.game?.console !== "rcon" && !answers) {
     return none(
       "This template doesn't set up RCON in the game's container, so commands go through the server's own console.",
     );
   }
-  const needsCore = AGENT_SPEAKS[fact.protocol];
+  const speaks = AGENT_SPEAKS[fact.protocol];
+  const needsCore = speaks === undefined || !answers ? speaks : RCON_COMMANDS_SINCE;
   if (needsCore === undefined) {
     return none("OpsCrew speaks this game's RCON only on a server without Docker.");
   }
@@ -524,6 +537,7 @@ export function gameRconSupport(
     recommended: fact.repliesConfirmed,
     reason: fact.reason ?? CONFIRMED,
     ...(dialect !== undefined &&
+      !answers &&
       GAME_RCON_DIALECTS[dialect].docker &&
       controlsOf(dialect, coreVersion)),
   };

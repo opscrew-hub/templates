@@ -16,6 +16,7 @@ import {
   nativeRconDialect,
   nativeRconGame,
   nativeRconRefusal,
+  RCON_COMMANDS_SINCE,
 } from "./game-consoles";
 import { type GameQuery, gameAgentAllowsStatus, gameQueryFor } from "./game-query";
 import { GIT_HOSTS, type GitHost, gitHostLimits } from "./git-hosts";
@@ -90,6 +91,8 @@ export const CORE_DEPLOYS = {
   gameQuery: "0.2.18",
   /** The plan's `gameServer.agent.rcon` with a protocol: RCON on bare metal, by the core's list. */
   gameRcon: "0.2.18",
+  /** `game.rcon.commands`: a LinuxGSM image's commands over RCON. Below it, the game's console. */
+  rconCommands: RCON_COMMANDS_SINCE,
   /** `mailServer` with `runtime: "mailcow"`: dedicated mailcow mail server (G10). */
   mailcow: "0.2.18",
   /** `app.single`: the old version stops before the new one starts (G11). */
@@ -230,6 +233,8 @@ export type DeclaredGame =
         /** From core 0.2.18, with the game's own command set: it speaks this protocol. */
         protocol?: GameRconProtocol;
         dialect?: GameRconDialect;
+        /** From core 0.2.18, beside LinuxGSM's console: commands go over RCON. */
+        commands?: true;
       };
     })
   | {
@@ -744,9 +749,10 @@ function declared(
       template.game !== undefined && {
         game: {
           console: template.game.console,
-          ...(template.game.rcon !== undefined && {
-            rcon: dockerRcon(template.game.rcon, coreVersion),
-          }),
+          ...(template.game.rcon !== undefined &&
+            (template.game.rcon.commands === undefined || written.on.rconCommands) && {
+              rcon: dockerRcon(template.game.rcon, coreVersion),
+            }),
         },
       }),
     ...(written.on.probeRule &&
@@ -822,6 +828,7 @@ function parts(
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),
     gameRcon: coreDeploys("gameRcon", coreVersion),
+    rconCommands: coreDeploys("rconCommands", coreVersion),
     mailcow: coreDeploys("mailcow", coreVersion),
     single: coreDeploys("single", coreVersion),
     probeRule: coreDeploys("probeRule", coreVersion),

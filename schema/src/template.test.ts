@@ -6,6 +6,7 @@ import { fakeSecret } from "./__fixtures__/fake-secrets";
 import {
   CAP_ADD_ALLOWLIST,
   CAP_ADD_KEPT_ON,
+  gameControlContextFor,
   POSTGRES_EXTENSIONS,
   relativeToWorkdir,
   SHARED_ACTIONS,
@@ -1287,6 +1288,7 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
       { console: "linuxgsm" },
       { console: "attach" },
       { console: "rcon", rcon: validRcon },
+      { console: "linuxgsm", rcon: { ...validRcon, commands: true } },
     ]) {
       expect(problems({ ...fixtureTemplate(), game })).toEqual([]);
     }
@@ -1313,10 +1315,40 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
     ]);
   });
 
-  it.each(["attach", "linuxgsm"])("refuses `rcon` when `console` is `%s`", (consoleKind) => {
-    expect(
-      problems({ ...fixtureTemplate(), game: { console: consoleKind, rcon: validRcon } }),
-    ).toEqual([expect.stringMatching(/^game\.rcon: is only for `console: rcon`/)]);
+  it.each([
+    ["attach", validRcon, /^game\.rcon: is only for `console: rcon`/],
+    ["attach", { ...validRcon, commands: true }, /^game\.rcon: is only for `console: rcon`/],
+    ["linuxgsm", validRcon, /^game\.rcon: needs `commands: true` with `console: linuxgsm`/],
+    ["rcon", { ...validRcon, commands: true }, /^game\.rcon\.commands: is only for/],
+    ["linuxgsm", { ...validRcon, commands: false }, /^game\.rcon\.commands: /],
+    [
+      "linuxgsm",
+      { ...validRcon, commands: true, dialect: "minecraft-java" },
+      /^game\.rcon\.dialect: is only for `console: rcon`/,
+    ],
+  ])("refuses `console: %s` with `rcon` %j", (console, rcon, message) => {
+    expect(problems({ ...fixtureTemplate(), game: { console, rcon } })).toEqual([
+      expect.stringMatching(message),
+    ]);
+  });
+
+  it("checks the port and the variable of commands over RCON as RCON's own", () => {
+    const t = fixtureTemplate();
+    t.ports = [{ port: 25575, protocol: "tcp", purpose: "RCON." }];
+    const rcon = { port: 25575, passwordVar: t.secrets[0].env, commands: true };
+    expect(problems({ ...t, game: { console: "linuxgsm", rcon } })).toEqual([
+      expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/),
+      expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),
+    ]);
+  });
+
+  it("gives no control RCON for commands over it", () => {
+    const rcon = { ...validRcon, commands: true } as const;
+    expect(gameControlContextFor({ game: { console: "linuxgsm", rcon } })).toEqual({
+      runtime: "docker",
+      console: "linuxgsm",
+      hasRcon: false,
+    });
   });
 
   it.each([0, 65536, 25575.5, -1, "25575"])(
