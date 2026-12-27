@@ -54,6 +54,8 @@ games:
 - `tokenCommands` are the commands of the game's own console that make such a token and end them all.
 - `repliesConfirmed` is whether the game is known to answer each command. It is `false` for a game
   whose protocol only a client made by someone else shows.
+- `hiddenAnswers` are the commands whose answer the console doesn't show, each by its first word
+  in lower case.
 - `defaultPort` is the documented port. It is private and publishes nothing: only `ports` publishes
   a port, so never add RCON's there.
 - `templates` gives the game of a template whose id isn't `game-<shortname>`.
@@ -176,3 +178,15 @@ game:
 - **The overlay asks for it** with `rconCommands: { port, source }`. Prove it first in a container: a
   command, its answer, and a wrong password.
 - It gives no controls over players: those need `console: rcon`.
+
+What the templates' containers showed on 2026-12-27, with OpsCrew's own client:
+
+| Game | RCON answers after the game's process starts | What was checked |
+| --- | --- | --- |
+| Minecraft (Java), PaperMC | 9 to 23 seconds | Known and unknown commands answered, a wrong password refused; after a restart with a new password, the earlier one refused |
+| Project Zomboid | 52 to 75 seconds | The same |
+| Counter-Strike 2 | 4 to 15 seconds | The same, on LinuxGSM's own start line, without `-usercon` |
+
+Rust, FiveM and 7 Days to Die have a remote console of another kind, which OpsCrew's agent doesn't
+speak in Docker; ARK's and Palworld's password is the server's admin password; Valheim and Minecraft
+Bedrock have no RCON. Their templates keep the session.

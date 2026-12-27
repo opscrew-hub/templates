@@ -92,6 +92,13 @@ sources:
     says: >-
       A Source RCON client, "Tested on" ARK: Survival Evolved, Palworld and Project Zomboid among
       others.
+  container-check:
+    url: https://github.com/opscrew-hub/templates/blob/main/docs/game-consoles.md
+    says: >-
+      This catalog's own check on 2026-12-27, with OpsCrew's client in the Docker templates'
+      containers: Project Zomboid and Counter-Strike 2 answer known and unknown commands with the
+      command's id, and refuse a wrong password. Counter-Strike 2 does so on its game port number,
+      on LinuxGSM's own start line.
   cs2-client:
     url: https://github.com/v9rt3x/cs2-rcon-mcp/blob/c7344e57143f86dcd6100d9dbe59d0f4bfc4357d/src/rcon_mcp/commands.py
     says: >-
@@ -502,16 +509,22 @@ profiles:
   counter-strike-2:
     status: verified
     protocol: source
-    repliesConfirmed: false
+    repliesConfirmed: true
     settings:
       file: serverfiles/game/csgo/cfg/cs2server.cfg
       passwordName: rcon_password
-    startOption: -usercon
-    reason: >-
-      Its RCON listens on TCP on the game's own port number, and only when the game starts with
-      `-usercon`, which LinuxGSM's start line doesn't have. A client made for the game shows the
-      protocol; it has not been checked on a live server yet.
-    source: [valve-ports, cs2-client]
+    hiddenAnswers:
+      - cvarlist
+      - differences
+      - find
+      - help
+      - password
+      - rcon_password
+      - sv_password
+      - tv_password
+      - tv_password1
+      - tv_relaypassword
+    source: [valve-ports, cs2-client, container-check]
   ark:
     status: verified
     protocol: source
@@ -546,15 +559,13 @@ profiles:
   project-zomboid:
     status: verified
     protocol: source
-    repliesConfirmed: false
+    repliesConfirmed: true
     defaultPort: 27015
     settings:
       file: Zomboid/Server/pzserver.ini
       passwordName: RCONPassword
       portName: RCONPort
-    reason: >-
-      A client made for the game shows the protocol; it has not been checked on a live server yet.
-    source: [pz-wiki, gorcon]
+    source: [pz-wiki, gorcon, container-check]
   mordhau:
     status: verified
     protocol: source

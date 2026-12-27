@@ -128,15 +128,20 @@ describe("what public server code and official docs settled", () => {
     ["sdtd", { protocol: "telnet", defaultPort: 8081 }],
     ["sf", { protocol: "satisfactory", transport: "tcp" }],
     ["pc2", { status: "unsupported" }],
-    ...["cs2", "ark", "pw", "pz", "mh", "squad44", "sb", "av", "hz", "ohd"].map(
-      (name): [string, object] => [
-        name,
-        { status: "verified", protocol: "source", repliesConfirmed: false },
-      ],
-    ),
+    ...["ark", "pw", "mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
+      name,
+      { status: "verified", protocol: "source", repliesConfirmed: false },
+    ]),
     ["ark", { reason: expect.stringMatching(/admins/) }],
     ["pw", { reason: expect.stringMatching(/deprecated/) }],
-    ["cs2", { reason: expect.stringMatching(/-usercon/), startOption: "-usercon" }],
+    [
+      "cs2",
+      {
+        repliesConfirmed: true,
+        hiddenAnswers: expect.arrayContaining(["rcon_password", "sv_password", "find"]),
+      },
+    ],
+    ["pz", { protocol: "source", repliesConfirmed: true }],
     ["hz", { zeroId: true }],
     ["ce", { zeroId: true }],
     ["eco", { repliesConfirmed: false }],
@@ -155,6 +160,16 @@ describe("the consoles' schema", () => {
     const result = GameConsolesSchema.safeParse(raw);
     return (result.error?.issues ?? []).map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   };
+
+  it("takes the commands whose answers aren't shown as single words", () => {
+    const hidden = (...words: string[]) =>
+      problems((raw) => {
+        raw.profiles["project-zomboid"].hiddenAnswers = words;
+      });
+    expect(hidden("one", "two_words")).toEqual([]);
+    expect(hidden()).toHaveLength(1);
+    expect(hidden("two words")).toHaveLength(1);
+  });
 
   it("takes a new compatible game as metadata only", () => {
     expect(
@@ -394,9 +409,11 @@ describe("gameRconSupport on a server without Docker, for every game", () => {
       const fact = gameConsoleOf(consoles, name);
       expect(fact, name).toMatchObject({ status: "verified", repliesConfirmed: true });
     }
-    expect(recommended).toEqual(expect.arrayContaining(["css", "gmod", "mc", "pmc", "squad"]));
+    expect(recommended).toEqual(
+      expect.arrayContaining(["css", "cs2", "gmod", "mc", "pmc", "pz", "squad"]),
+    );
     // Unconfirmed replies, a password every login can read, and settings that rest on no source.
-    for (const name of ["cs2", "ark", "pw", "cod4", "fctr", "inss", "arma3", "dayz", "eco", "ce"]) {
+    for (const name of ["ark", "pw", "cod4", "fctr", "inss", "arma3", "dayz", "eco", "ce"]) {
       expect(recommended, name).not.toContain(name);
     }
     // Nor one whose console the internet reaches, or whose token only its owner can make.
