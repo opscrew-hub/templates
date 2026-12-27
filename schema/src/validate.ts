@@ -7,6 +7,7 @@ import type { z } from "zod";
 import {
   consoleGameOf,
   GAME_CONSOLES_CATALOG_FILE,
+  GAME_RCON_DIALECTS,
   type GameConsoles,
   GameConsolesSchema,
   gameConsoleOf,
@@ -294,7 +295,19 @@ function checkGameConsole(
   }
   if (template.game?.console !== "rcon") return;
   const fact = gameConsoleOf(consoles, game);
-  if (fact?.status === "verified" && fact.protocol === "source") return;
+  if (fact?.status === "verified" && fact.protocol === "source") {
+    const own = fact.dialect && GAME_RCON_DIALECTS[fact.dialect].docker ? fact.dialect : undefined;
+    const { dialect } = template.game.rcon ?? {};
+    if (dialect !== own) {
+      report(
+        path,
+        own === undefined
+          ? `game.rcon.dialect: is \`${dialect}\`, which isn't \`${game}\`'s in Docker; remove it`
+          : `game.rcon.dialect: must be \`${own}\`, the command set OpsCrew acts on \`${game}\`'s players with`,
+      );
+    }
+    return;
+  }
   report(
     path,
     `game.console: is \`rcon\`, which speaks Source RCON, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; choose another console, or verify the game first`,

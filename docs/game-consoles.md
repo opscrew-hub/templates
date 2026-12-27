@@ -19,9 +19,10 @@ a `reason` too, when there is something to know before using it.
 
 In a container the agent speaks two protocols: `source` (Valve's Source RCON, over TCP) and `bercon`
 (BattlEye's, over UDP, from OpsCrew 0.2.18). Without Docker it speaks those of the games on
-[OpsCrew's own list](#opscrews-own-list) too, such as GoldSrc's, Quake's and Rust's. A `dialect` is one game's own command set over a protocol, with the
-controls it runs, each a shared descriptor in [`catalog/game-controls.yaml`](game-controls.md). Only
-Arma Reforger has one: OpsCrew has no roster, kick or ban commands for any other game yet.
+[OpsCrew's own list](#opscrews-own-list) too, such as GoldSrc's, Quake's and Rust's. A `dialect` is
+one game's own command set over a protocol, with the controls it runs over the game's players.
+[Which games have one](game-controls.md#which-games-have-controls-over-players) comes from OpsCrew's
+own table, never from this file.
 
 ## Profiles and games
 
@@ -76,7 +77,9 @@ RCON.
 Without Docker, OpsCrew sets RCON up only for the games on its own list, which also says which files
 it writes and why it leaves the others out. `schema/src/core-rcon-games.ts` is a copy of that list by
 LinuxGSM shortname. A script writes it from one commit of
-[opscrew-hub/opscrew](https://github.com/opscrew-hub/opscrew), and it is never edited by hand:
+[opscrew-hub/opscrew](https://github.com/opscrew-hub/opscrew), and it is never edited by hand. The same
+run copies the games with controls over players
+([game-controls.md](game-controls.md#which-games-have-controls-over-players)):
 
 ```bash
 pnpm rcon:sync <commit> <release>   # the 40-character commit, and the first release that has it
@@ -100,8 +103,11 @@ RCON, and why not more. It needs the protocol, the runtime and the agent to be v
 | `use` | When |
 |---|---|
 | `console` | Commands go over RCON: a Docker template that sets it up, for a verified game, or a game on OpsCrew's own list on bare metal, from OpsCrew 0.2.18 |
-| `controls` | Arma Reforger on bare metal, from OpsCrew 0.2.18: approved controls go over RCON, and commands through the server's own console |
+| `controls` | On bare metal from OpsCrew 0.2.18, a game with controls over its players that isn't on OpsCrew's own list, today Arma Reforger: approved controls go over RCON, and commands through the server's own console |
 | `none` | Everything else, with the reason: on bare metal from 0.2.18, OpsCrew's own |
+
+With either of the first two, `controls` lists what OpsCrew can do to the game's players; a game
+without it has none.
 
 `recommended` is true only when the game's replies are confirmed too. On bare metal its password must
 also stay private: not when LinuxGSM passes it as a start parameter, when it is the game's admin
@@ -121,8 +127,9 @@ gameAgent:
   rcon: { protocol: source, port: 25575, passwordVar: RCON_PASSWORD }
 ```
 
-`declared.game` then has no `console`, because a declared one would replace the agent's. For Arma
-Reforger, with `linuxgsm.rconPort` beside the default console:
+`declared.game` then has no `console`, because a declared one would replace the agent's. A game with
+controls over its players gets its `dialect` too: a plan can allow them only beside it. Such a game
+takes `linuxgsm.rconPort` beside the default console as well, for the controls alone:
 
 ```yaml
 gameAgent:
@@ -136,5 +143,10 @@ query port with RCON over UDP. Where the game answers RCON on TCP at its own por
 games do, `rconPort` is that port, public for UDP alone. No public TCP port may then have the number of
 any public UDP port, since nothing says which of those is the game's. A few games answer on the very
 port players use: there `rconPort` is that public port. Without `rconPort` the output and its hash
-are what they were. Below 0.2.18, `console: "rcon"` gives what it always did, and Arma Reforger's
-`rconPort` is accepted and only recorded with the inputs: the output has no `gameAgent.rcon`.
+are what they were. Below 0.2.18, `console: "rcon"` gives what it always did, and `rconPort` beside
+the default console is accepted and only recorded with the inputs: the output has no
+`gameAgent.rcon`.
+
+In Docker, a template with `game.console: rcon` names the dialect in `game.rcon.dialect` when its game
+has one there, and lists the controls under `gameControls`. The declared app gets it, with its
+protocol, from OpsCrew 0.2.18; an older one gets what it always did.

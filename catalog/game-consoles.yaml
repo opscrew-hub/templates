@@ -741,7 +741,6 @@ profiles:
   arma-reforger:
     status: verified
     protocol: bercon
-    dialect: arma-reforger
     repliesConfirmed: false
     defaultPort: 19999
     settings:

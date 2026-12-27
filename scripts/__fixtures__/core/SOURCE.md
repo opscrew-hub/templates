@@ -43,7 +43,8 @@ OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` w
 old version before the new one starts (`app.single`), and where the edge looks for the names bots
 probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
 app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
-and a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`). Its schema is copied
+a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
+RCON dialects of more games (`game.rcon.dialect`). Its schema is copied
 byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
 `c556bf7d7d9814b89fd616deb0367fbf95dc3865`, SHA-256
 `0e9ec6fa2fbdeea7ba0948b6f8a71e98f59d74c760b0da44e4b568fc96e65e95`); replace with the file at tag

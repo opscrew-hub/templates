@@ -128,7 +128,11 @@ const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-
 
 beforeAll(async () => {
   const result = validateCatalog(
-    await readTree(ROOT, ["catalog.yaml", ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`)]),
+    await readTree(ROOT, [
+      "catalog.yaml",
+      "catalog/game-controls.yaml",
+      ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`),
+    ]),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
@@ -248,7 +252,7 @@ describe("native Minecraft loader templates", () => {
         ]);
         expect(template.game).toEqual({
           console: "rcon",
-          rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
         });
         const declaredEnvs = [
           ...(template.settings ?? []).map((s) => s.env),
@@ -649,7 +653,7 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(template.app).toEqual({ capAdd: CAPABILITIES });
     expect(template.game).toEqual({
       console: "rcon",
-      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
     });
 
     const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });

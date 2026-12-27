@@ -7,7 +7,7 @@
 import type { CoreRconGame } from "./game-consoles";
 
 /** The commit of opscrew-hub/opscrew it was copied from. */
-export const CORE_RCON_COMMIT = "d1248d353358738680e4728aaa7ed94949d11ed7";
+export const CORE_RCON_COMMIT = "d29a20533819cfcb22bf466ff8bd045b66ec6bf4";
 
 /** The RCON protocols OpsCrew's agent speaks, each with its transport. */
 export const CORE_RCON_PROTOCOLS = {

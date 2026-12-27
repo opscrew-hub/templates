@@ -84,7 +84,11 @@ let entries: Map<string, CatalogEntry>;
 
 beforeAll(async () => {
   const result = validateCatalog(
-    await readTree(ROOT, ["catalog.yaml", ...gameFolders.map((name) => `templates/${name}`)]),
+    await readTree(ROOT, [
+      "catalog.yaml",
+      "catalog/game-controls.yaml",
+      ...gameFolders.map((name) => `templates/${name}`),
+    ]),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
