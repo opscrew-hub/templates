@@ -74,6 +74,13 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
 # [facepunch] https://wiki.facepunch.com/rust/Creating-a-server
 #   Facepunch's own guide: server.port defaults to 28015, "This port is UDP"; "server.port and
 #   server.queryport both need to be open and accessible, these ports are UDP"; "If
@@ -153,12 +160,13 @@
 # Note: The RCON password is a required setting: OpsCrew generates it, the owner reads or changes
 # it in the project's secrets, and the start step (scripts/games/start-steps/rust.sh, copied into
 # the starter files) hands it to the server at every start as its start option +rcon.password. The
-# server doesn't start without one of at least 12 characters. LinuxGSM's own listing doesn't show
-# it.
+# server doesn't start without one of at least 12 characters, and console commands need 24 or more.
+# LinuxGSM's own listing doesn't show it.
 
-# Note: A password the owner sets as `rconpassword` in LinuxGSM's config,
-# config-lgsm/rustserver/rustserver.cfg (lgsm-config), is used instead. That file is left out of
-# the editable configs: it can hold that password, and LinuxGSM sources it as Bash.
+# Note: The start step also gives the console's port (+rcon.port 28016) and its kind (+rcon.web 1),
+# so `rconpassword`, `rconport` and `rconweb` in LinuxGSM's config,
+# config-lgsm/rustserver/rustserver.cfg (lgsm-config), don't count. That file is left out of the
+# editable configs: LinuxGSM sources it as Bash.
 
 # Note: No editable configs. The server's config, serverfiles/server/rustserver/cfg/server.cfg
 # (facepunch, lgsm-config), sets the same server variables as the command line and takes priority
@@ -201,9 +209,11 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
-upgradeNote: "The password of the remote console (RCON) is now a setting of the project, and the
-  server gets it at every start: change it in the project's secrets. A password you set in
-  LinuxGSM's config stays. If LinuxGSM's config sets preexecutable, remove that line, or the server
+upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go
+  over the game's private remote console (RCON), so you approve a new plan before the deploy. Its
+  password is a secret of the project, and the server gets it at every start. One you set in
+  LinuxGSM's config is no longer used, nor are rconport and rconweb: connect with the project's
+  password on port 28016. If LinuxGSM's config sets preexecutable, remove that line, or the server
   doesn't start."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
@@ -416,3 +426,13 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [facepunch], [lgsm-ports], [lgsm-config]: from core 0.2.18 a console command
+  # goes over the game's RCON, and the reply has the game's answer. The password is the secret in
+  # RUST_RCON_PASSWORD, which OpsCrew generates, and the game's own start step turns RCON on with
+  # it before each start of the game. The port isn't in `ports`, so nothing publishes it. An
+  # earlier core gets the console alone.
+  rcon:
+    protocol: webrcon
+    port: 28016
+    passwordVar: RUST_RCON_PASSWORD
+    commands: true

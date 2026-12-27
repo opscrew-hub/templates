@@ -7,7 +7,7 @@
 import type { CoreRconGame } from "./game-consoles";
 
 /** The commit of opscrew-hub/opscrew it was copied from. */
-export const CORE_RCON_COMMIT = "d29a20533819cfcb22bf466ff8bd045b66ec6bf4";
+export const CORE_RCON_COMMIT = "dcd800607228ef4b5717bd7261f9e69c4ffe6e83";
 
 /** The RCON protocols OpsCrew's agent speaks, each with its transport. */
 export const CORE_RCON_PROTOCOLS = {
@@ -15,6 +15,7 @@ export const CORE_RCON_PROTOCOLS = {
   bercon: "udp",
   goldsrc: "udp",
   quake: "udp",
+  fivem: "udp",
   quakeworld: "udp",
   webrcon: "tcp",
   telnet: "tcp",
@@ -534,6 +535,22 @@ export const CORE_RCON_GAMES: Readonly<Record<string, CoreRconGame>> = {
       },
     ],
     startParameter: true,
+  },
+  fivem: {
+    since: "0.2.18",
+    protocol: "fivem",
+    port: "public",
+    writes: [
+      {
+        root: "data",
+        file: "server.cfg",
+        format: "cvars",
+        password: "/rcon_password",
+      },
+    ],
+    emptyIsOff: true,
+    keepPassword: true,
+    offAtFirst: true,
   },
   fof: {
     since: "0.2.18",
@@ -1352,7 +1369,6 @@ export const CORE_RCON_REFUSALS: Readonly<Record<string, string>> = {
   dodr: "OpsCrew has no confirmed RCON settings for it",
   dst: "OpsCrew has no confirmed RCON settings for it",
   ets2: "OpsCrew has no confirmed RCON settings for it",
-  fivem: "its remote console has a protocol of its own, which OpsCrew doesn't speak",
   hcu: "OpsCrew has no confirmed RCON settings for it",
   hw: "OpsCrew has no confirmed RCON settings for it",
   hyt: "OpsCrew has no confirmed RCON settings for it",

@@ -478,13 +478,18 @@ export const OverlaySchema = z
       }
       if (protocol === "fivem") {
         if (!ports.has(`${port}/udp`)) {
-          issue(["rconCommands", "port"], "must be the game's own UDP port, where FiveM has its RCON");
+          issue(
+            ["rconCommands", "port"],
+            "must be the game's own UDP port, where FiveM has its RCON",
+          );
         }
       } else if (ports.has(`${port}/tcp`)) {
         issue(["rconCommands", "port"], "is in `ports` over TCP, which would publish RCON");
       }
       if (passwordVar !== undefined) {
-        const own = overlay.secrets.some((secret) => secret.env === passwordVar && secret.generated);
+        const own = overlay.secrets.some(
+          (secret) => secret.env === passwordVar && secret.generated,
+        );
         if (!own || protocol === "fivem") {
           issue(
             ["rconCommands", "passwordVar"],

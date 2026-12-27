@@ -74,6 +74,13 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
 # [fivem] https://fivem.net/
 #   FiveM's home page: "FiveM is a multiplayer modification framework for GTA V, allowing you to
 #   play on customized dedicated servers." Its two clients: FiveM Legacy, "Requires Grand Theft
@@ -212,9 +219,11 @@
 # editor shows and writes the whole file. Its settings that aren't secret are edited through
 # GameSrv's settings editor.
 
-# Note: RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config);
-# FXServer's RCON uses UDP (cfx-commands), and no separate port for it is named, so with a password
-# set it answers on the public game port.
+# Note: RCON: off until rcon_password is set in server.cfg (cfx-commands, lgsm-game-config), which
+# the start-up script does from OpsCrew 0.2.18. FXServer's RCON uses UDP (cfx-commands), and no
+# separate port for it is named, so it answers on the public game port: the console is open to the
+# internet, and anyone can try passwords there. OpsCrew's has 32 random characters. An answer that
+# doesn't come can also mean a wrong password.
 
 # Note: The saves folder is serverfiles, the server data folder (server.cfg and resources/) as
 # LinuxGSM keeps it, together with FXServer's build in serverfiles/alpine (lgsm-config,
@@ -239,7 +248,8 @@ id: game-fivem
 # [serverlist]: the game's name.
 name: FiveM
 summary: A dedicated server for FiveM, Cfx.re's multiplayer modification framework for Grand Theft
-  Auto V; each player needs their own copy of GTA V.
+  Auto V; each player needs their own copy of GTA V. Its password-protected remote console is on the
+  port players use, open to the internet.
 category: game
 stage: available
 upstream:
@@ -253,6 +263,11 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
+upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer, over FiveM's
+  remote console (RCON). This turns that console on, and it is open to the internet, because FiveM
+  has it on the port players use: anyone can try passwords there. Approve the new plan only if you
+  want that. The server gets a new password at its next start, in place of a rcon_password line in
+  server.cfg."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
@@ -456,3 +471,15 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [cfx-commands], [lgsm-ports], [lgsm-game-config]: from core 0.2.18 a console
+  # command goes over the game's RCON, and the reply has the game's answer. OpsCrew generates the
+  # password in RCON_PASSWORD, and the start-up script turns RCON on with it before each start of
+  # the game. FiveM has its RCON on the port players use, over UDP, so anyone on the internet can
+  # try passwords there, and only OpsCrew's 32 random characters protect it. After several wrong
+  # passwords the game gives no answer for a while, so an answer that doesn't come can also mean a
+  # wrong password. An earlier core gets the console alone, and RCON stays as LinuxGSM set it.
+  rcon:
+    protocol: fivem
+    port: 30120
+    passwordVar: RCON_PASSWORD
+    commands: true

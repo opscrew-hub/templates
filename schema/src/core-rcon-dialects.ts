@@ -7,7 +7,7 @@
 import type { CoreRconDialect } from "./game-consoles";
 
 /** The commit of opscrew-hub/opscrew it was copied from. */
-export const CORE_DIALECTS_COMMIT = "d29a20533819cfcb22bf466ff8bd045b66ec6bf4";
+export const CORE_DIALECTS_COMMIT = "dcd800607228ef4b5717bd7261f9e69c4ffe6e83";
 
 export const CORE_RCON_DIALECTS = {
   "arma-reforger": {
@@ -384,6 +384,673 @@ export const CORE_RCON_DIALECTS = {
         id: "players.list",
         handler: "players.list",
         params: {},
+      },
+      {
+        id: "players.kick-steam64",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-steam64",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "bans.list-whole",
+        handler: "bans.list",
+        params: {},
+      },
+      {
+        id: "bans.remove-steam64",
+        handler: "bans.remove",
+        params: {
+          identityId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+        },
+      },
+    ],
+  },
+  "source-engine": {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["tf2", "css", "csgo", "gmod", "l4d2"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-userid",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-userid",
+        handler: "players.ban",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+          durationSeconds: {
+            type: "integer",
+            min: 60,
+            max: 31536000,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-userid",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "bans.list-whole",
+        handler: "bans.list",
+        params: {},
+      },
+      {
+        id: "bans.remove-steamid",
+        handler: "bans.remove",
+        params: {
+          identityId: {
+            type: "string",
+            pattern: "^(?:\\[U:[0-9]{1,2}:[0-9]{1,10}\\]|STEAM_[0-5]:[01]:[0-9]{1,10})$",
+            maxLength: 32,
+          },
+        },
+      },
+    ],
+  },
+  cs2: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["cs2"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-slot65535",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 0,
+            max: 65534,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+    ],
+  },
+  squad: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["squad", "squad44"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-eos-steam64",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^(?:[0-9a-f]{32}|[0-9]{17})$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-eos-steam64",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^(?:[0-9a-f]{32}|[0-9]{17})$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+    ],
+  },
+  ark: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["ark"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-steam64",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-steam64",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+    ],
+  },
+  sandstorm: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["inss"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-steam64",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-steam64",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "bans.list-whole",
+        handler: "bans.list",
+        params: {},
+      },
+      {
+        id: "bans.remove-steam64",
+        handler: "bans.remove",
+        params: {
+          identityId: {
+            type: "string",
+            pattern: "^[0-9]{17}$",
+            maxLength: 17,
+          },
+        },
+      },
+    ],
+  },
+  factorio: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["fctr"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-hash",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-hash",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "bans.list-whole",
+        handler: "bans.list",
+        params: {},
+      },
+      {
+        id: "bans.remove-hash",
+        handler: "bans.remove",
+        params: {
+          identityId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+        },
+      },
+    ],
+  },
+  zomboid: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: true,
+    nativeGames: ["pz"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-hash",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+    ],
+  },
+  goldsrc: {
+    since: "0.2.18",
+    protocol: "goldsrc",
+    docker: false,
+    nativeGames: [
+      "ahl",
+      "bb",
+      "bd",
+      "cs",
+      "cscz",
+      "dmc",
+      "dod",
+      "hldm",
+      "ns",
+      "opfor",
+      "ricochet",
+      "sven",
+      "tfc",
+      "ts",
+      "vs",
+    ],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-userid",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-userid",
+        handler: "players.ban",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+          durationSeconds: {
+            type: "integer",
+            min: 60,
+            max: 31536000,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-userid",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "bans.list-whole",
+        handler: "bans.list",
+        params: {},
+      },
+      {
+        id: "bans.remove-steam2",
+        handler: "bans.remove",
+        params: {
+          identityId: {
+            type: "string",
+            pattern: "^(?:STEAM_[0-5]:[01]:[0-9]{1,10}|VALVE_[0-9A-Za-z_:-]{1,32})$",
+            maxLength: 40,
+          },
+        },
+      },
+    ],
+  },
+  battleye: {
+    since: "0.2.18",
+    protocol: "bercon",
+    docker: true,
+    nativeGames: ["arma3", "dayz"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-hash",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "players.ban-hash",
+        handler: "players.ban",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+          durationSeconds: {
+            type: "integer",
+            min: 60,
+            max: 31536000,
+          },
+        },
+      },
+      {
+        id: "players.ban-permanent-hash",
+        handler: "players.ban-permanent",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+      {
+        id: "bans.list-whole",
+        handler: "bans.list",
+        params: {},
+      },
+      {
+        id: "bans.remove-hash",
+        handler: "bans.remove",
+        params: {
+          identityId: {
+            type: "string",
+            pattern: "^[0-9a-f]{32}$",
+            maxLength: 32,
+          },
+        },
+      },
+    ],
+  },
+  conan: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: false,
+    nativeGames: ["ce"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-platform",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^[A-Za-z0-9_-]{4,64}$",
+            maxLength: 64,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+    ],
+  },
+  palworld: {
+    since: "0.2.18",
+    protocol: "source",
+    docker: false,
+    nativeGames: ["pw"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-steam-prefix",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "string",
+            pattern: "^(?:steam_)?[0-9]{17}$",
+            maxLength: 23,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
+      },
+    ],
+  },
+  "seven-days": {
+    since: "0.2.18",
+    protocol: "telnet",
+    docker: false,
+    nativeGames: ["sdtd"],
+    controls: [
+      {
+        id: "players.list",
+        handler: "players.list",
+        params: {},
+      },
+      {
+        id: "players.kick-userid",
+        handler: "players.kick",
+        params: {
+          playerId: {
+            type: "integer",
+            min: 1,
+            max: 2147483647,
+          },
+          playerName: {
+            type: "string",
+            pattern: "^[^\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]*$",
+            maxLength: 64,
+          },
+        },
       },
     ],
   },

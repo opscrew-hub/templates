@@ -318,12 +318,16 @@ describe.each(["ark", "pw"] as const)("the admin password in %s's settings", (ga
     expect(read(root)).toBe(file.with(NEXT_PASSWORD));
   });
 
-  it.each(file.others(PASSWORD))("replaces the owner's in %j", { timeout: 60_000 }, (text, after) => {
-    const root = container();
-    write(root, file.path, Buffer.from(text ?? "", "latin1"));
-    expect(launch(game, root).output).toBe("<>\n");
-    expect(readFileSync(join(root, file.path), "latin1")).toBe(after);
-  });
+  it.each(file.others(PASSWORD))(
+    "replaces the owner's in %j",
+    { timeout: 60_000 },
+    (text, after) => {
+      const root = container();
+      write(root, file.path, Buffer.from(text ?? "", "latin1"));
+      expect(launch(game, root).output).toBe("<>\n");
+      expect(readFileSync(join(root, file.path), "latin1")).toBe(after);
+    },
+  );
 
   it("is written into a file that isn't there yet", { timeout: 60_000 }, () => {
     const root = container();

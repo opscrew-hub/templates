@@ -406,6 +406,15 @@ turn_rcon_on() {
       settings=$serverfiles/game/csgo/cfg/$session.cfg
       set -- "rcon_password \"$rcon_password\""
       ;;
+    fivemserver)
+      # On the port players use, over UDP.
+      settings=$serverfiles/server.cfg
+      set -- "rcon_password \"$rcon_password\""
+      ;;
+    sdtdserver)
+      turn_telnet_on
+      return
+      ;;
     *) return 0 ;;
   esac
   RCON_LINES=$(printf '%s\n' "$@") gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
@@ -419,7 +428,41 @@ if [ -f "$file" ]; then cp -p -- "$file" "$new"; else (umask 077 && : >"$new"); 
   fi
   printf "%s\n" "$RCON_LINES"
 } >"$new" && mv -f -- "$new" "$file"' sh "$settings" ||
-    log "couldn't turn RCON on in ${settings#"$root"}, so console commands don't reach the game until a start that can"
+    rcon_failed
+}
+rcon_failed() {
+  log "couldn't turn RCON on in ${settings#"$root"}, so console commands don't reach the game until a start that can"
+}
+
+# 7 Days to Die's remote console is Telnet, which listens beyond the container's own address only
+# with a password. Its settings are XML: any of the three that are there go, and OpsCrew's go in
+# before the closing tag.
+turn_telnet_on() {
+  settings=$serverfiles/sdtdserver.xml
+  case $rcon_password in
+    *[!$alnum._-]*)
+      rcon_failed
+      return
+      ;;
+  esac
+  RCON_LINES=$(printf '  <property name="%s" value="%s"/>\n' TelnetEnabled true TelnetPort 8081 \
+    TelnetPassword "$rcon_password") gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
+[ ! -L "$file" ] && [ -f "$file" ] && rm -f -- "$new" && cp -p -- "$file" "$new" || exit 1
+LC_ALL=C awk "$2" "$file" >"$new" && mv -f -- "$new" "$file" && exit 0
+rm -f -- "$new"
+exit 1' sh "$settings" '
+{
+  gone = gsub(/<property[^>]*name="Telnet(Enabled|Port|Password)"[^>]*>/, "")
+  if (gone && $0 ~ /^[ \t\r]*$/) next
+  at = done ? 0 : index($0, "</ServerSettings>")
+  if (at) {
+    done = 1
+    print substr($0, 1, at - 1) ENVIRON["RCON_LINES"]
+    $0 = substr($0, at)
+  }
+  print
+}
+END { exit !done }' || rcon_failed
 }
 
 # The id of an update request the install that runs again fulfils.

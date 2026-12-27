@@ -74,7 +74,7 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
-# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md
 #   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
 #   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
 #   it in the variable `passwordVar` names", and the app's own start script must "write the
