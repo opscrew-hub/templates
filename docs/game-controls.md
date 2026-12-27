@@ -143,8 +143,13 @@ edited by hand. Nothing else in the catalog's code names these games.
 | `cs2`, `zomboid` | yes | yes | no | no | no | no | yes |
 | `conan`, `palworld`, `seven-days` | yes | yes | no | no | no | no | no |
 
-Factorio, Project Zomboid and BattlEye's games act on a player by name. OpsCrew sends nothing when the
-name can't be sent safely, or when it fits more than one player.
+Only Factorio and Project Zomboid act on a player by name. OpsCrew sends nothing when the name can't be
+sent safely, or when it fits more than one player. Every other game, Arma 3 and DayZ too, acts by the
+player's number on the server or by an id.
+
+In a `source-engine` or `goldsrc` game a ban for good is saved to a file, and it lasts over a restart
+only when the server's config loads that file: `exec banned_user.cfg` in a Source game, `exec banned.cfg`
+in a GoldSrc one.
 
 "In Docker" is what OpsCrew itself can do. Here only Minecraft's and Arma Reforger's Docker templates
 set RCON up for controls. LinuxGSM's Docker templates use RCON for console commands alone

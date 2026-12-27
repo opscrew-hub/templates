@@ -186,10 +186,17 @@ game:
   Die) or `fivem`. Without it the game speaks Source RCON.
 - **A game whose console takes its admin password,** as ARK and Palworld, names that secret's variable in
   `passwordVar`. The secret must be `generated`. The game's start step writes it at every start in place
-  of one the owner set, so `upgradeNote` says so.
+  of one the owner set, so `upgradeNote` says so. OpsCrew's agent sends commands only with 24 to 128
+  letters and digits, as OpsCrew makes them; with any other password the game starts, and its log says
+  that commands don't reach it.
 - **FiveM's console is open to the internet,** because the game has it on the port players use. It is
-  the only one OpsCrew takes on a public port in Docker. The template's summary and `upgradeNote` say so
-  before anyone chooses it.
+  the only one OpsCrew takes on a public port in Docker. The template always turns it on, and its summary
+  and `upgradeNote` say so before anyone chooses it. The start script puts a comment over the password it
+  writes, and a start without `RCON_PASSWORD` takes that line out again, never one of the owner's.
+- **Counter-Strike 2's and FiveM's settings must be there first.** LinuxGSM puts its default ones in place
+  only where there are none, so the start script never makes the file. At a first start LinuxGSM installs
+  the game before that, so RCON is on at once. If someone removes the file later, RCON is off for one
+  start, and the log says so.
 - **The overlay asks for it** with `rconCommands: { port, source }`, and `protocol` or `passwordVar`
   where the game needs them. Prove it first in a container: a
   command, its answer, and a wrong password.
@@ -202,6 +209,9 @@ What the templates' containers showed on 2026-12-27, with OpsCrew's own client:
 | Minecraft (Java), PaperMC | 9 to 23 seconds | Known and unknown commands answered, a wrong password refused; after a restart with a new password, the earlier one refused |
 | Project Zomboid | 52 to 75 seconds | The same |
 | Counter-Strike 2 | 4 to 15 seconds | The same, on LinuxGSM's own start line, without `-usercon` |
+| ARK: Survival Evolved | 178 to 452 seconds | The same as Minecraft. A command with nothing to say is answered with "Server received, But no response!!" |
+| Rust | 27 to 219 seconds | The same as Minecraft, except that a command the game doesn't know gets no answer: it is reported as unknown after about 10 seconds |
+| 7 Days to Die | 12 to 340 seconds | The same as Minecraft, except that only the first wrong login after a start is refused in words; later ones get no answer, and never get in |
 
 FiveM needs a licence key of its owner, so nobody has checked it in a container yet
 ([live-checks.md](live-checks.md)). Valheim and Minecraft Bedrock have no RCON, so their templates keep

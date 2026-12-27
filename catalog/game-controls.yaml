@@ -590,7 +590,7 @@ descriptors:
   - id: players.ban-permanent-userid
     version: 1
     label: Ban player for good
-    description: Removes a player and keeps them out until someone lifts the ban.
+    description: Removes a player and keeps them out until someone lifts the ban. After a restart the ban holds only when the server's config loads the saved bans.
     inputs:
       - key: playerId
         type: integer
