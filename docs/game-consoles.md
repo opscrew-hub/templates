@@ -27,8 +27,8 @@ own table, never from this file.
 ## Profiles and games
 
 A profile holds what games share. A game names its profile, and overrides only what is verified to
-differ: the settings' `file`, `defaultPort`, `reason` and `source`. `hiddenAnswers` is always the
-game's own.
+differ: the settings' `file`, `defaultPort`, `reason` and `source`. `hiddenAnswers` can be
+on a verified profile, for all its games, or on a game, whose list stands in its place.
 
 ```yaml
 profiles:

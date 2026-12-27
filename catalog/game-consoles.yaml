@@ -442,6 +442,16 @@ profiles:
     settings:
       passwordName: rcon_password
     commandSeparator: ";"
+    hiddenAnswers:
+      - cvarlist
+      - differences
+      - find
+      - help
+      - password
+      - rcon_password
+      - sv_password
+      - tv_password
+      - tv_relaypassword
     source: [valve-rcon, valve-commands, valve-cfg, lgsm-config]
   minecraft:
     status: verified
@@ -845,7 +855,7 @@ profiles:
 # Every game in LinuxGSM's list, by shortname. An entry may override its profile's `reason`,
 # `source`, `defaultPort` and settings `file`, only with evidence. `hiddenAnswers` are the game's own
 # console commands whose answer the console doesn't show, with or without RCON, each by the words it
-# starts with.
+# starts with. A game's list stands in place of its profile's.
 games:
   # Assetto Corsa
   ac: { profile: not-checked }

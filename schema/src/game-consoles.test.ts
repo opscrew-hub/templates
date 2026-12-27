@@ -113,7 +113,14 @@ describe("the catalog's consoles", () => {
     expect(gameConsoleOf(consoles, consoleGameOf(consoles, template) ?? "")).toMatchObject({
       hiddenAnswers: expect.arrayContaining(["password", "密码"]),
     });
-    expect(gameConsoleOf(consoles, "css")).not.toHaveProperty("hiddenAnswers");
+    expect(gameConsoleOf(consoles, "mc")).not.toHaveProperty("hiddenAnswers");
+    // A game's own list stands in place of the one its profile's games share.
+    const { css } = consoles.games;
+    if (css === undefined) throw new Error("css is in the catalog");
+    const games = { ...consoles.games, css: { ...css, hiddenAnswers: ["status"] } };
+    expect(gameConsoleOf({ ...consoles, games }, "css")).toMatchObject({
+      hiddenAnswers: ["status"],
+    });
   });
 });
 
@@ -157,7 +164,13 @@ describe("what public server code and official docs settled", () => {
       },
     ],
     ...["mc", "pmc"].map((name): [string, object] => [name, { colorCodes: "section" }]),
-    ...["cs2", "css", "gmod"].map((name): [string, object] => [name, { commandSeparator: ";" }]),
+    ...["cs2", "css", "gmod"].map((name): [string, object] => [
+      name,
+      {
+        commandSeparator: ";",
+        hiddenAnswers: expect.arrayContaining(["rcon_password", "sv_password", "cvarlist"]),
+      },
+    ]),
     ["hz", { zeroId: true }],
     ["ce", { zeroId: true }],
     ["eco", { repliesConfirmed: false }],

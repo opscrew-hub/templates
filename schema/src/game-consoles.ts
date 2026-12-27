@@ -194,6 +194,12 @@ const CommandWordsSchema = z
     message: "must be in lower case and in Unicode's composed form (NFC)",
   });
 
+/** The commands whose answer the console doesn't show, each by the words it starts with. */
+const HiddenAnswersSchema = z
+  .array(CommandWordsSchema)
+  .min(1)
+  .refine((list) => new Set(list).size === list.length, { message: "lists a command twice" });
+
 /** A part of a config file, such as `RconPlugin`, `/Script/Pal.PalGameWorldSettings` or `Host Settings`. */
 const SectionSchema = z.string().regex(/^[A-Za-z/][A-Za-z0-9._/ -]*$/, {
   message: "must be the section's name, without brackets",
@@ -250,6 +256,8 @@ const VerifiedSchema = z.strictObject({
    * quotes too, and there the character separates nothing: `say "a; b"` is one command.
    */
   commandSeparator: z.literal(";").optional(),
+  /** The commands whose answer isn't shown, for each game of the profile without its own list. */
+  hiddenAnswers: HiddenAnswersSchema.optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -284,11 +292,7 @@ const GameSchema = z.strictObject({
    * The commands whose answer the console doesn't show, each by the words it starts with, in every
    * language the server's console takes. For any game, also one without RCON.
    */
-  hiddenAnswers: z
-    .array(CommandWordsSchema)
-    .min(1)
-    .refine((list) => new Set(list).size === list.length, { message: "lists a command twice" })
-    .optional(),
+  hiddenAnswers: HiddenAnswersSchema.optional(),
 });
 
 /** Pages that are LinuxGSM's: they show where a game's settings are, never which protocol it speaks. */
