@@ -1335,7 +1335,11 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
       { ...validRcon, commands: true, zeroId: true, protocol: "webrcon" },
       /^game\.rcon\.zeroId: is only for Source RCON/,
     ],
-    ["rcon", { ...validRcon, zeroId: true }, /^game\.rcon\.zeroId: is only for `console: linuxgsm`/],
+    [
+      "rcon",
+      { ...validRcon, zeroId: true },
+      /^game\.rcon\.zeroId: is only for `console: linuxgsm`/,
+    ],
     [
       "rcon",
       { ...validRcon, zeroId: true, dialect: "minecraft-java" },
