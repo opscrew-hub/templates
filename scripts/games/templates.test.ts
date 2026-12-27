@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
-import { coreCheck, LATEST_CORE, NEXT_CORE } from "../core-check";
+import { coreCheck, LATEST_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import {
   AGENT_COMMAND,
@@ -283,17 +283,42 @@ describe("the generated game templates", () => {
 
       it("names LinuxGSM's console, which its declared app carries from core 0.2.15", () => {
         const { template, files, sampleInputs } = entry();
-        expect(template.game).toEqual({ console: "linuxgsm" });
-        const result = generate(template, files, sampleInputs, {
-          commit: "0".repeat(40),
-          coreVersion: NEXT_CORE,
-        });
-        if (!result.ok) throw new Error(JSON.stringify(result.problems));
-        expect(declaredApp(result.generation.declared).game).toEqual({ console: "linuxgsm" });
-        expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+        const { rcon, ...others } = template.game ?? {};
+        expect(others).toEqual({ console: "linuxgsm" });
+        const at = (coreVersion: "0.2.17" | "0.2.18") => {
+          const result = generate(template, files, sampleInputs, {
+            commit: "0".repeat(40),
+            coreVersion,
+          });
+          if (!result.ok) throw new Error(JSON.stringify(result.problems));
+          expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+          return declaredApp(result.generation.declared).game;
+        };
+        expect(at("0.2.17")).toEqual({ console: "linuxgsm" });
+        expect(at("0.2.18")).toEqual({ console: "linuxgsm", ...(rcon && { rcon }) });
       });
     });
   }
+
+  it("send commands over RCON exactly where the shared start script turns RCON on", () => {
+    const turnsOn = /^turn_rcon_on\(\) \{\n[\s\S]*?\n\}\n/m.exec(entrypoint)?.[0] ?? "";
+    const scripted = [...turnsOn.matchAll(/^ {4}([a-z0-9 |]+)\)\n([\s\S]*?);;/gm)].flatMap(
+      ([, names = "", body = ""]) => names.split(" | ").map((name) => ({ name, body })),
+    );
+    const ports = new Map(
+      [...overlays.keys()].flatMap((shortname) => {
+        const { game, extensions } = entries.get(`game-${shortname}`)?.template ?? {};
+        return game?.rcon ? [[String(extensions?.gamesrv?.linuxgsmCode), game.rcon.port]] : [];
+      }),
+    );
+    expect(scripted.map(({ name }) => name).sort()).toEqual([...ports.keys()].sort());
+    for (const { name, body } of scripted) {
+      // Counter-Strike 2 has no setting for it: RCON is on the game's own port number.
+      const port =
+        /(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1] ?? (name === "cs2server" && 27015);
+      expect(Number(port), name).toBe(ports.get(name));
+    }
+  });
 });
 
 /**

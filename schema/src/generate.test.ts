@@ -1514,6 +1514,28 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       });
     });
 
+    it("writes `rcon.commands` from 0.2.18, and below it what it wrote without", () => {
+      const answers = (t: Template) => {
+        t.game = {
+          console: "linuxgsm",
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", commands: true },
+        };
+      };
+      const generation = at("game-mcb", "0.2.18", answers);
+      expect(declaredApp(generation.declared).game).toEqual({
+        console: "linuxgsm",
+        rcon: { port: 25575, passwordVar: "RCON_PASSWORD", commands: true },
+      });
+      // OpsCrew makes the password: nothing else is asked for, and the port isn't published.
+      expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
+      expect(JSON.stringify(declaredApp(generation.declared).app)).not.toContain("RCON_PASSWORD");
+      expect(generation.requirements.ports?.map((p) => p.port)).not.toContain(25575);
+      const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+      expect(file).toEqual(generation.declared);
+      expect(coreCheck(file, "0.2.18")).toEqual({ ok: true });
+      expect(at("game-mcb", "0.2.17", answers)).toEqual(at("game-mcb", "0.2.17", linuxgsm));
+    });
+
     it("is left out of a template without one", () => {
       const generation = at("game-mcb", "0.2.15", (t) => {
         delete t.healthCheck;
@@ -1609,6 +1631,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         linuxgsm: "0.2.16",
         gameQuery: "0.2.18",
         gameRcon: "0.2.18",
+        rconCommands: "0.2.18",
         mailcow: "0.2.18",
         single: "0.2.18",
         probeRule: "0.2.18",

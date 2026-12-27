@@ -311,8 +311,8 @@ CI runs on every pull request. It runs the four commands above and refuses the c
   `runtime: linuxgsm`; or an overlay's `queryPort.protocol` cites only LinuxGSM's pages (see
   [`docs/game-queries.md`](docs/game-queries.md));
 - a game template's game isn't classified in `catalog/game-consoles.yaml`, a verified protocol there
-  cites only LinuxGSM's pages, or a template has `game.console: rcon` for a game not verified to
-  speak Source RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
+  cites only LinuxGSM's pages, or a template has `game.rcon` for a game not verified to speak Source
+  RCON (see [`docs/game-consoles.md`](docs/game-consoles.md));
 - a game's entry there disagrees with OpsCrew's own list of games with RCON, which
   `pnpm rcon:sync` copies into `schema/src/core-rcon-games.ts`;
 - a control over a game's players is missing or differs from OpsCrew's own table of them, which the

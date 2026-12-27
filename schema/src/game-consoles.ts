@@ -179,6 +179,27 @@ const KeySchema = z.string().regex(/^[A-Za-z][A-Za-z0-9._-]*$/, {
   message: "must be the setting's name, never its value",
 });
 
+/**
+ * The words a console command starts with, in lower case and in any script, with one space between
+ * them: `find`, `mot de passe`, `пароль`.
+ */
+const CommandWordsSchema = z
+  .string()
+  .max(64)
+  .regex(/^\p{L}[\p{L}\p{M}\p{N}_.-]*(?: [\p{L}\p{M}\p{N}_.-]+)*$/u, {
+    message:
+      "must be the words a command starts with, such as `showoptions`, one space between them",
+  })
+  .refine((words) => words === words.normalize("NFC").toLowerCase(), {
+    message: "must be in lower case and in Unicode's composed form (NFC)",
+  });
+
+/** The commands whose answer the console doesn't show, each by the words it starts with. */
+const HiddenAnswersSchema = z
+  .array(CommandWordsSchema)
+  .min(1)
+  .refine((list) => new Set(list).size === list.length, { message: "lists a command twice" });
+
 /** A part of a config file, such as `RconPlugin`, `/Script/Pal.PalGameWorldSettings` or `Host Settings`. */
 const SectionSchema = z.string().regex(/^[A-Za-z/][A-Za-z0-9._/ -]*$/, {
   message: "must be the section's name, without brackets",
@@ -228,6 +249,15 @@ const VerifiedSchema = z.strictObject({
   defaultPort: PortSchema.optional(),
   /** Left out for a game that has none, because it makes its console's token itself. */
   settings: SettingsSchema.optional(),
+  /** The colour codes the game's answers can have: `section` is `§` and one character after it. */
+  colorCodes: z.enum(["section"]).optional(),
+  /**
+   * What stands between several commands on one line. A console with one takes words in double
+   * quotes too, and there the character separates nothing: `say "a; b"` is one command.
+   */
+  commandSeparator: z.literal(";").optional(),
+  /** The commands whose answer isn't shown, for each game of the profile without its own list. */
+  hiddenAnswers: HiddenAnswersSchema.optional(),
   /** What people should know before they use it. */
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
@@ -258,6 +288,11 @@ const GameSchema = z.strictObject({
   defaultPort: PortSchema.optional(),
   reason: ReasonSchema.optional(),
   source: CitesSchema.optional(),
+  /**
+   * The commands whose answer the console doesn't show, each by the words it starts with, in every
+   * language the server's console takes. For any game, also one without RCON.
+   */
+  hiddenAnswers: HiddenAnswersSchema.optional(),
 });
 
 /** Pages that are LinuxGSM's: they show where a game's settings are, never which protocol it speaks. */
@@ -360,7 +395,15 @@ export const GameConsolesSchema = z
 export type GameConsoles = z.infer<typeof GameConsolesSchema>;
 
 /** What is known of one game's remote console: its profile with the game's own overrides. */
-export type GameConsoleFact =
+export type GameConsoleFact = {
+  /**
+   * The console commands whose answer isn't shown; left out for a game that has none. An entry is
+   * one word or several with one space between them, and matches a command that is the entry, or
+   * starts with it and a space. Before comparing, split the line at `commandSeparator`, take the
+   * quotes off, and put the command in lower case and NFC with one space between its words.
+   */
+  hiddenAnswers?: string[];
+} & (
   | (Omit<z.infer<typeof VerifiedSchema>, "settings" | "source"> & {
       transport: "tcp" | "udp";
       /** The core's own command set for the game, when OpsCrew can act on its players. */
@@ -369,7 +412,8 @@ export type GameConsoleFact =
       /** The pages it comes from. */
       evidence: string[];
     })
-  | { status: "unsupported" | "none" | "unknown"; reason: string; evidence: string[] };
+  | { status: "unsupported" | "none" | "unknown"; reason: string; evidence: string[] }
+);
 
 /** What the file says of the LinuxGSM game `shortname`; undefined when it doesn't list it. */
 export function gameConsoleOf(
@@ -382,8 +426,9 @@ export function gameConsoleOf(
   const evidence = (game.source ?? profile.source ?? []).flatMap(
     (label) => consoles.sources[label]?.url ?? [],
   );
+  const hidden = game.hiddenAnswers && { hiddenAnswers: game.hiddenAnswers };
   if (profile.status !== "verified") {
-    return { status: profile.status, reason: game.reason ?? profile.reason, evidence };
+    return { status: profile.status, reason: game.reason ?? profile.reason, evidence, ...hidden };
   }
   const { source: _source, settings, ...rest } = profile;
   const reason = game.reason ?? profile.reason;
@@ -398,6 +443,7 @@ export function gameConsoleOf(
     ...(settings !== undefined && {
       settings: { ...settings, file: game.file ?? settings.file ?? "" },
     }),
+    ...hidden,
     evidence,
   };
 }
@@ -424,6 +470,9 @@ const AGENT_SPEAKS: Readonly<Partial<Record<GameRconProtocol, string>>> = {
   source: "0.2.15",
   bercon: "0.2.18",
 };
+
+/** The first core release that sends a LinuxGSM image's console commands over RCON in Docker. */
+export const RCON_COMMANDS_SINCE = "0.2.18";
 
 /** What OpsCrew can do over RCON with a new server of a template, and why not more. */
 export interface GameRconSupport {
@@ -497,12 +546,15 @@ export function gameRconSupport(
       "OpsCrew can't set up this game's RCON on a server without Docker yet, so commands go through the server's own console.",
     );
   }
-  if (!native && template.game?.console !== "rcon") {
+  // Beside LinuxGSM's own console, `game.rcon` is for commands, which the core takes later.
+  const answers = template.game?.console === "linuxgsm" && template.game.rcon !== undefined;
+  if (!native && template.game?.console !== "rcon" && !answers) {
     return none(
       "This template doesn't set up RCON in the game's container, so commands go through the server's own console.",
     );
   }
-  const needsCore = AGENT_SPEAKS[fact.protocol];
+  const speaks = AGENT_SPEAKS[fact.protocol];
+  const needsCore = speaks === undefined || !answers ? speaks : RCON_COMMANDS_SINCE;
   if (needsCore === undefined) {
     return none("OpsCrew speaks this game's RCON only on a server without Docker.");
   }
@@ -524,6 +576,7 @@ export function gameRconSupport(
     recommended: fact.repliesConfirmed,
     reason: fact.reason ?? CONFIRMED,
     ...(dialect !== undefined &&
+      !answers &&
       GAME_RCON_DIALECTS[dialect].docker &&
       controlsOf(dialect, coreVersion)),
   };

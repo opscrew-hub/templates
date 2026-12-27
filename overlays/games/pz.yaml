@@ -148,9 +148,15 @@ upgradeNote: >-
   The admin password is now a setting of the project, and the server gets it at every start: change
   it in the project's secrets. A change made in the game is lost at its next start.
   This is also a good time to look through the game's list of administrators.
+  With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go over the
+  game's private remote console (RCON), so you approve a new plan before the deploy. The server gets
+  a new RCON password at its next start, in place of one you set in pzserver.ini.
 rconSupported:
   value: true
   source: [settings, lgsm-game-config, lgsm-install]
+rconCommands:
+  port: 27015
+  source: [settings, lgsm-game-config]
 srvSupported:
   value: false
   source: [no-srv]
@@ -170,9 +176,15 @@ notes:
     (Zomboid/Saves/Multiplayer/pzserver, wiki), the server's settings (Zomboid/Server, settings)
     and the mods, so a backup keeps them together.
   - >-
-    RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON is
+    RCON's TCP 27015 (settings) stays private: only the project's own containers reach it. RCON is
     on from the first start: LinuxGSM's install writes pzserver.ini with an RCON password it makes
     at random (lgsm-game-config, lgsm-install). With an empty one there, RCON is off (settings).
+    From OpsCrew 0.2.18 the start-up script puts the password OpsCrew generates there before each
+    start, with the port, and changes nothing else.
+  - >-
+    RCON answers about a minute after the game starts, while it still loads its world. A console
+    command sent before that fails, and one sent while the world loads can take too long: send it
+    again once the server is up.
   - >-
     Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the RCON
     and join passwords, which come from the vault, and GameSrv's config editor shows and writes

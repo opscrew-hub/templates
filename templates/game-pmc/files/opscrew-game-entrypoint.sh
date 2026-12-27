@@ -131,10 +131,22 @@
 # among them, but the token is the agent worker's alone. It leaves the environment as this script
 # starts, so LinuxGSM, the game and its mods never inherit it.
 #
+# RCON, for console commands whose answer comes back (the template's `game.rcon`): with OpsCrew's
+# generated password in RCON_PASSWORD, this script turns RCON on in the game's settings before each
+# start of the game, with that password, and changes nothing else there. OpsCrew's agent logs in with
+# the same variable, so a password an owner set there is replaced. For the games whose settings are
+# one `name=value` or `name "value"` a line: Minecraft, PaperMC, Project Zomboid and Counter-Strike 2.
+# The variable then leaves the environment. Without it (OpsCrew before 0.2.18) the settings stay as
+# they are, and so they do when it can't write them: the game starts, and its log says why commands
+# get no answer.
+#
 # OPSCREW_GAME_ROOT is for tests only: a folder that stands for `/`.
 set -u
 
 unset GAMESRV_AGENT_TOKEN
+
+rcon_password=${RCON_PASSWORD:-}
+unset RCON_PASSWORD
 
 root=${OPSCREW_GAME_ROOT:-}
 request=$root/opscrew-control/update-request
@@ -376,6 +388,40 @@ jar_is_whole() {
   return 1
 }
 
+# Turns RCON on in the game's settings, with the password in RCON_PASSWORD. The lines go in as the
+# game's user, whose file it is, through the environment, so no process list shows them.
+turn_rcon_on() {
+  [ -n "$rcon_password" ] || return 0
+  case $session in
+    mcserver | pmcserver)
+      settings=$serverfiles/server.properties
+      set -- enable-rcon=true rcon.port=25575 "rcon.password=$rcon_password"
+      ;;
+    pzserver)
+      settings=$root/data/Zomboid/Server/$session.ini
+      set -- RCONPort=27015 "RCONPassword=$rcon_password"
+      ;;
+    cs2server)
+      # On the port the game starts with.
+      settings=$serverfiles/game/csgo/cfg/$session.cfg
+      set -- "rcon_password \"$rcon_password\""
+      ;;
+    *) return 0 ;;
+  esac
+  RCON_LINES=$(printf '%s\n' "$@") gosu "$game_user" sh -c 'file=$1 new=$1.opscrew
+names=$(printf "%s\n" "$RCON_LINES" | sed -e "s/[= ].*//" -e "s/[.]/[.]/g" | tr "\n" "|")
+[ ! -L "$file" ] && { [ -f "$file" ] || [ ! -e "$file" ]; } && mkdir -p -- "$(dirname -- "$file")" && rm -f -- "$new" || exit 1
+if [ -f "$file" ]; then cp -p -- "$file" "$new"; else (umask 077 && : >"$new"); fi || exit 1
+{
+  if [ -f "$file" ]; then
+    LC_ALL=C grep -avE "^[[:blank:]]*(${names%|})[[:blank:]]*[=:[:blank:]]" "$file"
+    [ "$?" -le 1 ] || exit 1
+  fi
+  printf "%s\n" "$RCON_LINES"
+} >"$new" && mv -f -- "$new" "$file"' sh "$settings" ||
+    log "couldn't turn RCON on in ${settings#"$root"}, so console commands don't reach the game until a start that can"
+}
+
 # The id of an update request the install that runs again fulfils.
 pending=
 if [ -f "$request" ]; then
@@ -439,6 +485,7 @@ if [ "$#" -eq 0 ]; then
     log "the game didn't start because its mods didn't install (the mod install script's output above says why); it tries again at its next start"
     start_failed
   fi
+  turn_rcon_on
 fi
 
 # One round of the liveness loop, run as the game's user with $1 the socket's id file, $2 the

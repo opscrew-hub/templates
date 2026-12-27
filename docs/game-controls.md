@@ -102,10 +102,11 @@ Control prerequisites are checked against the template's declared `game` context
 (`gameControlContextFor`):
 
 - **`rconSupported` on a LinuxGSM overlay does not enable RCON controls.** `rconSupported: { value: true }`
-  records that the upstream game supports RCON for GameSrv, while generated LinuxGSM Docker
-  templates emit `game: { console: "linuxgsm" }` without `game.rcon`. Because `game.rcon` is not
-  declared, controls requiring `rcon`, `rcon.source`, or `rcon.bercon` are refused for those
-  templates.
+  records that the upstream game supports RCON for GameSrv. Generated LinuxGSM Docker templates emit
+  `game: { console: "linuxgsm" }`, and with the overlay's `rconCommands` a `game.rcon` with
+  `commands: true`. That is for console commands and their answers alone (see
+  [game-consoles.md](game-consoles.md#answers-from-a-linuxgsm-image)), so controls requiring `rcon`,
+  `rcon.source`, or `rcon.bercon` are refused for those templates.
 - **On bare metal (`runtime: linuxgsm`) RCON is each server's own**, set by `linuxgsm.console` and
   `linuxgsm.rconPort` (see [game-consoles.md](game-consoles.md)). Pass that server as the second
   argument, `gameControlContextFor(template, inputs.linuxgsm)`. RCON then counts with

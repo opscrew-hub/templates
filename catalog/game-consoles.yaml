@@ -25,6 +25,12 @@ sources:
       Valve: `rcon_password` is the remote console's password, and an address is banned
       after repeated wrong ones (`sv_rcon_maxfailures`). Read through a web search's
       extract: the page refuses automated reads.
+  valve-cfg:
+    url: https://developer.valvesoftware.com/wiki/.cfg
+    says: >-
+      Valve: `;` puts several commands on one line, and quotes hold a value with spaces; the pages on
+      `alias` and `bind` show that a `;` inside quotes doesn't end the command. Read through a web
+      search's extract: the page refuses automated reads.
   valve-ports:
     url: https://help.steampowered.com/en/faqs/view/2EA8-4D75-DA21-31EB
     says: >-
@@ -36,6 +42,11 @@ sources:
       RCON is a TCP protocol, "an implementation of the Source RCON protocol for Minecraft",
       in Java Edition only. Its settings are `enable-rcon`, `rcon.port` (25575 by default)
       and `rcon.password` in server.properties.
+  minecraft-codes:
+    url: https://minecraft.wiki/w/Formatting_codes
+    says: >-
+      Formatting codes are the section sign (`§`) and one character after it, in Java Edition's texts
+      too.
   factorio-post:
     url: https://forums.factorio.com/viewtopic.php?f=3&t=27101
     says: >-
@@ -92,6 +103,13 @@ sources:
     says: >-
       A Source RCON client, "Tested on" ARK: Survival Evolved, Palworld and Project Zomboid among
       others.
+  container-check:
+    url: https://github.com/opscrew-hub/templates/blob/main/docs/game-consoles.md
+    says: >-
+      This catalog's own check on 2026-12-27, with OpsCrew's client in the Docker templates'
+      containers: Project Zomboid and Counter-Strike 2 answer known and unknown commands with the
+      command's id, and refuse a wrong password. Counter-Strike 2 does so on its game port number,
+      on LinuxGSM's own start line.
   cs2-client:
     url: https://github.com/v9rt3x/cs2-rcon-mcp/blob/c7344e57143f86dcd6100d9dbe59d0f4bfc4357d/src/rcon_mcp/commands.py
     says: >-
@@ -285,6 +303,17 @@ sources:
     says: >-
       The wiki's server guide describes no remote console. As templates/game-terraria/template.yaml
       cites it.
+  terraria-server:
+    url: https://terraria.org/api/download/pc-dedicated-server/terraria-server-1462.zip
+    says: >-
+      Terraria's dedicated server 1.4.6.2, the file templates/game-terraria pins: TerrariaServer.exe
+      holds the console's texts in 12 languages, where `Password_Command` and `SetPassword_Command`
+      are the command's words in each.
+  tmodloader-server:
+    url: https://github.com/tModLoader/tModLoader/releases/download/v2026.10.3.1/tModLoader.zip
+    says: >-
+      tModLoader v2026.10.3.1, the file templates/game-tmodloader pins: tModLoader.dll holds the same
+      texts in 9 languages.
   valheim-guide:
     url: https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
     says: >-
@@ -412,7 +441,18 @@ profiles:
     repliesConfirmed: true
     settings:
       passwordName: rcon_password
-    source: [valve-rcon, valve-commands, lgsm-config]
+    commandSeparator: ";"
+    hiddenAnswers:
+      - cvarlist
+      - differences
+      - find
+      - help
+      - password
+      - rcon_password
+      - sv_password
+      - tv_password
+      - tv_relaypassword
+    source: [valve-rcon, valve-commands, valve-cfg, lgsm-config]
   minecraft:
     status: verified
     protocol: source
@@ -422,7 +462,8 @@ profiles:
       enableName: enable-rcon
       passwordName: rcon.password
       portName: rcon.port
-    source: [minecraft-wiki]
+    colorCodes: section
+    source: [minecraft-wiki, minecraft-codes]
   # Start parameters, which LinuxGSM keeps in its own config.
   factorio:
     status: verified
@@ -502,16 +543,12 @@ profiles:
   counter-strike-2:
     status: verified
     protocol: source
-    repliesConfirmed: false
+    repliesConfirmed: true
     settings:
       file: serverfiles/game/csgo/cfg/cs2server.cfg
       passwordName: rcon_password
-    startOption: -usercon
-    reason: >-
-      Its RCON listens on TCP on the game's own port number, and only when the game starts with
-      `-usercon`, which LinuxGSM's start line doesn't have. A client made for the game shows the
-      protocol; it has not been checked on a live server yet.
-    source: [valve-ports, cs2-client]
+    commandSeparator: ";"
+    source: [valve-ports, valve-cfg, cs2-client, container-check]
   ark:
     status: verified
     protocol: source
@@ -546,15 +583,13 @@ profiles:
   project-zomboid:
     status: verified
     protocol: source
-    repliesConfirmed: false
+    repliesConfirmed: true
     defaultPort: 27015
     settings:
       file: Zomboid/Server/pzserver.ini
       passwordName: RCONPassword
       portName: RCONPort
-    reason: >-
-      A client made for the game shows the protocol; it has not been checked on a live server yet.
-    source: [pz-wiki, gorcon]
+    source: [pz-wiki, gorcon, container-check]
   mordhau:
     status: verified
     protocol: source
@@ -818,7 +853,9 @@ profiles:
     reason: >-
       No official page has been found yet that says whether this game has a remote console.
 # Every game in LinuxGSM's list, by shortname. An entry may override its profile's `reason`,
-# `source`, `defaultPort` and settings `file`, only with evidence.
+# `source`, `defaultPort` and settings `file`, only with evidence. `hiddenAnswers` are the game's own
+# console commands whose answer the console doesn't show, with or without RCON, each by the words it
+# starts with. A game's list stands in place of its profile's.
 games:
   # Assetto Corsa
   ac: { profile: not-checked }
@@ -922,7 +959,19 @@ games:
     profile: goldsrc
     file: serverfiles/cstrike/csserver.cfg
   # Counter-Strike 2
-  cs2: { profile: counter-strike-2 }
+  cs2:
+    profile: counter-strike-2
+    hiddenAnswers:
+      - cvarlist
+      - differences
+      - find
+      - help
+      - password
+      - rcon_password
+      - sv_password
+      - tv_password
+      - tv_password1
+      - tv_relaypassword
   # Counter-Strike: Condition Zero
   cscz:
     profile: goldsrc
@@ -1247,10 +1296,14 @@ games:
   sven:
     profile: goldsrc
     file: serverfiles/svencoop/svenserver.cfg
-  # Terraria
+  # Terraria, and tModLoader, whose server takes Terraria's commands. The server translates them, so
+  # `hiddenAnswers` has one command in the words of each language, in the order: English, Spanish,
+  # Italian, Polish, Portuguese and Japanese; German; French; Russian; simplified Chinese (tModLoader's;
+  # Terraria 1.4.6.2 has the English word); traditional Chinese; Korean.
   terraria:
     profile: no-console
-    source: [terraria-wiki]
+    hiddenAnswers: [password, passwort, mot de passe, пароль, 密码, 密碼, 암호]
+    source: [terraria-wiki, terraria-server, tmodloader-server]
   # The Front
   tf: { profile: not-checked }
   # Team Fortress 2

@@ -108,6 +108,19 @@ describe("the catalog's consoles", () => {
     // The game makes its console's token itself, so there are no settings to name.
     expect(gameConsoleOf(consoles, "sf")).not.toHaveProperty("settings");
     expect(gameConsoleOf(consoles, "constructor")).toBeUndefined();
+    // tModLoader's template has Terraria's entry, and most games have no answer to hide.
+    const template = { id: "game-tmodloader", runtime: undefined };
+    expect(gameConsoleOf(consoles, consoleGameOf(consoles, template) ?? "")).toMatchObject({
+      hiddenAnswers: expect.arrayContaining(["password", "密码"]),
+    });
+    expect(gameConsoleOf(consoles, "mc")).not.toHaveProperty("hiddenAnswers");
+    // A game's own list stands in place of the one its profile's games share.
+    const { css } = consoles.games;
+    if (css === undefined) throw new Error("css is in the catalog");
+    const games = { ...consoles.games, css: { ...css, hiddenAnswers: ["status"] } };
+    expect(gameConsoleOf({ ...consoles, games }, "css")).toMatchObject({
+      hiddenAnswers: ["status"],
+    });
   });
 });
 
@@ -128,15 +141,36 @@ describe("what public server code and official docs settled", () => {
     ["sdtd", { protocol: "telnet", defaultPort: 8081 }],
     ["sf", { protocol: "satisfactory", transport: "tcp" }],
     ["pc2", { status: "unsupported" }],
-    ...["cs2", "ark", "pw", "pz", "mh", "squad44", "sb", "av", "hz", "ohd"].map(
-      (name): [string, object] => [
-        name,
-        { status: "verified", protocol: "source", repliesConfirmed: false },
-      ],
-    ),
+    ...["ark", "pw", "mh", "squad44", "sb", "av", "hz", "ohd"].map((name): [string, object] => [
+      name,
+      { status: "verified", protocol: "source", repliesConfirmed: false },
+    ]),
     ["ark", { reason: expect.stringMatching(/admins/) }],
     ["pw", { reason: expect.stringMatching(/deprecated/) }],
-    ["cs2", { reason: expect.stringMatching(/-usercon/), startOption: "-usercon" }],
+    [
+      "cs2",
+      {
+        repliesConfirmed: true,
+        hiddenAnswers: expect.arrayContaining(["rcon_password", "sv_password", "find"]),
+      },
+    ],
+    ["pz", { protocol: "source", repliesConfirmed: true }],
+    [
+      "terraria",
+      {
+        status: "none",
+        // English's (six languages), German's, French's, Russian's, both Chinese scripts', Korean's.
+        hiddenAnswers: ["password", "passwort", "mot de passe", "пароль", "密码", "密碼", "암호"],
+      },
+    ],
+    ...["mc", "pmc"].map((name): [string, object] => [name, { colorCodes: "section" }]),
+    ...["cs2", "css", "gmod"].map((name): [string, object] => [
+      name,
+      {
+        commandSeparator: ";",
+        hiddenAnswers: expect.arrayContaining(["rcon_password", "sv_password", "cvarlist"]),
+      },
+    ]),
     ["hz", { zeroId: true }],
     ["ce", { zeroId: true }],
     ["eco", { repliesConfirmed: false }],
@@ -155,6 +189,29 @@ describe("the consoles' schema", () => {
     const result = GameConsolesSchema.safeParse(raw);
     return (result.error?.issues ?? []).map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   };
+
+  it("takes the commands whose answers aren't shown by their words, in any script", () => {
+    const hidden = (...words: string[]) =>
+      problems((raw) => {
+        raw.games.vh.hiddenAnswers = words;
+      });
+    expect(
+      hidden("one", "one_word", "three short words", "\u043f\u0430\u0440\u043e\u043b\u044c"),
+    ).toEqual([]);
+    expect(hidden()).toHaveLength(1);
+    for (const words of [
+      "Upper",
+      "two  spaces",
+      " before",
+      "after ",
+      "a;b",
+      '"quoted"',
+      "e\u0301",
+    ]) {
+      expect(hidden(words), words).toHaveLength(1);
+    }
+    expect(hidden("twice", "twice")).toHaveLength(1);
+  });
 
   it("takes a new compatible game as metadata only", () => {
     expect(
@@ -325,12 +382,24 @@ describe("gameRconSupport", () => {
     });
   });
 
+  it("recommends it on a LinuxGSM image whose commands go over RCON, for commands alone", () => {
+    expect(support("game-mc")).toEqual({
+      use: "console",
+      recommended: true,
+      reason: "Commands go over the game's private RCON, and the game confirms each one.",
+    });
+    expect(support("game-mc", undefined, "0.2.17")).toMatchObject({
+      use: "none",
+      needsCore: "0.2.18",
+    });
+  });
+
   it("offers nothing where the runtime or the protocol isn't supported, and says why", () => {
-    expect(support("game-mc").reason).toMatch(/doesn't set up RCON/);
+    expect(support("game-ark").reason).toMatch(/doesn't set up RCON/);
     expect(support(LGSM, "ql").reason).toMatch(/ZeroMQ/);
     expect(support(LGSM, "nosuchgame").reason).toMatch(/Nobody has checked/);
     for (const [id, name] of [
-      ["game-mc", undefined],
+      ["game-ark", undefined],
       [LGSM, "ql"],
       [LGSM, "nosuchgame"],
     ] as const) {
@@ -382,9 +451,11 @@ describe("gameRconSupport on a server without Docker, for every game", () => {
       const fact = gameConsoleOf(consoles, name);
       expect(fact, name).toMatchObject({ status: "verified", repliesConfirmed: true });
     }
-    expect(recommended).toEqual(expect.arrayContaining(["css", "gmod", "mc", "pmc", "squad"]));
+    expect(recommended).toEqual(
+      expect.arrayContaining(["css", "cs2", "gmod", "mc", "pmc", "pz", "squad"]),
+    );
     // Unconfirmed replies, a password every login can read, and settings that rest on no source.
-    for (const name of ["cs2", "ark", "pw", "cod4", "fctr", "inss", "arma3", "dayz", "eco", "ce"]) {
+    for (const name of ["ark", "pw", "cod4", "fctr", "inss", "arma3", "dayz", "eco", "ce"]) {
       expect(recommended, name).not.toContain(name);
     }
     // Nor one whose console the internet reaches, or whose token only its owner can make.

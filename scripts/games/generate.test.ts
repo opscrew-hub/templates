@@ -791,6 +791,64 @@ describe("generateGames", () => {
     expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
 
+  it("sends commands over RCON where the overlay says so, from core 0.2.18", async () => {
+    const files = await generateGames({
+      tag: TAG,
+      overlays: new Map([
+        [
+          "overlays/games/tg.yaml",
+          stringify(
+            overlay({
+              rconSupported: { value: true, source: ["guide"] },
+              rconCommands: { port: 27015, source: ["guide"] },
+            }),
+          ),
+        ],
+      ]),
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const text = files.get("templates/game-tg/template.yaml") ?? "";
+    expect(text).toContain(
+      "# [core-answers] https://github.com/opscrew-hub/opscrew/blob/c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87/docs/guide/game-server-agent.md",
+    );
+    // LinuxGSM's own scripts, such as its scheduled monitor, get the container's variables.
+    expect(files.get("templates/game-tg/files/Dockerfile")).toContain(
+      "\nRUN echo 'unset GAMESRV_AGENT_TOKEN RCON_PASSWORD' > /usr/local/lib/opscrew-bash-env.sh\n",
+    );
+    const [entry] = checked(files);
+    if (entry === undefined) throw new Error("the generated template is in the catalog");
+    const rcon = { port: 27015, passwordVar: "RCON_PASSWORD", commands: true };
+    expect(entry.template.game).toEqual({ console: "linuxgsm", rcon });
+    const at = (coreVersion: "0.2.17" | "0.2.18") => {
+      const result = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+        coreVersion,
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.problems));
+      expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+      return declaredApp(result.generation.declared).game;
+    };
+    expect(at("0.2.18")).toEqual({ console: "linuxgsm", rcon });
+    expect(at("0.2.17")).toEqual({ console: "linuxgsm" });
+  });
+
+  it("refuses commands over RCON for a game without it, or on a port it publishes", () => {
+    const rconCommands = { port: 27015, source: ["guide"] };
+    const messages = (changes: Record<string, unknown>) =>
+      OverlaySchema.safeParse(overlay({ rconCommands, ...changes })).error?.issues.map(
+        (issue) => `${issue.path.join(".")}: ${issue.message}`,
+      );
+    expect(messages({})).toEqual([expect.stringMatching(/^rconCommands: is only for a server/)]);
+    expect(
+      messages({
+        rconSupported: { value: true, source: ["guide"] },
+        ports: [{ port: 27015, protocol: "tcp", purpose: "RCON.", source: ["guide"] }],
+      }),
+    ).toEqual([expect.stringMatching(/^rconCommands\.port: .*would publish RCON/)]);
+  });
+
   it("has a deploy wait for the game, as long as its download needs, and says why", async () => {
     const at = async (gb: number) => {
       const text = stringify(overlay({ downloadGb: { value: gb, source: ["guide"] } }));

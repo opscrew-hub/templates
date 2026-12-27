@@ -27,7 +27,8 @@ own table, never from this file.
 ## Profiles and games
 
 A profile holds what games share. A game names its profile, and overrides only what is verified to
-differ: the settings' `file`, `defaultPort`, `reason` and `source`.
+differ: the settings' `file`, `defaultPort`, `reason` and `source`. `hiddenAnswers` can be
+on a verified profile, for all its games, or on a game, whose list stands in its place.
 
 ```yaml
 profiles:
@@ -54,6 +55,16 @@ games:
 - `tokenCommands` are the commands of the game's own console that make such a token and end them all.
 - `repliesConfirmed` is whether the game is known to answer each command. It is `false` for a game
   whose protocol only a client made by someone else shows.
+- `hiddenAnswers`, on a game, are the commands whose answer the console doesn't show, each by the
+  words it starts with: one word, or several with one space between them, in lower case. A game that
+  translates its commands lists each language's. Any game can have it, in Docker or not, also one
+  without RCON. `gameConsoleOf(consoles, shortname)?.hiddenAnswers` gives it, and `consoleGameOf` the
+  game of a template.
+- `commandSeparator` is what stands between several commands on one line. Such a console takes words
+  in double quotes too, where it separates nothing. A reader of `hiddenAnswers` splits a line there,
+  takes the quotes off, and compares each command.
+- `colorCodes: section` says that the game's answers can have Minecraft's colour codes: `§` and one
+  character after it.
 - `defaultPort` is the documented port. It is private and publishes nothing: only `ports` publishes
   a port, so never add RCON's there.
 - `templates` gives the game of a template whose id isn't `game-<shortname>`.
@@ -150,3 +161,41 @@ the default console is accepted and only recorded with the inputs: the output ha
 In Docker, a template with `game.console: rcon` names the dialect in `game.rcon.dialect` when its game
 has one there, and lists the controls under `gameControls`. The declared app gets it, with its
 protocol, from OpsCrew 0.2.18; an older one gets what it always did.
+
+## Answers from a LinuxGSM image
+
+A Docker template on a LinuxGSM image keeps `game.console: linuxgsm`, which types a command into the
+game's tmux session and gets no answer back. With `rcon.commands` the core sends it over the game's
+RCON instead, and the reply has the game's answer (OpsCrew 0.2.18):
+
+```yaml
+game:
+  console: linuxgsm
+  rcon: { port: 25575, passwordVar: RCON_PASSWORD, commands: true }
+```
+
+- **From 0.2.18 only.** Below it the declared app has `console: linuxgsm` alone, as before. The owner of
+  an existing project approves a new plan for it, so the template says so in `upgradeNote`.
+- **The image must turn RCON on itself.** OpsCrew makes the password and puts it in `passwordVar`; a
+  LinuxGSM image doesn't read it. The shared start script, `scripts/games/opscrew-game-entrypoint.sh`,
+  writes it into the game's settings before each start. For another game, add its settings there, or a
+  start step of its own.
+- **A command fails while RCON does.** It is never typed into the session instead, so a game whose RCON
+  may be off, or on much later than the game, keeps the session.
+- **Only for a password that is RCON's alone.** OpsCrew refuses a `passwordVar` the template declares
+  itself, as ARK's and Palworld's admin password is.
+- **The overlay asks for it** with `rconCommands: { port, source }`. Prove it first in a container: a
+  command, its answer, and a wrong password.
+- It gives no controls over players: those need `console: rcon`.
+
+What the templates' containers showed on 2026-12-27, with OpsCrew's own client:
+
+| Game | RCON answers after the game's process starts | What was checked |
+| --- | --- | --- |
+| Minecraft (Java), PaperMC | 9 to 23 seconds | Known and unknown commands answered, a wrong password refused; after a restart with a new password, the earlier one refused |
+| Project Zomboid | 52 to 75 seconds | The same |
+| Counter-Strike 2 | 4 to 15 seconds | The same, on LinuxGSM's own start line, without `-usercon` |
+
+Rust, FiveM and 7 Days to Die have a remote console of another kind, which OpsCrew's agent doesn't
+speak in Docker; ARK's and Palworld's password is the server's admin password; Valheim and Minecraft
+Bedrock have no RCON. Their templates keep the session.

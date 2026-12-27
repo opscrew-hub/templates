@@ -49,8 +49,8 @@ export const OVERLAY_DIR = "overlays/games";
 export const ENTRYPOINT_FILE = "scripts/games/opscrew-game-entrypoint.sh";
 const ENTRYPOINT_NAME = "opscrew-game-entrypoint.sh";
 /** What every Bash script in the image runs first, LinuxGSM's own among them. */
-const BASH_ENV_LINES = [
-  "RUN echo 'unset GAMESRV_AGENT_TOKEN' > /usr/local/lib/opscrew-bash-env.sh",
+const bashEnvLines = (rcon: boolean) => [
+  `RUN echo 'unset GAMESRV_AGENT_TOKEN${rcon ? ` ${RCON_PASSWORD_VAR}` : ""}' > /usr/local/lib/opscrew-bash-env.sh`,
   "ENV BASH_ENV=/usr/local/lib/opscrew-bash-env.sh",
 ];
 
@@ -123,6 +123,11 @@ const CORE_CONSOLE_COMMIT = "97485c95077af6b3e2b9d81dc89bce53358b1fe7";
 
 /** The core's guide on `healthCheck.kind: linuxgsm` (0.2.18), with its limit of two hours. */
 const CORE_HEALTH_COMMIT = "c556bf7d7d9814b89fd616deb0367fbf95dc3865";
+
+/** The core's guide on a LinuxGSM image's answers over RCON (`game.rcon.commands`, 0.2.18). */
+const CORE_ANSWERS_COMMIT = "c5eadb9d8cf6b9ac41a2fe85592f660bd8f28b87";
+/** The variable OpsCrew generates RCON's password in, which the start-up script reads. */
+const RCON_PASSWORD_VAR = "RCON_PASSWORD";
 
 /** LinuxGSM's base image's scripts, at the commit they were read. */
 const LINUXGSM_BASE =
@@ -515,6 +520,15 @@ export function renderGame(input: {
       `${CORE}/blob/${CORE_HEALTH_COMMIT}/docs/guide/apps-without-web.md`,
       'OpsCrew\'s guide, from 0.2.18: "LinuxGSM\'s container stays up when its game never starts", so `kind: linuxgsm` "looks for the game\'s session instead": "A deploy succeeds once the game has run for 30 seconds without a break." `installSeconds`, 300 to 7200, "is the longest a deploy waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts the game". It needs an image that sets `GAMESERVER`, as LinuxGSM\'s do, and is refused on a Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next deploy goes on from there.',
     ],
+    ...(overlay.rconCommands === undefined
+      ? []
+      : [
+          [
+            "core-answers",
+            `${CORE}/blob/${CORE_ANSWERS_COMMIT}/docs/guide/game-server-agent.md`,
+            'OpsCrew\'s guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command over RCON instead, and the reply carries the game\'s answer". "OpsCrew generates it and puts it in the variable `passwordVar` names", and the app\'s own start script must "write the variable\'s value into the game\'s config as its RCON password before the game starts, and turn RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the console instead."',
+          ] as [string, string, string],
+        ]),
     ...Object.entries(overlay.sources).map(
       ([label, source]) => [label, source.url, source.says] as [string, string, string],
     ),
@@ -697,7 +711,12 @@ export function renderGame(input: {
       },
     },
     app: { capAdd: capabilitiesFor(overlay) },
-    game: { ...LINUXGSM_RENDERED_GAME },
+    game: {
+      ...LINUXGSM_RENDERED_GAME,
+      ...(overlay.rconCommands !== undefined && {
+        rcon: { port: overlay.rconCommands.port, passwordVar: RCON_PASSWORD_VAR, commands: true },
+      }),
+    },
     ...(overlay.gameControls !== undefined && {
       gameControls: {
         schemaVersion: overlay.gameControls.schemaVersion,
@@ -882,6 +901,12 @@ export function renderGame(input: {
     ["game"],
     "[core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay from the game's own image types console commands there and their delivery is confirmed. Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses `attach`, which never reaches the game on this image: saves and broadcasts are lost, and the agent replies `unconfirmed`.",
   );
+  if (overlay.rconCommands !== undefined) {
+    note(
+      ["game", "rcon"],
+      `[core-answers], ${cite(overlay.rconCommands.source)}: from core 0.2.18 a console command goes over the game's RCON, and the reply has the game's answer. OpsCrew generates the password in ${RCON_PASSWORD_VAR}, and the start-up script turns RCON on with it before each start of the game. The port isn't in \`ports\`, so nothing publishes it. An earlier core gets the console alone, and RCON stays as LinuxGSM set it.`,
+    );
+  }
   if (overlay.gameControls !== undefined) {
     note(
       ["gameControls"],
@@ -944,9 +969,9 @@ export function renderGame(input: {
       : []),
     "",
     hash(
-      "LinuxGSM's scripts drop the agent's variables before they start the game: Bash reads this file as each of them starts.",
+      `LinuxGSM's scripts drop the agent's variables${overlay.rconCommands === undefined ? "" : " and RCON's password"} before they start the game: Bash reads this file as each of them starts.`,
     ),
-    ...BASH_ENV_LINES,
+    ...bashEnvLines(overlay.rconCommands !== undefined),
     "",
     hash(
       `GameSrv's mod install script, which ${ENTRYPOINT_NAME} runs as the game's user at each start of the game, after LinuxGSM's first install (template.yaml's note on mods). Owned by root and outside \`/data\`, so neither the game nor a mod can change it.`,
