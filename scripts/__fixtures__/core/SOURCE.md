@@ -47,10 +47,9 @@ a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: lin
 RCON dialects of more games (`game.rcon.dialect`), the answers of Rust, 7 Days to Die and FiveM
 in Docker (`game.rcon.protocol`), and those of a game that sends them with packet id 0
 (`game.rcon.zeroId`). Its schema is copied
-byte for byte from `opscrew-hub/opscrew` at commit `ef1569b3833e5189c4cd3056fa42d3845160fe31`
-(SHA-256 `4a8f77d288dd9b1bfb8e26e984754a91ccd9530752a2e4b9b89b134920c609cc`), the head of pull request
-[#695](https://github.com/opscrew-hub/opscrew/pull/695), which isn't merged yet. Replace it with the
-file on main once it is, and with the one at tag `v0.2.18` when that is released:
+byte for byte from `opscrew-hub/opscrew`'s `main` at commit `29ba5f460ff89a9c03dd6fb9cbf33c1dc631e3ac`
+(SHA-256 `4a8f77d288dd9b1bfb8e26e984754a91ccd9530752a2e4b9b89b134920c609cc`). Replace it with the one
+at tag `v0.2.18` when that is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
