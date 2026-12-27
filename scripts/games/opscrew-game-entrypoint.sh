@@ -465,10 +465,10 @@ LC_ALL=C awk "$2" "$file" >"$new" && mv -f -- "$new" "$file" && exit 0
 rm -f -- "$new"
 exit 1' sh "$settings" '
 {
-  password = marked && /^rcon_password "[^"]*"[ \t\r]*$/
+  ours = marked && /^rcon_password "[^"]*"[ \t\r]*$/
   marked = index($0, ENVIRON["OWN_LINE"]) == 1
 }
-!password && !marked'; then
+!ours && !marked'; then
     log "turned FiveM's remote console off, because it isn't set up for this project any more"
   else
     log "couldn't take OpsCrew's rcon_password out of ${settings#"$root"}, so FiveM's remote console stays open to the internet: remove that line, then start the app again"

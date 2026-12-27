@@ -1207,17 +1207,14 @@ describe("RCON for console commands", { timeout: 120_000 }, () => {
     '<ServerSettings>\n<Property name="TelnetPort" value="1"/>\n</ServerSettings>\n',
     '<ServerSettings>\n<property name="TelnetPort">1</property>\n</ServerSettings>\n',
     "<ServerSettings>\n<property name=TelnetPort value=1/>\n</ServerSettings>\n",
-  ])(
-    "leaves 7 Days to Die's config as it is when it can't take the lines (%j)",
-    (before) => {
-      const { begin } = settings("sdtdserver", "serverfiles/sdtdserver.xml", before, {
-        RCON_PASSWORD: one,
-      });
-      const { output, text } = begin();
-      expect(output).toContain("couldn't turn RCON on in /data/serverfiles/sdtdserver.xml");
-      expect(text).toBe(before);
-    },
-  );
+  ])("leaves 7 Days to Die's config as it is when it can't take the lines (%j)", (before) => {
+    const { begin } = settings("sdtdserver", "serverfiles/sdtdserver.xml", before, {
+      RCON_PASSWORD: one,
+    });
+    const { output, text } = begin();
+    expect(output).toContain("couldn't turn RCON on in /data/serverfiles/sdtdserver.xml");
+    expect(text).toBe(before);
+  });
 
   it("writes the settings of a game that has none yet", () => {
     const { begin } = settings("mcserver", MINECRAFT, undefined, { RCON_PASSWORD: one });
