@@ -50,7 +50,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * agent (its `build.test.ts` pins the same hash), copied byte for byte. A new build is a new copy
  * of the file and a new pin.
  */
-const AGENT_SHA256 = "ed5e78b2395360a116f6c454dfe3aa9d559acc63320382e70e064dc30efc664b";
+const AGENT_SHA256 = "6fa7133f67697bd2edcfd2bc2cc1fa9d7900b2c5a9ae6a0f40fae4196cb6d8d0";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 

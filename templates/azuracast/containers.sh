@@ -1,13 +1,13 @@
 #!/bin/bash
-# AzuraCast with the capabilities template.yaml gives it back and no other: a station on the air, a
-# clean stop, what the radio agent says of it, and a snapshot put back on the same server and on a new
+# AzuraCast with the capabilities template.yaml gives it back and no other: its first administrator,
+# made before the web address opens, a station on the air, a clean stop, what the radio agent says of it, and a snapshot put back on the same server and on a new
 # one. About 10 minutes. With ANSWERS=<folder> it saves what AzuraCast answered the agent there.
 kept=/var/lib/mysql
 command=
 settings=()
 . "$(dirname "$0")/../../scripts/containers.sh"
 port=80
-agent=$(made)
+agent=$(made) admin=$(made) email=admin@example.com
 declare -A folder=([mysql]=$kept [stations]=/var/azuracast/stations [uploads]=/var/azuracast/storage/uploads [backups]=/var/azuracast/backups)
 for name in stations uploads backups; do settings+=(-v $id-$name:${folder[$name]}); done
 mounts=(-v $id:$kept "${settings[@]}")
@@ -15,7 +15,8 @@ caps=$(sed -n 's/^  capAdd: \[\(.*\)\]$/\1/p' "$here/template.yaml" | tr -d ,)
 [ -n "$caps" ] || { echo "template.yaml has no capAdd"; exit 1; }
 for cap in $caps; do settings+=(--cap-add $cap); done
 # The memory is the template's least.
-settings+=(--memory 2048m -e MYSQL_PASSWORD="$db" -e MYSQL_ROOT_PASSWORD="$root" -e OPSCREW_RADIO_AGENT_TOKEN="$agent")
+settings+=(--memory 2048m -e MYSQL_PASSWORD="$db" -e MYSQL_ROOT_PASSWORD="$root" -e OPSCREW_RADIO_AGENT_TOKEN="$agent"
+  -e AZURACAST_ADMIN_EMAIL=$email -e AZURACAST_ADMIN_PASSWORD="$admin")
 
 web() { app web -d --network-alias app > /dev/null; healthy web /api/status 240; }
 cli() { docker exec $id-web azuracast_cli "$@"; }
@@ -35,7 +36,7 @@ plays() { # a song, seconds
 }
 sql() { docker exec -e MYSQL_PWD="$db" $id-web mariadb -u azuracast -N azuracast -e "$1"; }
 songs() { sql 'select count(*) from station_media m join station_playlist_media p on p.media_id = m.id'; }
-stops() { # as OpsCrew stops the app for a snapshot
+ends() { # as OpsCrew stops the app for a snapshot
   local began=$SECONDS; docker stop -t 120 $id-web > /dev/null
   echo "exit $(docker inspect $id-web --format '{{.State.ExitCode}}'), MariaDB shut down $(docker logs --tail 60 $id-web 2>&1 | grep -c 'mariadbd: Shutdown complete')"
   echo "     stopped after $((SECONDS - began)) s" >&2
@@ -73,14 +74,43 @@ save() { [ -z "${ANSWERS-}" ] || asks "$2" > "$ANSWERS/$1"; }
 # As root with Docker's own capabilities, as OpsCrew copies and puts back a folder.
 in_folders() { docker run --rm -i "${mounts[@]}" --entrypoint sh $id -c "$1"; }
 
-want "$(web)" healthy "the first start"
-want "$(docker inspect $id-web --format '{{.RestartCount}} {{.State.Status}}')" "0 running" "its container"
+asked() { docker exec $id-web curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "$@" | sed 's|http://127.0.0.1||'; }
+users() { sql 'select count(*), md5(group_concat(email, auth_password order by id)) from users'; }
+signs_in() { asked --data-urlencode "username=$email" --data-urlencode "password=$1" http://127.0.0.1/login; }
+
+echo "== the first administrator"
+app web -d -e AZURACAST_ADMIN_EMAIL= > /dev/null
+for _ in $(seq 180); do docker logs $id-web 2>&1 | grep -q 'OpsCrew: AzuraCast has no administrator yet' && break; sleep 1; done
+sleep 15; want "$(docker logs $id-web 2>&1 | grep -q 'OpsCrew: AzuraCast has no administrator yet' && echo said), $(status web /setup/register)" "said, 000" "without an email address, the setup page"
+docker stop -t 120 $id-web > /dev/null; docker rm -f -v $id-web > /dev/null
+app web -d --network-alias app > /dev/null
+opened=
+for _ in $(seq 240); do # what the setup page answers until AzuraCast is up
+  answer=$(status web /setup/register); [ "$answer" != 200 ] || opened=yes
+  [ "$answer" != 403 ] || break; sleep 1
+done
+want "${opened:-never}" never "the setup page open during the first start"
+want "$(healthy web /api/status 240)" healthy "the first start"
+# AzuraCast answers curl with a 403, a browser with its sign-in page.
+want "$(asked http://127.0.0.1/setup/register), $(asked -A Mozilla/5.0 -H 'Accept: text/html' http://127.0.0.1/setup/register)" "403 , 302 /login" "the setup page without a sign-in"
+want "$(signs_in "$db")" "302 /login" "a wrong password"
+want "$(signs_in "$admin")" "302 /setup" "the generated password"
+want "$(sql 'select count(*) from users u join user_has_role h on h.user_id = u.id join role_permissions p on p.role_id = h.role_id where p.action_name = "administer all" and p.station_id is null')" 1 "administrators"
+want "$(docker logs $id-web 2>&1 | grep -cF "$admin")" 0 "the password in the log"
+cli azuracast:account:reset-password $email > /dev/null 2>&1; before=$(users)
+docker restart -t 120 $id-web > /dev/null
+want "$(healthy web /api/status 240), $([ "$(users)" = "$before" ] && echo same), $(signs_in "$admin")" "healthy, same, 302 /login" "the owner's own password after a restart"
+want "$(docker logs $id-web 2>&1 | grep -c "OpsCrew: made AzuraCast's first administrator")" 1 "administrators made in two starts"
+
+echo "== its container"
+want "$(docker inspect $id-web --format '{{.RestartCount}} {{.State.Status}}')" "0 running" "restarts by Docker"
 want "$(docker exec $id-web grep -c OPSCREW_RADIO_AGENT_TOKEN /container.env)" 0 "the agent's token in AzuraCast's environment"
 want "$(docker exec $id-web supervisorctl status | grep -vc RUNNING)" "$(docker exec $id-web supervisorctl status | grep -c 'startup.*EXITED')" "programs that don't run, beside the finished startup"
 
 echo "== a station, with two songs"
 docker exec $id-web sh -c 'mkdir -p /tmp/music && for n in 1 2; do ffmpeg -loglevel error -f lavfi -i "sine=frequency=$((n * 400)):duration=20" -metadata title="Song $n" -metadata artist=Tester -b:a 128k /tmp/music/$n.mp3; done && chmod -R a+rX /tmp/music'
 docker exec -e INIT_MUSIC_PATH=/tmp/music $id-web azuracast_cli azuracast:setup --load-fixtures > "$work/a.log" 2>&1; want "exit $?" "exit 0" "a station is made"
+# That step also empties the accounts; the next start makes the administrator again.
 cli azuracast:radio:restart > "$work/a.log" 2>&1; want "exit $?" "exit 0" "the station is started"
 # The program that fills AutoDJ's queue does nothing for the first station until it starts again, which
 # it does by itself within ten minutes (NowPlayingCommand.php).
@@ -91,6 +121,9 @@ cli azuracast:radio:restart > "$work/a.log" 2>&1; want "exit $?, $(docker exec $
 
 echo "== what the radio agent says"
 want "$(says on_air 60)" on_air "a station on the air"
+public=$(report | grep -o '"publicPath":"[^"]*/radio.mp3"' | cut -d'"' -f4)
+want "$public" /listen/azuratest_radio/radio.mp3 "the mount's public address"
+want "$([ "$(docker exec $id-web curl -s -m 10 "http://127.0.0.1$public" | wc -c)" -gt 50000 ] && echo sound)" sound "what plays there"
 save nowplaying.json /api/nowplaying; save status-json.json /listen/azuratest_radio/status-json.xsl
 icecast=$(docker exec $id-web supervisorctl status | awk '/frontend/ { print $1 }')
 docker exec $id-web supervisorctl stop "$icecast" > /dev/null; want "exit $?" "exit 0" "its Icecast alone is stopped"
@@ -101,7 +134,7 @@ docker exec $id-web supervisorctl start "$icecast" > /dev/null; want "$(says on_
 in_folders "echo kept > ${folder[uploads]}/kept; echo kept > ${folder[backups]}/kept"
 
 echo "== a snapshot, taken as OpsCrew 0.2.18 does: with AzuraCast stopped, and without the music"
-want "$(stops)" "exit 0, MariaDB shut down 1" "it stops by itself, not killed"
+want "$(ends)" "exit 0, MariaDB shut down 1" "it stops by itself, not killed"
 docker rm -f -v $id-web > /dev/null
 in_folders "tar -C / -cf - ${folder[mysql]} ${folder[uploads]} ${folder[backups]}" > "$work/snapshot.tar" 2> /dev/null
 emptied() { in_folders "for f in $*; do find \$f -mindepth 1 -delete; done; find $* -mindepth 1 | wc -l"; }

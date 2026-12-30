@@ -1441,6 +1441,14 @@ function decoded(path) {
 		return path;
 	}
 }
+function listenPath(shortcode) {
+	if ([
+		"",
+		".",
+		".."
+	].includes(shortcode) || /\p{Surrogate}/u.test(shortcode)) return void 0;
+	return `/listen/${encodeURIComponent(shortcode)}`;
+}
 function servedMounts(text, station) {
 	let json;
 	try {
@@ -1456,16 +1464,12 @@ function servedMounts(text, station) {
 	return station.mounts.filter(({ path, url }) => live.has(decoded(path)) || live.has(decoded(`/listen/${station.shortcode}${path}`)) || url && URL.canParse(url) && live.has(new URL(url).href)).map((mount) => mount.path);
 }
 async function checkIcecast(azuracastUrl, station, deps, signal) {
-	const { shortcode } = station;
-	if ([
-		"",
-		".",
-		".."
-	].includes(shortcode) || /\p{Surrogate}/u.test(shortcode)) return {
+	const listen = listenPath(station.shortcode);
+	if (listen === void 0) return {
 		status: "unknown",
 		problem: "names the station with no usable short name"
 	};
-	const read = await readStatus(`${azuracastUrl}/listen/${encodeURIComponent(shortcode)}${ICECAST_STATUS_PATH}`, deps, AbortSignal.any([signal, AbortSignal.timeout(ICECAST_CHECK_MS)]));
+	const read = await readStatus(`${azuracastUrl}${listen}${ICECAST_STATUS_PATH}`, deps, AbortSignal.any([signal, AbortSignal.timeout(ICECAST_CHECK_MS)]));
 	if (read.status === "stopped") return read;
 	const page = "answers, but the station's Icecast status page";
 	if (read.status === "unknown") {
@@ -1534,6 +1538,8 @@ const MAX_LISTENERS = 5e5;
 const MAX_NOW_PLAYING = 240;
 const PATH = /^(?:\/|(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+)$/;
 const MAX_PATH = 120;
+const PUBLIC_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))(?:[A-Za-z0-9._~()-]|%[0-9A-F]{2})+)+$/;
+const MAX_PUBLIC_PATH = 480;
 const CODEC = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$/;
 const MIN_BITRATE = 8;
 const MAX_BITRATE = 1536;
@@ -1562,13 +1568,14 @@ function bitrateOf(source) {
 	const bps = numberOf(source.audio_bitrate);
 	return bps === void 0 ? void 0 : Math.round(bps / 1e3);
 }
-function checkedMount({ path, codec, bitrateKbps, listeners, sourceConnected }, redact) {
+function checkedMount({ path, publicPath, codec, bitrateKbps, listeners, sourceConnected }, redact) {
 	if (path === void 0 || path.length > MAX_PATH || !PATH.test(path)) return void 0;
 	if (codec === void 0 || !CODEC.test(codec)) return void 0;
 	if (bitrateKbps === void 0 || bitrateKbps < MIN_BITRATE || bitrateKbps > MAX_BITRATE) return;
 	if (redact(path) !== path || redact(codec) !== codec) return void 0;
 	return {
 		path,
+		...publicPath !== void 0 && publicPath.length <= MAX_PUBLIC_PATH && PUBLIC_PATH.test(publicPath) && redact(publicPath) === publicPath && { publicPath },
 		codec,
 		bitrateKbps,
 		listeners: Math.min(listeners, MAX_LISTENERS),
@@ -1598,9 +1605,11 @@ function nowPlayingOf(sources, redact) {
 }
 function azuracastHeartbeat({ status, azuracast, served }, redact) {
 	const mounts = [];
+	const listen = listenPath(azuracast.station.shortcode);
 	for (const mount of azuracast.station.mounts) {
 		const checked = checkedMount({
 			path: mount.path,
+			...listen !== void 0 && { publicPath: `${listen}${mount.path}` },
 			codec: mount.format?.trim().toLowerCase() || void 0,
 			bitrateKbps: mount.bitrate ?? void 0,
 			listeners: mount.listeners.total,

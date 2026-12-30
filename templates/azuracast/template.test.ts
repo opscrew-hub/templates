@@ -42,7 +42,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * the agent that reads AzuraCast (its `build.test.ts` pins the same hash), copied byte for byte. A
  * new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "6b6402c83d1b53ba97b71401fe1e61e47c7719f78d660cb7a1395b005ac834af";
+const AGENT_SHA256 = "6fa7133f67697bd2edcfd2bc2cc1fa9d7900b2c5a9ae6a0f40fae4196cb6d8d0";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
@@ -126,6 +126,12 @@ describe("the AzuraCast template", () => {
       "    && install -d -o root -g root -m 0755 /opt/opscrew-radio-agent",
       `COPY --from=${pinned("node")} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-radio-agent/node`,
       `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-radio-agent/${AGENT}`,
+      "COPY --chown=root:root --chmod=0644 opscrew-events.php /var/azuracast/www/plugins/opscrew/events.php",
+      "COPY --chown=root:root --chmod=0644 opscrew-first-administrator.php /var/azuracast/www/plugins/opscrew/",
+      // Behind the database's setup and before nginx, and only when it could be put there.
+      "RUN chmod 0755 /var/azuracast/www/plugins/opscrew \\",
+      "    && sed -i '/^azuracast_cli azuracast:setup --init || exit 1$/a azuracast_cli opscrew:first-administrator || exit 1' /usr/local/bin/app_startup \\",
+      `    && [ "$(grep -c '^azuracast_cli opscrew:first-administrator || exit 1$' /usr/local/bin/app_startup)" = 1 ]`,
       "ENV OPSCREW_RADIO_STACK=azuracast",
       "WORKDIR /var",
       // The image's own `tini -- my_init --no-main-command`, under `env -u`: `my_init` writes
@@ -135,6 +141,8 @@ describe("the AzuraCast template", () => {
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
+      "opscrew-events.php",
+      "opscrew-first-administrator.php",
       AGENT,
       "opscrew/declared.yaml",
     ]);
@@ -171,6 +179,8 @@ describe("the AzuraCast template", () => {
       expect(text).toContain('"/api/nowplaying"');
       expect(text).toMatch(/\/listen\/\$\{encodeURIComponent\(shortcode\)\}/);
       expect(text).not.toContain("/api/nowplaying/1");
+      // Where listeners reach a mount through the web port, beside the mount's own path.
+      expect(text).toContain("publicPath: `${listen}${mount.path}`");
     });
   });
 
@@ -192,10 +202,15 @@ describe("the AzuraCast template", () => {
       { name: "OPSCREW_RADIO_AGENT_TOKEN", secret: true },
     ]);
     const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
-    expect([...settings.keys()]).toEqual(["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]);
+    expect([...settings.keys()]).toEqual([
+      "OPSCREW_RADIOSRV_URL",
+      "OPSCREW_RADIO_STATION_ID",
+      "AZURACAST_ADMIN_EMAIL",
+    ]);
     expect(settings.get("OPSCREW_RADIOSRV_URL")).toMatchObject({ key: "agent-radiosrv-url" });
     expect(settings.get("OPSCREW_RADIO_STATION_ID")).toMatchObject({ key: "agent-station-id" });
-    for (const setting of settings.values()) {
+    for (const env of ["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]) {
+      const setting = settings.get(env);
       expect(setting).toMatchObject({ type: "string", required: true });
       expect(setting).not.toHaveProperty("default");
     }
@@ -211,6 +226,7 @@ describe("the AzuraCast template", () => {
       { env: "OPSCREW_RADIO_AGENT_TOKEN", module: "radiosrv" },
     ]);
     expect(generation.variables).toEqual({
+      AZURACAST_ADMIN_EMAIL: "admin@example.com",
       OPSCREW_RADIOSRV_URL: "https://dashboard.example.com/m/radiosrv",
       OPSCREW_RADIO_STATION_ID: "00000000-0000-4000-8000-000000000000",
     });
@@ -280,9 +296,32 @@ describe("the AzuraCast template", () => {
     expect(coreCheck(generation.declared, CORE_TAG)).toEqual({ ok: true });
   });
 
+  it("makes the first administrator with a generated password, so its setup page is never open", () => {
+    const generation = run(NEXT_CORE);
+    expect(entry.template.settings?.find((s) => s.env === "AZURACAST_ADMIN_EMAIL")).toMatchObject({
+      type: "email",
+      fill: "email",
+      required: true,
+    });
+    expect(generation.generatedSecrets).toContain("AZURACAST_ADMIN_PASSWORD");
+    const command = generation.files["opscrew-first-administrator.php"] ?? "";
+    // Only without an account, and never one with an empty password.
+    expect(command).toContain("getRepository(User::class)->count([]) > 0");
+    expect(command).toContain("if ($email === '' || $password === '')");
+    // Its two variables are the ones the template gives the app.
+    const read = [...command.matchAll(/getenv\('(\w+)'\)/g)].map((found) => found[1]);
+    const given = declaredApp(generation.declared).app.env?.map((entry) => entry.name);
+    expect(read).toEqual(["AZURACAST_ADMIN_EMAIL", "AZURACAST_ADMIN_PASSWORD"]);
+    expect(given).toEqual(expect.arrayContaining(read));
+  });
+
   it("generates both MariaDB passwords, so the bundled database starts and prints none", () => {
     const generation = run(NEXT_CORE);
-    expect(generation.generatedSecrets).toEqual(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
+    expect(generation.generatedSecrets).toEqual([
+      "AZURACAST_ADMIN_PASSWORD",
+      "MYSQL_PASSWORD",
+      "MYSQL_ROOT_PASSWORD",
+    ]);
     expect(
       declaredApp(generation.declared).app.env?.filter((entry) => entry.name.startsWith("MYSQL_")),
     ).toEqual([
