@@ -40,20 +40,21 @@ Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 
 OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` with
 `runtime: "mailcow"`, `hostname`, `domain`, and `timezone`; core feature 103), an app that stops its
-old version before the new one starts (`app.single`), and where the edge looks for the names bots
+old version before the new one starts (`app.single`), one whose answers never end
+(`app.streaming`), and where the edge looks for the names bots
 probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
 app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
 a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
 RCON dialects of more games (`game.rcon.dialect`), the answers of Rust, 7 Days to Die and FiveM
 in Docker (`game.rcon.protocol`), and those of a game that sends them with packet id 0
 (`game.rcon.zeroId`). Its schema is copied
-byte for byte from `opscrew-hub/opscrew`'s `main` at commit `29ba5f460ff89a9c03dd6fb9cbf33c1dc631e3ac`
-(SHA-256 `4a8f77d288dd9b1bfb8e26e984754a91ccd9530752a2e4b9b89b134920c609cc`). Replace it with the one
+byte for byte from `opscrew-hub/opscrew`'s `main` at commit `a7b0ec6d421115592d2a73ef01f2e3c4a687e79f`
+(SHA-256 `0a4c914a8fbc84b9e69769def26b50a7450855086f173744d398acbb4603f4bc`). Replace it with the one
 at tag `v0.2.18` when that is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `2d2fb215165b630dbc4294a79847b64d7c4cfb16` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `9057430628428d9748b883a936bdc621fac0f721` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

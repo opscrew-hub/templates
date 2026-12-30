@@ -1,7 +1,7 @@
 # AzuraCast's official all-in-one image, pinned by its index digest (template.yaml's [registry]),
 # with OpsCrew's radio agent and the Node binary it runs on. The agent runs from this image as the
-# worker `agent` (template.yaml's [agent]). Example only: AzuraCast doesn't start under the core's
-# hardening of the app's container (template.yaml says why).
+# worker `agent` (template.yaml's [agent]). Under the core's hardening of the app's container
+# AzuraCast starts only with the capabilities in template.yaml's `app.capAdd`.
 FROM {{image:app}}
 
 # `libatomic1`, which the official Node binary links (template.yaml's [node-image]), from the

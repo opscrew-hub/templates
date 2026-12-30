@@ -36,8 +36,8 @@ templates/<id>/
 ```
 
 The templates already here are worked examples. `templates/wordpress` is a good one to start from.
-`templates/example-bot`, `example-game` and `example-radio` are `stage: example`: CI checks them,
-but the dashboard never offers them.
+`templates/example-bot`, `example-game` and `azuracast` are `stage: example`: CI checks them, but
+the dashboard never offers them.
 
 ### template.yaml
 
@@ -60,6 +60,8 @@ The fields and their rules are documented in the schema itself, as TSDoc in
       container is replaced too, except on a Docker Swarm, which keeps no order between them.
       `opscrew retarget` then refuses to move the app while its server works: the owner
       takes `app.single` out for the move and puts it back afterwards.
+    - `streaming: true` when the app's answers never end, such as a radio stream. OpsCrew then refuses
+      a proxy, CDN or tunnel in front of it.
     - `probeRule: root` when the app's own paths can hold a name such as `.env`.
     - `healthTimeoutSeconds` when a start can take over a minute.
   - A service's `options`: `extensions` for PostgreSQL, and a `mode` (`cache` or `queue`), which

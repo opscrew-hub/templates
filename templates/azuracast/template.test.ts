@@ -42,7 +42,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * the agent that reads AzuraCast (its `build.test.ts` pins the same hash), copied byte for byte. A
  * new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "71622806e2c9273a81dff87439550a42e7c78059d7f96b926f549640e12c37b2";
+const AGENT_SHA256 = "6b6402c83d1b53ba97b71401fe1e61e47c7719f78d660cb7a1395b005ac834af";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
@@ -66,7 +66,7 @@ function run(coreVersion?: string): Generation {
 }
 
 beforeAll(async () => {
-  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/example-radio"]));
+  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/azuracast"]));
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   const [found] = result.templates;
   if (found === undefined) throw new Error("the catalog has the AzuraCast template");
@@ -74,22 +74,23 @@ beforeAll(async () => {
 });
 
 describe("the AzuraCast template", () => {
-  it("validates as a radio template, never offered: AzuraCast doesn't start with every capability dropped", () => {
-    expect(entry.template.id).toBe("example-radio");
+  it("validates as a radio template, not offered until it's checked on a real server", () => {
+    expect(entry.template.id).toBe("azuracast");
     expect(entry.template.name).toBe("AzuraCast");
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("radio");
     expect(entry.template.version).toBe("0.24.1");
     // AzuraCast's licence, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("AGPL-3.0-or-later AND MIT");
-    // AzuraCast's own 20 GB, plus the library four times over for the core's snapshots.
+    // AzuraCast's own recommendation: the library is on the disk once, never in a snapshot.
     expect(entry.template.resources).toEqual({
       memoryMb: { minimum: 2048, recommended: 4096 },
-      diskGb: 80,
+      diskGb: 40,
     });
   });
 
   it("carries the radio module's block: the default mount only, at AzuraCast's default bitrate", () => {
+    expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "azuracast",
       frontend: "icecast-kh",
@@ -103,15 +104,8 @@ describe("the AzuraCast template", () => {
     expect(findSecretShapes(JSON.stringify(entry.template.extensions?.radiosrv))).toEqual([]);
   });
 
-  it("offers the other radio templates' actions, rollback included, and no module action", () => {
-    expect(entry.template.actions).toEqual([
-      "deploy",
-      "upgrade",
-      "rollback",
-      "logs",
-      "restore",
-      "destroy",
-    ]);
+  it("offers no rollback, which AzuraCast's database migrations don't allow, and no module action", () => {
+    expect(entry.template.actions).toEqual(["deploy", "upgrade", "logs", "restore", "destroy"]);
     expect(entry.template.actions.filter((action) => action.includes("."))).toEqual([]);
   });
 
@@ -147,6 +141,14 @@ describe("the AzuraCast template", () => {
     expect(entry.template.companions).toBeUndefined();
   });
 
+  it("gets back only the capabilities AzuraCast needs, from core 0.2.15", () => {
+    // Each was left out alone in a real container (template.yaml).
+    const capAdd = ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "KILL"];
+    expect(entry.template.app).toEqual({ capAdd });
+    expect(declaredApp(run(NEXT_CORE).declared).app.capAdd).toEqual(capAdd);
+    expect(declaredApp(run().declared).app).not.toHaveProperty("capAdd");
+  });
+
   describe("the radio agent's file", () => {
     const bytes = readFileSync(new URL(`./files/${AGENT}`, import.meta.url));
     const text = bytes.toString("utf8");
@@ -167,6 +169,7 @@ describe("the AzuraCast template", () => {
       expect(text).toContain("OPSCREW_RADIO_STACK");
       expect(text).toContain('url: "http://app"');
       expect(text).toContain('"/api/nowplaying"');
+      expect(text).toMatch(/\/listen\/\$\{encodeURIComponent\(shortcode\)\}/);
       expect(text).not.toContain("/api/nowplaying/1");
     });
   });
@@ -246,9 +249,14 @@ describe("the AzuraCast template", () => {
           purpose: expect.any(String),
         })),
       });
-      // MariaDB's files are only copied whole while AzuraCast is stopped, from core 0.2.18.
+      // From core 0.2.18: no copy of the music, MariaDB's files only while AzuraCast is stopped.
       expect(declaredApp(run("0.2.18").declared).storage).toMatchObject({
-        volumes: [{}, { name: "mysql", snapshot: "stopped" }, {}, {}],
+        volumes: [
+          { name: "stations", snapshot: "none" },
+          { name: "mysql", snapshot: "stopped" },
+          { name: "uploads", snapshot: "live" },
+          { name: "backups", snapshot: "live" },
+        ],
       });
     });
 
@@ -259,9 +267,16 @@ describe("the AzuraCast template", () => {
     });
   });
 
-  it("reports G3 and G4 without a core version, as every template that needs 0.2.15 does", () => {
+  it("gives a new version 300 seconds to answer from core 0.2.18, and fits its schema", () => {
+    const { declared } = run("0.2.18");
+    expect(declaredApp(declared).app).toMatchObject({ healthTimeoutSeconds: 300, streaming: true });
+    expect(coreCheck(declared, "0.2.18")).toEqual({ ok: true });
+    expect(declaredApp(run(NEXT_CORE).declared).app).not.toHaveProperty("healthTimeoutSeconds");
+  });
+
+  it("reports G3, G4 and G8 without a core version, as every template that needs 0.2.15 does", () => {
     const generation = run();
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4", "G8"]);
     expect(coreCheck(generation.declared, CORE_TAG)).toEqual({ ok: true });
   });
 

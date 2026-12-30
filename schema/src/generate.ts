@@ -97,6 +97,8 @@ export const CORE_DEPLOYS = {
   mailcow: "0.2.18",
   /** `app.single`: the old version stops before the new one starts (G11). */
   single: "0.2.18",
+  /** `app.streaming`: no edge in front of the app. An older core doesn't check that. */
+  streaming: "0.2.18",
   /** `security.probeRule`. Below it, the edge blocks the names bots probe for anywhere in a path. */
   probeRule: "0.2.18",
   /** `app.healthTimeoutSeconds`. An older core waits 60 seconds. */
@@ -281,6 +283,8 @@ export interface DeclaredApp {
       | { kind: "linuxgsm"; installSeconds?: number };
     /** From core 0.2.18: the template's `web.single`. */
     single?: true;
+    /** From core 0.2.18: the template's `web.streaming`. */
+    streaming?: true;
     /** From core 0.2.18: the template's `web.healthTimeoutSeconds`. */
     healthTimeoutSeconds?: number;
     /** From core 0.2.15: the app's `ports`. */
@@ -720,6 +724,7 @@ function declared(
         ? { port: template.web.port, healthPath: template.web.healthPath }
         : { healthCheck: declaredHealthCheck(template.healthCheck, written.on) }),
       ...(written.on.single && template.web?.single && { single: template.web.single }),
+      ...(written.on.streaming && template.web?.streaming && { streaming: template.web.streaming }),
       ...(written.on.healthTimeout &&
         template.web?.healthTimeoutSeconds !== undefined && {
           healthTimeoutSeconds: template.web.healthTimeoutSeconds,
@@ -835,6 +840,7 @@ function parts(
     rconCommands: coreDeploys("rconCommands", coreVersion),
     mailcow: coreDeploys("mailcow", coreVersion),
     single: coreDeploys("single", coreVersion),
+    streaming: coreDeploys("streaming", coreVersion),
     probeRule: coreDeploys("probeRule", coreVersion),
     healthTimeout: coreDeploys("healthTimeout", coreVersion),
     ownDatabase: coreDeploys("ownDatabase", coreVersion),

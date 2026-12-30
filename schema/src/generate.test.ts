@@ -999,7 +999,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   const entries = new Map<string, CatalogEntry>();
 
   beforeAll(async () => {
-    const ids = ["game-mcb", "immich", "paperless-ngx"];
+    const ids = ["game-mcb", "icecast", "immich", "paperless-ngx"];
     const tree = await readTree(ROOT, ["catalog.yaml", ...ids.map((id) => `templates/${id}`)]);
     const result = validateCatalog(tree);
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
@@ -1649,6 +1649,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         rconCommands: "0.2.18",
         mailcow: "0.2.18",
         single: "0.2.18",
+        streaming: "0.2.18",
         probeRule: "0.2.18",
         healthTimeout: "0.2.18",
         ownDatabase: "0.2.18",
@@ -1704,6 +1705,18 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(declaredApp(declared).app).not.toHaveProperty("single");
       expect(declared).not.toHaveProperty("security");
     });
+  });
+
+  it("writes the core's `app.streaming` from 0.2.18, and leaves it out before without a blocker", () => {
+    const stream = (t: Template) => {
+      if (t.web !== undefined) t.web.streaming = true;
+    };
+    const now = at("icecast", "0.2.18", stream);
+    expect(declaredApp(now.declared).app.streaming).toBe(true);
+    expect(coreCheck(now.declared, "0.2.18")).toEqual({ ok: true });
+    const older = at("icecast", "0.2.17", stream);
+    expect(declaredApp(older.declared).app).not.toHaveProperty("streaming");
+    expect(codes(older)).toEqual([]);
   });
 
   describe("an app's own database and a slow start, from core 0.2.18", () => {
