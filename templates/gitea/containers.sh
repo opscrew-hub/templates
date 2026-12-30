@@ -20,6 +20,7 @@ signs_in() { # the administrator's password works
 
 release a; want "exit $?, $(state)" "$good" "a new database"
 want "$(signs_in)" 200 "the administrator signs in"
+app web -d > /dev/null; want "$(healthy web /api/healthz 60)" healthy "the app"; stops web; docker rm -f -v $id-web > /dev/null
 release a; want "exit $?, $(state)" "$good" "a second release"
 new; release a -e GITEA_ADMIN_PASSWORD=; want "exit $?, $(said 'GITEA_ADMIN_PASSWORD are required')" "exit 1, 1" "no password"
 no_database

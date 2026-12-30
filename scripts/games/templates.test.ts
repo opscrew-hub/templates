@@ -140,7 +140,12 @@ describe("the generated game templates", () => {
           diskGb: overlay.diskGb.value,
         });
         expect(template.storage).toEqual([
-          { path: "/data", purpose: expect.stringContaining(`\`${overlay.saves.path}\``) },
+          {
+            path: "/data",
+            purpose: expect.stringContaining(`\`${overlay.saves.path}\``),
+            // A game that writes a database stops for a snapshot.
+            ...(overlay.database && { snapshot: "stopped" }),
+          },
         ]);
         expect(template.extensions?.gamesrv).toMatchObject({
           gameId: shortname,

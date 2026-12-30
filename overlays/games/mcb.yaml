@@ -9,6 +9,11 @@ licence:
   source: [eula, bds]
 read: "2026-12-07"
 sources:
+  leveldb:
+    url: https://learn.microsoft.com/en-us/minecraft/creator/documents/actorstorage
+    says: >-
+      Microsoft's page on how a Bedrock world stores its actors: each is a key in the world's
+      LevelDB, beside the chunks. Read on 2026-12-30.
   bds:
     url: https://minecraft.wiki/w/Bedrock_Dedicated_Server
     says: >-
@@ -138,6 +143,9 @@ downloadGb:
 saves:
   path: serverfiles/worlds
   source: [bds, props, lgsm-config, lgsm-image]
+database:
+  name: each world as a LevelDB
+  source: [leveldb]
 launchThroughStep: true
 editableConfigs:
   - path: serverfiles/allowlist.json

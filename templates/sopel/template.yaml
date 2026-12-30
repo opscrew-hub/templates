@@ -45,7 +45,7 @@ storage:
     purpose: The bot's config file, its database, its logs and plugins you add.
     # A copy of the SQLite database while Sopel writes to it may not be whole, so OpsCrew 0.2.18
     # stops the bot while a snapshot copies this folder: it leaves its channels for a moment and
-    # comes back. Set from the start, because adding it later would move the folder to another volume.
+    # comes back.
     snapshot: stopped
 resources:
   memoryMb:

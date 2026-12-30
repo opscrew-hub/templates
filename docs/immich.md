@@ -51,18 +51,12 @@ before each of the last 3 releases, which `deploy.keepSnapshots` in `opscrew/pla
 place. The table's two columns come from those files: with the ones made for a Portainer, no snapshot
 on a server would hold the database.
 
-**On a Docker Swarm of your own, a snapshot is good for the photos and Immich's dumps, not for the
-database's folder.** OpsCrew stops Immich there while it copies or restores a folder, but not the
-database.
+**On a Docker Swarm of your own, a snapshot holds the same as on a server.** OpsCrew 0.2.18 stops
+Immich and its database there while it copies the database's folder. Two things differ:
 
-- **Before the first deploy,** change `snapshot: stopped` to `snapshot: none` in
-  `opscrew/declared.yaml`, so that no snapshot holds that folder and no restore replaces it.
-- **Take snapshots** with `npx opscrew snapshot` or on a schedule. OpsCrew takes none before a release
-  there.
+- **OpsCrew takes none before a release.** Take one by hand first: `npx opscrew snapshot`.
 - **They stay on the node that keeps the data.** OpsCrew makes no copy off a Swarm, so copy the
   uploads folder elsewhere yourself.
-- **To restore,** follow [Restoring from Immich's dump](#restoring-from-immichs-dump). OpsCrew doesn't
-  copy the data as it was first, so take a snapshot before you start.
 
 **In a Portainer with a Docker Swarm OpsCrew takes no snapshots of Immich,** and the `restore` commands
 below don't work. Copy the uploads folder off the Swarm yourself, on a schedule: it holds the photos
@@ -75,7 +69,8 @@ server doesn't take the snapshots with it. In a Portainer, make a fresh dump bef
 
 ### Restoring on a server
 
-Not on a Docker Swarm, where you restore from [Immich's dump](#restoring-from-immichs-dump).
+On a Docker Swarm of your own too. In a Portainer, restore from
+[Immich's dump](#restoring-from-immichs-dump).
 
 **Only for a snapshot taken after the project was deployed with OpsCrew 0.2.18 and this version of the
 template.** An older one copied the database while it ran, so that copy may not start or may miss
@@ -90,8 +85,8 @@ those of the snapshot. OpsCrew first copies the data as it was, so you can go ba
 
 ### Restoring from Immich's dump
 
-In a Portainer and on a Docker Swarm this is the way to restore; on a server it is for when you want
-one night's database.
+In a Portainer this is the way to restore. On a server or a Docker Swarm of your own it is for when
+you want one night's database.
 
 1. Put the uploads folder back, with its dumps:
 
@@ -163,8 +158,9 @@ command line.
 **Make a dump first:** **Administration → Job Queues → Create job → Create Database Dump**. A new
 version changes the database when it starts, and an older one can't use it after that. On a server,
 the snapshot before the release holds the old database too, if it was taken with OpsCrew 0.2.18 and
-this version of the template. Before the first deploy with them, in a Portainer and on a Docker
-Swarm, the dump is the only way back.
+this version of the template. On a Docker Swarm of your own OpsCrew takes none before a release, so
+take that one by hand. In a Portainer, and before the first deploy with OpsCrew 0.2.18, the dump is
+the only way back.
 
 **When an upgrade fails its health check,** OpsCrew starts the old version again, on a database the new
 one may have changed already. If it doesn't work properly:

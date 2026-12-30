@@ -8,6 +8,12 @@ licence:
   source: [steam]
 read: "2026-12-04"
 sources:
+  wipe:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/command_wipe.sh
+    says: >-
+      LinuxGSM's wipe removes the map, the `.sav` files and the players' `.db` files (all but
+      player.tokens.db, "for Rust+") from the server's folder, serverfiles/server/rustserver. Read on
+      2026-12-30.
   facepunch:
     url: https://wiki.facepunch.com/rust/Creating-a-server
     says: >-
@@ -115,6 +121,9 @@ downloadGb:
 saves:
   path: serverfiles/server/rustserver
   source: [facepunch, lgsm-config, lgsm-image]
+database:
+  name: its players' `.db` files
+  source: [wipe]
 editableConfigs: []
 modFolders:
   - path: serverfiles/oxide/plugins

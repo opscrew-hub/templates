@@ -104,7 +104,7 @@
 # [core-seal] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/build.ts
 #             `keptFoldersSeal`: an own-Dockerfile image is sealed with `WORKDIR <folder>` for every
 #             kept folder, which creates each one in the image as the image's user.
-# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/a7b0ec6d421115592d2a73ef01f2e3c4a687e79f/docs/guide/snapshots.md
+# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/972b85f7c4016ceba49006102220267983d96694/docs/guide/snapshots.md
 #             and docs/guide/rollback.md, "Snapshots before each release": a snapshot archives each
 #             kept volume (`volumes/<name>.tar.gz`) in `.snapshots` on the app's own server, while the
 #             app runs unless its `snapshot` says otherwise (0.2.18); the last 3 versions' snapshots
@@ -173,13 +173,15 @@ storage:
     # The error log goes to the container's output; the access log, which holds every listener's
     # IP address, stays here (files/opscrew-entrypoint.sh).
     purpose: Icecast's access log.
+    snapshot: live
   # [core-companions]: mounted at this path in the companion, and in the app too, which never
-  # uses it. No `snapshot`, so the core copies it live and the music is in every snapshot, as before
-  # 0.2.18: an update never takes a backup away. Each is a full copy on the same disk, so
-  # docs/radio.md says how to leave it out.
+  # uses it. The music is in every snapshot, as before 0.2.18: an update never takes a backup away.
+  # Each is a full copy on the same disk, so docs/radio.md says how to leave it out. The files are
+  # only read, so they are copied while the station plays.
   - path: /var/lib/liquidsoap
     purpose: Liquidsoap's music (music/) and fallback audio (fallback/), folders it only reads; keep the files mode 0644.
     image: liquidsoap
+    snapshot: live
 companions:
   # [core-companions]: Liquidsoap, with no port, no capability and no folder but its own, on the
   # app's network, where it reaches Icecast at `app:8000`.

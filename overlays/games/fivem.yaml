@@ -9,6 +9,11 @@ licence:
   source: [terms, fivem]
 read: "2026-12-08"
 sources:
+  kvs:
+    url: https://github.com/citizenfx/fivem/blob/7ed0acb05ce13a581b6b244ccddee724dfe4a9ea/code/components/citizen-server-impl/src/ServerKVScriptFunctions.cpp
+    says: >-
+      FXServer keeps what resources store on the server (its key-value functions) in a RocksDB, in
+      `db/default` in the server's folder. Read on 2026-12-30.
   fivem:
     url: https://fivem.net/
     says: >-
@@ -147,6 +152,9 @@ downloadGb:
 saves:
   path: serverfiles
   source: [lgsm-config, lgsm-docs, lgsm-image, cfx-vanilla]
+database:
+  name: what its resources store in a RocksDB
+  source: [kvs]
 editableConfigs: []
 modFolders:
   - path: serverfiles/resources

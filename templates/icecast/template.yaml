@@ -115,6 +115,8 @@ storage:
     # [icecast-logs]: the error log goes to the container's output; the access log, which holds
     # every listener's IP address, stays here.
     purpose: Icecast's access log, plus optional intro or fallback audio files.
+    # Plain files, no database, so the station stays on the air while a snapshot copies them.
+    snapshot: live
 # [agent]: the radio agent, run from the app's image [core-workers], which the Dockerfile gives
 # the agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
 # Icecast. It publishes no port and the template gives it no folder: it reads Icecast only over

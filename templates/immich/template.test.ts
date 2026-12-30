@@ -90,8 +90,8 @@ describe("the immich template", () => {
   it("keeps the uploads, the cache, the models and the database across deploys", () => {
     expect(declaredApp(generation.declared).storage).toMatchObject({
       volumes: [
-        { name: "data", dir: "data" },
-        { name: "cache", dir: "cache" },
+        { name: "data", dir: "data", snapshot: "live" },
+        { name: "cache", dir: "cache", snapshot: "live" },
         { name: "model-cache", dir: "model-cache", snapshot: "none" },
         { name: "postgresql-data", dir: "var/lib/postgresql/data", snapshot: "stopped" },
       ],

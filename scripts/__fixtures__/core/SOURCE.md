@@ -43,18 +43,18 @@ OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` w
 old version before the new one starts (`app.single`), one whose answers never end
 (`app.streaming`), and where the edge looks for the names bots
 probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
-app's own database needs (`app.dependsOn`, `storage.volumes[].snapshot`, `companions[].shmSizeMb`),
+app's own database needs (`app.dependsOn`, `snapshot` in `storage.files` and `storage.volumes[]`, `companions[].shmSizeMb`),
 a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
 RCON dialects of more games (`game.rcon.dialect`), the answers of Rust, 7 Days to Die and FiveM
 in Docker (`game.rcon.protocol`), and those of a game that sends them with packet id 0
 (`game.rcon.zeroId`). Its schema is copied
-byte for byte from `opscrew-hub/opscrew`'s `main` at commit `a7b0ec6d421115592d2a73ef01f2e3c4a687e79f`
-(SHA-256 `0a4c914a8fbc84b9e69769def26b50a7450855086f173744d398acbb4603f4bc`). Replace it with the one
+byte for byte from `opscrew-hub/opscrew`'s `main` at commit `972b85f7c4016ceba49006102220267983d96694`
+(SHA-256 `50ecb056b91dae0f52286c485e3256861fd999a62bb5b17e642366ff9607a3c8`). Replace it with the one
 at tag `v0.2.18` when that is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `9057430628428d9748b883a936bdc621fac0f721` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `2c6ea08abbc1cf95f245e1dbaa5305f759347728` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

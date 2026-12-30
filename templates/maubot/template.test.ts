@@ -27,6 +27,7 @@ beforeAll(async () => {
   const generated = generate(entry.template, entry.files, entry.sampleInputs, {
     ...CATALOG,
     coreVersion: "0.2.18",
+    target: "server",
   });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   generation = generated.generation;
@@ -67,7 +68,9 @@ describe("the maubot example", () => {
   });
 
   it("keeps /data, fills the address and generates the administrator's password", () => {
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: "data", snapshot: "stopped" },
+    });
     expect(generation.variables).toEqual({
       MAUBOT_PUBLIC_URL: "https://bots.example.com",
       MAUBOT_ADMIN_USER: "owner",

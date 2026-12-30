@@ -74,6 +74,9 @@
 #   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
 #   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
 #   deploy goes on from there.
+# [leveldb] https://learn.microsoft.com/en-us/minecraft/creator/documents/actorstorage
+#   Microsoft's page on how a Bedrock world stores its actors: each is a key in the world's
+#   LevelDB, beside the chunks. Read on 2026-12-30.
 # [bds] https://minecraft.wiki/w/Bedrock_Dedicated_Server
 #   The Minecraft Wiki's Bedrock Dedicated Server page: the server uses UDP, unlike Java
 #   Edition's TCP; its default IPv4 port is 19132 and its IPv6 port 19133, both set in
@@ -255,11 +258,16 @@ ports:
   - port: 19132
     protocol: udp
     purpose: Game traffic from players (server-udp-ports, server-port's number by default).
-# [image]: `/data`; [bds], [props], [lgsm-config], [lgsm-image]: the saves' folder.
+# [image]: `/data`; [bds], [props], [lgsm-config], [lgsm-image]: the saves' folder. [leveldb]: the
+# game keeps each world as a LevelDB in it. A database is only copied whole while nothing writes to
+# it, so a snapshot stops the game while it copies the folder (from core 0.2.18). GameSrv's agent,
+# when it runs, keeps the data in a folder of its own instead, which OpsCrew copies while the game
+# runs.
 storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in
       `serverfiles/worlds`."
+    snapshot: stopped
 # [agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the
 # agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so
 # it runs instead of the game. It publishes no port: it only calls out. On the app's own server it

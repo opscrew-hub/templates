@@ -42,18 +42,15 @@ mail and try again. The pause is short for a small server and grows with the mai
 snapshots for a quiet hour, and leave room on the disk: each one holds all the mail.
 
 **Don't rely on a snapshot taken with OpsCrew 0.2.17 or older.** It copied the database while Stalwart
-wrote to it, so it may not open again. Take a new one after you update OpsCrew and deploy again.
+wrote to it, so it may not open again. Take a new one after you update OpsCrew and deploy again. The
+mail stays where it is: nothing moves.
+
+**On a Docker Swarm of your own** OpsCrew takes no snapshot before a release. Take one by hand before
+you upgrade: `npx opscrew snapshot`.
 
 To back up without a pause, turn on [Stalwart's own backup](https://stalw.art/docs/management/backup)
 in `/admin` under Settings > Storage > Data Retention, to a bucket outside the server. OpsCrew's
 `restore` can't put that one back; follow Stalwart's page.
-
-**A server deployed from this template before `snapshot: stopped` was in it** keeps its mail in
-another Docker volume, `<app>_files` instead of `<app>_vol_stalwart`, and OpsCrew doesn't copy it over.
-With the new `opscrew/declared.yaml`, `npx opscrew design` refuses the plan because the folder is in
-it twice. Don't remove `storage.files` from `opscrew/plan.yaml` to get past that: Stalwart would start
-empty. Keep the old `storage` part of `opscrew/declared.yaml` until you have moved the data yourself,
-with Stalwart stopped.
 
 ## When an address is banned
 

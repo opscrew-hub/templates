@@ -81,6 +81,9 @@
 #   variable's value into the game's config as its RCON password before the game starts, and turn
 #   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
 #   console instead."
+# [databases] https://theindiestone.com/forums/index.php?/topic/48819-mp-file-types-what-are-these/
+#   The Indie Stone's forum: a multiplayer save's players.db and vehicles.db are SQLite
+#   databases. Read through a web search's extract on 2026-12-30.
 # [wiki] https://pzwiki.net/wiki/Dedicated_server
 #   The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
 #   Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
@@ -262,9 +265,14 @@ ports:
     protocol: udp
     purpose: Direct connections from players, outside Steam's network.
 # [image]: `/data`; [wiki], [settings], [lgsm-config], [lgsm-image]: the saves' folder.
+# [databases]: the game keeps SQLite's players.db and vehicles.db in it. A database is only copied
+# whole while nothing writes to it, so a snapshot stops the game while it copies the folder (from
+# core 0.2.18). GameSrv's agent, when it runs, keeps the data in a folder of its own instead, which
+# OpsCrew copies while the game runs.
 storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in `Zomboid`."
+    snapshot: stopped
 # [agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the
 # agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so
 # it runs instead of the game. It publishes no port: it only calls out. On the app's own server it

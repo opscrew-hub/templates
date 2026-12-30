@@ -71,12 +71,14 @@ storage:
   # [config] filesystems.php: uploaded avatars and the panel's logo. Logs go to the container's log.
   - path: /app/storage/app
     purpose: Uploaded user avatars and panel logo.
+    snapshot: live
   # Valkey's append-only file, as [compose] keeps Redis's: queued jobs and logins outlive a restart.
   # Snapshots copy it while it runs: Valkey loads a file that ends mid-write, and stopping it would
   # take the Panel down at each deploy.
   - path: /app/redis
     purpose: Queued jobs, sessions and cache (Valkey).
     image: cache
+    snapshot: live
 companions:
   - image: cache
     memoryMb: 192

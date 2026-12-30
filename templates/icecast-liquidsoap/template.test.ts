@@ -58,7 +58,7 @@ const LIQUIDSOAP_DIR = "/var/lib/liquidsoap";
  * The SHA-256 of the radio agent's file, LF line ends: the same build as the Icecast template's,
  * copied byte for byte. A new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "ed5e78b2395360a116f6c454dfe3aa9d559acc63320382e70e064dc30efc664b";
+const AGENT_SHA256 = "6fa7133f67697bd2edcfd2bc2cc1fa9d7900b2c5a9ae6a0f40fae4196cb6d8d0";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
@@ -248,11 +248,14 @@ describe("the Icecast with Liquidsoap template", () => {
           { name: "liquidsoap", dir: "liquidsoap", purpose: expect.any(String) },
         ],
       });
-      // The same volumes from core 0.2.18, with no `snapshot`, which the core reads as `live`: a
-      // station keeps its data, and its music stays in every snapshot, on both targets.
-      expect(declaredApp(run("0.2.18").declared).storage).toEqual(
-        declaredApp(generation.declared).storage,
-      );
+      // The same volumes from core 0.2.18: a station keeps its data, and its music stays in every
+      // snapshot, taken while it plays, on both targets.
+      expect(declaredApp(run("0.2.18").declared).storage).toEqual({
+        volumes: [
+          { name: "icecast", dir: "icecast", purpose: expect.any(String), snapshot: "live" },
+          { name: "liquidsoap", dir: "liquidsoap", purpose: expect.any(String), snapshot: "live" },
+        ],
+      });
     });
 
     it("publishes no port but Icecast's web port: the live DJ harbor stays closed", () => {

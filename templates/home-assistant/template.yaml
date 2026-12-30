@@ -28,6 +28,11 @@
 # [health]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/frontend/__init__.py
 #             (`ManifestJSONView`: `GET /manifest.json`, `requires_auth = False`, answers HTTP 200
 #             before and after onboarding without redirecting)
+# [recorder]  https://www.home-assistant.io/integrations/recorder/ (SQLite's `home-assistant_v2.db` in
+#             `/config`; when it finds it corrupt, it moves it aside and starts a new one)
+# [backup]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/recorder/backup.py
+#             (Home Assistant's own backup locks the database for writes while it runs), read on
+#             2026-12-30
 # [languages] https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/generated/languages.py
 # [onboard]   https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/onboarding/views.py
 #             and homeassistant/auth/providers/homeassistant.py (`GET /api/onboarding`,
@@ -72,6 +77,14 @@ web:
 storage:
   - path: /config
     purpose: Home Assistant configuration, auth storage, SQLite recorder database and logs.
+    # [recorder], [backup]: a copy of SQLite's files while it writes may not open again, and only Home
+    # Assistant itself can lock it. So it stops while a snapshot copies the folder, and its automations
+    # don't run until it is back.
+    snapshot: stopped
+    # OpsCrew can't stop it there. The configuration and the accounts are plain files. If the copied
+    # database doesn't open after a restore, Home Assistant starts a new one: only the history is lost
+    # [recorder].
+    snapshotOnPortainer: live
 resources:
   memoryMb:
     # Template's own judgement: Python asyncio core, frontend and SQLite recorder run in 512 MB

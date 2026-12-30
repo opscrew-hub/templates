@@ -37,7 +37,7 @@ for at in $host $direct; do
   want "$(seen 20)" '203.0.113.20 "IsInNetwork":false' "$at: another one"
   want "$(seen 10 -H 'X-Forwarded-For: 192.168.1.5')" '203.0.113.10 "IsInNetwork":false' "$at: one that names a home address"
 done
-docker rm -f -v $id-web > /dev/null
+stops web; docker rm -f -v $id-web > /dev/null
 for s in 1 2 3 5 7 9; do
   no_files; stopped $s; was="ended with $ended, $(state)"
   release a; want "exit $?, $(state)" "$good" "stopped after $s s ($was)"

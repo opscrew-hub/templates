@@ -42,6 +42,7 @@ function run(change: (inputs: Record<string, unknown>) => void = () => {}): Gene
   const generated = generate(entry.template, entry.files, inputs, {
     ...CATALOG,
     coreVersion: "0.2.18",
+    target: "server",
   });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
@@ -104,7 +105,9 @@ describe("the Home Assistant template", () => {
       single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "config" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: "config", snapshot: "stopped" },
+    });
     expect(declaredApp(generation.declared).services).toEqual([]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
     expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });

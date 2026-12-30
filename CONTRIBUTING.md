@@ -87,13 +87,11 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     on its folder, so a snapshot copies its files whole; its image under the template's `dependsOn`,
     so it is up before the release command; and `shmSizeMb` when it asks for more shared memory.
     In a Portainer OpsCrew can't stop it for a copy and leaves the folder out of snapshots, so say
-    how to back it up; `generate` therefore needs the `target` of such a template. Never rename such
-    an image in an update.
+    how to back it up. Never rename such an image in an update.
   - **A database in the app's own container** (Stalwart's RocksDB, AzuraCast's MariaDB) needs
-    `snapshot: stopped` on its folder too, and the template says that the app pauses meanwhile. When
-    it is the app's only folder, decide before the template is offered: `snapshot` moves that folder
-    to another Docker volume and OpsCrew copies nothing over, so an app already deployed without it
-    can't take the update.
+    `snapshot: stopped` on its folder too, and the template says that the app pauses meanwhile. The
+    app's only folder keeps its Docker volume whatever `snapshot` says, so an app already deployed
+    can take the change.
   - A companion runs its image, with the arguments `command` gives (exec form) if any, and no
     health check or extra capabilities of its own. If the product needs more, keep the image out
     of `companions`: it stays a blocker (G6).
@@ -151,11 +149,9 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     - **Public `ports`,** the app's or a companion's, open on the node that keeps the data. The member
       opens them in that node's firewall.
     - **Snapshots:** on a member's own Swarm they are taken by hand or on a schedule and `restore`
-      works, but none is taken before a release and none is copied off the Swarm. In a Portainer
-      there is only a schedule for the dumps of databases and caches among `services`, refused when
-      the app has a single kept folder, and `restore` doesn't work.
-    - **`snapshot: stopped`** isn't safe there: on a member's own Swarm only the app is stopped, not
-      the companion whose folder is copied or restored.
+      works, `snapshot: stopped` included, but none is taken before a release and none is copied off
+      the Swarm. In a Portainer there is only a schedule for the dumps of databases and caches among
+      `services`: no folder of the app is copied, and `restore` doesn't work.
     - **Games:** a container runs, but OpsCrew refuses `kind: linuxgsm`, `runtime: linuxgsm` and the
       plan's game server agent (`gameServer.agent`).
 - **Optional game controls:** a `category: game` template may declare `gameControls`
@@ -186,6 +182,17 @@ writes `opscrew/declared.yaml` from `template.yaml`: the declared app, in the sh
 - That is the only `{{` a starter file may hold.
 - In a `Dockerfile`, every `FROM`, every `--from=` and every mount's `from=` names its image this
   way (or an earlier build stage). A plain `FROM nginx:latest` is refused.
+- **Say how each kept folder is copied** (`storage[].snapshot`, OpsCrew 0.2.18), with the reason and
+  its source beside it:
+  - `stopped` when a database writes to it, unless the product documents that a copy taken while it
+    runs is good. Everything that mounts the folder pauses during a snapshot. A Portainer can't stop
+    it, so a template that is offered there too leaves the folder out of its snapshots; when a copy
+    of the running app is still better than none, add `snapshotOnPortainer: live`.
+  - `live` when no database writes to it: nothing pauses.
+  - `none` when the app downloads or builds it again.
+  - Without a value it is copied while the app runs, except an app's only folder on a member's own
+    Docker Swarm, where the app stops.
+  - `generate` needs the `target` of a template with a `stopped` folder.
 - A template that keeps `storage` ends its root `Dockerfile` in its `workdir`: the last stage sets
   `WORKDIR <workdir>`. OpsCrew reads the app's folder from that `WORKDIR` and keeps `storage`
   relative to it.

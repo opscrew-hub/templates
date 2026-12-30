@@ -578,6 +578,7 @@ export function renderGame(input: {
       {
         path: "/data",
         purpose: `LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in \`${overlay.saves.path}\`.`,
+        ...(overlay.database !== undefined && { snapshot: "stopped" }),
       },
     ],
     workers: [{ name: "agent", command: AGENT_COMMAND, memoryMb: AGENT_MEMORY_MB }],
@@ -785,7 +786,14 @@ export function renderGame(input: {
   );
   note(["ports"], "No `web`: a game server serves no HTTP; generation reports G3.");
   for (const [i, port] of overlay.ports.entries()) note(["ports", i], `${cite(port.source)}.`);
-  note(["storage"], `[image]: \`/data\`; ${cite(overlay.saves.source)}: the saves' folder.`);
+  note(
+    ["storage"],
+    `[image]: \`/data\`; ${cite(overlay.saves.source)}: the saves' folder.${
+      overlay.database === undefined
+        ? ""
+        : ` ${cite(overlay.database.source)}: the game keeps ${overlay.database.name} in it. A database is only copied whole while nothing writes to it, so a snapshot stops the game while it copies the folder (from core 0.2.18). GameSrv's agent, when it runs, keeps the data in a folder of its own instead, which OpsCrew copies while the game runs.`
+    }`,
+  );
   note(
     ["workers"],
     "[agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so it runs instead of the game. It publishes no port: it only calls out. On the app's own server it reads the game's data folder and the control folder read-only [core-mounts]. Its memory is the template's own judgement: one small Node process.",

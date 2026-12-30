@@ -60,9 +60,8 @@ describe("the Sopel template", () => {
   it("keeps the bot's folder, copied only while the bot is stopped from OpsCrew 0.2.18 on", () => {
     const storage = (coreVersion: string) =>
       declaredApp(generated(entry.sampleInputs, coreVersion).declared).storage;
-    const volume = { name: expect.any(String), dir: ".sopel", purpose: expect.any(String) };
-    expect(storage("0.2.17")).toEqual({ volumes: [volume] });
-    expect(storage("0.2.18")).toEqual({ volumes: [{ ...volume, snapshot: "stopped" }] });
+    expect(storage("0.2.17")).toEqual({ files: { dir: ".sopel" } });
+    expect(storage("0.2.18")).toEqual({ files: { dir: ".sopel", snapshot: "stopped" } });
   });
 
   it("hands Sopel its settings as variables", () => {

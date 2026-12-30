@@ -88,6 +88,8 @@ web:
 storage:
   - path: /home/node/.n8n
     purpose: n8n instance settings, binary execution data, SSH keys and community nodes.
+    # No database here: n8n's is PostgreSQL (`DB_TYPE`), which a snapshot dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [db], [core]: PostgreSQL backend bridged from OpsCrew's `DB_*` / `DATABASE_URL` into
   # `DB_TYPE=postgresdb` and `DB_POSTGRESDB_*` by `opscrew-env.sh`.

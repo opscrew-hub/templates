@@ -59,11 +59,18 @@ import { readTree } from "./read-tree";
  * there in a rule its JSON schema can't hold.
  */
 export function stoppedFolders(declared: {
-  storage?: { volumes?: { name: string; snapshot?: string }[] };
+  storage?: {
+    files?: { snapshot?: string };
+    volumes?: { name: string; snapshot?: string }[];
+  };
 }): string[] {
-  return (declared.storage?.volumes ?? [])
-    .filter((volume) => volume.snapshot === "stopped")
-    .map(({ name }) => `storage.volumes: ${name} can't have \`snapshot: stopped\` on a Portainer`);
+  const refused = "can't have `snapshot: stopped` on a Portainer";
+  return [
+    ...(declared.storage?.files?.snapshot === "stopped" ? [`storage.files: ${refused}`] : []),
+    ...(declared.storage?.volumes ?? [])
+      .filter((volume) => volume.snapshot === "stopped")
+      .map(({ name }) => `storage.volumes: ${name} ${refused}`),
+  ];
 }
 
 /** One template generated with its sample inputs, for no core version. */
