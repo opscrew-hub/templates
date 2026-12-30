@@ -59,7 +59,8 @@ same disk. For AzuraCast that also leaves out **recordings of live shows and pod
   even a copy off the server.
 - **`npx opscrew restore` on the same server** leaves the music as it is.
 - **On a new server** the folder starts empty. Icecast with Liquidsoap is silent until you add the
-  music as above.
+  music as above. AzuraCast's stations stay silent until it has started a second time, because it writes
+  their programs only after the first start: stop and start it once, as below.
 
 An older OpsCrew still copies the music into every snapshot.
 

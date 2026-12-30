@@ -6,9 +6,9 @@
 # (docs/live-checks.md). What runs in containers is in containers.sh.
 #
 # The radio agent reads AzuraCast's own now playing ([agent], [nowplaying]) for the listeners, the song
-# and the bitrate. Icecast-KH's `/status-json.xsl` gives no `stream_start_iso8601` and no `bitrate`
-# even with a source connected ([icecast-kh], [icecast-json]), so the agent asks it only whether
-# Icecast serves the station's mounts.
+# and the bitrate. Icecast-KH's `/status-json.xsl` gives no `stream_start_iso8601` even with a source
+# connected ([icecast-kh], [icecast-json]), so the agent asks it only whether Icecast serves the
+# station's mounts.
 #
 # AzuraCast:
 # [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the newest tag; the repository
@@ -59,8 +59,9 @@
 # [icecast-json] https://github.com/AzuraCast/icecast-azuracast-custom/blob/0e90dbe665dc27e0f3570a0694f013764c644532/web/status-json.xsl
 #             The source of `ghcr.io/azuracast/icecast-ac:2025-12-29` (its image's revision label),
 #             which builds karlheyes/icecast-kh's tag `icecast-2.4.0-kh22`: the file only turns
-#             KH's statistics into JSON. Measured with a source streaming: `stream_start` but no
-#             `stream_start_iso8601`, and `incoming_bitrate` but no `bitrate` or `audio_bitrate`.
+#             KH's statistics into JSON. Measured on an AutoDJ station in the pinned image: `stream_start`
+#             but no `stream_start_iso8601`, and `bitrate` (which Liquidsoap names; a source that names
+#             none has only `incoming_bitrate`) but no `audio_bitrate`.
 # [liquidsoap] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Backend/Liquidsoap/ConfigWriter.php
 #             AzuraCast writes each station's Liquidsoap script; a live DJ's `input.harbor` feeds
 #             `fallback([live, radio])`, the same mounts as AutoDJ, never a mount of its own.
