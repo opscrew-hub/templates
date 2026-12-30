@@ -44,7 +44,9 @@ web:
   maxBodyMb: 100
 storage:
   # [image], [config]: config.yaml with the signing key, the SQLite databases with the bots' Matrix
-  # access tokens, and the plugins. Never share a copy of it.
+  # access tokens, and the plugins. Never share a copy of it. OpsCrew copies it while maubot runs:
+  # before this template is offered, decide about `snapshot: stopped` (whole copies of the databases
+  # on a server, none at all in a Portainer), which can't be added to a deployed app.
   - path: /data
     purpose: maubot's config, its database with the bots' Matrix logins, and the plugins.
 resources:

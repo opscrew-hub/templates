@@ -20,6 +20,8 @@ def client(conn):
         elif word == "USER":
             send(f":irc 001 {nick} :Welcome"); send(f":irc 376 {nick} :End")
         elif word == "PING": send(f":irc PONG irc {rest}")
+        elif word == "QUIT": # as real servers do; Sopel waits for it
+            send("ERROR :Closing Link"); conn.shutdown(socket.SHUT_RDWR); return
         elif word == "JOIN":
             for channel in rest.split(" ")[0].split(","):
                 send(f":{nick}!bot@test JOIN {channel}")
@@ -57,7 +59,7 @@ files "printf '[core]\nprefix = !\n' > $kept/default.cfg; echo 1 > $kept/sopel.p
 start
 want "$(heard '^JOIN.*#two' 60)" yes "a start beside a killed bot's pid file"
 want "$(files "cat $kept/default.cfg" | tr '\n' ' ')" "[core] prefix = ! " "the owner's config is kept"
-want "$(files "ls $kept | grep -c '\.db$'")" 1 "the database is kept"
+want "$(files "ls $kept" | grep -cx default.db)" 1 "the database is kept"
 docker kill $id-bot > /dev/null; forget; docker start $id-bot > /dev/null
 want "$(heard '^JOIN.*#two' 60)" yes "the same container again after a kill"
 gone

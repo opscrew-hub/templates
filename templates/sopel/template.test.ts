@@ -19,8 +19,11 @@ const IMAGE =
 let entry: CatalogEntry;
 let generation: Generation;
 
-function generated(inputs: GenerationInputs): Generation {
-  const result = generate(entry.template, entry.files, inputs, CATALOG);
+function generated(inputs: GenerationInputs, coreVersion?: string): Generation {
+  const result = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    ...(coreVersion !== undefined && { coreVersion }),
+  });
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   return result.generation;
 }
@@ -54,8 +57,15 @@ describe("the Sopel template", () => {
     expect(entry.template.summary).toMatch(/amd64/);
   });
 
-  it("keeps the bot's folder and hands Sopel its settings as variables", () => {
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: ".sopel" } });
+  it("keeps the bot's folder, copied only while the bot is stopped from OpsCrew 0.2.18 on", () => {
+    const storage = (coreVersion: string) =>
+      declaredApp(generated(entry.sampleInputs, coreVersion).declared).storage;
+    const volume = { name: expect.any(String), dir: ".sopel", purpose: expect.any(String) };
+    expect(storage("0.2.17")).toEqual({ volumes: [volume] });
+    expect(storage("0.2.18")).toEqual({ volumes: [{ ...volume, snapshot: "stopped" }] });
+  });
+
+  it("hands Sopel its settings as variables", () => {
     expect(generation.variables).toEqual({
       SOPEL_CORE_NICK: "examplebot",
       SOPEL_CORE_HOST: "irc.example.com",

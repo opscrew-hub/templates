@@ -43,9 +43,14 @@ storage:
   # [image]: the config file, the SQLite database and the logs.
   - path: /home/sopel/.sopel
     purpose: The bot's config file, its database, its logs and plugins you add.
+    # A copy of the SQLite database while Sopel writes to it may not be whole, so OpsCrew 0.2.18
+    # stops the bot while a snapshot copies this folder: it leaves its channels for a moment and
+    # comes back. Set from the start, because adding it later would move the folder to another volume.
+    snapshot: stopped
 resources:
   memoryMb:
-    # Upstream gives no figure; these are this template's judgement.
+    # Upstream gives no figure; these are this template's judgement. In two channels, with the
+    # plugins it comes with, it used about 60 MB (containers.sh, 2026-12-30).
     minimum: 128
     recommended: 256
   diskGb: 1
