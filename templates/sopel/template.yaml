@@ -65,9 +65,10 @@ settings:
     env: SOPEL_CORE_HOST
     type: hostname
     required: true
-  # [core]: one channel per line, as `#channel`; the starter entrypoint splits the commas.
+  # [core]: one channel per line, as `#channel`; the starter entrypoint splits the commas. The variable
+  # comes before the config file [cli], where Sopel's `.join` and `.part` save, so those don't last.
   - key: channels
-    label: Channels to join (such as #example,#example-help)
+    label: Channels to join (such as #example,#example-help); one the bot joins with .join is lost at the next restart
     env: SOPEL_CORE_CHANNELS
     type: string
     required: false
@@ -79,7 +80,7 @@ settings:
     required: true
   # [core]: Sopel then asks for the account instead of trusting the nickname.
   - key: owner-account
-    label: Your registered account there (safer than the nickname alone)
+    label: Your registered account there (safer than the nickname alone); leave it empty if the network has no accounts, or nobody controls the bot
     env: SOPEL_CORE_OWNER_ACCOUNT
     type: string
     required: false
@@ -92,7 +93,7 @@ settings:
     required: true
     advanced: true
   - key: tls
-    label: Encrypt the connection (TLS)
+    label: Encrypt the connection (TLS); without it the password travels unprotected, and the port must be changed too (often 6667)
     env: SOPEL_CORE_USE_SSL
     type: boolean
     default: true
@@ -126,6 +127,8 @@ extensions:
     archetype: stateful-session
     singleInstance: true
     stopGracePeriodSeconds: 20
+    # For BotSrv: Sopel ends with exit code 0 also when it can't connect or log in [run], [login], so
+    # `on-failure` doesn't start it again then.
     restartPolicy: on-failure:5
     # A config file is always there, so Sopel never asks anything.
     stdinOpen: false

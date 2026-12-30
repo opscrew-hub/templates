@@ -42,6 +42,9 @@ web:
   healthPath: /_matrix/maubot/v1/features
   # [api]: the application itself takes uploads of up to 100 MB (plugins).
   maxBodyMb: 100
+  # Two copies can't share the SQLite databases and the bots' Matrix logins, so the old one stops before
+  # the new one starts.
+  single: true
 storage:
   # [image], [config]: config.yaml with the signing key, the SQLite databases with the bots' Matrix
   # access tokens, and the plugins. Never share a copy of it. OpsCrew copies it while maubot runs:

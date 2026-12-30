@@ -7,7 +7,7 @@ settings=(-e SOPEL_CORE_NICK=testbot -e SOPEL_CORE_HOST=irc -e SOPEL_CORE_PORT=6
 . "$(dirname "$0")/../../scripts/containers.sh"
 login=$(made)
 cat > "$work/irc.py" <<'PY'
-import socket, threading
+import base64, socket, threading
 def client(conn):
     nick = "*"
     def send(line): conn.sendall((line + "\r\n").encode())
@@ -15,10 +15,17 @@ def client(conn):
         line = raw.rstrip("\r\n")
         print(line, flush=True)
         word, _, rest = line.partition(" ")
-        if word == "CAP" and rest.startswith("LS"): send(":irc CAP * LS :")
-        elif word == "NICK": nick = rest.lstrip(":")
-        elif word == "USER":
+        if word == "CAP" and rest.startswith("LS"): send(":irc CAP * LS :sasl")
+        elif word == "CAP" and rest.startswith("REQ"): send(f":irc CAP * ACK {rest[4:]}")
+        elif word == "CAP" and rest.startswith("END"):
             send(f":irc 001 {nick} :Welcome"); send(f":irc 376 {nick} :End")
+        elif word == "NICK":
+            if rest.lstrip(":") == "taken": send(":irc 433 * taken :Nickname is already in use")
+            else: nick = rest.lstrip(":")
+        elif line == "AUTHENTICATE PLAIN": send("AUTHENTICATE +")
+        elif word == "AUTHENTICATE":
+            print("SASL", *base64.b64decode(rest).decode().split("\0")[1:], flush=True)
+            send(f":irc 903 {nick} :SASL authentication successful")
         elif word == "PING": send(f":irc PONG irc {rest}")
         elif word == "QUIT": # as real servers do; Sopel waits for it
             send("ERROR :Closing Link"); conn.shutdown(socket.SHUT_RDWR); return
@@ -68,4 +75,10 @@ start -e SOPEL_CORE_AUTH_PASSWORD="$login"
 want "$(heard "IDENTIFY $login" 60)" yes "the password goes to NickServ"
 want "$(docker logs $id-bot 2>&1 | grep -c "$login"), $(files "grep -rlF $login $kept | wc -l")" "0, 0" "and into no log or file"
 gone
+
+start -e SOPEL_CORE_NICK=taken -e SOPEL_LOGIN=sasl -e SOPEL_CORE_AUTH_PASSWORD="$login"
+want "$(heard '^NICK :\?taken_' 60), $(heard "^SASL taken $login$" 30), $(heard '^JOIN.*#two' 30)" "yes, yes, yes" "SASL uses the bot's own name while its nickname is in use"
+gone
+
+app lost --rm -e SOPEL_CORE_HOST=nowhere.invalid > /dev/null 2>&1; want "exit $?" "exit 0" "no server: it ends, with the exit code of a normal end"
 finish

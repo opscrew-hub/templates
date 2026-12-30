@@ -62,7 +62,11 @@ config["server"].update(
 )
 # One administrator, the project's own: an earlier name stops working when the setting changes.
 current = (config.get("admins") or {}).get(admin)
-config["admins"] = {"root": "", admin: hashed(password, current)}
+new = hashed(password, current)
+config["admins"] = {"root": "", admin: new}
+if new != current:
+    # Sessions never expire. They are signed with this key, so a new one ends those of the old password.
+    config["server"]["unshared_secret"] = "generate"
 # Opens files in an editor on the developer's own computer: no use on a server.
 config["api_features"]["dev_open"] = False
 # The container's log only: OpsCrew keeps and rotates it.

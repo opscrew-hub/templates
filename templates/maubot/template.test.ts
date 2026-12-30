@@ -24,7 +24,10 @@ beforeAll(async () => {
   const [found] = result.templates;
   if (found === undefined) throw new Error("the catalog has maubot");
   entry = found;
-  const generated = generate(entry.template, entry.files, entry.sampleInputs, CATALOG);
+  const generated = generate(entry.template, entry.files, entry.sampleInputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   generation = generated.generation;
 });
@@ -50,6 +53,19 @@ describe("the maubot example", () => {
     expect(entry.template.app?.capAdd).toBeUndefined();
   });
 
+  it("never runs two copies on one data folder", () => {
+    expect(declaredApp(generation.declared).app).toMatchObject({ single: true });
+  });
+
+  it("gives maubot its data folder, and ends old sessions with a new password that only its hash keeps", () => {
+    expect(generation.files.Dockerfile).toMatch(/^RUN mkdir -p \/data && chown 1337:1337 \/data$/m);
+    const start = generation.files["opscrew-entrypoint.py"] ?? "";
+    expect(start).toMatch(
+      /^if new != current:\n(?: {4}#.*\n)* {4}config\["server"\]\["unshared_secret"\] = "generate"$/m,
+    );
+    expect(start).toMatch(/^del os\.environ\["MAUBOT_ADMIN_PASSWORD"\]$/m);
+  });
+
   it("keeps /data, fills the address and generates the administrator's password", () => {
     expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "data" } });
     expect(generation.variables).toEqual({
@@ -62,6 +78,6 @@ describe("the maubot example", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 });

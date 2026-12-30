@@ -4,8 +4,10 @@ set -eu
 data=/home/sopel/.sopel
 
 # Sopel starts only with a config file. This one is empty but for its section: each setting comes
-# from a SOPEL_CORE_* variable, which Sopel reads before the file. What the owner changes over IRC
-# (`.set`, then `.save`) and settings for plugins go in this file and are kept.
+# from a SOPEL_CORE_* variable, which Sopel reads before the file. Settings that the form doesn't have,
+# such as a plugin's (`.set`, then `.save`), go in this file and are kept. A setting of the form counts
+# only as the form has it: what `.set`, `.join` or `.part` changes there ends with the next restart or
+# reconnect.
 if [ ! -s "$data/default.cfg" ]; then
   umask 077
   printf '[core]\n' > "$data/default.cfg.new"
@@ -26,6 +28,9 @@ if [ -z "${SOPEL_CORE_AUTH_PASSWORD:-}" ]; then
   unset SOPEL_CORE_AUTH_PASSWORD
 elif [ -n "${SOPEL_LOGIN:-}" ]; then
   export SOPEL_CORE_AUTH_METHOD="$SOPEL_LOGIN"
+  # Without it SASL logs in as the nickname of the moment, which is `<nick>_` while the server still
+  # holds the bot's dropped connection.
+  export SOPEL_CORE_AUTH_USERNAME="$SOPEL_CORE_NICK"
 fi
 
 exec /home/sopel/.local/bin/sopel start

@@ -94,6 +94,21 @@ describe("the Sopel template", () => {
     expect(start).not.toContain("configure");
   });
 
+  it("starts beside a killed bot's pid file, and logs in only with a password, as the bot's own nickname", () => {
+    const start = generation.files["opscrew-entrypoint.sh"] ?? "";
+    expect(start).toMatch(/^rm -f "\$data\/sopel\.pid"$/m);
+    expect(start).toMatch(
+      /^if \[ -z "\$\{SOPEL_CORE_AUTH_PASSWORD:-\}" \]; then\n {2}unset SOPEL_CORE_AUTH_PASSWORD$/m,
+    );
+    expect(start).toMatch(/^ {2}export SOPEL_CORE_AUTH_USERNAME="\$SOPEL_CORE_NICK"$/m);
+  });
+
+  it("gives the bot's code to root, so the bot changes only its data", () => {
+    expect(generation.files.Dockerfile).toMatch(
+      /^RUN chown root:root \/home\/sopel && chown -R root:root \/home\/sopel\/\.local$/m,
+    );
+  });
+
   it("passes the core check with no blockers", () => {
     expect(coreCheck(generation.declared)).toEqual({ ok: true });
     expect(generation.blockers).toEqual([]);
