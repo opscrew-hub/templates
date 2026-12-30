@@ -1746,6 +1746,20 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(codes(older)).toEqual(["G11"]);
     });
 
+    it("keeps an app's only folder on the same named volume for every core once it has a `snapshot`", () => {
+      const only = (coreVersion: string, snapshot?: "stopped") =>
+        at("game-mcb", coreVersion, (t) => {
+          for (const f of t.storage ?? []) if (snapshot !== undefined) f.snapshot = snapshot;
+        });
+      expect(declaredApp(only("0.2.18").declared).storage).toHaveProperty("files");
+      const [now] = volumesOf(only("0.2.18", "stopped"));
+      const [older] = volumesOf(only("0.2.17", "stopped"));
+      expect(now?.snapshot).toBe("stopped");
+      expect(older).not.toHaveProperty("snapshot");
+      expect(older?.name).toBe(now?.name);
+      expect(coreCheck(only("0.2.18", "stopped").declared, "0.2.18")).toEqual({ ok: true });
+    });
+
     it("copies nothing that needs a stop on a Portainer, which the core refuses there", () => {
       const entry = entryOf("paperless-ngx");
       const t = structuredClone(entry.template);

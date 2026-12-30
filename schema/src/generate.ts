@@ -113,8 +113,10 @@ export type CorePart = keyof typeof CORE_DEPLOYS;
 
 /**
  * The template targets where the core opens no public port, the app's or a companion's (0.2.15):
- * a Portainer stack publishes only the web address. (The core refuses them on localhost, behind a
- * tunnel and on home hosting too, which a member chooses on a server at deploy time.)
+ * a Portainer stack publishes only the web address. From 0.2.18 one on a Docker Swarm opens
+ * them, but `targets` doesn't tell the two apart, so the whole target stays here. (The core refuses
+ * them on localhost, behind a tunnel and on home hosting too, which a member chooses on a server at
+ * deploy time.)
  */
 export const PUBLIC_PORTS_REFUSED_ON: readonly Template["targets"][number][] = ["portainer"];
 
@@ -778,7 +780,7 @@ interface Parts {
   appPorts: DeclaredPublicPort[];
   /** The app's added capabilities, for a core that takes them. */
   capAdd: NonNullable<DeclaredApp["app"]>["capAdd"];
-  /** The kept folders: one as `storage.files`, or each as a named volume. */
+  /** The kept folders: one without `snapshot` as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
   /** The ports it doesn't write (G3). */
@@ -850,8 +852,12 @@ function parts(
   const storage = template.storage ?? [];
   // Below the volumes' release, the first folder only, as `storage.files`, whoever keeps it.
   const kept = on.volumes ? storage.filter((folder) => runs(folder.image)) : storage.slice(0, 1);
+  // `storage.files` has no `snapshot`. A folder with one is a volume for every core that has them, not
+  // only from `ownDatabase` on: its Docker volume must stay the same when the core is updated.
   const asVolumes =
-    on.volumes && (kept.length > 1 || kept.some((folder) => (folder.image ?? "app") !== "app"));
+    on.volumes &&
+    (kept.length > 1 ||
+      kept.some((folder) => (folder.image ?? "app") !== "app" || folder.snapshot !== undefined));
   const names = volumeNames(kept.map((folder) => folder.path));
   // The template's schema holds every folder inside its `workdir`.
   const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir ?? "/", folder.path) ?? "";
@@ -1472,7 +1478,7 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
     const list = published.map((p) => `${p.port}/${p.protocol}`).join(", ");
     found.push({
       code: "G3",
-      message: `The core opens no public port on Portainer, whose stack publishes only the web address; this template needs ${list}, so it can't be deployed there.`,
+      message: `The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address; this template needs ${list}, so it isn't offered on Portainer.`,
       targets: refused,
     });
   }

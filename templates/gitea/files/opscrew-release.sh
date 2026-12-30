@@ -5,7 +5,8 @@
 #
 # Official Gitea v29.0.0 sources:
 # - cmd/migrate.go: `gitea migrate` initializes and migrates the database schema.
-# - cmd/admin_user_list.go: `gitea admin user list --admin` lists administrator accounts.
+# - cmd/admin_user_list.go: `gitea admin user list --admin` lists administrator accounts, and
+#   without `--admin` every account (ID, Username, Email, ...).
 # - cmd/admin_user_create.go & cmd/helper.go: `gitea admin user create --password-file -` reads
 #   the user password from stdin (`cliReadSecret`) so it never appears in process argv.
 set -eu
@@ -52,6 +53,17 @@ fi
 if [ -z "${GITEA_ADMIN_USERNAME:-}" ] || [ -z "${GITEA_ADMIN_EMAIL:-}" ] || [ -z "${GITEA_ADMIN_PASSWORD:-}" ]; then
   echo "Gitea initial admin bootstrap skipped: GITEA_ADMIN_USERNAME, GITEA_ADMIN_EMAIL and GITEA_ADMIN_PASSWORD are required." >&2
   exit 1
+fi
+
+# An account that isn't an administrator can have that name or email, when the site's administrators
+# were removed. Gitea makes no second one, and this release never makes that person an administrator.
+# The site worked without one until now, so the new version still goes live.
+users="$("${GITEA_BIN}" -c "${GITEA_APP_INI}" admin user list)"
+if printf '%s\n' "${users}" | name="${GITEA_ADMIN_USERNAME}" email="${GITEA_ADMIN_EMAIL}" awk '
+  NR > 1 && (tolower($2) == tolower(ENVIRON["name"]) || tolower($3) == tolower(ENVIRON["email"])) { found = 1 }
+  END { exit !found }'; then
+  echo "No administrator was made: this site has none, and an account that isn't one already has the name or email of GITEA_ADMIN_USERNAME and GITEA_ADMIN_EMAIL. Set both to ones no account has and deploy again." >&2
+  exit 0
 fi
 
 # Pass the password on stdin via `--password-file -` so it never appears in process argv.

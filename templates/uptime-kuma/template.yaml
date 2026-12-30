@@ -86,5 +86,7 @@ targets: [server, portainer]
 # the initial admin user once without ever printing the password.
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Uptime Kuma runs forward-only database patches on startup; restore a snapshot
-# (`restore`) to roll back. A Docker Swarm has no snapshots: back the data up yourself there.
+# (`restore`) to roll back.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm there are none: back the data up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

@@ -5,8 +5,9 @@ a server of your own. The first deploy sets it up: the host name, your mail doma
 the first administrator and how it reads a visitor's address behind OpsCrew's HTTPS proxy. These
 steps are left for you.
 
-It doesn't run on a Docker Swarm yet: OpsCrew can't open the mail ports there, so it refuses the app
-before it changes anything.
+Don't deploy it to a Docker Swarm. OpsCrew 0.2.18 opens the mail ports there and doesn't refuse the
+app, but on the web address Stalwart can't tell visitors apart there, so
+[a ban](#when-an-address-is-banned) could shut out everyone.
 
 ## After the first deploy
 
@@ -31,6 +32,28 @@ before it changes anything.
 
 The figures' exporter is on from the first deploy, and only with its user name and password. Keep
 both set: with neither, anyone could read the figures.
+
+## Snapshots pause the mail
+
+OpsCrew 0.2.18 stops Stalwart while it copies the mail folder, at every snapshot: by hand, on a
+schedule and before each release. Stalwart's database can't be copied safely while it runs. Until the
+copy is done nobody can read or send mail, and other servers can't deliver; they normally keep the
+mail and try again. The pause is short for a small server and grows with the mail it holds. Schedule
+snapshots for a quiet hour, and leave room on the disk: each one holds all the mail.
+
+**Don't rely on a snapshot taken with OpsCrew 0.2.17 or older.** It copied the database while Stalwart
+wrote to it, so it may not open again. Take a new one after you update OpsCrew and deploy again.
+
+To back up without a pause, turn on [Stalwart's own backup](https://stalw.art/docs/management/backup)
+in `/admin` under Settings > Storage > Data Retention, to a bucket outside the server. OpsCrew's
+`restore` can't put that one back; follow Stalwart's page.
+
+**A server deployed from this template before `snapshot: stopped` was in it** keeps its mail in
+another Docker volume, `<app>_files` instead of `<app>_vol_stalwart`, and OpsCrew doesn't copy it over.
+With the new `opscrew/declared.yaml`, `npx opscrew design` refuses the plan because the folder is in
+it twice. Don't remove `storage.files` from `opscrew/plan.yaml` to get past that: Stalwart would start
+empty. Keep the old `storage` part of `opscrew/declared.yaml` until you have moved the data yourself,
+with Stalwart stopped.
 
 ## When an address is banned
 

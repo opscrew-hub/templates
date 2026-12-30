@@ -8,6 +8,11 @@
 # [env]       https://stalw.art/docs/configuration/environment-variables/
 # [reqs]      https://stalw.art/docs/install/requirements/
 # [dns]       https://stalw.art/docs/server/dns/records
+# [backup]    https://stalw.art/docs/management/backup (read on 2026-12-30): "Copying the files of a
+#             running data store is not a backup"; a file-by-file copy of a running RocksDB folder
+#             "produces an inconsistent copy". Safe are a copy while the server is stopped, an atomic
+#             file-system snapshot, and Stalwart's own backup, which runs while it serves mail (since
+#             v1.2.2, https://github.com/stalwartlabs/stalwart/blob/v1.2.4/CHANGELOG.md).
 # [upgrade]   https://stalw.art/docs/install/upgrade
 # [release]   https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.4 (latest stable,
 #             2026-12-07, read on 2026-12-11). Its upgrade notes: default roles made by an earlier
@@ -258,6 +263,10 @@ storage:
   # Dockerfile points `CONFIG_PATH` [env] into the data folder, so one folder keeps both.
   - path: /var/lib/stalwart
     purpose: Mail, accounts and settings, with config.json.
+    # [backup]: RocksDB's files, so OpsCrew stops Stalwart while a snapshot copies them. Mail pauses
+    # until the copy is done: briefly for a small server, longer the more mail it holds. OpsCrew 0.2.17
+    # and older copy them live, which may not open again.
+    snapshot: stopped
 # [agent]: the mail agent, run from the app's image [core-workers], which the Dockerfile gives the
 # agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
 # Stalwart. It publishes no port and the template gives it no folder: it reads Stalwart only over
@@ -361,8 +370,10 @@ mail:
   inbound: true
   outbound: true
   records: [mx, spf, dkim, dmarc, ptr]
-# No Portainer: OpsCrew opens no public port there.
-# Not on a Docker Swarm: OpsCrew opens no public port there, so it refuses the app.
+# No Portainer: OpsCrew opens no public port on one without a Docker Swarm.
+# Don't use it on a Docker Swarm: OpsCrew 0.2.18 opens the mail ports there, but the web address has
+# one proxy in front instead of the two [setup] counts, and Docker's routing mesh hides the visitor's
+# address from it (https://github.com/moby/moby/issues/25526), so a ban could shut out everyone.
 targets: [server]
 # [setup]. `flock`: a second release at the same time waits, then finds the setup done.
 releaseCommand: flock /var/lib/stalwart/.opscrew-setup.lock /opt/opscrew-mail-agent/node /opt/opscrew-mail-agent/opscrew-setup.mjs

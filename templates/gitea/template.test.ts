@@ -168,6 +168,7 @@ describe("the Gitea template", () => {
           'if [ "$cmd" = "admin" ] && [ "$2" = "user" ] && [ "$3" = "list" ]; then',
           '  echo "list" >> "$CALLS_LOG"',
           '  printf "ID\\tUsername\\tEmail\\tIsActive\\tType\\n"',
+          '  if [ "${4:-}" != --admin ] && [ -n "${OTHER_USER:-}" ]; then echo "$OTHER_USER"; fi',
           '  if [ -f "$ADMINS_STATE" ]; then cat "$ADMINS_STATE"; fi',
           "  exit 0",
           "fi",
@@ -236,7 +237,10 @@ describe("the Gitea template", () => {
       expect(second.stdout + second.stderr).not.toContain(secretValue);
 
       const calls = readFileSync(logPath, "utf8").trim().split(/\r?\n/);
-      expect(calls).toEqual(["setup", "migrate", "list", "create", "setup", "migrate", "list"]);
+      expect(calls).toEqual([
+        ...["setup", "migrate", "list", "list", "create"],
+        ...["setup", "migrate", "list"],
+      ]);
 
       // Missing password on a fresh database fails clearly.
       rmSync(statePath, { force: true });
@@ -246,6 +250,18 @@ describe("the Gitea template", () => {
           encoding: "utf8",
         }),
       ).rejects.toThrow(/GITEA_ADMIN_PASSWORD are required/);
+
+      // No administrator, and another account has the name or the email: the release makes none,
+      // says so, and lets the new version go live.
+      for (const other of ["7 Gitea-Admin other@example.com", "7 other Admin@Example.com"]) {
+        const taken = await execFileAsync(shBin, [releasePath], {
+          env: { ...runEnv, OTHER_USER: `${other} true false false Individual` },
+          encoding: "utf8",
+        });
+        expect(taken.stderr).toContain("No administrator was made");
+        expect(taken.stdout + taken.stderr).not.toContain(secretValue);
+        expect(existsSync(statePath)).toBe(false);
+      }
 
       expect(readFileSync(kept, "utf8")).toBe(appIni);
     } finally {

@@ -70,6 +70,8 @@ web:
   probeRule: root
 # [image]: repositories, LFS objects, avatars, attachments, logs and `custom/conf/app.ini` all live
 # under `/var/lib/gitea`.
+# Note: the image also declares `VOLUME /etc/gitea` [image], which a Dockerfile can't take back. Nothing
+# is written there, so each container only gets an empty, unused volume.
 storage:
   - path: /var/lib/gitea
     purpose: Git repositories, LFS objects, attachments, logs and app.ini.
