@@ -213,10 +213,12 @@ ports:
 storage:
   - path: /var/azuracast/stations
     purpose: Stations' media, playlists and configuration.
-  # Copied live into each snapshot [core-snapshots], so this folder alone is no consistent
-  # restore point for the database; AzuraCast's own backup, which dumps it, is [backup].
+  # OpsCrew 0.2.18 stops AzuraCast while a snapshot copies this folder, so the stream pauses then. An
+  # older one copies it live [core-snapshots], which is no consistent restore point for the database;
+  # AzuraCast's own backup, which dumps it, is [backup].
   - path: /var/lib/mysql
     purpose: The bundled MariaDB's data.
+    snapshot: stopped
   - path: /var/azuracast/storage/uploads
     purpose: Uploaded artwork and files.
   - path: /var/azuracast/backups

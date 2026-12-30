@@ -814,11 +814,15 @@ export const TemplateSchema = z
           image: NameSchema.optional(),
           /**
            * How a snapshot copies it (the core's `storage.volumes[].snapshot`, 0.2.18): `live`
-           * while the app runs, as without this field; `stopped`, for a companion's database,
-           * whose files only make a whole copy while it is stopped; or `none`, for what the app
-           * makes again. Only when the core keeps each folder as a volume of its own: with more
-           * than one folder, or a companion's. OpsCrew can't stop an app in a Portainer for a copy,
-           * so `stopped` becomes `none` there, and the template's guide says how to back it up.
+           * while the app runs, as without this field; `stopped`, for a database's files, which
+           * only make a whole copy while nothing writes to them; or `none`, for what the app makes
+           * again. OpsCrew can't stop an app in a Portainer for a copy, so `stopped` becomes `none`
+           * there, and the template's guide says how to back it up.
+           *
+           * On an app's only folder it also moves the folder from the core's `storage.files` to a
+           * named volume. Those are two Docker volumes and the core copies nothing between them, so
+           * never add it to, or remove it from, such a template once members have deployed it: the
+           * core refuses their next plan, and without the old folder in it their app starts empty.
            */
           snapshot: z.enum(["live", "stopped", "none"]).optional(),
         }),
@@ -1641,16 +1645,6 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     }
   }
 
-  const volumes =
-    storage.length > 1 ||
-    storage.some(({ image }) => image !== undefined && companionImages.has(image));
-  for (const [i, folder] of storage.entries()) {
-    if (folder.snapshot === undefined || volumes) continue;
-    issue(
-      ["storage", i, "snapshot"],
-      "is only for an app with more than one folder, or a companion's: the core copies the app's only folder with the app's files",
-    );
-  }
   for (const [i, name] of (template.dependsOn ?? []).entries()) {
     if (companionImages.has(name)) continue;
     issue(["dependsOn", i], `names \`${name}\`, which isn't one of \`companions\``);

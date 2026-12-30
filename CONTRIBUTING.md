@@ -87,6 +87,11 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     In a Portainer OpsCrew can't stop it for a copy and leaves the folder out of snapshots, so say
     how to back it up; `generate` therefore needs the `target` of such a template. Never rename such
     an image in an update.
+  - **A database in the app's own container** (Stalwart's RocksDB, AzuraCast's MariaDB) needs
+    `snapshot: stopped` on its folder too, and the template says that the app pauses meanwhile. When
+    it is the app's only folder, decide before the template is offered: `snapshot` moves that folder
+    to another Docker volume and OpsCrew copies nothing over, so an app already deployed without it
+    can't take the update.
   - A companion runs its image, with the arguments `command` gives (exec form) if any, and no
     health check or extra capabilities of its own. If the product needs more, keep the image out
     of `companions`: it stays a blocker (G6).

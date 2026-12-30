@@ -218,6 +218,10 @@ describe("the DNS node template", () => {
       expect(declaredApp(generation.declared).storage).toEqual({
         volumes: [{ name: "powerdns", dir: "powerdns", purpose: expect.any(String) }],
       });
+      // The zones come back from the dashboard, so a snapshot needs no copy of a database in use.
+      expect(declaredApp(run("0.2.18").declared).storage).toMatchObject({
+        volumes: [{ name: "powerdns", snapshot: "none" }],
+      });
     });
 
     it("runs the pull agent as the worker `agent`, from the app's image", () => {

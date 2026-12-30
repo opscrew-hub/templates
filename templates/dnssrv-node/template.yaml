@@ -124,6 +124,9 @@ storage:
   - path: /var/lib/powerdns
     purpose: PowerDNS's SQLite database, the zones this node serves.
     image: pdns
+    # Copied while PowerDNS writes, it may not open again, and a stop would stop the name server. A
+    # snapshot leaves it out instead: the zones come back from the dashboard [agent].
+    snapshot: none
 companions:
   # PowerDNS Authoritative, on the node's private network only: it publishes no port, and dnsdist
   # and the agent reach it by its name, `pdns` [compose].

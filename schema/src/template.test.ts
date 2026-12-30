@@ -666,8 +666,8 @@ describe("TemplateSchema", () => {
     delete t.releaseCommand;
     expect(problems(t)).toEqual([expect.stringMatching(/^dependsOn: is what the release/)]);
     delete t.dependsOn;
-    t.storage = [{ path: `${t.workdir}/files`, purpose: "Files", snapshot: "none" }];
-    expect(problems(t)).toEqual([expect.stringMatching(/^storage\.0\.snapshot: is only/)]);
+    t.storage = [{ path: `${t.workdir}/files`, purpose: "Files", snapshot: "stopped" }];
+    expect(problems(t)).toEqual([]);
   });
 
   it.each(["/install.php?step=1", "/health#ready"])(

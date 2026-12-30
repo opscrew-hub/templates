@@ -486,7 +486,12 @@ describe("the Stalwart template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/lib");
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "stalwart" } });
+    // Its RocksDB is only copied whole while Stalwart is stopped ([backup]), from core 0.2.18.
+    const volume = { name: "stalwart", dir: "stalwart", purpose: expect.any(String) };
+    expect(declaredApp(generation.declared).storage).toEqual({ volumes: [volume] });
+    expect(declaredApp(run("0.2.18").declared).storage).toEqual({
+      volumes: [{ ...volume, snapshot: "stopped" }],
+    });
   });
 
   it("keeps the mail ports, what it provides and its mail needs for the preflight", () => {

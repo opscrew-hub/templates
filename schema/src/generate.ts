@@ -780,7 +780,7 @@ interface Parts {
   appPorts: DeclaredPublicPort[];
   /** The app's added capabilities, for a core that takes them. */
   capAdd: NonNullable<DeclaredApp["app"]>["capAdd"];
-  /** The kept folders: one as `storage.files`, or each as a named volume. */
+  /** The kept folders: one without `snapshot` as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
   /** The ports it doesn't write (G3). */
@@ -852,8 +852,12 @@ function parts(
   const storage = template.storage ?? [];
   // Below the volumes' release, the first folder only, as `storage.files`, whoever keeps it.
   const kept = on.volumes ? storage.filter((folder) => runs(folder.image)) : storage.slice(0, 1);
+  // `storage.files` has no `snapshot`. A folder with one is a volume for every core that has them, not
+  // only from `ownDatabase` on: its Docker volume must stay the same when the core is updated.
   const asVolumes =
-    on.volumes && (kept.length > 1 || kept.some((folder) => (folder.image ?? "app") !== "app"));
+    on.volumes &&
+    (kept.length > 1 ||
+      kept.some((folder) => (folder.image ?? "app") !== "app" || folder.snapshot !== undefined));
   const names = volumeNames(kept.map((folder) => folder.path));
   // The template's schema holds every folder inside its `workdir`.
   const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir ?? "/", folder.path) ?? "";
