@@ -247,9 +247,9 @@ describe("the AzuraCast template", () => {
         })),
       });
       // MariaDB's files are only copied whole while AzuraCast is stopped, from core 0.2.18.
-      expect(
-        declaredApp(run("0.2.18").declared).storage?.volumes?.map((volume) => volume.snapshot),
-      ).toEqual([undefined, "stopped", undefined, undefined]);
+      expect(declaredApp(run("0.2.18").declared).storage).toMatchObject({
+        volumes: [{}, { name: "mysql", snapshot: "stopped" }, {}, {}],
+      });
     });
 
     it("writes a declared app that fits the core's 0.2.15 schema", () => {
