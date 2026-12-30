@@ -52,6 +52,9 @@ const captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace
 function isObject(data) {
 	return typeof data === "object" && data !== null && !Array.isArray(data);
 }
+function escapeRegex(str) {
+	return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 function clone(inst, def, params) {
 	const cl = new inst._zod.constr(def ?? inst._zod.def);
 	if (!def || params?.parent) cl._zod.parent = inst;
@@ -589,6 +592,23 @@ const $ZodCheckNumberFormat = $constructor("$ZodCheckNumberFormat", (inst, def) 
 		});
 	};
 });
+const $ZodCheckStartsWith = $constructor("$ZodCheckStartsWith", (inst, def) => {
+	$ZodCheck.init(inst, def);
+	const pattern = new RegExp(`^${escapeRegex(def.prefix)}.*`);
+	def.pattern ?? (def.pattern = pattern);
+	inst._zod.check = (payload) => {
+		if (payload.value.startsWith(def.prefix)) return;
+		payload.issues.push({
+			origin: "string",
+			code: "invalid_format",
+			format: "starts_with",
+			prefix: def.prefix,
+			input: payload.value,
+			inst,
+			continue: !def.abort
+		});
+	};
+});
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
 const version = {
 	major: 4,
@@ -1119,6 +1139,14 @@ function _gte(value, params) {
 function _nonnegative(params) {
 	return _gte(0, params);
 }
+function _startsWith(prefix, params) {
+	return new $ZodCheckStartsWith({
+		check: "string_format",
+		format: "starts_with",
+		...normalizeParams(params),
+		prefix
+	});
+}
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/mini/schemas.js
 const ZodMiniType = $constructor("ZodMiniType", (inst, def) => {
 	if (!inst._zod) throw new Error("Uninitialized schema in ZodMiniType.");
@@ -1372,7 +1400,7 @@ const AZURACAST_NOW_PLAYING_PATH = "/api/nowplaying";
 const ICECAST_CHECK_MS = 5e3;
 const ListenersSchema = object({ total: int().check(_nonnegative()) });
 const AzuraCastMountSchema = object({
-	path: string(),
+	path: string().check(_startsWith("/")),
 	url: optional(nullable(string())),
 	bitrate: optional(nullable(int())),
 	format: optional(nullable(string())),
@@ -1395,7 +1423,7 @@ const IcecastKhSourceSchema = object({
 });
 const IcecastKhStatusSchema = object({ icestats: object({ source: optional(nullable(union([array(IcecastKhSourceSchema), IcecastKhSourceSchema]))) }) });
 const REDIRECTED = ": AzuraCast redirects the agent's plain-HTTP read to HTTPS. Turn off \"Always Use HTTPS\" in AzuraCast's System Settings (Security & Privacy) for the agent to read the station";
-const NOT_SERVING = "answers, but the station's Icecast doesn't: listeners can't connect";
+const NOT_SERVING = "answers, but the station's Icecast doesn't: listeners probably can't connect";
 function parseAzuraCastStations(text) {
 	let json;
 	try {
@@ -1405,6 +1433,13 @@ function parseAzuraCastStations(text) {
 	}
 	const parsed = array(AzuraCastNowPlayingSchema).safeParse(json);
 	return parsed.success ? parsed.data : null;
+}
+function decoded(path) {
+	try {
+		return decodeURIComponent(path);
+	} catch {
+		return path;
+	}
 }
 function servedMounts(text, station) {
 	let json;
@@ -1417,9 +1452,8 @@ function servedMounts(text, station) {
 	if (!parsed.success) return null;
 	const { source } = parsed.data.icestats;
 	const urls = (Array.isArray(source) ? source : source ? [source] : []).flatMap((s) => s.server_type && s.listenurl && URL.canParse(s.listenurl) ? [new URL(s.listenurl)] : []);
-	const live = new Set(urls.flatMap((url) => [url.href, url.pathname]));
-	const written = (path) => new URL(`http://app${path}`).pathname;
-	return station.mounts.filter(({ path, url }) => live.has(written(path)) || live.has(written(`/listen/${station.shortcode}${path}`)) || url && URL.canParse(url) && live.has(new URL(url).href)).map((mount) => mount.path);
+	const live = new Set(urls.flatMap((url) => [url.href, decoded(url.pathname)]));
+	return station.mounts.filter(({ path, url }) => live.has(decoded(path)) || live.has(decoded(`/listen/${station.shortcode}${path}`)) || url && URL.canParse(url) && live.has(new URL(url).href)).map((mount) => mount.path);
 }
 async function checkIcecast(azuracastUrl, station, deps, signal) {
 	const { shortcode } = station;
@@ -1427,7 +1461,7 @@ async function checkIcecast(azuracastUrl, station, deps, signal) {
 		"",
 		".",
 		".."
-	].includes(shortcode)) return {
+	].includes(shortcode) || /\p{Surrogate}/u.test(shortcode)) return {
 		status: "unknown",
 		problem: "names the station with no usable short name"
 	};
