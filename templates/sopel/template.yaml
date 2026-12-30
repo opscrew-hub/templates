@@ -1,0 +1,135 @@
+# Sopel, the Python IRC bot, on the image its own team publishes. It connects out to one IRC network
+# and serves nothing, so it has no `web` and no `ports`.
+# Every fact below names the official page it comes from, as read on 2026-12-30.
+#
+# Sources:
+# [release]   https://github.com/sopel-irc/sopel/releases/tag/v8.0.4 (2025-08-27, the latest)
+# [licence]   https://github.com/sopel-irc/sopel/blob/v8.0.4/COPYING and pyproject.toml
+#             (`EFL-2.0`, the Eiffel Forum License, version 2)
+# [image]     https://github.com/sopel-irc/docker-sopel (Dockerfile, entrypoint.sh, README.md: the
+#             Sopel team's image, which it calls "Officially Unofficial"; user `sopel`, 100000:100000)
+# [registry]  https://registry-1.docker.io/v2/sopelirc/sopel/manifests/8.0.4 (the
+#             Docker-Content-Digest of the OCI image index, which `8` and `latest` also had. Its
+#             only platform is linux/amd64: there is no arm64 image. The image's config: working
+#             folder `/home/sopel`, volume `/home/sopel/.sopel`, no exposed port.)
+# [cli]       https://github.com/sopel-irc/sopel/blob/v8.0.4/docs/source/run/cli.rst (each setting
+#             from `SOPEL_<SECTION>_<SETTING>`, before the config file)
+# [core]      https://github.com/sopel-irc/sopel/blob/v8.0.4/sopel/config/core_section.py (the
+#             settings below; port 6697 with TLS and a checked certificate by default)
+# [run]       https://github.com/sopel-irc/sopel/blob/v8.0.4/sopel/cli/run.py (needs a config file;
+#             refuses to start beside a live pid) and sopel/irc/backends.py (SIGTERM quits)
+# [login]     https://github.com/sopel-irc/sopel/blob/v8.0.4/sopel/coretasks.py (what each
+#             `auth_method` sends)
+id: sopel
+name: Sopel
+summary: An IRC bot in Python for your channels, with commands and plugins; needs an x86 (amd64) server.
+category: bot
+stage: available
+upstream:
+  homepage: https://sopel.chat
+  source: https://github.com/sopel-irc/sopel
+  licence: EFL-2.0
+version: 8.0.4
+releaseNotes: https://github.com/sopel-irc/sopel/releases/tag/v8.0.4
+images:
+  app:
+    # [image], [registry]: amd64 only.
+    repository: docker.io/sopelirc/sopel
+    tag: 8.0.4
+    digest: sha256:aaac80db06af2edf17e79a53a3321f09823f9521598c2930f2b320fb71da8f0e
+# [registry]: the image's own working folder.
+workdir: /home/sopel
+storage:
+  # [image]: the config file, the SQLite database and the logs.
+  - path: /home/sopel/.sopel
+    purpose: The bot's config file, its database, its logs and plugins you add.
+    # A copy of the SQLite database while Sopel writes to it may not be whole, so OpsCrew 0.2.18
+    # stops the bot while a snapshot copies this folder: it leaves its channels for a moment and
+    # comes back. Set from the start, because adding it later would move the folder to another volume.
+    snapshot: stopped
+resources:
+  memoryMb:
+    # Upstream gives no figure; these are this template's judgement. In two channels, with the
+    # plugins it comes with, it used about 60 MB (containers.sh, 2026-12-30).
+    minimum: 128
+    recommended: 256
+  diskGb: 1
+settings:
+  - key: nick
+    label: Bot's nickname
+    env: SOPEL_CORE_NICK
+    type: string
+    required: true
+  - key: server
+    label: IRC server
+    env: SOPEL_CORE_HOST
+    type: hostname
+    required: true
+  # [core]: one channel per line, as `#channel`; the starter entrypoint splits the commas. The variable
+  # comes before the config file [cli], where Sopel's `.join` and `.part` save, so those don't last.
+  - key: channels
+    label: Channels to join (such as #example,#example-help); one the bot joins with .join is lost at the next restart
+    env: SOPEL_CORE_CHANNELS
+    type: string
+    required: false
+  # [core]: required, even beside an account.
+  - key: owner
+    label: Your nickname on that network (whoever uses it controls the bot)
+    env: SOPEL_CORE_OWNER
+    type: string
+    required: true
+  # [core]: Sopel then asks for the account instead of trusting the nickname.
+  - key: owner-account
+    label: Your registered account there (safer than the nickname alone); leave it empty if the network has no accounts, or nobody controls the bot
+    env: SOPEL_CORE_OWNER_ACCOUNT
+    type: string
+    required: false
+  # [core]: 6697 is the default.
+  - key: port
+    label: IRC server's port
+    env: SOPEL_CORE_PORT
+    type: number
+    default: 6697
+    required: true
+    advanced: true
+  - key: tls
+    label: Encrypt the connection (TLS); without it the password travels unprotected, and the port must be changed too (often 6667)
+    env: SOPEL_CORE_USE_SSL
+    type: boolean
+    default: true
+    required: true
+    advanced: true
+  # [login]: used only with the password below. The starter entrypoint hands it to Sopel.
+  - key: login
+    label: How the bot logs in when it has a password
+    env: SOPEL_LOGIN
+    type: enum
+    values: [nickserv, sasl, server]
+    default: nickserv
+    required: true
+    advanced: true
+secrets:
+  # [core]: `auth_password`, for NickServ, SASL or the server.
+  - key: login-password
+    label: Password of the bot's registered nickname
+    env: SOPEL_CORE_AUTH_PASSWORD
+    source: user
+    optional: true
+# OpsCrew runs no app without `web` in a Portainer.
+targets: [server]
+# No `rollback`: upstream doesn't say that an older version reads a newer one's database.
+actions: [deploy, upgrade, logs, restore, destroy]
+extensions:
+  botsrv:
+    platform: irc
+    framework: sopel
+    runtime: python
+    archetype: stateful-session
+    singleInstance: true
+    stopGracePeriodSeconds: 20
+    # For BotSrv: Sopel ends with exit code 0 also when it can't connect or log in [run], [login], so
+    # `on-failure` doesn't start it again then.
+    restartPolicy: on-failure:5
+    # A config file is always there, so Sopel never asks anything.
+    stdinOpen: false
+    telemetryTier: 1
