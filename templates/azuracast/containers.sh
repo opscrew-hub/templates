@@ -1,7 +1,8 @@
 #!/bin/bash
 # AzuraCast with the capabilities template.yaml gives it back and no other: its first administrator,
-# made before the web address opens, a station on the air, a clean stop, what the radio agent says of it, and a snapshot put back on the same server and on a new
-# one. About 10 minutes. With ANSWERS=<folder> it saves what AzuraCast answered the agent there.
+# made before the web address opens, a station on the air, a clean stop, what the radio agent says of
+# it, and a snapshot put back on the same server and on a new one. About 10 minutes. With
+# ANSWERS=<folder> it saves what AzuraCast answered the agent there.
 kept=/var/lib/mysql
 command=
 settings=()

@@ -22,6 +22,15 @@ signs_in() { # the administrator's password works
 release a; want "exit $?, $(state)" "$good" "a new database"
 want "$(signs_in)" 200 "the administrator signs in"
 app web -d > /dev/null; want "$(healthy web /api/healthz 60)" healthy "the app"; stops web; docker rm -f -v $id-web > /dev/null
+# In a Portainer the folder is copied while Forgejo runs, so its issue index may be half-written: Forgejo
+# then ends at its start, until that folder is gone (docs/snapshots.md).
+index=$kept/indexers
+files "head -c 65536 /dev/urandom > $index/issues.bleve/store/root.bolt"
+app web -d > /dev/null
+want "$(healthy web /api/healthz 20 2> /dev/null), $(docker logs $id-web 2>&1 | grep -c 'nable to initialize .*Bleve Issue Indexer')" "not healthy, 1" "a damaged issue index"
+docker rm -f -v $id-web > /dev/null; files "rm -r $index"
+app web -d > /dev/null; want "$(healthy web /api/healthz 60)" healthy "without the folder of the index"
+docker rm -f -v $id-web > /dev/null
 release a; want "exit $?, $(state)" "$good" "a second release"
 for s in 1 2 3 4 5 6 8; do
   new; stopped $s; was="ended with $ended, $(state)"
