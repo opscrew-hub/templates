@@ -1,5 +1,6 @@
 #!/bin/bash
-# Gitea's release command: fresh database, idempotent second release, missing password and recovery.
+# Gitea's release command: fresh database, idempotent second release, missing password, recovery, and
+# a site whose administrator's name belongs to an account that isn't one.
 kept=/var/lib/gitea
 command=/usr/local/bin/opscrew-release.sh
 settings=()
@@ -23,4 +24,13 @@ release a; want "exit $?, $(state)" "$good" "a second release"
 new; release a -e GITEA_ADMIN_PASSWORD=; want "exit $?, $(said 'GITEA_ADMIN_PASSWORD are required')" "exit 1, 1" "no password"
 no_database
 release a; want "exit $?, $(state)" "$good" "then a good release"
+taken="exit 0, users 1, admins 0, 1"
+sq 'update "user" set is_admin = false'
+admins() { echo "admins $(sq 'select count(*) from "user" where is_admin')"; }
+release a -e GITEA_ADMIN_EMAIL=new@example.com
+want "exit $?, $(state), $(admins), $(said 'No administrator was made')" "$taken" "the name is another account's"
+release a -e GITEA_ADMIN_USERNAME=new
+want "exit $?, $(state), $(admins), $(said 'No administrator was made')" "$taken" "the email is another account's"
+release a -e GITEA_ADMIN_USERNAME=new -e GITEA_ADMIN_EMAIL=new@example.com
+want "exit $?, $(state), $(admins)" "exit 0, users 2, admins 1" "a name and email of its own"
 finish
