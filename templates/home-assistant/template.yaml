@@ -50,6 +50,10 @@ upstream:
   # [licence]: Apache License 2.0.
   licence: Apache-2.0
 version: 2026.12.0
+upgradeNote: "On a server, Home Assistant now pauses for each snapshot, the one before each release
+  included, and its automations don't run meanwhile. In a Portainer its history's database is copied
+  while in use: if it doesn't open after a restore, Home Assistant starts a new one and the history is
+  lost, but accounts, settings and automations are plain files."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).

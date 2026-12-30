@@ -48,13 +48,13 @@ a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: lin
 RCON dialects of more games (`game.rcon.dialect`), the answers of Rust, 7 Days to Die and FiveM
 in Docker (`game.rcon.protocol`), and those of a game that sends them with packet id 0
 (`game.rcon.zeroId`). Its schema is copied
-byte for byte from `opscrew-hub/opscrew`'s `main` at commit `972b85f7c4016ceba49006102220267983d96694`
-(SHA-256 `50ecb056b91dae0f52286c485e3256861fd999a62bb5b17e642366ff9607a3c8`). Replace it with the one
+byte for byte from `opscrew-hub/opscrew`'s `main` at commit `0dccdb5229660384cfe0fa527854fc61b39e0219`
+(SHA-256 `da48d4278b66b0420a0dcdfc603082b95099023fe476439dd27591cc826babb4`). Replace it with the one
 at tag `v0.2.18` when that is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `2c6ea08abbc1cf95f245e1dbaa5305f759347728` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `4d591f5beda0b9d0eca042de009b9226f7c2f662` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

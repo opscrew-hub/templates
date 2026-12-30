@@ -96,6 +96,8 @@ SteamCMD [can't reach the network](https://github.com/moby/moby/issues/52506): u
 - `docs/pterodactyl.md` — connecting a Wings node to the Pterodactyl template, and why the catalog
   deploys the Panel only.
 - `docs/radio.md` — the radio templates: adding music, what makes a station fall silent, and snapshots.
+- `docs/snapshots.md` — the templates that keep a database of their own: the pause for a snapshot on a
+  server, and what may not open again after a restore in a Portainer.
 - `docs/stalwart.md` — the first steps on a new Stalwart mail server: DNS, port 25, the certificate.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `docs/git-hosts.md` — using the templates on GitHub, GitLab, Forgejo or Gitea, and what differs.

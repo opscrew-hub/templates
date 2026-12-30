@@ -46,7 +46,9 @@ upstream:
 version: "12.4"
 upgradeNote: "Before you update, check Jellyfin's remote-connection settings: they now apply by each
   visitor's own address. Behind your own proxy, let it set X-Forwarded-For to the visitor's address
-  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr)."
+  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr). On a server,
+  Jellyfin now pauses for each snapshot. In a Portainer its database is copied while in use and may
+  not open after a restore, so make a backup on Jellyfin's own Backups page first."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
@@ -82,6 +84,7 @@ storage:
     snapshot: stopped
     # OpsCrew can't stop it there. The media is then copied whole, but the database may not open again
     # after a restore: make a backup on Jellyfin's own Backups page first, which is copied too [backup].
+    # docs/snapshots.md says how to put it back.
     snapshotOnPortainer: live
 resources:
   memoryMb:

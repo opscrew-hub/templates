@@ -35,6 +35,8 @@
 # [queue]     https://github.com/go-gitea/gitea/blob/v29.0.0/custom/conf/app.example.ini (the queues
 #             are LevelDB in `queues/common` and the issue index is bleve's in `indexers`, both by
 #             default) and modules/nosql/manager_leveldb.go (a corrupted LevelDB is recovered at start)
+# [index]     https://github.com/go-gitea/gitea/blob/v29.0.0/modules/indexer/issues/indexer.go
+#             (`log.Fatal` when bleve can't open it; its log says to remove the folder)
 # [core]      OpsCrew v0.2.18, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
 id: gitea
 name: Gitea
@@ -47,6 +49,10 @@ upstream:
   # [licence]: MIT License.
   licence: MIT
 version: 29.0.0
+upgradeNote:
+  "On a server, Gitea now pauses for each snapshot, the one before each release included. In a
+  Portainer its files are copied while in use: after a restore, a push made during the copy may be half
+  there. If Gitea doesn't start then, delete its folder indexers and start it again."
 releaseNotes: https://github.com/go-gitea/gitea/releases/tag/v29.0.0
 images:
   app:
@@ -84,7 +90,9 @@ storage:
     # databases, so it stops while a snapshot copies the folder: longer, the more it holds.
     snapshot: stopped
     # OpsCrew can't stop it there, and no copy would lose the repositories. After a restore, a push made
-    # during the copy may be half there; Gitea recovers its queues itself [queue].
+    # during the copy may be half there. Gitea recovers its queues itself [queue], but ends at its start
+    # when its issue index doesn't open [index]: without the folder `indexers` it starts and makes a
+    # new one (docs/snapshots.md).
     snapshotOnPortainer: live
 services:
   # [setup]: the starter `opscrew-entrypoint.sh` bridges OpsCrew's PostgreSQL variables

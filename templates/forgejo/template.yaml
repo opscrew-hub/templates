@@ -33,6 +33,8 @@
 #             `indexers`, both by default), read on 2026-12-30
 # [queue]     https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/modules/nosql/manager_leveldb.go
 #             (a corrupted LevelDB is recovered at start)
+# [index]     https://codeberg.org/forgejo/forgejo/src/tag/v17.0.2/modules/indexer/issues/indexer.go
+#             (`log.Fatal` when bleve can't open it; its log says to remove the folder)
 # [core]      OpsCrew v0.2.13, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
 id: forgejo
 name: Forgejo
@@ -45,6 +47,10 @@ upstream:
   # [licence]: GNU General Public License v3.0 or later.
   licence: GPL-3.0-or-later
 version: 17.0.2
+upgradeNote:
+  "On a server, Forgejo now pauses for each snapshot, the one before each release included. In a
+  Portainer its files are copied while in use: after a restore, a push made during the copy may be half
+  there. If Forgejo doesn't start then, delete its folder indexers and start it again."
 images:
   app:
     # [image], [release], [registry]: official rootless image (`USER 1000:1000`, root-owned binary).
@@ -78,7 +84,9 @@ storage:
     # so it stops while a snapshot copies the folder: longer, the more it holds.
     snapshot: stopped
     # OpsCrew can't stop it there, and no copy would lose the repositories. After a restore, a push made
-    # during the copy may be half there; Forgejo recovers its queues itself [queue].
+    # during the copy may be half there. Forgejo recovers its queues itself [queue], but ends at its start
+    # when its issue index doesn't open [index]: without the folder `indexers` it starts and makes a
+    # new one (docs/snapshots.md).
     snapshotOnPortainer: live
 services:
   # [setup]: the starter `opscrew-entrypoint.sh` bridges OpsCrew's PostgreSQL variables
