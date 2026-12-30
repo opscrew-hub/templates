@@ -5,8 +5,9 @@ a server of your own. The first deploy sets it up: the host name, your mail doma
 the first administrator and how it reads a visitor's address behind OpsCrew's HTTPS proxy. These
 steps are left for you.
 
-It doesn't run on a Docker Swarm yet: OpsCrew can't open the mail ports there, so it refuses the app
-before it changes anything.
+Don't deploy it to a Docker Swarm. OpsCrew 0.2.18 opens the mail ports there and doesn't refuse the
+app, but on the web address Stalwart can't tell visitors apart there, so
+[a ban](#when-an-address-is-banned) could shut out everyone.
 
 ## After the first deploy
 

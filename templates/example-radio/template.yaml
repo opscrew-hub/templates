@@ -162,7 +162,8 @@
 #             snapshots kept by default, and none taken with under 10% of the disk free.
 #
 # [blockers]  This catalog's CONTRIBUTING.md, "Blockers": the core opens no public port on
-#             Portainer, so a template with `ports` that lists `portainer` keeps G3 there.
+#             a Portainer without a Docker Swarm, so a template with `ports` that lists `portainer`
+#             keeps G3 there.
 #
 # [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv`.
 id: example-radio
@@ -282,8 +283,9 @@ secrets:
     env: OPSCREW_RADIO_AGENT_TOKEN
     source: agent
     module: radiosrv
-# [blockers]: the stream's port is public, which the core opens only on a server.
-# Not on a Docker Swarm: OpsCrew opens no public port there, so it refuses the app.
+# [blockers]: the stream's port is public, which the core doesn't open on a Portainer without a Docker
+# Swarm. The server may be a Docker Swarm of your own: OpsCrew 0.2.18 opens the port there, on the
+# node that keeps the data.
 targets: [server]
 # A rollback to an earlier AzuraCast version isn't supported: every start runs the database
 # migrations [startup], so the earlier version would start on a database already migrated past it.

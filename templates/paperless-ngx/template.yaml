@@ -8,7 +8,9 @@
 # 0.2.15 or later.
 #
 # Snapshots hold everything: OpsCrew dumps the PostgreSQL database and archives the document folder
-# and the broker's queue. On a Docker Swarm OpsCrew takes none: back them up yourself.
+# and the broker's queue. On a Docker Swarm of your own OpsCrew takes them by hand or on a schedule,
+# but none at a deploy. In a Portainer with a Swarm it only dumps the database, on a schedule, and
+# `restore` doesn't work: back the documents up yourself.
 #
 # Left out: Apache Tika and Gotenberg, two more containers that upstream's own
 # `docker-compose.postgres-tika.yml` adds to read Office documents and e-mail files. Without them

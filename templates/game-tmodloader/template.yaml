@@ -199,7 +199,9 @@ secrets:
     env: GAMESRV_AGENT_TOKEN
     source: agent
     module: gamesrv
-# Not on a Docker Swarm: OpsCrew opens no public port there, and players need the game's.
+# A server may be a Docker Swarm of your own: OpsCrew 0.2.18 opens the game's port there, on the node
+# that keeps the data, so players connect to that node. It refuses the plan's game server agent
+# there (`gameServer.agent`), and with it the dashboard's actions on the game.
 targets:
   - server
 actions:

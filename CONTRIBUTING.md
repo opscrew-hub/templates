@@ -139,10 +139,18 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   its database in place.
   - **A Docker Swarm** is not a target of its own: a member's server or Portainer may be one. From
     OpsCrew 0.2.18 a `releaseCommand`, `dependsOn` and `healthTimeoutSeconds` work there. In a
-    Portainer the release command needs a site GitHub can reach. What doesn't work there yet:
-    snapshots and so `restore`, `kind: linuxgsm`, `snapshot: stopped`, and public `ports`: OpsCrew
-    refuses an app or a companion that has one before it changes anything. Say so where the template
-    relies on one of them.
+    Portainer the release command needs a site GitHub can reach. Say so where the template relies on
+    something that differs there:
+    - **Public `ports`,** the app's or a companion's, open on the node that keeps the data. The member
+      opens them in that node's firewall.
+    - **Snapshots:** on a member's own Swarm they are taken by hand or on a schedule and `restore`
+      works, but none is taken before a release and none is copied off the Swarm. In a Portainer
+      there is only a schedule for the dumps of databases and caches among `services`, refused when
+      the app has a single kept folder, and `restore` doesn't work.
+    - **`snapshot: stopped`** isn't safe there: on a member's own Swarm only the app is stopped, not
+      the companion whose folder is copied or restored.
+    - **Games:** a container runs, but OpsCrew refuses `kind: linuxgsm`, `runtime: linuxgsm` and the
+      plan's game server agent (`gameServer.agent`).
 - **Optional game controls:** a `category: game` template may declare `gameControls`
   (`schemaVersion: 1`) referencing version-pinned shared descriptors from
   `catalog/game-controls.yaml` with tightening-only overrides. See
@@ -264,9 +272,10 @@ From OpsCrew 0.2.15, generation for that release writes the ports, the folders a
 into `opscrew/declared.yaml`. It then keeps a blocker only for what it can't write: a port (G3) or a
 folder (G4) whose `image` is neither `app` nor one of `companions`, and an image that would run
 as a container of its own without a `companions` entry (G6). It writes `app.capAdd` too, so G8
-appears only for an older release. On Portainer the core opens no
-public port, so a template with ports that lists `portainer` keeps G3 for that target only: the
-blocker's `targets` says `portainer`, and the template deploys its ports on a server.
+appears only for an older release. On a Portainer without a Docker Swarm the core opens no public
+port, and `targets` doesn't tell the two apart, so a template with ports that lists `portainer` keeps
+G3 for that target only: the blocker's `targets` says `portainer`, and the template deploys its ports
+on a server.
 `pnpm validate` lists the blockers without a core version, and checks the 0.2.15 output against
 that release's schema too.
 

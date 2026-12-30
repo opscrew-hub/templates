@@ -177,8 +177,9 @@ secrets:
     label: The key of the node's PowerDNS HTTP API
     env: PDNS_AUTH_API_KEY
     source: generated
-# A server only: the core opens no public port on Portainer, and the node needs port 53.
-# Not on a Docker Swarm: OpsCrew opens no public port there, and a name server needs port 53.
+# A server only: the core opens no public port on a Portainer without a Docker Swarm, and the node
+# needs port 53. The server may be a Docker Swarm of your own: OpsCrew 0.2.18 opens the port there, on
+# the node that keeps the data, so the name server's address is that node's.
 targets:
   - server
 # No `rollback`: an upgrade to another PowerDNS release may change its database in place

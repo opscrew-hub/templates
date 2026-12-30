@@ -113,8 +113,10 @@ export type CorePart = keyof typeof CORE_DEPLOYS;
 
 /**
  * The template targets where the core opens no public port, the app's or a companion's (0.2.15):
- * a Portainer stack publishes only the web address. (The core refuses them on localhost, behind a
- * tunnel and on home hosting too, which a member chooses on a server at deploy time.)
+ * a Portainer stack publishes only the web address. From 0.2.18 one on a Docker Swarm opens
+ * them, but `targets` doesn't tell the two apart, so the whole target stays here. (The core refuses
+ * them on localhost, behind a tunnel and on home hosting too, which a member chooses on a server at
+ * deploy time.)
  */
 export const PUBLIC_PORTS_REFUSED_ON: readonly Template["targets"][number][] = ["portainer"];
 
@@ -1472,7 +1474,7 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
     const list = published.map((p) => `${p.port}/${p.protocol}`).join(", ");
     found.push({
       code: "G3",
-      message: `The core opens no public port on Portainer, whose stack publishes only the web address; this template needs ${list}, so it can't be deployed there.`,
+      message: `The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address; this template needs ${list}, so it isn't offered on Portainer.`,
       targets: refused,
     });
   }
