@@ -1748,8 +1748,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("keeps an app's only folder on the same named volume for every core once it has a `snapshot`", () => {
       const only = (coreVersion: string, snapshot?: "stopped") =>
-        at("jellyfin", coreVersion, (t) => {
-          t.targets = ["server"];
+        at("game-mcb", coreVersion, (t) => {
           for (const f of t.storage ?? []) if (snapshot !== undefined) f.snapshot = snapshot;
         });
       expect(declaredApp(only("0.2.18").declared).storage).toHaveProperty("files");

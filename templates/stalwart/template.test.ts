@@ -488,7 +488,7 @@ describe("the Stalwart template", () => {
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /var/lib");
     // Its RocksDB is only copied whole while Stalwart is stopped ([backup]), from core 0.2.18.
     const volume = { name: "stalwart", dir: "stalwart", purpose: expect.any(String) };
-    expect(declaredApp(generation.declared).storage).toEqual({ volumes: [volume] });
+    expect(declaredApp(run(NEXT_CORE).declared).storage).toEqual({ volumes: [volume] });
     expect(declaredApp(run("0.2.18").declared).storage).toEqual({
       volumes: [{ ...volume, snapshot: "stopped" }],
     });
