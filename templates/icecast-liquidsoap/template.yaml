@@ -104,13 +104,12 @@
 # [core-seal] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/build.ts
 #             `keptFoldersSeal`: an own-Dockerfile image is sealed with `WORKDIR <folder>` for every
 #             kept folder, which creates each one in the image as the image's user.
-# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/snapshots.md
+# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/a7b0ec6d421115592d2a73ef01f2e3c4a687e79f/docs/guide/snapshots.md
 #             and docs/guide/rollback.md, "Snapshots before each release": a snapshot archives each
-#             kept volume (`volumes/<name>.tar.gz`) in `.snapshots` on the app's own server, except
-#             one with `snapshot: none` (0.2.18; an older OpsCrew copies it too); the last 3
-#             versions' snapshots stay by default (`deploy.keepSnapshots`, 1 to 10), a schedule keeps
-#             4 more by default, and with under 10% of the disk (or 1 GiB) free a deploy goes ahead
-#             without its snapshot.
+#             kept volume (`volumes/<name>.tar.gz`) in `.snapshots` on the app's own server, while the
+#             app runs unless its `snapshot` says otherwise (0.2.18); the last 3 versions' snapshots
+#             stay by default (`deploy.keepSnapshots`, 1 to 10), a schedule keeps 4 more by default,
+#             and with under 10% of the disk (or 1 GiB) free a deploy goes ahead without its snapshot.
 #
 # [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv` (stack
 #             `icecast-liquidsoap`, streamingRoute unbuffered, dnsOnlyStreamHost true; skip-track
@@ -128,6 +127,9 @@ upstream:
   licence: GPL-2.0-only AND GPL-2.0-or-later AND MIT
 # Icecast's, the app's. Liquidsoap's is its image's tag, v2.4.7 [liq-release].
 version: 2.5.0
+upgradeNote:
+  "With OpsCrew 0.2.18 or later, a station behind Cloudflare's proxy, a CDN or a tunnel is
+  refused: serve it with DNS only."
 images:
   app:
     # [registry]: official Debian Trixie slim multi-arch OCI index (amd64 + arm64); compiles
@@ -171,15 +173,13 @@ storage:
     # The error log goes to the container's output; the access log, which holds every listener's
     # IP address, stays here (files/opscrew-entrypoint.sh).
     purpose: Icecast's access log.
-    snapshot: live
   # [core-companions]: mounted at this path in the companion, and in the app too, which never
-  # uses it. Left out of snapshots, which would copy the whole library onto the same disk each time.
-  # The music on a lost server is gone, and a restored station is silent until it is put back:
-  # docs/radio.md says to keep a copy.
+  # uses it. No `snapshot`, so the core copies it live and the music is in every snapshot, as before
+  # 0.2.18: an update never takes a backup away. Each is a full copy on the same disk, so
+  # docs/radio.md says how to leave it out.
   - path: /var/lib/liquidsoap
     purpose: Liquidsoap's music (music/) and fallback audio (fallback/), folders it only reads; keep the files mode 0644.
     image: liquidsoap
-    snapshot: none
 companions:
   # [core-companions]: Liquidsoap, with no port, no capability and no folder but its own, on the
   # app's network, where it reaches Icecast at `app:8000`.
@@ -221,9 +221,12 @@ resources:
     # Icecast alone, as the Icecast template judges it; Liquidsoap and the agent have their own.
     minimum: 128
     recommended: 256
-  # The template's own judgement. The library is on the disk once, since snapshots leave it out, and
-  # 10% stays free for them [core-snapshots]: 40 GB holds about 30 GB of music (some 7,500 songs of
-  # 4 MB).
+  # The template's own judgement. Each snapshot copies the library onto the same disk, barely
+  # smaller (MP3 hardly compresses), and keeps 10% of the disk free [core-snapshots]. With the 3
+  # snapshots before a release kept by default, the library fits four times: 40 GB holds about 8 GB
+  # of music (some 2,000 songs of 4 MB), or about 17 GB with one snapshot kept. A snapshot schedule
+  # adds a copy for each one it keeps. 20 GB would hold about 4 GB, too little for a modest
+  # library.
   diskGb: 40
 settings:
   # [config]: public hostname Icecast writes into generated playlist URLs and YP metadata.

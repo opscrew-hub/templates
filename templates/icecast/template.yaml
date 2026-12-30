@@ -83,6 +83,9 @@ upstream:
   # agent runs on. The agent itself is this catalog's file, under the catalog's licence.
   licence: GPL-2.0-only AND MIT
 version: 2.5.0
+upgradeNote:
+  "With OpsCrew 0.2.18 or later, a station behind Cloudflare's proxy, a CDN or a tunnel is
+  refused: serve it with DNS only."
 images:
   app:
     # [registry]: official Debian Trixie slim multi-arch OCI index (amd64 + arm64); compiles

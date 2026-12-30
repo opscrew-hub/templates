@@ -267,6 +267,13 @@ describe("the AzuraCast template", () => {
     });
   });
 
+  it("gives a new version 300 seconds to answer from core 0.2.18, and fits its schema", () => {
+    const { declared } = run("0.2.18");
+    expect(declaredApp(declared).app).toMatchObject({ healthTimeoutSeconds: 300, streaming: true });
+    expect(coreCheck(declared, "0.2.18")).toEqual({ ok: true });
+    expect(declaredApp(run(NEXT_CORE).declared).app).not.toHaveProperty("healthTimeoutSeconds");
+  });
+
   it("reports G3, G4 and G8 without a core version, as every template that needs 0.2.15 does", () => {
     const generation = run();
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4", "G8"]);

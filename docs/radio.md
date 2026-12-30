@@ -6,14 +6,15 @@ what makes a station fall silent.
 | Template | What plays | The music's folder | In a snapshot |
 |---|---|---|---|
 | [`icecast`](../templates/icecast) | What your own encoder sends (BUTT, Mixxx or Liquidsoap on your computer) | None | Icecast's access log |
-| [`icecast-liquidsoap`](../templates/icecast-liquidsoap) | Liquidsoap, from a music folder | `/var/lib/liquidsoap` | The access log, not the music |
+| [`icecast-liquidsoap`](../templates/icecast-liquidsoap) | Liquidsoap, from a music folder | `/var/lib/liquidsoap` | The music, the fallback audio and the access log |
 | [`azuracast`](../templates/azuracast) (not checked on a real server yet, so the dashboard doesn't offer it) | AzuraCast's AutoDJ and live DJs | `/var/azuracast/stations` | The database, uploaded artwork and AzuraCast's own backups, not the music |
 
 ## No proxy in front of a station
 
 A proxy or CDN can cut a stream or hold it back, and every listener's traffic counts there. From OpsCrew
 0.2.18 the templates say `app.streaming: true`, and `npx opscrew provision` refuses a station behind
-Cloudflare's proxy, another CDN or a tunnel, also one deployed before.
+Cloudflare's proxy, another CDN or a tunnel. A station deployed before is refused once its project takes
+the updated template.
 
 - **A domain at Cloudflare** is put behind its proxy, or a tunnel, unless you choose otherwise. Choose
   **DNS only** when OpsCrew asks how to serve the site, or follow what the refusal says to change.
@@ -31,8 +32,8 @@ Cloudflare's proxy, another CDN or a tunnel, also one deployed before.
 - **AzuraCast** plays its own error message when it has no music. The station then counts as on the
   air, so nothing warns you: listen to it after a restore. It also plays that message for up to ten
   minutes after you add the first station with its music.
-- **A deploy, a restart and an AzuraCast snapshot** interrupt every kind of station for a moment.
-  Listeners' players have to connect again.
+- **A deploy or a restart** interrupts every kind of station. So does a snapshot of AzuraCast, for as
+  long as it takes to stop and start. Listeners' players have to connect again.
 
 ## Adding music to Icecast with Liquidsoap
 
@@ -50,22 +51,64 @@ restart.
 
 In AzuraCast, upload the music on its own **Music Files** page.
 
-## Snapshots leave the music out
+## The music and snapshots
 
-From OpsCrew 0.2.18, a snapshot holds no music, because each one would copy the whole library onto the
-same disk. For AzuraCast that also leaves out **recordings of live shows and podcast episodes.**
+### Icecast with Liquidsoap: the music is in every snapshot
 
-- **Keep a copy of the music somewhere else.** When the server is lost, no snapshot brings it back, not
-  even a copy off the server.
-- **`npx opscrew restore` on the same server** leaves the music as it is.
-- **On a new server** the folder starts empty. Icecast with Liquidsoap is silent until you add the
-  music as above. AzuraCast's stations stay silent until it has started a second time, because it writes
-  their programs only after the first start: stop and start it once, as below.
+A snapshot copies the whole library, and a restore brings it back. The copies are on the same disk as
+the music:
 
-An older OpsCrew still copies the music into every snapshot.
+- **Up to 7 copies by default:** one for each of the last 3 versions, and 4 more when a snapshot
+  schedule is on. Snapshots you take by hand come on top. The template's 40 GB disk holds about 8 GB
+  of music with 3 copies of it.
+- **With less than 10% of the disk free,** a deploy goes ahead without its snapshot.
 
-### AzuraCast
+With a large library you may want to leave the music out. That needs OpsCrew 0.2.18. In
+`opscrew/declared.yaml`, add `snapshot: none` to the `liquidsoap` volume:
 
+```yaml
+storage:
+  volumes:
+    - name: liquidsoap
+      dir: liquidsoap
+      snapshot: none # add this line and change nothing else
+```
+
+Then run `npx opscrew design` and `npx opscrew provision`. From then on,
+[When the music is left out](#when-the-music-is-left-out) holds for your station too. To have it in
+snapshots again, remove the line and run both commands again.
+
+- **Change it in `declared.yaml`, not only in `opscrew/plan.yaml`:** the next `design` writes the
+  plan's volumes from `declared.yaml` again.
+- **An update of the template keeps your change.** The dashboard never overwrites a file you changed.
+  When the update changes `declared.yaml` too, it shows you what to add by hand.
+
+### AzuraCast: the music is left out
+
+From OpsCrew 0.2.18, a snapshot holds the database, the uploaded artwork and AzuraCast's own backups,
+but not the `stations` folder: no music, **no recordings of live shows and no podcast episodes.** Each
+snapshot would copy the whole library onto the same disk. An older OpsCrew still copies it.
+
+To have the music in snapshots, change `snapshot: none` to `snapshot: live` on the `stations` volume in
+`opscrew/declared.yaml`, and run the same two commands. Choose a disk that holds the library once more
+for each snapshot kept.
+
+### When the music is left out
+
+- **Keep a copy of it somewhere else.** When the server is lost, no snapshot brings it back, not even a
+  copy off the server.
+- **`npx opscrew restore` on the same server** leaves the music as it is. The music in an older
+  snapshot isn't restored either.
+- **`npx opscrew retarget`,** which moves the station to another server, takes the music along, as long
+  as the old server still runs.
+- **After a restore on a new server** the music's folder is empty. Icecast with Liquidsoap is silent
+  until you add the music as above. AzuraCast's stations stay silent until it has started a second time,
+  because it writes their programs only after the first start: stop and start it once, as below.
+
+## Running AzuraCast
+
+- **Create the administrator at once.** After the first deploy the setup page is open to whoever comes
+  first.
 - **A snapshot takes every station off the air.** OpsCrew stops AzuraCast while it copies the database,
   which can't be copied safely while it runs: at every snapshot by hand, on a schedule and before each
   release. The database is small, so most of the pause is AzuraCast stopping and starting. Schedule
@@ -84,5 +127,7 @@ An older OpsCrew still copies the music into every snapshot.
 - **AzuraCast's own backups** are off at first, and hold the music unless you exclude it. Snapshots do
   copy the folder they are kept in, so leave the media out there, or send them to a storage location
   outside the server.
-- **There is no rollback** to an earlier version: a newer one changes the database when it starts.
-  Restore the snapshot from before the update instead.
+- **Going back from an update** needs the database of before it, because a newer version changes the
+  database when it starts. First check that `npx opscrew snapshot list` shows a snapshot of that
+  version. To go back, run `npx opscrew rollback --to <version> --database snapshot`, never a rollback
+  that keeps the database. Everything AzuraCast stored since the update is lost.

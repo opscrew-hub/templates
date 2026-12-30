@@ -7,7 +7,7 @@ command=
 settings=()
 . "$(dirname "$0")/../../scripts/containers.sh"
 port=80
-agent=$(made) admin=$(made)
+agent=$(made)
 declare -A folder=([mysql]=$kept [stations]=/var/azuracast/stations [uploads]=/var/azuracast/storage/uploads [backups]=/var/azuracast/backups)
 for name in stations uploads backups; do settings+=(-v $id-$name:${folder[$name]}); done
 mounts=(-v $id:$kept "${settings[@]}")

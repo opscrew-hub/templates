@@ -189,10 +189,12 @@ describe("the Icecast with Liquidsoap template", () => {
     expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("radio");
     expect(entry.template.version).toBe("2.5.0");
-    // The library once: the core's snapshots leave it out (template.yaml).
+    // The library, plus the copies the core's snapshots keep on the same disk (template.yaml).
     expect(entry.template.resources.diskGb).toBe(40);
     // Icecast's, Liquidsoap's, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND GPL-2.0-or-later AND MIT");
+    expect(entry.template.upgradeNote).toMatch(/proxy, a CDN or a tunnel is refused/);
+    expect(entry.template.upgradeNote).not.toMatch(/music|snapshot/);
     expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "icecast-liquidsoap",
@@ -246,13 +248,11 @@ describe("the Icecast with Liquidsoap template", () => {
           { name: "liquidsoap", dir: "liquidsoap", purpose: expect.any(String) },
         ],
       });
-      // From core 0.2.18, a snapshot leaves the music out, on both targets.
-      expect(declaredApp(run("0.2.18").declared).storage).toMatchObject({
-        volumes: [
-          { name: "icecast", snapshot: "live" },
-          { name: "liquidsoap", snapshot: "none" },
-        ],
-      });
+      // The same volumes from core 0.2.18, with no `snapshot`, which the core reads as `live`: a
+      // station keeps its data, and its music stays in every snapshot, on both targets.
+      expect(declaredApp(run("0.2.18").declared).storage).toEqual(
+        declaredApp(generation.declared).storage,
+      );
     });
 
     it("publishes no port but Icecast's web port: the live DJ harbor stays closed", () => {
