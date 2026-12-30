@@ -189,7 +189,7 @@ describe("the Icecast with Liquidsoap template", () => {
     expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("radio");
     expect(entry.template.version).toBe("2.5.0");
-    // The library, plus the copies the core's snapshots keep on the same disk (template.yaml).
+    // The library once: the core's snapshots leave it out (template.yaml).
     expect(entry.template.resources.diskGb).toBe(40);
     // Icecast's, Liquidsoap's, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND GPL-2.0-or-later AND MIT");
@@ -243,6 +243,13 @@ describe("the Icecast with Liquidsoap template", () => {
         volumes: [
           { name: "icecast", dir: "icecast", purpose: expect.any(String) },
           { name: "liquidsoap", dir: "liquidsoap", purpose: expect.any(String) },
+        ],
+      });
+      // From core 0.2.18, a snapshot leaves the music out, on both targets.
+      expect(declaredApp(run("0.2.18").declared).storage).toMatchObject({
+        volumes: [
+          { name: "icecast", snapshot: "live" },
+          { name: "liquidsoap", snapshot: "none" },
         ],
       });
     });

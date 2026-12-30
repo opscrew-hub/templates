@@ -106,10 +106,11 @@
 #             kept folder, which creates each one in the image as the image's user.
 # [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/snapshots.md
 #             and docs/guide/rollback.md, "Snapshots before each release": a snapshot archives each
-#             kept volume (`volumes/<name>.tar.gz`) in `.snapshots` on the app's own server; the
-#             last 3 versions' snapshots stay by default (`deploy.keepSnapshots`, 1 to 10), a
-#             schedule keeps 4 more by default, and with under 10% of the disk (or 1 GiB) free a
-#             deploy goes ahead without its snapshot.
+#             kept volume (`volumes/<name>.tar.gz`) in `.snapshots` on the app's own server, except
+#             one with `snapshot: none` (0.2.18; an older OpsCrew copies it too); the last 3
+#             versions' snapshots stay by default (`deploy.keepSnapshots`, 1 to 10), a schedule keeps
+#             4 more by default, and with under 10% of the disk (or 1 GiB) free a deploy goes ahead
+#             without its snapshot.
 #
 # [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv` (stack
 #             `icecast-liquidsoap`, streamingRoute unbuffered, dnsOnlyStreamHost true; skip-track
@@ -168,11 +169,15 @@ storage:
     # The error log goes to the container's output; the access log, which holds every listener's
     # IP address, stays here (files/opscrew-entrypoint.sh).
     purpose: Icecast's access log.
+    snapshot: live
   # [core-companions]: mounted at this path in the companion, and in the app too, which never
-  # uses it.
+  # uses it. Left out of snapshots, which would copy the whole library onto the same disk each time.
+  # The music on a lost server is gone, and a restored station is silent until it is put back:
+  # docs/radio.md says to keep a copy.
   - path: /var/lib/liquidsoap
     purpose: Liquidsoap's music (music/) and fallback audio (fallback/), folders it only reads; keep the files mode 0644.
     image: liquidsoap
+    snapshot: none
 companions:
   # [core-companions]: Liquidsoap, with no port, no capability and no folder but its own, on the
   # app's network, where it reaches Icecast at `app:8000`.
@@ -214,12 +219,9 @@ resources:
     # Icecast alone, as the Icecast template judges it; Liquidsoap and the agent have their own.
     minimum: 128
     recommended: 256
-  # The template's own judgement. Each snapshot copies the library onto the same disk, barely
-  # smaller (MP3 hardly compresses), and keeps 10% of the disk free [core-snapshots]. With the 3
-  # snapshots before a release kept by default, the library fits four times: 40 GB holds about 8 GB
-  # of music (some 2,000 songs of 4 MB), or about 17 GB with one snapshot kept. A snapshot schedule
-  # adds a copy for each one it keeps. 20 GB would hold about 4 GB, too little for a modest
-  # library. Snapshots without the media need the core.
+  # The template's own judgement. The library is on the disk once, since snapshots leave it out, and
+  # 10% stays free for them [core-snapshots]: 40 GB holds about 30 GB of music (some 7,500 songs of
+  # 4 MB).
   diskGb: 40
 settings:
   # [config]: public hostname Icecast writes into generated playlist URLs and YP metadata.

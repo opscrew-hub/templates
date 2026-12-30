@@ -30,7 +30,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | available |
 | [`gitea`](templates/gitea) | Gitea, a self-hosted Git service | git | available |
 | [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
-| [`icecast-liquidsoap`](templates/icecast-liquidsoap) | Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ | radio | available |
+| [`icecast-liquidsoap`](templates/icecast-liquidsoap) | Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ (adding music and keeping a copy of it: [docs/radio.md](docs/radio.md)) | radio | available |
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | example |
 | [`paperless-ngx`](templates/paperless-ngx) | Paperless-ngx, a self-hosted document management system with OCR | files | available |
 | [`authentik`](templates/authentik) | authentik, an open-source identity provider (OIDC, SAML, SSO) | identity | available |
@@ -64,7 +64,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
-| [`example-radio`](templates/example-radio) | AzuraCast 0.24.1, an all-in-one web radio suite | radio | example |
+| [`azuracast`](templates/azuracast) | AzuraCast 0.24.1, an all-in-one web radio suite (not checked on a real server yet) | radio | example |
 
 `available` templates are offered in the dashboard. `example` templates are checked by CI but
 never offered: they prove the schema fits other kinds of apps.
@@ -93,6 +93,7 @@ SteamCMD [can't reach the network](https://github.com/moby/moby/issues/52506): u
 - `docs/immich.md` — the first steps on a new Immich, and how to back up and restore it.
 - `docs/pterodactyl.md` — connecting a Wings node to the Pterodactyl template, and why the catalog
   deploys the Panel only.
+- `docs/radio.md` — the radio templates: adding music, what makes a station fall silent, and snapshots.
 - `docs/stalwart.md` — the first steps on a new Stalwart mail server: DNS, port 25, the certificate.
 - `docs/game-queries.md` — how a game template says its game answers a player-count query.
 - `docs/git-hosts.md` — using the templates on GitHub, GitLab, Forgejo or Gitea, and what differs.

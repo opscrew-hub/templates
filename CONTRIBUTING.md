@@ -36,8 +36,8 @@ templates/<id>/
 ```
 
 The templates already here are worked examples. `templates/wordpress` is a good one to start from.
-`templates/example-bot`, `example-game` and `example-radio` are `stage: example`: CI checks them,
-but the dashboard never offers them.
+`templates/example-bot`, `example-game` and `azuracast` are `stage: example`: CI checks them, but
+the dashboard never offers them.
 
 ### template.yaml
 

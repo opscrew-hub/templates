@@ -2,8 +2,8 @@
 /**
  * OpsCrew's radio agent for RadioSrv, built into this one file with Rolldown; don't edit it by hand.
  * Every 60 seconds it reads the station's public status with no credential, Icecast's
- * (/status-json.xsl) or AzuraCast's now playing (/api/nowplaying, the station with the lowest id),
- * follows no redirect, and posts one heartbeat to RadioSrv on the OpsCrew dashboard with the
+ * (/status-json.xsl) or AzuraCast's now playing (/api/nowplaying, the station with the lowest id)
+ * and that station's Icecast (/listen/<station>/status-json.xsl), follows no redirect, and posts one heartbeat to RadioSrv on the OpsCrew dashboard with the
  * project's agent token. It only reads, and only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-radio-agent.mjs`. Its settings come from the
@@ -1369,9 +1369,11 @@ async function readIcecast(icecastUrl, deps, signal) {
 }
 // src/azuracast.ts
 const AZURACAST_NOW_PLAYING_PATH = "/api/nowplaying";
+const ICECAST_CHECK_MS = 5e3;
 const ListenersSchema = object({ total: int().check(_nonnegative()) });
 const AzuraCastMountSchema = object({
 	path: string(),
+	url: optional(nullable(string())),
 	bitrate: optional(nullable(int())),
 	format: optional(nullable(string())),
 	listeners: ListenersSchema
@@ -1379,13 +1381,21 @@ const AzuraCastMountSchema = object({
 const AzuraCastNowPlayingSchema = object({
 	station: object({
 		id: int(),
+		shortcode: string(),
+		frontend: string(),
 		mounts: array(AzuraCastMountSchema)
 	}),
 	listeners: ListenersSchema,
 	now_playing: optional(nullable(object({ song: object({ text: string() }) }))),
 	is_online: boolean()
 });
+const IcecastKhSourceSchema = object({
+	listenurl: optional(nullable(string())),
+	server_type: optional(nullable(string()))
+});
+const IcecastKhStatusSchema = object({ icestats: object({ source: optional(nullable(union([array(IcecastKhSourceSchema), IcecastKhSourceSchema]))) }) });
 const REDIRECTED = ": AzuraCast redirects the agent's plain-HTTP read to HTTPS. Turn off \"Always Use HTTPS\" in AzuraCast's System Settings (Security & Privacy) for the agent to read the station";
+const NOT_SERVING = "answers, but the station's Icecast doesn't: listeners can't connect";
 function parseAzuraCastStations(text) {
 	let json;
 	try {
@@ -1395,6 +1405,52 @@ function parseAzuraCastStations(text) {
 	}
 	const parsed = array(AzuraCastNowPlayingSchema).safeParse(json);
 	return parsed.success ? parsed.data : null;
+}
+function servedMounts(text, station) {
+	let json;
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	const parsed = IcecastKhStatusSchema.safeParse(json);
+	if (!parsed.success) return null;
+	const { source } = parsed.data.icestats;
+	const urls = (Array.isArray(source) ? source : source ? [source] : []).flatMap((s) => s.server_type && s.listenurl && URL.canParse(s.listenurl) ? [new URL(s.listenurl)] : []);
+	const live = new Set(urls.flatMap((url) => [url.href, url.pathname]));
+	const written = (path) => new URL(`http://app${path}`).pathname;
+	return station.mounts.filter(({ path, url }) => live.has(written(path)) || live.has(written(`/listen/${station.shortcode}${path}`)) || url && URL.canParse(url) && live.has(new URL(url).href)).map((mount) => mount.path);
+}
+async function checkIcecast(azuracastUrl, station, deps, signal) {
+	const { shortcode } = station;
+	if ([
+		"",
+		".",
+		".."
+	].includes(shortcode)) return {
+		status: "unknown",
+		problem: "names the station with no usable short name"
+	};
+	const read = await readStatus(`${azuracastUrl}/listen/${encodeURIComponent(shortcode)}${ICECAST_STATUS_PATH}`, deps, AbortSignal.any([signal, AbortSignal.timeout(ICECAST_CHECK_MS)]));
+	if (read.status === "stopped") return read;
+	const page = "answers, but the station's Icecast status page";
+	if (read.status === "unknown") {
+		if (read.answer === 502 || read.answer === 504) return { status: "stopped" };
+		if (read.answer === 403) return { status: "serving" };
+		return {
+			status: "unknown",
+			problem: `${page} ${read.problem}`
+		};
+	}
+	const served = servedMounts(read.text, station);
+	if (!served) return {
+		status: "unknown",
+		problem: `${page} isn't Icecast's status JSON`
+	};
+	return {
+		status: "serving",
+		served
+	};
 }
 async function readAzuraCast(azuracastUrl, deps, signal) {
 	const read = await readStatus(`${azuracastUrl}${AZURACAST_NOW_PLAYING_PATH}`, deps, signal);
@@ -1416,9 +1472,27 @@ async function readAzuraCast(azuracastUrl, deps, signal) {
 		status: "unknown",
 		problem: "lists no station: AzuraCast has no station yet, or none with its public page on"
 	};
-	return {
-		status: first.is_online ? "on_air" : "dead_air",
+	const online = first.is_online;
+	if (first.station.frontend !== "icecast") return {
+		status: online ? "on_air" : "dead_air",
 		azuracast: first
+	};
+	const icecast = await checkIcecast(azuracastUrl, first.station, deps, signal);
+	if (signal.aborted) return { status: "stopped" };
+	if (icecast.status === "stopped") return {
+		status: "stopped",
+		problem: NOT_SERVING
+	};
+	if (icecast.status === "unknown") return online ? icecast : {
+		status: "dead_air",
+		azuracast: first
+	};
+	const { served } = icecast;
+	const heard = !served || served.length > 0 || first.station.mounts.length === 0;
+	return {
+		status: online && heard ? "on_air" : "dead_air",
+		azuracast: first,
+		...served && { served }
 	};
 }
 const MAX_MOUNTS = 32;
@@ -1488,7 +1562,7 @@ function nowPlayingOf(sources, redact) {
 		return songOf(artist ? `${artist} - ${title}` : title, redact);
 	}
 }
-function azuracastHeartbeat(status, azuracast, redact) {
+function azuracastHeartbeat({ status, azuracast, served }, redact) {
 	const mounts = [];
 	for (const mount of azuracast.station.mounts) {
 		const checked = checkedMount({
@@ -1496,7 +1570,7 @@ function azuracastHeartbeat(status, azuracast, redact) {
 			codec: mount.format?.trim().toLowerCase() || void 0,
 			bitrateKbps: mount.bitrate ?? void 0,
 			listeners: mount.listeners.total,
-			sourceConnected: azuracast.is_online
+			sourceConnected: azuracast.is_online && (served?.includes(mount.path) ?? true)
 		}, redact);
 		if (checked && mounts.length < MAX_MOUNTS) mounts.push(checked);
 	}
@@ -1507,12 +1581,12 @@ function azuracastHeartbeat(status, azuracast, redact) {
 		listenersOnline: Math.min(azuracast.listeners.total, MAX_LISTENERS),
 		mounts
 	};
-	const song = azuracast.is_online ? azuracast.now_playing?.song.text.trim() ?? "" : "";
+	const song = status === "on_air" ? azuracast.now_playing?.song.text.trim() ?? "" : "";
 	if (song) heartbeat.nowPlaying = songOf(song, redact);
 	return heartbeat;
 }
 function heartbeatOf(reading, redact) {
-	if ("azuracast" in reading) return azuracastHeartbeat(reading.status, reading.azuracast, redact);
+	if ("azuracast" in reading) return azuracastHeartbeat(reading, redact);
 	const sources = "sources" in reading ? reading.sources : [];
 	const listeners = sources.reduce((sum, source) => sum + (source.listeners ?? 0), 0);
 	const mounts = [];
@@ -1633,8 +1707,10 @@ function createAgent(config, deps, redact) {
 	const heartbeat = async (signal) => {
 		const reading = await stack.read(config.stackUrl, deps, signal);
 		if (signal.aborted) return false;
-		if (reading.status === "stopped") stackProblem(`${stack.name} doesn't answer at ${config.stackUrl}; the station shows stopped.`);
-		else if (reading.status === "unknown") stackProblem(`${stack.page} at ${config.stackUrl} ${reading.problem}; the station shows unknown.`);
+		if (reading.status === "stopped") {
+			const problem = "problem" in reading ? reading.problem : void 0;
+			stackProblem(problem ? `${stack.name} at ${config.stackUrl} ${problem}; the station shows stopped.` : `${stack.name} doesn't answer at ${config.stackUrl}; the station shows stopped.`);
+		} else if (reading.status === "unknown") stackProblem(`${stack.page} at ${config.stackUrl} ${reading.problem}; the station shows unknown.`);
 		else stackProblem("");
 		return send(heartbeatOf(reading, redact), signal);
 	};
