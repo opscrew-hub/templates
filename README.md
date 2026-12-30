@@ -62,6 +62,8 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`game-terraria`](templates/game-terraria) | Terraria dedicated server | game | available |
 | [`game-tmodloader`](templates/game-tmodloader) | Terraria with tModLoader dedicated server | game | available |
 | [`game-vh`](templates/game-vh) | Valheim dedicated server | game | available |
+| [`sopel`](templates/sopel) | Sopel, an IRC bot (amd64 servers only) | bot | available |
+| [`maubot`](templates/maubot) | maubot, a manager for Matrix bots; its bots are set up by hand in its web interface | bot | example |
 | [`example-bot`](templates/example-bot) | Eggdrop, an IRC bot | bot | example |
 | [`example-game`](templates/example-game) | Factorio, a dedicated game server | game | example |
 | [`azuracast`](templates/azuracast) | AzuraCast 0.24.1, an all-in-one web radio suite (not checked on a real server yet) | radio | example |
