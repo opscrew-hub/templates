@@ -191,6 +191,9 @@ web:
   # [compose]: the web app, its player pages and API on plain HTTP; the edge ends TLS, so 443 and
   # the image's own certificates stay unused.
   port: 80
+  # Listeners can also take the stream from here (`/listen/<station>/...`), an answer that never ends,
+  # so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
+  streaming: true
   healthPath: /api/status
 ports:
   # [ports]: the first station's stream. Its live DJ port (8005), SFTP (2022) and the other

@@ -9,6 +9,16 @@ what makes a station fall silent.
 | [`icecast-liquidsoap`](../templates/icecast-liquidsoap) | Liquidsoap, from a music folder | `/var/lib/liquidsoap` | The access log, not the music |
 | [`azuracast`](../templates/azuracast) (not checked on a real server yet, so the dashboard doesn't offer it) | AzuraCast's AutoDJ and live DJs | `/var/azuracast/stations` | The database, uploaded artwork and AzuraCast's own backups, not the music |
 
+## No proxy in front of a station
+
+A proxy or CDN can cut a stream or hold it back, and every listener's traffic counts there. From OpsCrew
+0.2.18 the templates say `app.streaming: true`, and `npx opscrew provision` refuses a station behind
+Cloudflare's proxy, another CDN or a tunnel, also one deployed before.
+
+- **A domain at Cloudflare** is put behind its proxy, or a tunnel, unless you choose otherwise. Choose
+  **DNS only** when OpsCrew asks how to serve the site, or follow what the refusal says to change.
+- **A server the internet can't reach** needs a tunnel, so it can't run a station.
+
 ## When a station falls silent
 
 - **Icecast alone** plays only while your encoder is connected. When it disconnects, the stream ends

@@ -102,6 +102,8 @@ web:
   # [config]: Icecast's default HTTP listen socket serves listener streams, `/status-json.xsl`,
   # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it).
   port: 8000
+  # A listener's answer never ends, so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
+  streaming: true
   # [status]: public XSL status endpoint returning JSON once Icecast is up.
   healthPath: /status-json.xsl
 # One kept folder under `workdir: /var/lib` so no G4 multi-volume blocker applies.

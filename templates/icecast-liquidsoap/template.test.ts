@@ -193,6 +193,7 @@ describe("the Icecast with Liquidsoap template", () => {
     expect(entry.template.resources.diskGb).toBe(40);
     // Icecast's, Liquidsoap's, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND GPL-2.0-or-later AND MIT");
+    expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "icecast-liquidsoap",
       frontend: "icecast",

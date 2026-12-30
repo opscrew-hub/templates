@@ -633,13 +633,14 @@ describe("TemplateSchema", () => {
     expect(problems(t)[0]).toMatch(/^web\.maxBodyMb: /);
   });
 
-  it("takes `single` only as true, and `root` as the only probe rule", () => {
+  it("takes `single` and `streaming` only as true, and `root` as the only probe rule", () => {
     const t = fixtureTemplate();
-    Object.assign(t.web, { single: true, probeRule: "root" });
+    Object.assign(t.web, { single: true, streaming: true, probeRule: "root" });
     expect(problems(t)).toEqual([]);
-    Object.assign(t.web, { single: false, probeRule: "anywhere" });
+    Object.assign(t.web, { single: false, streaming: false, probeRule: "anywhere" });
     expect(problems(t)).toEqual([
       expect.stringMatching(/^web\.single: /),
+      expect.stringMatching(/^web\.streaming: /),
       expect.stringMatching(/^web\.probeRule: /),
     ]);
   });

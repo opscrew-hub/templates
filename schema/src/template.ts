@@ -738,6 +738,12 @@ export const TemplateSchema = z
          */
         single: z.literal(true).optional(),
         /**
+         * `true` when the app's answers never end, such as a radio stream: OpsCrew then refuses a
+         * proxy, CDN or tunnel in front of it, which could cut the stream or hold it back (the core's
+         * `app.streaming`, 0.2.18). An older core has no such field, so it is left out there.
+         */
+        streaming: z.literal(true).optional(),
+        /**
          * `root` for an app whose own paths hold a name bots probe for, such as
          * `/files/site/.env`: the edge's rule then blocks such names only at the start of a path
          * (the core's `security.probeRule`, 0.2.18). An older core has no such field, so it is left

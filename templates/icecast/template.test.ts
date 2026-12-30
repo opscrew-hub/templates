@@ -177,6 +177,7 @@ describe("the Icecast 2.5.0 template", () => {
     expect(entry.template.version).toBe("2.5.0");
     // Icecast's licence, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND MIT");
+    expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "icecast",
       frontend: "icecast",

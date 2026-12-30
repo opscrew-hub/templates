@@ -151,6 +151,8 @@ workdir: /var/lib
 web:
   # [config]: listeners, `/status-json.xsl` and Liquidsoap, over the app's network, on port 8000.
   port: 8000
+  # A listener's answer never ends, so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
+  streaming: true
   # [status]: public XSL status endpoint returning JSON once Icecast is up. A mount without a
   # source shows there as one, so the station's health stays Icecast's; Liquidsoap has no route.
   healthPath: /status-json.xsl

@@ -90,6 +90,7 @@ describe("the AzuraCast template", () => {
   });
 
   it("carries the radio module's block: the default mount only, at AzuraCast's default bitrate", () => {
+    expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "azuracast",
       frontend: "icecast-kh",
