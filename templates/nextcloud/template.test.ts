@@ -103,7 +103,9 @@ describe("the Nextcloud template", () => {
       healthTimeoutSeconds: 300,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "html", snapshot: "live" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: "html", snapshot: "live" },
+    });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
       { kind: "valkey", memoryMb: 128, options: { mode: "cache" } },

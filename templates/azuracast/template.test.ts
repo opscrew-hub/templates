@@ -180,7 +180,7 @@ describe("the AzuraCast template", () => {
       expect(text).toMatch(/\/listen\/\$\{encodeURIComponent\(shortcode\)\}/);
       expect(text).not.toContain("/api/nowplaying/1");
       // Where listeners reach a mount through the web port, beside the mount's own path.
-      expect(text).toContain("publicPath: `${listen}${mount.path}`");
+      expect(text).toMatch(/publicPath: `\$\{listen\}\$\{mount\.path\}`/);
     });
   });
 

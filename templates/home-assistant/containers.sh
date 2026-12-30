@@ -13,7 +13,8 @@ database() { # what SQLite says of the closed database, and the files a cut-off 
 
 release a; want "exit $?" "exit 0" "a new folder"
 app web -d > /dev/null; want "$(healthy web /manifest.json 120)" healthy "the app"
-want "$(status web /api/onboarding/users -X POST -H 'Content-Type: application/json' -d '{}')" 403 "its setup is closed"
+want "$(status web /api/onboarding/users -X POST -H 'Content-Type: application/json' \
+  -d '{"name":"Other","username":"other","password":"other","client_id":"http://127.0.0.1/","language":"en"}')" 403 "its setup is closed"
 sleep 20; stops web
 want "$(database)" "ok 0 " "its database, copied now"
 docker start $id-web > /dev/null; want "$(healthy web /manifest.json 120)" healthy "it starts again"
