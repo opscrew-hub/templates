@@ -379,3 +379,8 @@ A maintainer may ask for changes. Answer each comment with a commit or a reply.
 
 OpsCrew's dashboard reads the catalog's `main` regularly. A merged template appears in it after its
 next refresh. A template with `stage: example` is checked but never offered.
+
+**A template that needs an OpsCrew version npm doesn't have yet** never goes to `main`, because the
+dashboard would offer it at once. A maintainer keeps it in a `release/<version>` branch, with its
+pull request open. That branch is merged once `npm view opscrew@<version> version` prints the version
+and the dashboard runs it.
