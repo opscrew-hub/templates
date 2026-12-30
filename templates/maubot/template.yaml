@@ -1,0 +1,88 @@
+# maubot, a manager for Matrix bots, on the project's own image. `stage: example`: it is checked and
+# never offered, because a deploy alone gives no bot. In maubot's own web interface the owner must
+# still upload a plugin, add a Matrix account and join the two.
+# Every fact below names the official page it comes from, as read on 2026-12-30.
+#
+# Sources:
+# [release]   https://github.com/maubot/maubot/releases/tag/v0.6.1 (2026-11-20, the latest)
+# [licence]   https://github.com/maubot/maubot/blob/v0.6.1/LICENSE and maubot/__main__.py (AGPL
+#             "either version 3 of the License, or (at your option) any later version")
+# [image]     https://github.com/maubot/maubot/blob/v0.6.1/Dockerfile and docker/run.sh (user
+#             1337:1337, volume `/data`, code in `/opt/maubot`)
+# [docs]      https://docs.mau.fi/maubot/usage/setup/docker.html (the image's address, port 29316)
+# [registry]  https://dock.mau.dev/v2/maubot/maubot/manifests/v0.6.1 (the Docker-Content-Digest of
+#             the manifest list: linux/amd64 and linux/arm64)
+# [config]    https://github.com/maubot/maubot/blob/v0.6.1/maubot/example-config.yaml and config.py
+#             (every setting; the administrators' passwords as bcrypt hashes)
+# [api]       https://github.com/maubot/maubot/blob/v0.6.1/maubot/management/api/middleware.py and
+#             __init__.py (`/_matrix/maubot/v1/features` answers 200 without a login, once the
+#             database is open)
+id: maubot
+name: maubot
+summary: A manager for Matrix bots, with a web interface for its plugins and accounts.
+category: bot
+stage: example
+upstream:
+  homepage: https://maubot.xyz
+  source: https://github.com/maubot/maubot
+  licence: AGPL-3.0-or-later
+version: 0.6.1
+releaseNotes: https://github.com/maubot/maubot/releases/tag/v0.6.1
+images:
+  app:
+    # [image], [registry]: amd64 and arm64.
+    repository: dock.mau.dev/maubot/maubot
+    tag: v0.6.1
+    digest: sha256:a0d77af42a4ccafc369e7ba086caa871acaa5909fdcff88a65b4c9f9e90ebacd
+# `/data` is relative to it; the starter entrypoint goes to `/opt/maubot` itself.
+workdir: /
+# Unlike the other bots, it serves a web interface, at `/_matrix/maubot/` [docs].
+web:
+  port: 29316
+  healthPath: /_matrix/maubot/v1/features
+  # [api]: the application itself takes uploads of up to 100 MB (plugins).
+  maxBodyMb: 100
+storage:
+  # [image], [config]: config.yaml with the signing key, the SQLite databases with the bots' Matrix
+  # access tokens, and the plugins. Never share a copy of it.
+  - path: /data
+    purpose: maubot's config, its database with the bots' Matrix logins, and the plugins.
+resources:
+  memoryMb:
+    # Upstream gives no figure; these are this template's judgement.
+    minimum: 256
+    recommended: 512
+  diskGb: 2
+settings:
+  - key: public-url
+    label: Address
+    env: MAUBOT_PUBLIC_URL
+    type: string
+    fill: url
+    required: true
+  - key: admin-user
+    label: Administrator's name
+    env: MAUBOT_ADMIN_USER
+    type: string
+    default: admin
+    required: true
+secrets:
+  # [config]: hashed into config.yaml by the starter entrypoint before anything listens.
+  - key: admin-password
+    label: Administrator's password
+    env: MAUBOT_ADMIN_PASSWORD
+    source: generated
+targets: [server, portainer]
+# No `rollback`: a new version upgrades the database in place, and an older one refuses it.
+actions: [deploy, upgrade, logs, restore, destroy]
+extensions:
+  botsrv:
+    platform: matrix
+    framework: maubot
+    runtime: python
+    archetype: stateful-session
+    singleInstance: true
+    stopGracePeriodSeconds: 20
+    restartPolicy: on-failure:5
+    stdinOpen: false
+    telemetryTier: 1
