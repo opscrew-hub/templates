@@ -22,7 +22,7 @@ import {
   generate,
   validateCatalog,
 } from "../../schema/src/index";
-import { CORE_TAG, coreCheck, NEXT_CORE } from "../../scripts/core-check";
+import { CORE_TAG, coreCheck, LATEST_CORE, NEXT_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -69,8 +69,12 @@ const PAGE_FILES = ["index.html", "page.css", "page.js", "server.mjs"].map(
 
 let entry: CatalogEntry;
 
-function run(coreVersion?: string): Generation {
-  const generated = generate(entry.template, entry.files, entry.sampleInputs, {
+function run(coreVersion?: string, settings: Record<string, boolean> = {}): Generation {
+  const inputs = {
+    ...entry.sampleInputs,
+    settings: { ...entry.sampleInputs.settings, ...settings },
+  };
+  const generated = generate(entry.template, entry.files, inputs, {
     ...CATALOG,
     ...(coreVersion !== undefined && { coreVersion }),
   });
@@ -384,6 +388,35 @@ describe("the Icecast with Liquidsoap template", () => {
         /if environment\.get\("STATION_LIVE_DJ"\) == "true" and dj_password != "" then input\.harbor\(/,
       );
       expect(script()).toContain("fallback(track_sensitive=false, [null.get(dj), tracks])");
+    });
+
+    it("opens the DJ's port only with the setting on, as docs/radio.md adds it by hand", () => {
+      const setting = entry.template.settings?.find((s) => s.key === "live-dj");
+      const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
+      const part = guide.split("\n### Letting a DJ go live\n")[1]?.split("\n## ")[0] ?? "";
+      const added = parse(/```yaml\n([^`]+)```/.exec(part)?.[1] ?? "");
+      expect(part.replace(/\s+/g, " ")).toContain("**Take a live DJ**");
+      for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+        const off = declaredApp(run(core).declared);
+        const on = run(core, { "live-dj": true });
+        const { app, companions } = declaredApp(on.declared);
+        expect(app).toEqual(off.app);
+        expect(companions).toEqual([{ ...off.companions?.[0], ...added.companions[0] }]);
+        expect(on.variables).toEqual({ ...run(core).variables, STATION_LIVE_DJ: "true" });
+        expect(coreCheck(on.declared, core)).toEqual({ ok: true });
+        expect(on.blockers).toEqual([
+          expect.objectContaining({ code: "G3", targets: ["portainer"] }),
+        ]);
+      }
+      // The port, mountpoint and password the script listens with.
+      const [, mount, port] = /input\.harbor\("([^"]+)", port=(\d+)/.exec(script()) ?? [];
+      const connect = new Map(setting?.opens?.connect.map(({ label, value }) => [label, value]));
+      expect(setting?.opens?.port).toBe(Number(port));
+      expect(connect.get("Mountpoint")).toBe(mount);
+      expect(connect.get("Password")).toContain("STATION_DJ_PASSWORD ");
+      expect(setting?.opens?.about).toMatch(
+        /unencrypted.*anyone on the internet can try passwords/,
+      );
     });
 
     it("answers the page's three requests only, each with the secret", () => {

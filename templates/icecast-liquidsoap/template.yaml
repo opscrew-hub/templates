@@ -236,7 +236,7 @@ companions:
     # - `dj` is the live DJ input [liq-harbor], off (null) unless the member's setting turns it on. It
     #   goes ahead of the tracks in the same `radio`, at once and back again, so a DJ reaches this
     #   same mount and no mount sits idle without a source. Its port, 8005, is open to the app's
-    #   network only, until the member publishes it (docs/radio.md).
+    #   network only while the setting is off.
     # - `control` registers the station page's three handlers [liq-http] on port 8006, which is never
     #   published. Without the secret each answers 401, and with an empty one always.
     # - It streams to each mountpoint of the radio block, at its bitrate (the template's test
@@ -339,17 +339,31 @@ settings:
     type: boolean
     default: false
     required: true
-  # [liq-harbor]: the live DJ input, off by default. The setting alone opens nothing to the internet:
-  # docs/radio.md says how to publish its port, which a Portainer without a Docker Swarm can't.
+  # [liq-harbor]: the live DJ input, off by default. On, its port is open to the internet too, which a
+  # Portainer without a Docker Swarm can't do. What to enter: docs/radio.md, "Letting a DJ go live".
   - key: live-dj
-    label:
-      Take a live DJ, who then plays instead of the music (the DJ's port has to be opened too, as
-      the radio guide says)
+    label: Take a live DJ, who then plays instead of the music
     env: STATION_LIVE_DJ
     type: boolean
     default: false
-    advanced: true
     required: true
+    opens:
+      port: 8005
+      protocol: tcp
+      purpose: The live DJ
+      image: liquidsoap
+      about: >-
+        A DJ with a program such as BUTT or Mixxx can take over the station from anywhere. These
+        programs can't use the station's https address. The risk: the DJ's password travels
+        unencrypted, and anyone on the internet can try passwords there, so use this password for
+        nothing else. Each deploy also stops the station's web address for a moment.
+      connect:
+        - { label: Server type, value: Icecast }
+        - { label: User, value: source }
+        - { label: Password, value: STATION_DJ_PASSWORD in the project's vault }
+        - { label: Mountpoint, value: live }
+        - { label: Format, value: MP3 or OGG }
+        - { label: SSL or TLS, value: "off" }
   # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
   # The radio module fills in both when a member adds a station in its tab.
   - key: agent-radiosrv-url

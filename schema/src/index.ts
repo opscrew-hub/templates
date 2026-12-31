@@ -175,7 +175,10 @@ export {
   DOCKER_COMMAND_RCON_PROTOCOLS,
   gameControlContextFor,
   IMAGE_PLACEHOLDER,
+  openedPorts,
+  type PortSwitch,
   SHARED_ACTIONS,
+  settingVariables,
   TEMPLATE_SCHEMA_VERSION,
   type Template,
   type TemplatePicker,
@@ -185,6 +188,7 @@ export {
   TemplateSchema,
   type TemplateTarget,
   templateRuntime,
+  withOpenedPorts,
 } from "./template";
 export {
   type CatalogEntry,

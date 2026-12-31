@@ -1225,6 +1225,107 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     });
   });
 
+  describe("a switch that opens a port (`settings[].opens`)", () => {
+    const opens = {
+      port: 8000,
+      protocol: "tcp" as const,
+      purpose: "Broadcasting programs.",
+      about: "Programs can connect.",
+      connect: [{ label: "User", value: "source" }],
+    };
+    const NEXT = { ...CATALOG, coreVersion: NEXT_CORE };
+    const flag = { key: "programs", label: "Let programs connect", type: "boolean" as const };
+    const web = { port: 8000, healthPath: "/health" };
+    const companions = [{ image: "dj", memoryMb: 128 }];
+    const make = (change: (t: Template) => void) =>
+      TemplateSchema.parse(
+        changed((t) => {
+          t.targets = ["server", "portainer"];
+          t.web = web;
+          t.workdir = "/";
+          delete t.ports;
+          t.images.dj = t.images.app as Template["images"][string];
+          t.companions = companions;
+          change(t);
+        }),
+      );
+    const without = () => make(() => {});
+    const withSwitch = (env?: string, image?: string) =>
+      make((t) => {
+        t.settings = [
+          ...(t.settings ?? []),
+          {
+            ...flag,
+            ...(env && { env }),
+            default: false,
+            required: false,
+            opens: { ...opens, ...(image && { image }) },
+          },
+        ];
+      });
+    const given = (value?: boolean) => ({
+      ...sampleInputs,
+      settings: { ...sampleInputs.settings, ...(value !== undefined && { programs: value }) },
+    });
+    const made = (t: Template, value?: boolean, catalog: object = NEXT) =>
+      ok(generate(t, files, given(value), { ...CATALOG, ...catalog }));
+
+    it("generates off, byte for byte, what the template does without it", () => {
+      expect(made(withSwitch(), false)).toEqual(made(without()));
+      expect(made(withSwitch())).toEqual(made(without()));
+      // One whose variable the app reads says `false`, as any other setting.
+      const { app } = declaredApp(made(withSwitch("LIVE"), false).declared);
+      expect(app).not.toHaveProperty("publicPorts");
+      expect(made(withSwitch("LIVE"), false).variables).toMatchObject({ LIVE: "false" });
+    });
+
+    it("opens the port on, on the app or its companion, as the core's schema takes it", () => {
+      const port = { port: 8000, protocol: "tcp", purpose: "Broadcasting programs." };
+      for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+        const app = made(withSwitch(), true, { coreVersion: core });
+        expect(declaredApp(app.declared).app.publicPorts).toEqual([port]);
+        expect(declaredApp(app.declared).app.env).toEqual(
+          declaredApp(made(without(), undefined, { coreVersion: core }).declared).app.env,
+        );
+        expect(coreCheck(app.declared, core)).toEqual({ ok: true });
+        const dj = made(withSwitch("LIVE", "dj"), true, { coreVersion: core });
+        expect(declaredApp(dj.declared).app).not.toHaveProperty("publicPorts");
+        expect(declaredApp(dj.declared).companions).toMatchObject([
+          { name: "dj", publicPorts: [port] },
+        ]);
+        expect(dj.variables).toMatchObject({ LIVE: "true" });
+        expect(coreCheck(dj.declared, core)).toEqual({ ok: true });
+      }
+      expect(made(withSwitch(), true).requirements.ports).toEqual([port]);
+    });
+
+    it("records the choice, which generates the same again", () => {
+      const on = made(withSwitch(), true);
+      expect(on.inputsRecorded.settings).toMatchObject({ programs: true });
+      expect(ok(generate(withSwitch(), files, on.inputsRecorded, NEXT))).toEqual(on);
+    });
+
+    it("can't go to a Portainer while it is on, and says what to turn off", () => {
+      expect(made(withSwitch(), false).blockers).toEqual([]);
+      expect(made(withSwitch(), true).blockers).toEqual([
+        {
+          code: "G3",
+          message:
+            "The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address. “Let programs connect” needs 8000/tcp: turn it off to use Portainer.",
+          targets: ["portainer"],
+        },
+      ]);
+    });
+
+    it("keeps the blocker of every target for a core that opens no port", () => {
+      const [blocker] = made(withSwitch(), true, { coreVersion: "0.2.14" }).blockers.filter(
+        ({ code }) => code === "G3",
+      );
+      expect(blocker?.message).toContain("8000/tcp (Broadcasting programs)");
+      expect(blocker).not.toHaveProperty("targets");
+    });
+  });
+
   describe("several kept folders", () => {
     it("become named volumes relative to the working folder, and G4 isn't reported", () => {
       const generation = at("immich", "0.2.15");

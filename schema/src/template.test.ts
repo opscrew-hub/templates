@@ -1067,6 +1067,116 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
     expect(problems(t)).toEqual([]);
   });
 
+  describe("a switch that opens a port (`settings[].opens`)", () => {
+    const opens = {
+      port: 8005,
+      protocol: "tcp",
+      purpose: "The live DJ.",
+      image: "sidecar",
+      about: "A DJ's program can connect. Its password isn't encrypted on the way.",
+      connect: [{ label: "User", value: "source" }],
+    };
+    const flag = { key: "dj", label: "Take a live DJ", type: "boolean", default: false };
+    // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+    const withSwitch = (change: Record<string, any> = {}, port: Record<string, any> = {}) =>
+      withParts((t) =>
+        t.settings.push({ ...flag, required: false, opens: { ...opens, ...port }, ...change }),
+      );
+    const at = (t: { settings: unknown[] }) => `settings.${t.settings.length - 1}`;
+
+    it("takes one with a variable the app reads, and one with none", () => {
+      expect(problems(withSwitch())).toEqual([]);
+      expect(problems(withSwitch({ env: "LIVE_DJ" }))).toEqual([]);
+    });
+
+    it("needs a variable on every other setting", () => {
+      const t = withSwitch({ opens: undefined });
+      expect(problems(t)).toEqual([
+        `${at(t)}.env: is missing: name the variable the app reads the value from`,
+      ]);
+    });
+
+    it("is off until the member turns it on: a boolean whose default is false", () => {
+      for (const change of [
+        { default: true },
+        { default: undefined },
+        { type: "string", default: "false" },
+      ]) {
+        const t = withSwitch({ env: "LIVE_DJ", ...change });
+        expect(problems(t)).toEqual([
+          `${at(t)}.opens: is only for a \`boolean\` setting with \`default: false\`: the port stays closed until the member turns it on`,
+        ]);
+      }
+    });
+
+    it("may open the app's own web port, which `ports` never does", () => {
+      expect(problems(withSwitch({}, { port: 8080, image: undefined }))).toEqual([]);
+    });
+
+    it("refuses the core's own ports, and a port listed or opened already", () => {
+      for (const [port, message] of [
+        [443, /is the core's own/],
+        [2525, /uses the public port `2525\/tcp` twice/],
+      ] as const) {
+        const t = withSwitch({}, { port });
+        expect(problems(t)).toEqual([expect.stringMatching(message)]);
+        expect(problems(t)[0]).toContain(`${at(t)}.opens.port: `);
+      }
+    });
+
+    it("refuses an image that runs as neither the app nor a companion", () => {
+      const t = withParts((t) => {
+        t.images.other = t.images.app;
+        t.settings.push({ ...flag, required: false, opens: { ...opens, image: "other" } });
+      });
+      expect(problems(t)).toEqual([
+        `${at(t)}.opens.image: names \`other\`, which is neither \`app\` nor one of \`companions\``,
+      ]);
+    });
+
+    it("counts toward the core's 32 ports", () => {
+      const t = withSwitch();
+      t.ports = Array.from({ length: 32 }, (_, i) => ({
+        port: 3000 + i,
+        protocol: "tcp",
+        purpose: "Game.",
+      }));
+      expect(problems(t)).toEqual([
+        "ports: has over 32 public ports with those `settings` open, the core's most",
+      ]);
+    });
+
+    it("takes text of one line for what it does and what to enter", () => {
+      for (const port of [
+        { about: "" },
+        { about: "a".repeat(601) },
+        { about: "one\ntwo" },
+        { connect: [] },
+        { connect: [{ label: "User", value: "one\ntwo" }] },
+        { connect: Array.from({ length: 9 }, () => ({ label: "User", value: "source" })) },
+      ]) {
+        expect(problems(withSwitch({}, port)), JSON.stringify(port).slice(0, 60)).toHaveLength(1);
+      }
+    });
+
+    it("refuses one on bare metal, whose ports its picker opens", () => {
+      const t = withSwitch();
+      t.runtime = "linuxgsm";
+      expect(problems(t)).toContainEqual(
+        `${at(t)}.opens: is only for a template that runs in containers; remove it`,
+      );
+    });
+
+    it("refuses one that would open RCON to the internet", () => {
+      const t = withSwitch({}, { port: 27015, image: undefined });
+      t.category = "game";
+      t.game = { console: "rcon", rcon: { port: 27015, passwordVar: "RCON_PASSWORD" } };
+      expect(problems(t)).toEqual([
+        expect.stringMatching(/^game\.rcon\.port: is also a public TCP port of the app/),
+      ]);
+    });
+  });
+
   it("trims a purpose before its checks, as the core does", () => {
     const blank = withParts((t) => {
       t.ports[0].purpose = "   ";
