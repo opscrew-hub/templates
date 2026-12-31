@@ -66,8 +66,12 @@ const AGENT_TOKEN = {
 
 let entry: CatalogEntry;
 
-function run(coreVersion?: string): Generation {
-  const generated = generate(entry.template, entry.files, entry.sampleInputs, {
+function run(coreVersion?: string, settings: Record<string, boolean> = {}): Generation {
+  const inputs = {
+    ...entry.sampleInputs,
+    settings: { ...entry.sampleInputs.settings, ...settings },
+  };
+  const generated = generate(entry.template, entry.files, inputs, {
     ...CATALOG,
     ...(coreVersion !== undefined && { coreVersion }),
   });
@@ -308,7 +312,7 @@ describe("the Icecast 2.5.0 template", () => {
       { name: "OPSCREW_RADIO_STATION_ID", secret: false },
       { name: "OPSCREW_RADIO_AGENT_TOKEN", secret: true },
     ]);
-    const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
+    const settings = new Map((entry.template.settings ?? []).map((s) => [s.env ?? s.key, s]));
     expect(settings.get("OPSCREW_RADIOSRV_URL")).toMatchObject({ key: "agent-radiosrv-url" });
     expect(settings.get("OPSCREW_RADIO_STATION_ID")).toMatchObject({ key: "agent-station-id" });
     for (const name of ["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]) {
@@ -346,6 +350,7 @@ describe("the Icecast 2.5.0 template", () => {
   it("holds no secret in a setting: no default, sample value or variable is one", () => {
     const secretEnvs = (entry.template.secrets ?? []).map((secret) => secret.env);
     for (const setting of entry.template.settings ?? []) {
+      if (setting.env === undefined) continue;
       expect(secretEnvs).not.toContain(setting.env);
       if (setting.default !== undefined) {
         expect(findSecretShapes(String(setting.default))).toEqual([]);
@@ -367,6 +372,34 @@ describe("the Icecast 2.5.0 template", () => {
     const file = parse(run(NEXT_CORE).files["opscrew/declared.yaml"] ?? "");
     expect(file).toEqual(run(NEXT_CORE).declared);
     expect(coreCheck(file, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("opens port 8000 for BUTT and Mixxx only when the member turns it on", () => {
+    const setting = entry.template.settings?.find(({ key }) => key === "broadcasting-programs");
+    for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+      const off = run(core);
+      expect(run(core, { "broadcasting-programs": false })).toEqual(off);
+      expect(declaredApp(off.declared).app).not.toHaveProperty("publicPorts");
+
+      const on = run(core, { "broadcasting-programs": true });
+      const { app } = declaredApp(on.declared);
+      expect(app.publicPorts).toEqual([{ port: 8000, protocol: "tcp", purpose: "The encoder" }]);
+      expect({ ...app, publicPorts: undefined }).toEqual(declaredApp(off.declared).app);
+      expect(on.variables).toEqual(off.variables);
+      expect(coreCheck(on.declared, core)).toEqual({ ok: true });
+      expect(on.blockers).toEqual([
+        expect.objectContaining({ code: "G3", targets: ["portainer"] }),
+      ]);
+    }
+    // What the dashboard shows to enter is what the station has.
+    const connect = new Map(setting?.opens?.connect.map(({ label, value }) => [label, value]));
+    expect(`/${connect.get("Mountpoint")}`).toBe(mountpoints()[0]?.path);
+    expect(connect.get("Password")).toBe("ICECAST_SOURCE_PASSWORD in the vault");
+    expect(setting?.opens?.risk).toMatch(
+      /unencrypted, and anyone on the internet can try to guess/,
+    );
+    const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
+    expect(guide.replace(/\s+/g, " ")).toContain(`**${setting?.label}**`);
   });
 
   it("opens port 8000 for BUTT and Mixxx with what docs/radio.md adds to declared.yaml", () => {

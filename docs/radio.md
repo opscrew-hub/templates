@@ -50,7 +50,15 @@ output.icecast(%mp3, host="<your station>", port=443, transport=http.transport.s
 ```
 
 **BUTT, Mixxx** and most other programs can't use the HTTPS address: they connect, are cut off within
-seconds and connect again. They need Icecast's own port, 8000, open on the server. In
+seconds and connect again. They need Icecast's own port, 8000, open on the server. When you create the
+app in the dashboard, turn on **Let BUTT, Mixxx and similar programs broadcast to the station**. It is off
+unless you do.
+
+The program then connects to your station's address, without `https://`, with these: type Icecast, port
+`8000`, no SSL or TLS, user `source`, password `ICECAST_SOURCE_PASSWORD` from the vault,
+mountpoint `radio.mp3`, format MP3.
+
+For a station that already runs, or without the dashboard, open the port in the project. In
 `opscrew/declared.yaml`, add this to the `app` that is already there, then run `npx opscrew design` and `npx
 opscrew provision`:
 
@@ -62,13 +70,15 @@ app:
       purpose: The encoder
 ```
 
-The program then connects to your server's address with these: type Icecast, port `8000`, no SSL or TLS, user
-`source`, password `ICECAST_SOURCE_PASSWORD` from the project's vault, mountpoint `radio.mp3`, format MP3.
+To close it again, take these lines out of `opscrew/declared.yaml` and out of `opscrew/plan.yaml`, then run
+the same two commands. The plan keeps the port when you change only the first file.
 
 - **The password isn't encrypted on its way,** so use it for this only. Whoever reads it can put their own
   audio on the air. `npx opscrew rotate app:ICECAST_SOURCE_PASSWORD` makes a new one.
 - **With a public port, each deploy stops the station for a moment,** because the old release has to end
   before the new one starts. Set your program to connect again by itself.
+- **On a server OpsCrew made for another app,** the port opens once you also run `npx opscrew design` and
+  `npx opscrew provision` in that first app's folder.
 - **A Portainer** can open the port only when it runs a Docker Swarm. On any other Portainer, and on a
   server at home, use Liquidsoap.
 
@@ -78,7 +88,7 @@ A station with Liquidsoap has a page of its own, at `https://<your station>/stud
 list and delete audio files, see what plays and how many people listen, skip a track, and disconnect
 a live DJ. It does nothing else.
 
-**Sign in** with `STATION_PAGE_PASSWORD` from your project's vault. You are signed out after twelve hours,
+**Sign in** with `STATION_PAGE_PASSWORD` from the vault. You are signed out after twelve hours,
 and with every deploy. When the page is closed or in the background, two hours are enough; a page left open
 in view never counts as unused, because it asks every ten seconds what plays. So sign out on a computer
 that others use.
@@ -121,12 +131,18 @@ nothing to upload.
 
 ### Letting a DJ go live
 
-A DJ with a program such as BUTT or Mixxx can take over the station from anywhere. This is off until you
-turn it on, and takes two steps, because such programs can't stream through the station's HTTPS address:
+A DJ with a program such as BUTT or Mixxx can take over the station from anywhere. When you create the
+app in the dashboard, turn on **Take a live DJ**. It is off unless you do. It also opens the DJ's own port,
+8005, because such programs can't stream through the station's HTTPS address.
 
-1. Turn on **Take a live DJ** in the template's settings.
-2. Open the DJ's port. In `opscrew/declared.yaml`, add this to the companion `liquidsoap`, then run `npx
-   opscrew design` and `npx opscrew provision`:
+The DJ's program connects to your station's address, without `https://`, with these: type Icecast, port
+`8005`, no SSL or TLS, user `source`, password `STATION_DJ_PASSWORD` from the vault, mountpoint
+`live`, format MP3 or OGG.
+
+For a station that already runs, or without the dashboard:
+
+1. In `opscrew/declared.yaml`, add this to the companion `liquidsoap`, then run `npx opscrew design` and
+   `npx opscrew provision`:
 
    ```yaml
    companions:
@@ -137,8 +153,10 @@ turn it on, and takes two steps, because such programs can't stream through the 
            purpose: The live DJ
    ```
 
-The DJ's program then connects to your server's address with these: type Icecast, port `8005`, user
-`source`, password `STATION_DJ_PASSWORD` from the vault, mountpoint `live`, format MP3 or OGG.
+2. Run `npx opscrew values set STATION_LIVE_DJ` and enter `true`.
+
+To turn it off again, take the lines out, run the first two commands again, and set `STATION_LIVE_DJ` to
+`false`.
 
 - **The DJ takes over at once,** on the same address as your music, which goes on when the DJ leaves.
   Players run some seconds behind, so DJs who listen to the station hear themselves with that delay.
@@ -148,6 +166,8 @@ The DJ's program then connects to your server's address with these: type Icecast
 - **The password isn't encrypted on its way,** so use it for this only. It opens nothing but the live input.
 - **With a public port, each deploy stops the station's web address for a moment,** before the new
   release starts.
+- **On a server OpsCrew made for another app,** the port opens once you also run `npx opscrew design` and
+  `npx opscrew provision` in that first app's folder.
 - **A Portainer** can open the port only when it runs a Docker Swarm. On any other Portainer, and on a
   server at home, a DJ can't go live.
 
@@ -225,7 +245,7 @@ for each snapshot kept.
 ## Running AzuraCast
 
 - **Sign in with the administrator OpsCrew made.** The email address is the one from the template's
-  form, the password is `AZURACAST_ADMIN_PASSWORD` in the project's vault. AzuraCast has that account
+  form, the password is `AZURACAST_ADMIN_PASSWORD` in the vault. AzuraCast has that account
   before its web address opens, so nobody else can take the station. It then leads you through adding
   the first station. Change the password in AzuraCast: the one in the vault is only read while there is
   no account.

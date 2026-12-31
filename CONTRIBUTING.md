@@ -106,7 +106,7 @@ The fields and their rules are documented in the schema itself, as TSDoc in
   - A companion gets only the variables of `envFrom` that the app has: an SMTP setting is
     left out when the member gives no SMTP server.
   - The app's web port is never one of its `ports` over TCP: it would reach the app past
-    the edge.
+    the edge. Only a setting with `opens`, which the member turns on, may open it.
 - **Capabilities:** OpsCrew starts the app's container with every Linux capability dropped.
   `app.capAdd` adds some back, for an image that needs them, such as `[SETUID, SETGID]` for one
   that drops to its own user at start. It takes 1 to 8 of `CHOWN`, `SETUID`, `SETGID`,
@@ -127,6 +127,14 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     doesn't know that of: for a language, one of those values.
   - `advanced: true` keeps a setting few members change behind "More settings". It needs a `default`,
     unless it isn't required.
+
+  - `opens` turns a `boolean` setting with `default: false` into a switch for a public port that most
+    members don't need: `port`, `protocol`, `purpose` and `image` as in `ports`, `about` for who needs
+    it (one sentence, always shown), `risk` for what it risks (shown while it is on), and `connect` for
+    what to enter in the program that connects. While it is off, the template generates what it would
+    without it. Such a setting needs no `env` when the app has nothing to read. It may open the app's
+    web port, for programs that can't go through the edge: say in `risk` that they connect without
+    encryption.
 
   Leave out a setting nobody needs to change when the product's own default is right.
   `secrets` are references only: the variable's name and whether the member gives it (`user`),

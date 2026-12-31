@@ -104,8 +104,8 @@ workdir: /var/lib
 web:
   # [config]: Icecast's default HTTP listen socket serves listener streams, `/status-json.xsl`,
   # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it). Through
-  # the HTTPS address only a PUT in chunks goes on, so docs/radio.md opens the port on the server for
-  # programs that send another way (measured with containers.sh, 2026-12-31).
+  # the HTTPS address only a PUT in chunks goes on, so the setting `broadcasting-programs` opens the
+  # port on the server for programs that send another way (measured with containers.sh, 2026-12-31).
   port: 8000
   # A listener's answer never ends, so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
   streaming: true
@@ -188,6 +188,30 @@ settings:
     type: boolean
     default: false
     required: true
+  # Off, port 8000 answers only behind the HTTPS address (`web` above). The app reads nothing of it, so
+  # it has no variable. What to enter: docs/radio.md, "Sending a stream to Icecast".
+  - key: broadcasting-programs
+    label: Let BUTT, Mixxx and similar programs broadcast to the station
+    type: boolean
+    default: false
+    required: true
+    opens:
+      port: 8000
+      protocol: tcp
+      purpose: The encoder
+      about: >-
+        Needed for programs on your computer that send the station its sound; Liquidsoap works
+        without it.
+      risk: >-
+        Your password is sent unencrypted, and anyone on the internet can try to guess it, so use it
+        for nothing else. The station also stops for a moment each time you deploy.
+      connect:
+        - { label: Server type, value: Icecast }
+        - { label: User, value: source }
+        - { label: Password, value: ICECAST_SOURCE_PASSWORD in the vault }
+        - { label: Mountpoint, value: radio.mp3 }
+        - { label: Format, value: MP3 }
+        - { label: SSL or TLS, value: "off" }
   # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
   # RadioSrv fills in both when a member adds a station in its tab.
   - key: agent-radiosrv-url
@@ -204,7 +228,7 @@ settings:
     required: true
 secrets:
   # [config]: generated password for encoder/source clients (Liquidsoap over HTTPS; BUTT and Mixxx
-  # once port 8000 is open: docs/radio.md, "Sending a stream to Icecast"); rendered
+  # with `broadcasting-programs` on: docs/radio.md, "Sending a stream to Icecast"); rendered
   # into an ephemeral `0600` runtime config, never stored in an editable file.
   - key: source-password
     label: Source password, which your own encoder streams with

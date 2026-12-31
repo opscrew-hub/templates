@@ -31,9 +31,12 @@ import {
   defaultLinuxGsmConsole,
   filledFromDomain,
   IMAGE_PLACEHOLDERS,
+  openedPorts,
+  type PortSwitch,
   relativeToWorkdir,
   type Template,
   templateRuntime,
+  withOpenedPorts,
 } from "./template";
 import { DECLARED_FILE, fieldName, instructions } from "./validate";
 
@@ -488,8 +491,9 @@ export function generate(
 
   const limits = gitHostLimits(template, catalog.gitHost ?? "github");
   const { env, variables } = environment(template, given);
+  const opened = withOpenedPorts(template, given.settings);
   const written = parts(
-    template,
+    opened,
     files,
     catalog.coreVersion,
     new Set(env.map((v) => v.name)),
@@ -516,21 +520,36 @@ export function generate(
     ...(limits.length > 0
       ? { gitHostLimits: limits }
       : gameAgent(agentQuery(template, given, catalog.coreVersion))),
-    blockers: blockersOf(template, written),
+    blockers: blockersOf(opened, written, openedPorts(template, given.settings)),
     requirements: {
-      ...(template.ports && { ports: template.ports }),
+      ...(opened.ports && { ports: opened.ports }),
       ...(template.mail && { mail: template.mail }),
       resources: template.resources,
       ...(template.provides && { provides: template.provides }),
     },
     pins: template.images,
-    inputsRecorded: withoutLogin(given),
+    inputsRecorded: withoutClosedPorts(template, withoutLogin(given)),
   };
   const canonical = sortKeys(output) as Omit<Generation, "sha256">;
   return {
     ok: true,
     generation: { ...canonical, sha256: sha256Hex(JSON.stringify(canonical)) },
   };
+}
+
+/**
+ * `inputs` without a switch that only opens a port and is off: the output, and its hash, are then the
+ * same as before the template had it.
+ */
+function withoutClosedPorts(template: Template, inputs: GenerationInputs): GenerationInputs {
+  const off = new Set(
+    (template.settings ?? []).flatMap(({ key, env, opens }) =>
+      env === undefined && opens !== undefined && inputs.settings[key] === false ? [key] : [],
+    ),
+  );
+  if (off.size === 0) return inputs;
+  const kept = Object.entries(inputs.settings).filter(([key]) => !off.has(key));
+  return { ...inputs, settings: Object.fromEntries(kept) };
 }
 
 /**
@@ -643,7 +662,7 @@ function credentialVariables(template: Template): { path: string; message: strin
     "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`";
   for (const [i, setting] of (template.settings ?? []).entries()) {
     for (const field of ["key", "env"] as const) {
-      if (isCredentialName(setting[field])) {
+      if (isCredentialName(setting[field] ?? "")) {
         problems.push({ path: `settings[${i}].${field}`, message: advice });
       }
     }
@@ -675,6 +694,8 @@ function environment(
   };
 
   for (const setting of template.settings ?? []) {
+    // A switch that only opens a port ({@link withOpenedPorts}).
+    if (setting.env === undefined) continue;
     const value = Object.hasOwn(inputs.settings, setting.key)
       ? inputs.settings[setting.key]
       : (filledFromDomain(setting, inputs.domain) ?? setting.default);
@@ -1468,8 +1489,12 @@ function sharedPortProblem(
   };
 }
 
-/** The blockers of what {@link parts} left. */
-function blockersOf(template: Template, left: Parts): Blocker[] {
+/** The blockers of what {@link parts} left; `switches` are the settings that opened some of its ports. */
+function blockersOf(
+  template: Template,
+  left: Parts,
+  switches: readonly PortSwitch[] = [],
+): Blocker[] {
   const found: Blocker[] = [];
   const neither = "belong to images that run as neither";
   if (left.portsLeft.length > 0) {
@@ -1490,9 +1515,16 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
   const refused = template.targets.filter((target) => PUBLIC_PORTS_REFUSED_ON.includes(target));
   if (left.portsLeft.length === 0 && published.length > 0 && refused.length > 0) {
     const list = published.map((p) => `${p.port}/${p.protocol}`).join(", ");
+    const rule =
+      "The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address";
+    // Every port may be one the member opened, and may close again.
+    const optional = switches.length === published.length;
+    const names = switches.map(({ label }) => `“${label}”`).join(" and ");
     found.push({
       code: "G3",
-      message: `The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address; this template needs ${list}, so it isn't offered on Portainer.`,
+      message: optional
+        ? `${rule}. ${names} need${switches.length > 1 ? "" : "s"} ${list}: turn ${switches.length > 1 ? "them" : "it"} off to use Portainer.`
+        : `${rule}; this template needs ${list}, so it isn't offered on Portainer.`,
       targets: refused,
     });
   }

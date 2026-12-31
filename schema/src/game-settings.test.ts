@@ -13,6 +13,7 @@ import {
   GameSettingsSchema,
   gameSettingsOf,
   isSecretConfigField,
+  settingVariables,
   templateRuntime,
   validateCatalog,
 } from "./index";
@@ -306,7 +307,7 @@ describe("the catalog's settings", () => {
     for (const { template } of loaders) {
       const fact = gameSettingsOf(settings, template.id);
       if (fact === undefined || "reason" in fact) throw new Error(`${template.id} has settings`);
-      const set = new Set((template.settings ?? []).map(({ env }) => written[env]));
+      const set = new Set(settingVariables(template).map((env) => written[env]));
       const offered = fact.configFields.flatMap(({ fields }) =>
         fields.filter((field) => !isSecretConfigField(field)).map(({ pointer }) => pointer),
       );

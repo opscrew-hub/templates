@@ -498,6 +498,43 @@ const ModuleIdSchema = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/, {
 
 const LANGUAGE_TAG = "must be a language's web tag, such as `de` or `pt-BR`";
 
+/** A port of a container that OpsCrew opens to the internet. */
+const PublicPortShape = {
+  /** The port number. */
+  port: PortSchema,
+  /** Its protocol. */
+  protocol: z.enum(["tcp", "udp"]),
+  /** What it is for, such as `SMTP submission`: one line of at most 120 characters. */
+  purpose: SingleLineSchema(120),
+};
+
+/** The public port a `boolean` setting opens while it is on ({@link withOpenedPorts}). */
+const OpenedPortSchema = z.strictObject({
+  ...PublicPortShape,
+  /**
+   * Whose container listens on it: `app` (the default) or one of `companions`. Unlike in `ports`, it
+   * may be the app's web port, for programs that can't go through the edge: they then reach the app
+   * without the edge's TLS and login, which `risk` has to say.
+   */
+  image: NameSchema.optional(),
+  /** Who needs it, which the form always shows: one sentence of at most 160 characters. */
+  about: SingleLineSchema(160),
+  /**
+   * What it risks and costs, which the form shows while it is on: one line of at most 400
+   * characters. The form itself says which port opens and where OpsCrew can't open one.
+   */
+  risk: SingleLineSchema(400),
+  /**
+   * What to enter in the program that connects, in its form's order: 1 to 8 names and values, one
+   * line each. The dashboard shows them after the app's address and this port. For a password, name
+   * the variable the vault keeps it in, never a value.
+   */
+  connect: z
+    .array(z.strictObject({ label: SingleLineSchema(60), value: SingleLineSchema(200) }))
+    .min(1)
+    .max(8),
+});
+
 /** A value the member gives at generation, which the app reads from a variable. Never a secret. */
 const SettingSchema = z
   .strictObject({
@@ -505,8 +542,8 @@ const SettingSchema = z
     key: NameSchema,
     /** What the dashboard calls it. */
     label: z.string().min(1),
-    /** The variable the app reads it from. */
-    env: EnvVarNameSchema,
+    /** The variable the app reads it from. Only a setting with `opens` may do without. */
+    env: EnvVarNameSchema.optional(),
     /** What its value is. */
     type: SettingTypeSchema,
     /** The values an `enum` setting takes; only for `enum`. */
@@ -555,6 +592,12 @@ const SettingSchema = z
         message: "must have at least one language",
       })
       .optional(),
+    /**
+     * Only on a `boolean` setting whose default is `false`: a public port that opens while the member
+     * has it on, for a port most members don't need. Off, the template generates what it would
+     * without it, but for the setting's own `env`.
+     */
+    opens: OpenedPortSchema.optional(),
     /** Few members change it: the form keeps it behind "More settings". */
     advanced: z.literal(true).optional(),
     /** Whether generation needs a value: given, the default, or filled. */
@@ -563,8 +606,17 @@ const SettingSchema = z
   .superRefine((setting, ctx) => {
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
+    if (setting.env === undefined && setting.opens === undefined) {
+      issue("env", "is missing: name the variable the app reads the value from");
+    }
+    if (setting.opens !== undefined && (setting.type !== "boolean" || setting.default !== false)) {
+      issue(
+        "opens",
+        "is only for a `boolean` setting with `default: false`: the port stays closed until the member turns it on",
+      );
+    }
     for (const field of ["key", "env"] as const) {
-      if (isCredentialName(setting[field])) {
+      if (isCredentialName(setting[field] ?? "")) {
         issue(
           field,
           "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`",
@@ -790,12 +842,7 @@ export const TemplateSchema = z
     ports: z
       .array(
         z.strictObject({
-          /** The port number. */
-          port: PortSchema,
-          /** Its protocol. */
-          protocol: z.enum(["tcp", "udp"]),
-          /** What it is for, such as `SMTP submission`: one line of at most 120 characters. */
-          purpose: SingleLineSchema(120),
+          ...PublicPortShape,
           /**
            * The image whose container listens on it: `app` (the default) or one of `companions`.
            * A port of another image stays a blocker (G3).
@@ -1456,7 +1503,7 @@ export const TemplateSchema = z
       }
       if (rcon !== undefined) {
         const declaredVariables = new Set([
-          ...(template.settings ?? []).map((s) => s.env),
+          ...settingVariables(template),
           ...(template.secrets ?? [])
             // The game's admin password, which OpsCrew makes in the variable as it does for RCON.
             .filter(
@@ -1474,7 +1521,7 @@ export const TemplateSchema = z
               "is declared in `settings`, `secrets` or `smtp`, but OpsCrew generates RCON's password in it; remove it from the template's variables",
           });
         }
-        const exposed = (template.ports ?? []).some(
+        const exposed = [...(template.ports ?? []), ...openable(template)].some(
           (p) => p.protocol === "tcp" && (p.image ?? "app") === "app" && p.port === rcon.port,
         );
         // FiveM has its RCON on the port players use, over UDP; the TCP half of that port isn't RCON.
@@ -1483,7 +1530,7 @@ export const TemplateSchema = z
             code: "custom",
             path: ["game", "rcon", "port"],
             message:
-              "is also a public TCP port of the app in `ports`, which would expose RCON to the internet; remove it from `ports`, or give RCON another port",
+              "is also a public TCP port of the app in `ports` or `settings[].opens`, which would expose RCON to the internet; remove it there, or give RCON another port",
           });
         }
       }
@@ -1538,10 +1585,9 @@ export const TemplateSchema = z
       ctx,
       "variable",
       [
-        ...(template.settings ?? []).map((s, i) => ({
-          value: s.env,
-          path: ["settings", i, "env"],
-        })),
+        ...(template.settings ?? []).flatMap(({ env }, i) =>
+          env === undefined ? [] : [{ value: env, path: ["settings", i, "env"] }],
+        ),
         ...(template.secrets ?? []).map((s, i) => ({ value: s.env, path: ["secrets", i, "env"] })),
         ...Object.entries(template.smtp?.env ?? {}).map(([field, env]) => ({
           value: env,
@@ -1582,6 +1628,44 @@ export const TemplateSchema = z
   });
 export type Template = z.infer<typeof TemplateSchema>;
 
+/** The variables of `template`'s settings: all but a switch that only opens a port has one. */
+export function settingVariables(template: Pick<Template, "settings">): string[] {
+  return (template.settings ?? []).flatMap(({ env }) => (env === undefined ? [] : [env]));
+}
+
+/** The ports `template`'s settings can open, whether or not they are on. */
+function openable(template: Pick<Template, "settings">): z.infer<typeof OpenedPortSchema>[] {
+  return (template.settings ?? []).flatMap(({ opens }) => (opens === undefined ? [] : [opens]));
+}
+
+/** A setting that opens a public port while it is on. */
+export type PortSwitch = NonNullable<Template["settings"]>[number] & {
+  opens: z.infer<typeof OpenedPortSchema>;
+};
+
+/** `template`'s settings that open a port and are on in `settings`, the member's values by key. */
+export function openedPorts(
+  template: Pick<Template, "settings">,
+  settings: Readonly<Record<string, SettingValue>>,
+): PortSwitch[] {
+  return (template.settings ?? []).filter(
+    (setting): setting is PortSwitch =>
+      setting.opens !== undefined && settings[setting.key] === true,
+  );
+}
+
+/** `template` with the ports of {@link openedPorts} among its own; itself when there are none. */
+export function withOpenedPorts(
+  template: Template,
+  settings: Readonly<Record<string, SettingValue>>,
+): Template {
+  const opened = openedPorts(template, settings).map(
+    ({ opens: { about: _about, risk: _risk, connect: _connect, ...port } }) => port,
+  );
+  if (opened.length === 0) return template;
+  return { ...template, ports: [...(template.ports ?? []), ...opened] };
+}
+
 /**
  * The rules between `ports`, `storage` and `companions` that the core's declared app holds them to
  * (0.2.15), so what generation writes from them always fits it.
@@ -1621,15 +1705,49 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
       );
     }
   }
+  for (const [i, { opens }] of (template.settings ?? []).entries()) {
+    if (opens === undefined) continue;
+    const path = ["settings", i, "opens"];
+    if (templateRuntime(template) !== "docker") {
+      issue(path, "is only for a template that runs in containers; remove it");
+      continue;
+    }
+    const { image = "app" } = opens;
+    if (image !== "app" && !companionImages.has(image)) {
+      issue(
+        [...path, "image"],
+        `names \`${image}\`, which is neither \`app\` nor one of \`companions\``,
+      );
+    }
+    if (RESERVED_PORTS.has(`${opens.port}/${opens.protocol}`)) {
+      issue(
+        [...path, "port"],
+        `${opens.port}/${opens.protocol} is the core's own (SSH, or the edge's HTTP and HTTPS): choose another port`,
+      );
+    }
+  }
   unique(
     ctx,
     "public port",
-    (template.ports ?? []).map((p, i) => ({
-      value: `${p.port}/${p.protocol}`,
-      path: ["ports", i, "port"],
-    })),
+    [
+      ...(template.ports ?? []).map((p, i) => ({
+        value: `${p.port}/${p.protocol}`,
+        path: ["ports", i, "port"],
+      })),
+      ...(template.settings ?? []).flatMap(({ opens }, i) =>
+        opens === undefined
+          ? []
+          : [{ value: `${opens.port}/${opens.protocol}`, path: ["settings", i, "opens", "port"] }],
+      ),
+    ],
     "list each port and protocol once",
   );
+  if ((template.ports ?? []).length + openable(template).length > MAX_PUBLIC_PORTS) {
+    issue(
+      ["ports"],
+      `has over ${MAX_PUBLIC_PORTS} public ports with those \`settings\` open, the core's most`,
+    );
+  }
 
   const storage = template.storage ?? [];
   for (const [i, folder] of storage.entries()) {
@@ -1679,7 +1797,7 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
   }
 
   const variables = new Set([
-    ...(template.settings ?? []).map((setting) => setting.env),
+    ...settingVariables(template),
     ...(template.secrets ?? []).map((secret) => secret.env),
     ...Object.values(template.smtp?.env ?? {}),
   ]);
