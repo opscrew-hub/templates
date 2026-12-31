@@ -1073,7 +1073,8 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
       protocol: "tcp",
       purpose: "The live DJ.",
       image: "sidecar",
-      about: "A DJ's program can connect. Its password isn't encrypted on the way.",
+      about: "A DJ's program can connect.",
+      risk: "The password isn't encrypted on its way.",
       connect: [{ label: "User", value: "source" }],
     };
     const flag = { key: "dj", label: "Take a live DJ", type: "boolean", default: false };
@@ -1149,8 +1150,11 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
     it("takes text of one line for what it does and what to enter", () => {
       for (const port of [
         { about: "" },
-        { about: "a".repeat(601) },
+        { about: "a".repeat(161) },
         { about: "one\ntwo" },
+        { risk: undefined },
+        { risk: "a".repeat(401) },
+        { risk: "one\ntwo" },
         { connect: [] },
         { connect: [{ label: "User", value: "one\ntwo" }] },
         { connect: Array.from({ length: 9 }, () => ({ label: "User", value: "source" })) },

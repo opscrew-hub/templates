@@ -514,14 +514,16 @@ const OpenedPortSchema = z.strictObject({
   /**
    * Whose container listens on it: `app` (the default) or one of `companions`. Unlike in `ports`, it
    * may be the app's web port, for programs that can't go through the edge: they then reach the app
-   * without the edge's TLS and login, which `about` has to say.
+   * without the edge's TLS and login, which `risk` has to say.
    */
   image: NameSchema.optional(),
+  /** Who needs it, which the form always shows: one sentence of at most 160 characters. */
+  about: SingleLineSchema(160),
   /**
-   * What the member gets and what it risks, for the form: one line of at most 600 characters. The
-   * form itself says which port opens and where OpsCrew can't open one.
+   * What it risks and costs, which the form shows while it is on: one line of at most 400
+   * characters. The form itself says which port opens and where OpsCrew can't open one.
    */
-  about: PlainTextSchema.min(1).max(600, { message: "must be at most 600 characters" }),
+  risk: SingleLineSchema(400),
   /**
    * What to enter in the program that connects, in its form's order: 1 to 8 names and values, one
    * line each. The dashboard shows them after the app's address and this port. For a password, name
@@ -1658,7 +1660,7 @@ export function withOpenedPorts(
   settings: Readonly<Record<string, SettingValue>>,
 ): Template {
   const opened = openedPorts(template, settings).map(
-    ({ opens: { about: _about, connect: _connect, ...port } }) => port,
+    ({ opens: { about: _about, risk: _risk, connect: _connect, ...port } }) => port,
   );
   if (opened.length === 0) return template;
   return { ...template, ports: [...(template.ports ?? []), ...opened] };

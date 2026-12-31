@@ -1231,6 +1231,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       protocol: "tcp" as const,
       purpose: "Broadcasting programs.",
       about: "Programs can connect.",
+      risk: "The password isn't encrypted on its way.",
       connect: [{ label: "User", value: "source" }],
     };
     const NEXT = { ...CATALOG, coreVersion: NEXT_CORE };

@@ -129,11 +129,12 @@ The fields and their rules are documented in the schema itself, as TSDoc in
     unless it isn't required.
 
   - `opens` turns a `boolean` setting with `default: false` into a switch for a public port that most
-    members don't need: `port`, `protocol`, `purpose` and `image` as in `ports`, `about` for what it
-    does and what it risks, and `connect` for what to enter in the program that connects. While it is
-    off, the template generates what it would without it. Such a setting needs no `env` when the app
-    has nothing to read. It may open the app's web port, for programs that can't go through the edge:
-    say in `about` that they connect without encryption.
+    members don't need: `port`, `protocol`, `purpose` and `image` as in `ports`, `about` for who needs
+    it (one sentence, always shown), `risk` for what it risks (shown while it is on), and `connect` for
+    what to enter in the program that connects. While it is off, the template generates what it would
+    without it. Such a setting needs no `env` when the app has nothing to read. It may open the app's
+    web port, for programs that can't go through the edge: say in `risk` that they connect without
+    encryption.
 
   Leave out a setting nobody needs to change when the product's own default is right.
   `secrets` are references only: the variable's name and whether the member gives it (`user`),

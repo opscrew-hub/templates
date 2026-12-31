@@ -342,7 +342,7 @@ settings:
   # [liq-harbor]: the live DJ input, off by default. On, its port is open to the internet too, which a
   # Portainer without a Docker Swarm can't do. What to enter: docs/radio.md, "Letting a DJ go live".
   - key: live-dj
-    label: Take a live DJ, who then plays instead of the music
+    label: Take a live DJ
     env: STATION_LIVE_DJ
     type: boolean
     default: false
@@ -352,15 +352,14 @@ settings:
       protocol: tcp
       purpose: The live DJ
       image: liquidsoap
-      about: >-
-        A DJ with a program such as BUTT or Mixxx can take over the station from anywhere. These
-        programs can't use the station's https address. The risk: the DJ's password travels
-        unencrypted, and anyone on the internet can try passwords there, so use this password for
-        nothing else. Each deploy also stops the station's web address for a moment.
+      about: A DJ can take over from the music with a program such as BUTT or Mixxx.
+      risk: >-
+        The DJ's password is sent unencrypted, and anyone on the internet can try to guess it, so use
+        it for nothing else. The station's web address also stops for a moment each time you deploy.
       connect:
         - { label: Server type, value: Icecast }
         - { label: User, value: source }
-        - { label: Password, value: STATION_DJ_PASSWORD in the project's vault }
+        - { label: Password, value: STATION_DJ_PASSWORD in the vault }
         - { label: Mountpoint, value: live }
         - { label: Format, value: MP3 or OGG }
         - { label: SSL or TLS, value: "off" }

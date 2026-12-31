@@ -395,7 +395,7 @@ describe("the Icecast with Liquidsoap template", () => {
       const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
       const part = guide.split("\n### Letting a DJ go live\n")[1]?.split("\n## ")[0] ?? "";
       const added = parse(/```yaml\n([^`]+)```/.exec(part)?.[1] ?? "");
-      expect(part.replace(/\s+/g, " ")).toContain("**Take a live DJ**");
+      expect(part.replace(/\s+/g, " ")).toContain(`**${setting?.label}**`);
       for (const core of [NEXT_CORE, LATEST_CORE] as const) {
         const off = declaredApp(run(core).declared);
         const on = run(core, { "live-dj": true });
@@ -413,9 +413,9 @@ describe("the Icecast with Liquidsoap template", () => {
       const connect = new Map(setting?.opens?.connect.map(({ label, value }) => [label, value]));
       expect(setting?.opens?.port).toBe(Number(port));
       expect(connect.get("Mountpoint")).toBe(mount);
-      expect(connect.get("Password")).toContain("STATION_DJ_PASSWORD ");
-      expect(setting?.opens?.about).toMatch(
-        /unencrypted.*anyone on the internet can try passwords/,
+      expect(connect.get("Password")).toBe("STATION_DJ_PASSWORD in the vault");
+      expect(setting?.opens?.risk).toMatch(
+        /unencrypted, and anyone on the internet can try to guess/,
       );
     });
 

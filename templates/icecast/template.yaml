@@ -194,21 +194,21 @@ settings:
     label: Let BUTT, Mixxx and similar programs broadcast to the station
     type: boolean
     default: false
-    required: false
+    required: true
     opens:
       port: 8000
       protocol: tcp
       purpose: The encoder
       about: >-
-        These programs run on your own computer and send your station its sound. They can't use the
-        station's https address: they are cut off within seconds. The risk: your password travels
-        unencrypted, and anyone on the internet can try passwords there, so use this password for
-        nothing else. Each deploy also stops the station for a moment. Leave this off if you
-        broadcast with Liquidsoap, which can use the https address.
+        Needed for programs on your computer that send the station its sound; Liquidsoap works
+        without it.
+      risk: >-
+        Your password is sent unencrypted, and anyone on the internet can try to guess it, so use it
+        for nothing else. The station also stops for a moment each time you deploy.
       connect:
         - { label: Server type, value: Icecast }
         - { label: User, value: source }
-        - { label: Password, value: ICECAST_SOURCE_PASSWORD in the project's vault }
+        - { label: Password, value: ICECAST_SOURCE_PASSWORD in the vault }
         - { label: Mountpoint, value: radio.mp3 }
         - { label: Format, value: MP3 }
         - { label: SSL or TLS, value: "off" }

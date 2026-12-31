@@ -394,8 +394,10 @@ describe("the Icecast 2.5.0 template", () => {
     // What the dashboard shows to enter is what the station has.
     const connect = new Map(setting?.opens?.connect.map(({ label, value }) => [label, value]));
     expect(`/${connect.get("Mountpoint")}`).toBe(mountpoints()[0]?.path);
-    expect(connect.get("Password")).toContain("ICECAST_SOURCE_PASSWORD ");
-    expect(setting?.opens?.about).toMatch(/unencrypted.*anyone on the internet can try passwords/);
+    expect(connect.get("Password")).toBe("ICECAST_SOURCE_PASSWORD in the vault");
+    expect(setting?.opens?.risk).toMatch(
+      /unencrypted, and anyone on the internet can try to guess/,
+    );
     const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
     expect(guide.replace(/\s+/g, " ")).toContain(`**${setting?.label}**`);
   });
