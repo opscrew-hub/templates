@@ -69,6 +69,11 @@ sources:
     says: >-
       Not published: the guide names no DNS SRV lookup; players join by address and port, or
       through the server list. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://api.steamcmd.net/v1/info/896660
+    says: >-
+      Steam's own data on app 896660 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 1.91 GB in the public branch.
 ports:
   - port: 2456
     protocol: udp
@@ -85,6 +90,9 @@ memoryMb:
 diskGb:
   value: 10
   source: [sizes]
+downloadGb:
+  value: 1.91
+  source: [download]
 saves:
   path: .config/unity3d/IronGate/Valheim
   source: [guide, lgsm-config, lgsm-image]
@@ -139,7 +147,10 @@ notes:
     a line in them.
   - >-
     LinuxGSM's start parameters turn Crossplay on (-crossplay, lgsm-config): players then join
-    through a relay, and the ports still tell servers on one address apart (guide).
+    through a relay, and the ports still tell servers on one address apart (guide). The query port,
+    UDP 2457, then doesn't answer: LinuxGSM offers Steam's server queries only for a public server
+    without Crossplay (lgsm-config). So GameSrv shows no player count. Without -crossplay only Steam
+    players can join (guide).
   - >-
     The vanilla server loads no mods. Its mod folder, serverfiles/BepInEx/plugins, is read only once
     BepInEx is in the server's folder (the pack's BepInExPack_Valheim folder, bepinex-pack) and the

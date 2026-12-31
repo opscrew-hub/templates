@@ -24,7 +24,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 /**
  * The SHA-256 of GameSrv's built game agent (with `GAMESRV_PING_PORT`).
  */
-const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
+const NATIVE_AGENT_SHA256 = "e64987820fbd2e10490676e196b97106db0cdb130f585d97aa6f76a295530638";
 
 const ITZG_JAVA21_IMAGE = {
   repository: "docker.io/itzg/minecraft-server",
@@ -128,7 +128,11 @@ const tmp = mkdtempSync(join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "opscrew-
 
 beforeAll(async () => {
   const result = validateCatalog(
-    await readTree(ROOT, ["catalog.yaml", ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`)]),
+    await readTree(ROOT, [
+      "catalog.yaml",
+      "catalog/game-controls.yaml",
+      ...ALL_NATIVE_MC_IDS.map((id) => `templates/${id}`),
+    ]),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
@@ -248,7 +252,7 @@ describe("native Minecraft loader templates", () => {
         ]);
         expect(template.game).toEqual({
           console: "rcon",
-          rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
         });
         const declaredEnvs = [
           ...(template.settings ?? []).map((s) => s.env),
@@ -649,7 +653,7 @@ describe("native Minecraft Modrinth modpack template", () => {
     expect(template.app).toEqual({ capAdd: CAPABILITIES });
     expect(template.game).toEqual({
       console: "rcon",
-      rcon: { port: 25575, passwordVar: "RCON_PASSWORD" },
+      rcon: { port: 25575, passwordVar: "RCON_PASSWORD", dialect: "minecraft-java" },
     });
 
     const legacy = generate(template, files, sampleInputs, { commit: "0".repeat(40) });
@@ -665,7 +669,9 @@ describe("native Minecraft Modrinth modpack template", () => {
     if (!next.ok) throw new Error(JSON.stringify(next.problems));
     expect(next.generation.blockers).toEqual([]);
     // Before 0.2.15 (above) the core takes no start period, so it only checks that the game runs.
-    const { command = "", startPeriodSeconds } = template.healthCheck ?? {};
+    const check = template.healthCheck;
+    if (!check || check.kind === "linuxgsm") throw new Error("the template has no command check");
+    const { command, startPeriodSeconds } = check;
     expect(command).toBe("mc-monitor status --host 127.0.0.1 --port 25565");
     expect(declaredApp(next.generation.declared).app.healthCheck).toEqual({
       kind: "command",

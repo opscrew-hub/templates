@@ -89,6 +89,9 @@ web:
 storage:
   - path: /app/backend/data
     purpose: Open WebUI uploads, caches and runtime data directory.
+    # No database here: accounts, chats and document vectors are in PostgreSQL [vector], which a snapshot
+    # dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [env], [deps]: Open WebUI reads OpsCrew's `DATABASE_URL` directly. [vector]: keeps the vectors of
   # documents and memories.
@@ -147,4 +150,6 @@ secrets:
 targets: [server, portainer]
 # No `rollback`: Open WebUI's Alembic migrations only go forward; restore a snapshot
 # (`restore`) to roll back.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm there are none: back the folder up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

@@ -198,13 +198,17 @@ export HOME="$data" MONO_IOMAP=all
 ./TerrariaServer.bin.x86_64 -config "$settings" -noupnp <&3 &
 server=$!
 
-rc=0
-while true; do
-  wait "$server" && rc=0 || rc=$?
-  if [ "$stopping" -eq 1 ] && kill -0 "$server" 2>/dev/null; then
-    continue
+# A signal ends `wait` with 143 or 130 while the server still saves, or has just ended: wait again for
+# the server's own status. 127 says that `wait` gave that status before.
+rc=127
+running=1
+while [ "$running" -eq 1 ]; do
+  kill -0 "$server" 2>/dev/null || running=0
+  wait "$server" && status=0 || status=$?
+  [ "$status" -eq 127 ] || rc=$status
+  if [ "$stopping" -eq 0 ] || [ "$rc" -le 128 ]; then
+    break
   fi
-  break
 done
 
 kill "$fwd" 2>/dev/null || true

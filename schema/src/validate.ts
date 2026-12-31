@@ -1,15 +1,17 @@
 /**
  * The catalog's checks: the whole tree, as a map of paths to bytes, into its templates or every
- * problem found. The catalog's CI and the control plane's loader run the same checks.
+ * problem found. The catalog's CI and the loader of OpsCrew's dashboard run the same checks.
  */
 import { parseDocument } from "yaml";
 import type { z } from "zod";
 import {
   consoleGameOf,
   GAME_CONSOLES_CATALOG_FILE,
+  GAME_RCON_DIALECTS,
   type GameConsoles,
   GameConsolesSchema,
   gameConsoleOf,
+  gameHasZeroId,
 } from "./game-consoles";
 import {
   GAME_CONTROLS_CATALOG_FILE,
@@ -274,8 +276,8 @@ function readSharedFile<T>(
 
 /**
  * Checks a game template against the consoles' file: its game is classified there, and a template
- * that takes commands over RCON is for a game verified to speak the one protocol a template can
- * name, Source RCON.
+ * that takes commands over RCON is for a game verified to speak the template's protocol, which is
+ * Source RCON when it names none, and says so when the game's answers carry no command's id.
  */
 function checkGameConsole(
   template: Template,
@@ -292,12 +294,36 @@ function checkGameConsole(
     );
     return;
   }
-  if (template.game?.console !== "rcon") return;
+  if (template.game?.rcon === undefined) return;
   const fact = gameConsoleOf(consoles, game);
-  if (fact?.status === "verified" && fact.protocol === "source") return;
+  const protocol = template.game.rcon.protocol ?? "source";
+  if (fact?.status === "verified" && fact.protocol === protocol) {
+    if (gameHasZeroId(game) !== (template.game.rcon.zeroId === true)) {
+      report(
+        path,
+        gameHasZeroId(game)
+          ? `game.rcon.zeroId: must be \`true\`: \`${game}\`'s answers carry packet id 0 or the login's, so without it none arrives`
+          : `game.rcon.zeroId: isn't for \`${game}\`, whose answers carry the command's id; remove it`,
+      );
+    }
+    // Beside LinuxGSM's console RCON is for commands alone, which need no command set.
+    if (template.game.console === "linuxgsm") return;
+    const own = fact.dialect && GAME_RCON_DIALECTS[fact.dialect].docker ? fact.dialect : undefined;
+    const { dialect } = template.game.rcon;
+    if (dialect !== own) {
+      report(
+        path,
+        own === undefined
+          ? `game.rcon.dialect: is \`${dialect}\`, which isn't \`${game}\`'s in Docker; remove it`
+          : `game.rcon.dialect: must be \`${own}\`, the command set OpsCrew acts on \`${game}\`'s players with`,
+      );
+    }
+    return;
+  }
+  const wanted = protocol === "source" ? "Source RCON" : `\`${protocol}\``;
   report(
     path,
-    `game.console: is \`rcon\`, which speaks Source RCON, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; choose another console, or verify the game first`,
+    `game.rcon: is for ${wanted}, but \`${GAME_CONSOLES_CATALOG_FILE}\` has \`${game}\` as ${fact?.status === "verified" ? `speaking \`${fact.protocol}\`` : fact?.status}; remove it, or verify the game first`,
   );
 }
 

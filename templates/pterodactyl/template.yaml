@@ -71,10 +71,14 @@ storage:
   # [config] filesystems.php: uploaded avatars and the panel's logo. Logs go to the container's log.
   - path: /app/storage/app
     purpose: Uploaded user avatars and panel logo.
+    snapshot: live
   # Valkey's append-only file, as [compose] keeps Redis's: queued jobs and logins outlive a restart.
+  # Snapshots copy it while it runs: Valkey loads a file that ends mid-write, and stopping it would
+  # take the Panel down at each deploy.
   - path: /app/redis
     purpose: Queued jobs, sessions and cache (Valkey).
     image: cache
+    snapshot: live
 companions:
   - image: cache
     memoryMb: 192
@@ -101,6 +105,9 @@ workers:
   - name: worker
     command: worker
     memoryMb: 256
+    # [image] README.md asks for 90 seconds, so that a stop lets a job finish. A job that is cut off
+    # runs again.
+    stopGraceSeconds: 90
   # [laravel]: game servers' own schedules run each minute. One container, never two.
   - name: scheduler
     command: scheduler
@@ -199,4 +206,7 @@ smtp:
 targets: [server, portainer]
 # No `rollback`: migrations change the database one way; restore a snapshot (`restore`) instead.
 # The same goes for an upgrade that was stopped in the middle: MySQL keeps half of its migration.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm, OpsCrew only dumps the database, on a schedule, and
+# `restore` doesn't work: back the uploads up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

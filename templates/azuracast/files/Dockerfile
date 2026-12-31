@@ -1,7 +1,7 @@
 # AzuraCast's official all-in-one image, pinned by its index digest (template.yaml's [registry]),
 # with OpsCrew's radio agent and the Node binary it runs on. The agent runs from this image as the
-# worker `agent` (template.yaml's [agent]). Example only: AzuraCast doesn't start under the core's
-# hardening of the app's container (template.yaml says why).
+# worker `agent` (template.yaml's [agent]). Under the core's hardening of the app's container
+# AzuraCast starts only with the capabilities in template.yaml's `app.capAdd`.
 FROM {{image:app}}
 
 # `libatomic1`, which the official Node binary links (template.yaml's [node-image]), from the
@@ -15,6 +15,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
 # agent ([agent]), in their own folder, off `PATH`, owned by root and read-only to other users.
 COPY --from={{image:node}} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-radio-agent/node
 COPY --chown=root:root --chmod=0644 opscrew-radio-agent.mjs /opt/opscrew-radio-agent/opscrew-radio-agent.mjs
+
+# The first administrator (template.yaml's [admin]): a plugin adds the command, and AzuraCast's own
+# start runs it after the database is ready and before the web server starts, so its setup page is
+# never open. When the command fails the web server doesn't start. The build stops if AzuraCast's
+# script no longer has the line it goes behind.
+COPY --chown=root:root --chmod=0644 opscrew-events.php /var/azuracast/www/plugins/opscrew/events.php
+COPY --chown=root:root --chmod=0644 opscrew-first-administrator.php /var/azuracast/www/plugins/opscrew/
+RUN chmod 0755 /var/azuracast/www/plugins/opscrew \
+    && sed -i '/^azuracast_cli azuracast:setup --init || exit 1$/a azuracast_cli opscrew:first-administrator || exit 1' /usr/local/bin/app_startup \
+    && [ "$(grep -c '^azuracast_cli opscrew:first-administrator || exit 1$' /usr/local/bin/app_startup)" = 1 ]
 
 # The agent reads AzuraCast's public now playing, not Icecast-KH's status ([agent]).
 ENV OPSCREW_RADIO_STACK=azuracast

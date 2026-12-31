@@ -22,7 +22,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const ID = "game-terraria";
 
 /** The docker-native game agent's build (same file as tModLoader and the Minecraft loaders). */
-const NATIVE_AGENT_SHA256 = "efecbac0c010eccc98ad22919b0a2ab3fff9c56773f727506535b0b160b09fef";
+const NATIVE_AGENT_SHA256 = "e64987820fbd2e10490676e196b97106db0cdb130f585d97aa6f76a295530638";
 /** `terraria-server-1462.zip` from terraria.org, verified against its SHA-256 before unpacking. */
 const RELEASE_SHA256 = "51a1f96c9f2c781cfaa28bd2467d4d11427fad3da90c3e6d21984ba6278deb80";
 const RELEASE_URL =

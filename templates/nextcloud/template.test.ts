@@ -30,7 +30,10 @@ let generation: Generation;
 function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -45,7 +48,7 @@ beforeAll(async () => {
 });
 
 describe("the Nextcloud template", () => {
-  it("validates as a files template not offered yet, with AGPL-3.0-or-later and optional SMTP", () => {
+  it("validates as a files template that is still an example, with AGPL-3.0-or-later and optional SMTP", () => {
     expect(entry.template.id).toBe("nextcloud");
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("files");
@@ -96,20 +99,26 @@ describe("the Nextcloud template", () => {
       healthPath: "/status.php",
       maxBodyMb: 512,
       memoryMb: 1024,
+      single: true,
+      healthTimeoutSeconds: 300,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "html" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: "html", snapshot: "live" },
+    });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
       { kind: "valkey", memoryMb: 128, options: { mode: "cache" } },
     ]);
+    expect(declaredApp(generation.declared).security).toEqual({ probeRule: "root" });
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 
   it("runs the background jobs in a worker of the same image", () => {
     expect(declaredApp(generation.declared).processes.workers).toEqual([
-      { name: "jobs", command: "jobs", memoryMb: 640 },
+      // As long as an upgrade waits for them (opscrew-entrypoint.sh).
+      { name: "jobs", command: "jobs", memoryMb: 640, stopGraceSeconds: 120 },
     ]);
   });
 
@@ -623,6 +632,6 @@ echo "$2\${NC_PASS:+ $NC_PASS}" >> ran
       OVERWRITECLIURL: "https://files.example.com",
       NEXTCLOUD_ADMIN_USER: "admin",
     });
-    expect(coreCheck(withoutSmtp.declared)).toEqual({ ok: true });
+    expect(coreCheck(withoutSmtp.declared, "0.2.18")).toEqual({ ok: true });
   });
 });

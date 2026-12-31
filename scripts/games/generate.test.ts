@@ -13,6 +13,7 @@ import {
   GAME_ACTIONS,
   generateGames,
   IMAGE_REPOSITORY,
+  installSecondsFor,
   NODE_IMAGE,
   parseServerList,
   queryFact,
@@ -125,6 +126,7 @@ function overlay(changes: Record<string, unknown> = {}): Record<string, unknown>
     ],
     memoryMb: { minimum: 1024, recommended: 2048, source: ["sizes"] },
     diskGb: { value: 5, source: ["sizes"] },
+    downloadGb: { value: 2, source: ["sizes"] },
     saves: { path: "serverfiles/saves", source: ["guide"] },
     editableConfigs: [{ path: "serverfiles/server.cfg", source: ["guide"] }],
     rconSupported: { value: false, source: ["guide"] },
@@ -789,6 +791,135 @@ describe("generateGames", () => {
     expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
   });
 
+  it("sends commands over RCON where the overlay says so, from core 0.2.18", async () => {
+    const files = await generateGames({
+      tag: TAG,
+      overlays: new Map([
+        [
+          "overlays/games/tg.yaml",
+          stringify(
+            overlay({
+              rconSupported: { value: true, source: ["guide"] },
+              rconCommands: { port: 27015, source: ["guide"] },
+            }),
+          ),
+        ],
+      ]),
+      fetch: fakeFetch(),
+      entrypoint: ENTRYPOINT,
+      agent: AGENT,
+    });
+    const text = files.get("templates/game-tg/template.yaml") ?? "";
+    expect(text).toContain(
+      "# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md",
+    );
+    // LinuxGSM's own scripts, such as its scheduled monitor, get the container's variables.
+    expect(files.get("templates/game-tg/files/Dockerfile")).toContain(
+      "\nRUN echo 'unset GAMESRV_AGENT_TOKEN RCON_PASSWORD' > /usr/local/lib/opscrew-bash-env.sh\n",
+    );
+    const [entry] = checked(files);
+    if (entry === undefined) throw new Error("the generated template is in the catalog");
+    const rcon = { port: 27015, passwordVar: "RCON_PASSWORD", commands: true };
+    expect(entry.template.game).toEqual({ console: "linuxgsm", rcon });
+    const at = (coreVersion: "0.2.17" | "0.2.18") => {
+      const result = generate(entry.template, entry.files, entry.sampleInputs, {
+        commit: "0".repeat(40),
+        coreVersion,
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.problems));
+      expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+      return declaredApp(result.generation.declared).game;
+    };
+    expect(at("0.2.18")).toEqual({ console: "linuxgsm", rcon });
+    expect(at("0.2.17")).toEqual({ console: "linuxgsm" });
+  });
+
+  it("refuses commands over RCON for a game without it, or on a port it publishes", () => {
+    const rconCommands = { port: 27015, source: ["guide"] };
+    const messages = (changes: Record<string, unknown>) =>
+      OverlaySchema.safeParse(overlay({ rconCommands, ...changes })).error?.issues.map(
+        (issue) => `${issue.path.join(".")}: ${issue.message}`,
+      );
+    expect(messages({})).toEqual([expect.stringMatching(/^rconCommands: is only for a server/)]);
+    expect(
+      messages({
+        rconSupported: { value: true, source: ["guide"] },
+        ports: [{ port: 27015, protocol: "tcp", purpose: "RCON.", source: ["guide"] }],
+      }),
+    ).toEqual([expect.stringMatching(/^rconCommands\.port: .*would publish RCON/)]);
+  });
+
+  it("takes another protocol, and a generated secret as the password", () => {
+    const messages = (rcon: object, changes: Record<string, unknown> = {}) =>
+      OverlaySchema.safeParse(
+        overlay({
+          rconSupported: { value: true, source: ["guide"] },
+          ports: [
+            { port: 7777, protocol: "tcp", purpose: "Game information.", source: ["guide"] },
+            { port: 7777, protocol: "udp", purpose: "Game traffic.", source: ["guide"] },
+          ],
+          secrets: [
+            {
+              key: "admin-password",
+              label: "Admin password",
+              env: "ADMIN_PASSWORD",
+              generated: true,
+              source: ["guide"],
+            },
+            { key: "license-key", label: "License key", env: "LICENSE_KEY", source: ["guide"] },
+          ],
+          rconCommands: { port: 27015, source: ["guide"], ...rcon },
+          ...changes,
+        }),
+      ).error?.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    expect(messages({ protocol: "webrcon", passwordVar: "ADMIN_PASSWORD" })).toBeUndefined();
+    expect(messages({ protocol: "fivem", port: 7777 })).toBeUndefined();
+    // Telnet isn't RCON.
+    const without = { rconSupported: { value: false, source: ["guide"] } };
+    expect(messages({ protocol: "telnet" }, without)).toBeUndefined();
+
+    const port = [expect.stringMatching(/^rconCommands\.port: must be the game's own UDP port/)];
+    expect(messages({ protocol: "fivem" })).toEqual(port);
+    const variable = [expect.stringMatching(/^rconCommands\.passwordVar: must be the variable/)];
+    expect(messages({ passwordVar: "LICENSE_KEY" })).toEqual(variable);
+    expect(messages({ passwordVar: "OTHER" })).toEqual(variable);
+    expect(messages({ protocol: "fivem", port: 7777, passwordVar: "ADMIN_PASSWORD" })).toEqual(
+      variable,
+    );
+  });
+
+  it("has a deploy wait for the game, as long as its download needs, and says why", async () => {
+    const at = async (gb: number) => {
+      const text = stringify(overlay({ downloadGb: { value: gb, source: ["guide"] } }));
+      const files = await generateGames({
+        tag: TAG,
+        overlays: new Map([["overlays/games/tg.yaml", text]]),
+        fetch: fakeFetch(),
+        entrypoint: ENTRYPOINT,
+        agent: AGENT,
+      });
+      const [entry] = checked(files);
+      return {
+        check: entry?.template.healthCheck,
+        said: (files.get("templates/game-tg/template.yaml") ?? "").replace(/\n\s*#\s+/g, " "),
+      };
+    };
+    const small = await at(2);
+    expect(small.check).toEqual({ kind: "linuxgsm", installSeconds: 1800 });
+    expect(small.said).toContain("The first install downloads 2 GB ([guide])");
+    expect(small.said).not.toContain("the download alone takes");
+    const large = await at(60);
+    expect(large.check).toEqual({ kind: "linuxgsm", installSeconds: 7200 });
+    expect(large.said).toContain("At that speed the download alone takes 80 minutes");
+  });
+
+  it("waits three times the download at 100 Mbit/s and 15 minutes, from 30 minutes to 120", () => {
+    expect([0.1, 3.75, 3.8, 10, 18.75, 26.25, 60].map(installSecondsFor)).toEqual([
+      1800, 1800, 2100, 3300, 5400, 7200, 7200,
+    ]);
+    expect(OverlaySchema.safeParse(overlayWithout("downloadGb")).success).toBe(false);
+  });
+
   it("refuses an overlay source labelled `core-console`: the generator's own", () => {
     const sources = {
       ...(overlay().sources as object),
@@ -1275,6 +1406,31 @@ describe("generateGames", () => {
       );
       await expect(generateGames(input)).rejects.toThrow(
         "overlays/games/tg.yaml: `launchThroughStep` needs the game's start step",
+      );
+    });
+
+    it("gives FOWNER only to a game whose overlay says why its start step needs it", async () => {
+      const fownerFor = "the step sets the mode of the game's settings file.";
+      const files = async (
+        facts: Record<string, unknown>,
+        steps: [string, string][] = [["tg", STEP]],
+      ) =>
+        generateGames({
+          tag: TAG,
+          overlays: new Map([["overlays/games/tg.yaml", stringify(overlay(facts))]]),
+          fetch: fakeFetch(),
+          entrypoint: ENTRYPOINT,
+          agent: AGENT,
+          startSteps: new Map(steps),
+        });
+      const template = (made: Map<string, string>) =>
+        made.get("templates/game-tg/template.yaml") ?? "";
+      const given = template(await files({ fownerFor }));
+      expect(parse(given).app.capAdd).toContain("FOWNER");
+      expect(given.replace(/\n# /g, " ")).toContain(`\`FOWNER\`: ${fownerFor}`);
+      expect(template(await files({}))).not.toContain("FOWNER");
+      await expect(files({ fownerFor }, [])).rejects.toThrow(
+        "overlays/games/tg.yaml: `fownerFor` needs the game's start step",
       );
     });
 

@@ -59,7 +59,7 @@ describe("the Pterodactyl template", () => {
     });
     expect(declaredApp(generation.declared).services).toEqual([{ kind: "mysql", memoryMb: 512 }]);
     expect(declaredApp(generation.declared).processes.workers).toEqual([
-      { name: "worker", command: "worker", memoryMb: 256 },
+      { name: "worker", command: "worker", memoryMb: 256, stopGraceSeconds: 90 },
       { name: "scheduler", command: "scheduler", memoryMb: 256 },
     ]);
     // Each command is one the starter entrypoint knows.

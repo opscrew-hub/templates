@@ -426,6 +426,8 @@ async function queryStatus(deps, host, port) {
 // src/status.ts
 const AGENT_RUNTIMES = ["docker", "linuxgsm"];
 const CONTROL_DIR = "/opscrew-control";
+const MAX_UPDATE_ID_FILE = 1024;
+const BUILD = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const CRASH_AFTER_MS = 9e4;
 function bootTimeFrom(procStat) {
@@ -454,17 +456,30 @@ async function readState(files, control, source, now, bootAt = null) {
 	return quiet(startedAt) && quiet(aliveAt ?? -1e400) ? "crashed" : "running";
 }
 async function updatePending(files, control, dataDir) {
-	const idIn = async (from, path) => (await from.readConfined(path, 1024))?.replace(/\n+$/, "") ?? null;
 	const requested = await idIn(control, `${CONTROL_DIR}/update-request`);
-	if (requested === null || !REQUEST_ID.test(requested)) return false;
-	return requested !== await idIn(files, `${dataDir}/.opscrew-update-applied`);
+	if (requested === null) return false;
+	return requested !== await readUpdateApplied(files, dataDir);
+}
+async function idIn(files, path) {
+	const id = (await files.readConfined(path, MAX_UPDATE_ID_FILE))?.replace(/\n+$/, "");
+	return id !== void 0 && REQUEST_ID.test(id) ? id : null;
+}
+function readUpdateApplied(files, dataDir) {
+	return idIn(files, `${dataDir}/.opscrew-update-applied`);
 }
 async function readBuild(files, dataDir) {
 	const dir = `${dataDir}/serverfiles/steamapps`;
-	const manifest = (await files.listConfined(dir) ?? []).find((name) => /^appmanifest_\d+\.acf$/.test(name));
-	if (!manifest) return null;
-	const text = await files.readConfined(`${dir}/${manifest}`, 65536) ?? "";
-	return /"buildid"\s+"(\d{1,20})"/.exec(text)?.[1] ?? null;
+	const manifests = (await files.listConfined(dir) ?? []).filter((name) => /^appmanifest_\d+\.acf$/.test(name));
+	const steam = async () => {
+		if (manifests[0] === void 0) return null;
+		const text = await files.readConfined(`${dir}/${manifests[0]}`, 65536) ?? "";
+		return /"buildid"\s+"(\d{1,20})"/.exec(text)?.[1] ?? null;
+	};
+	const written = async () => {
+		const line = (await files.readConfined(`${dataDir}/opscrew-build.txt`, 256))?.replace(/\r?\n$/, "") ?? "";
+		return BUILD.test(line) ? line : null;
+	};
+	return manifests.length > 1 ? await written() ?? await steam() : await steam() ?? await written();
 }
 // src/tail.ts
 const MAX_LINE = 4096;
@@ -661,6 +676,7 @@ function createAgent(config, deps, redact) {
 		};
 		const build = await readBuild(files, config.dataDir);
 		if (build) body.gameVersion = build;
+		if (config.instance && config.runtime === "docker") body.updateApplied = await readUpdateApplied(files, config.dataDir);
 		const mods = await readMods(files, config.dataDir, redact);
 		if (mods) body.mods = mods;
 		const protocol = config.queryProtocol ?? null;
@@ -680,7 +696,8 @@ function createAgent(config, deps, redact) {
 			const answer = await queryStatus(deps, config.queryHost, slpPort);
 			if (answer) {
 				if (!config.instance || body.status === "unknown") body.status = "running";
-				if (answer.version) body.gameVersion = redact(answer.version).slice(0, MAX_VERSION);
+				const compared = build !== null && body.updateApplied !== void 0;
+				if (answer.version && !compared) body.gameVersion = redact(answer.version).slice(0, MAX_VERSION);
 				if (answer.players) {
 					body.playersOnline = answer.players.online;
 					body.playersMax = answer.players.max;
@@ -790,38 +807,88 @@ const SHAPES = [
 	}
 ];
 const PASSWORD_SHAPE = "a password assignment";
-const KEY = "[A-Za-z0-9_.-]*(?:password|passwd)";
+const CREDENTIAL_SHAPE = "a credential assignment";
+function identifierWords(name) {
+	return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((word) => word !== "");
+}
+const PASSWORD_WORD = /^(?:pass(?:word|wd|phrase|file|code|key)?|pw\d*)$/;
+const NON_CREDENTIAL_PASS = /^(?:by|com|sur|tres)pass$/;
+const PASSWORD_SUFFIX = /pass(?:word|wd|phrase|file|code|key)?$/;
+const OTHER_CREDENTIAL_WORD = /^(?:secrets?|tokens?|credentials?|creds?)$/;
+const CREDENTIAL_KEY_PREFIX = /^(?:api|app|auth|access|admin|client|db|encrypt(?:ion)?|gpg|hmac|jwt|licen[cs]e|master|pass|pgp|priv(?:ate)?|secret|server|service|session|sign(?:ing)?|ssh|ssl|tls|token|webhook)$/;
+const OTHER_CREDENTIAL_SUFFIX = /(?:secrets?|tokens?|credentials?|(?:api|app|auth|access|admin|client|db|encrypt(?:ion)?|gpg|hmac|jwt|licen[cs]e|master|pass|pgp|priv(?:ate)?|secret|server|service|session|sign(?:ing)?|ssh|ssl|tls|token|webhook)keys?)$/;
+function credentialWordKind(word) {
+	if (NON_CREDENTIAL_PASS.test(word)) return void 0;
+	if (PASSWORD_WORD.test(word) || PASSWORD_SUFFIX.test(word)) return "password";
+	if (word === "key" || word === "keys" || OTHER_CREDENTIAL_WORD.test(word) || OTHER_CREDENTIAL_SUFFIX.test(word)) return "credential";
+}
+function isCredentialName(name) {
+	return identifierWords(name).some((word) => credentialWordKind(word) !== void 0);
+}
+function assignmentCredentialKind(key) {
+	if (!isCredentialName(key)) return void 0;
+	const words = identifierWords(key);
+	const last = words[words.length - 1];
+	if (last === void 0) return void 0;
+	const kind = credentialWordKind(last);
+	if (kind === void 0) return void 0;
+	if (last === "key" || last === "keys") {
+		const prev = words[words.length - 2];
+		if (prev === void 0) return void 0;
+		if (!CREDENTIAL_KEY_PREFIX.test(prev) && credentialWordKind(prev) === void 0) return;
+	}
+	return kind;
+}
 const BARE = `[^\\s"'#;,|>]+`;
-const VALUE_SHAPES = [
+const ASSIGNMENT_PATTERNS = [
+	{ pattern: /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)["']?[ \t]*(?:=>|:=|=|:)[ \t]*(?:"([^"]*)"|'([^']*)')/gi },
+	{ pattern: /\([ \t]*["']?([A-Za-z0-9_.-]+)["']?[ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)')/gi },
+	{ pattern: /["']([A-Za-z0-9_.-]+)["'][ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)')[ \t]*\)/gi },
 	{
-		shape: PASSWORD_SHAPE,
-		pattern: new RegExp(`(?<![A-Za-z0-9_])${KEY}["']?[ \\t]*(?:=>|:=|=|:|,)[ \\t]*(?:"([^"]*)"|'([^']*)')`, "gi")
+		passwordOnly: true,
+		valueInLookahead: true,
+		pattern: /["']([A-Za-z0-9_.-]+)["'](?=[ \t]*,[ \t]*(?:"([^"]*)"|'([^']*)'))/gi
+	},
+	{ pattern: new RegExp(`(?:^[ \\t]*(?:(?:export|env|arg)[ \\t]+|-[ \\t]+)?|--)([A-Za-z0-9_.-]+)[ \\t]*[:=][ \\t]*(${BARE})(?=\\s|$)`, "gi") },
+	{
+		dockerfileEnvOnly: true,
+		pattern: new RegExp(`^[ \\t]*(?:env|arg)[ \\t]+([A-Za-z0-9_.-]+)[ \\t]+(?:"([^"]*)"|'([^']*)'|(${BARE}))(?=\\s|$)`, "gi")
 	},
 	{
-		shape: PASSWORD_SHAPE,
-		pattern: new RegExp(`(?:^[ \\t]*(?:(?:export|env|arg)[ \\t]+|-[ \\t]+)?|--)${KEY}[ \\t]*[:=][ \\t]*(${BARE})(?=\\s|$)`, "gi")
-	},
-	{
-		shape: PASSWORD_SHAPE,
-		pattern: new RegExp(`^[ \\t]*(?:env|arg)[ \\t]+(?:.*?[ \\t])?${KEY}(?:[ \\t]*=[ \\t]*|[ \\t]+)(?:"([^"]*)"|'([^']*)'|(${BARE}))(?=\\s|$)`, "gi")
-	},
-	{
-		shape: "credentials in a URL",
-		pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:([^\s@/]+)@/gi
+		dockerfileEnvOnly: true,
+		pattern: new RegExp(`(?<=[ \\t])([A-Za-z0-9_.-]+)[ \\t]*=[ \\t]*(?:"([^"]*)"|'([^']*)'|(${BARE}))(?=\\s|$)`, "gi")
 	}
 ];
+const DOCKERFILE_ENV_LINE = /^[ \t]*(?:env|arg)[ \t]+/i;
+const URL_CREDENTIALS = {
+	shape: "credentials in a URL",
+	pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:([^\s@/]+)@/gi
+};
 function isLiteral(value) {
-	return value !== "" && !/^\$\{?\w+\}?$/.test(value) && !/^%\{env:\w+\}%$/.test(value) && !/^\{\{.*\}\}$/.test(value) && !/^[A-Z_][A-Z0-9_]*$/.test(value) && !/^<[^<>]*>$/.test(value) && !/^(?:null|true|false|none|nil|~)$/i.test(value);
+	return value !== "" && !/^\$\{?\w+\}?$/.test(value) && !/^\$\{\w+(?::?-|(?:#|##|%|%%)[^}]*)\}$/.test(value) && !/^%\{env:\w+\}%$/.test(value) && !/^\{\{.*\}\}$/.test(value) && !/^[A-Z_][A-Z0-9_]*$/.test(value) && !/^<[^<>]*>$/.test(value) && !/^(?:null|true|false|none|nil|~)$/i.test(value);
 }
 function capturedValue(captures) {
 	return captures.find((capture) => typeof capture === "string") ?? "";
+}
+function matchesKnownShape(text) {
+	return SHAPES.some(({ pattern }) => text.search(pattern) >= 0);
 }
 function findSecretShapes(text) {
 	const findings = [];
 	for (const [index, line] of text.split(/\r?\n/).entries()) {
 		const shapes = new Set();
 		for (const { shape, pattern } of SHAPES) if (line.search(pattern) >= 0) shapes.add(shape);
-		for (const { shape, pattern } of VALUE_SHAPES) for (const match of line.matchAll(pattern)) if (isLiteral(capturedValue(match.slice(1)))) shapes.add(shape);
+		for (const match of line.matchAll(URL_CREDENTIALS.pattern)) if (isLiteral(capturedValue(match.slice(1)))) shapes.add(URL_CREDENTIALS.shape);
+		const isDockerEnv = DOCKERFILE_ENV_LINE.test(line);
+		for (const { pattern, dockerfileEnvOnly, passwordOnly } of ASSIGNMENT_PATTERNS) {
+			if (dockerfileEnvOnly && !isDockerEnv) continue;
+			for (const match of line.matchAll(pattern)) {
+				const kind = assignmentCredentialKind(match[1] ?? "");
+				if (kind === void 0 || passwordOnly && kind !== "password") continue;
+				const value = capturedValue(match.slice(2));
+				if (isLiteral(value) && !matchesKnownShape(value)) shapes.add(kind === "password" ? PASSWORD_SHAPE : CREDENTIAL_SHAPE);
+			}
+		}
 		for (const shape of shapes) findings.push({
 			shape,
 			line: index + 1
@@ -834,12 +901,40 @@ function maskSecretShapes(text) {
 	return text.split("\n").map((line) => {
 		let masked = line;
 		for (const { pattern } of SHAPES) masked = masked.replace(pattern, MASK$1);
-		for (const { pattern } of VALUE_SHAPES) masked = masked.replace(pattern, (match, ...rest) => {
+		masked = masked.replace(URL_CREDENTIALS.pattern, (match, ...rest) => {
 			const value = capturedValue(rest.slice(0, -2));
 			if (!isLiteral(value)) return match;
 			const at = match.lastIndexOf(value);
 			return match.slice(0, at) + MASK$1 + match.slice(at + value.length);
 		});
+		const isDockerEnv = DOCKERFILE_ENV_LINE.test(masked);
+		for (const { pattern, dockerfileEnvOnly, passwordOnly, valueInLookahead } of ASSIGNMENT_PATTERNS) {
+			if (dockerfileEnvOnly && !isDockerEnv) continue;
+			if (valueInLookahead) {
+				const spans = [];
+				for (const match of masked.matchAll(pattern)) {
+					const kind = assignmentCredentialKind(match[1] ?? "");
+					if (kind === void 0 || passwordOnly && kind !== "password") continue;
+					const value = capturedValue(match.slice(2));
+					if (!isLiteral(value)) continue;
+					const after = (match.index ?? 0) + match[0].length;
+					const sep = /^[ \t]*,[ \t]*["']/.exec(masked.slice(after));
+					if (sep === null) continue;
+					const start = after + sep[0].length;
+					spans.push([start, start + value.length]);
+				}
+				for (const [start, end] of spans.reverse()) masked = masked.slice(0, start) + MASK$1 + masked.slice(end);
+				continue;
+			}
+			masked = masked.replace(pattern, (match, ...rest) => {
+				const kind = assignmentCredentialKind(typeof rest[0] === "string" ? rest[0] : "");
+				if (kind === void 0 || passwordOnly && kind !== "password") return match;
+				const value = capturedValue(rest.slice(1, -2));
+				if (!isLiteral(value)) return match;
+				const at = match.lastIndexOf(value);
+				return match.slice(0, at) + MASK$1 + match.slice(at + value.length);
+			});
+		}
 		return masked;
 	}).join("\n");
 }

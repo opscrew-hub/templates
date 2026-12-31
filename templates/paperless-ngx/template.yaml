@@ -8,7 +8,9 @@
 # 0.2.15 or later.
 #
 # Snapshots hold everything: OpsCrew dumps the PostgreSQL database and archives the document folder
-# and the broker's queue.
+# and the broker's queue. On a Docker Swarm of your own OpsCrew takes them by hand or on a schedule,
+# but none at a deploy. In a Portainer with a Swarm it only dumps the database, on a schedule, and
+# `restore` doesn't work: back the documents up yourself.
 #
 # Left out: Apache Tika and Gotenberg, two more containers that upstream's own
 # `docker-compose.postgres-tika.yml` adds to read Office documents and e-mail files. Without them
@@ -21,15 +23,19 @@
 # choose the address they count as.
 #
 # Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
-# still count as one.
+# still count as one. The same on a Docker Swarm with OpsCrew's Caddy: Docker's routing mesh hides the
+# visitor's address (https://github.com/moby/moby/issues/25526).
 #
 # Known limits of a version update:
 # - The old version keeps working while the release command migrates the database, and not every
 #   Paperless-ngx migration is written for that (`0016_sha256_checksums` recalculates every
 #   document's checksum). Take a snapshot first and add no documents until the update is done.
+# - A document still being read when the old version stops is lost from the queue, and its file has to
+#   be uploaded again. Those waiting behind it are kept, and read about an hour later: Celery's
+#   Valkey transport gives a stopped worker's documents out again only then.
 # - A version that changes the search index's format rebuilds the index at its first start. With many
-#   documents that can take longer than the 60 seconds a deploy waits ([core]), and the next deploy
-#   begins it again.
+#   documents that can take longer than the 5 minutes a deploy waits, and the next deploy begins it
+#   again.
 #
 # Sources:
 # [release]    https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3 (2026-12-21,
@@ -89,11 +95,12 @@ upstream:
   source: https://github.com/paperless-ngx/paperless-ngx
   # [licence]: GNU General Public License v3.0 only.
   licence: GPL-3.0-only
-# No new version before this template can set `app.single` (OpsCrew 0.2.18), which stops the old copy
-# before the new one starts: when a version changes the search index's format, the old and the new
-# copy would each empty and rebuild the same index during the switch.
 version: 3.6.3
 releaseNotes: https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3
+upgradeNote:
+  Let Paperless-ngx finish its documents before the update, and add none until it is done.
+  One it is still reading when the new version takes over has to be uploaded again, and those waiting
+  behind it are read about an hour later.
 images:
   app:
     # [image], [release], [registry]: official multi-arch Paperless-ngx image (amd64 + arm64).
@@ -119,23 +126,32 @@ web:
   healthPath: /accounts/login/
   # Template's own judgement: scanned multi-page PDF uploads benefit from a 100 MB edge limit.
   maxBodyMb: 100
+  # With 1 CPU the app took 28 to 66 seconds to answer, and an update may rebuild the search index.
+  healthTimeoutSeconds: 300
+  # The old copy stops before the new one starts: when a version changes the search index's format,
+  # both would empty and rebuild the same index, and each would start the timed tasks.
+  single: true
 # [config], [init]: consolidates `PAPERLESS_DATA_DIR`, `PAPERLESS_MEDIA_ROOT` and
 # `PAPERLESS_CONSUMPTION_DIR` as `data/`, `media/` and `consume/` inside one kept folder.
 # `/usr/src/paperless/export` is only used by manual `document_exporter` CLI runs.
 storage:
   - path: /usr/src/paperless/storage
     purpose: Paperless-ngx search index, archived documents, thumbnails and consumption directory (data, media, consume).
+    # The database is PostgreSQL's. The search index is built again with `document_index reindex`.
+    snapshot: live
   # [compose] keeps the broker's data too: a document waiting to be read outlives a restart.
+  # Snapshots copy it while it runs: Valkey replaces its file in one step, so a copy is whole, and
+  # stopping it would take the site down at each deploy.
   - path: /usr/src/paperless/redis
     purpose: Queued tasks (Valkey).
     image: broker
+    snapshot: live
 companions:
   # [compose]: reached as `broker` on the app's private network, with no password, as upstream runs
   # it. The image's entrypoint starts as root and switches to `valkey`, which a container without
   # capabilities can't do, so it runs as that user from the start; the starter Dockerfile gives it
-  # its folder. Valkey's default snapshots replace one file in one step, so a copy taken while
-  # it runs is whole. The memory limits are this template's judgement: at the limit only entries
-  # that expire make room, never a queued task.
+  # its folder. The memory limits are this template's judgement: at the limit only entries that expire
+  # make room, never a queued task.
   - image: broker
     memoryMb: 192
     user: "999:1000"
@@ -155,7 +171,7 @@ services:
     licence: PostgreSQL
 # Migrates the database before the new version starts, with the login that may change its schema
 # ([core]), checks it and makes the first administrator. The image repeats those steps at every start;
-# the starter Dockerfile turns that off, because a deploy waits 60 seconds for the app ([core]). A start
+# the starter Dockerfile turns that off, so that a start stays short. A start
 # only checks that the database fits, which it doesn't after a restore from an older version until the
 # next deploy.
 releaseCommand: /usr/local/bin/opscrew-release.sh
@@ -164,7 +180,7 @@ resources:
     # Template's own judgement: s6-overlay runs Granian, Celery worker, Celery beat, consumer,
     # OCRmyPDF/Tesseract and Tantivy search inside the app container (1 GB minimum, 2 GB
     # recommended for concurrent OCR jobs). The schema has no CPU minimum, so the summary names it: with
-    # 1 CPU the app took 28 to 66 seconds to answer, and a deploy waits 60; with 2 it took 16 to 38.
+    # 1 CPU the app took 28 to 66 seconds to answer; with 2 it took 16 to 38.
     minimum: 1024
     recommended: 2048
   # Template's own judgement: 20 GB starting disk for archived PDFs, thumbnails, index and database.

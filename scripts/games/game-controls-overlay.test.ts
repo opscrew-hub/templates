@@ -122,6 +122,7 @@ function syntheticOverlay(
     ],
     memoryMb: { minimum: 1024, recommended: 2048, source: ["sizes"] },
     diskGb: { value: 5, source: ["sizes"] },
+    downloadGb: { value: 2, source: ["sizes"] },
     saves: { path: "serverfiles/saves", source: ["guide"] },
     editableConfigs: [{ path: "serverfiles/server.cfg", source: ["guide"] }],
     rconSupported: { value: false, source: ["guide"] },

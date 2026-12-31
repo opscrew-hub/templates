@@ -6,6 +6,7 @@ import { fakeSecret } from "./__fixtures__/fake-secrets";
 import {
   CAP_ADD_ALLOWLIST,
   CAP_ADD_KEPT_ON,
+  gameControlContextFor,
   POSTGRES_EXTENSIONS,
   relativeToWorkdir,
   SHARED_ACTIONS,
@@ -205,6 +206,18 @@ describe("TemplateSchema", () => {
       const t = fixtureTemplate();
       t.services[0].kind = kind;
       expect(problems(t)[0]).toMatch(/^services\.0\.kind: /);
+    });
+
+    it("takes the 5 to 600 seconds the core gives a worker to stop", () => {
+      const withGrace = (stopGraceSeconds: number) => {
+        const t = fixtureTemplate();
+        t.workers[0].stopGraceSeconds = stopGraceSeconds;
+        return problems(t);
+      };
+      expect([withGrace(5), withGrace(600)]).toEqual([[], []]);
+      for (const seconds of [4, 601, 30.5]) {
+        expect(withGrace(seconds)[0]).toMatch(/^workers\.0\.stopGraceSeconds: /);
+      }
     });
 
     /** The fixture template with only this service. */
@@ -620,6 +633,60 @@ describe("TemplateSchema", () => {
     expect(problems(t)[0]).toMatch(/^web\.maxBodyMb: /);
   });
 
+  it("takes `single` and `streaming` only as true, and `root` as the only probe rule", () => {
+    const t = fixtureTemplate();
+    Object.assign(t.web, { single: true, streaming: true, probeRule: "root" });
+    expect(problems(t)).toEqual([]);
+    Object.assign(t.web, { single: false, streaming: false, probeRule: "anywhere" });
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^web\.single: /),
+      expect.stringMatching(/^web\.streaming: /),
+      expect.stringMatching(/^web\.probeRule: /),
+    ]);
+  });
+
+  it("takes what a companion's database needs, and only for companions it has", () => {
+    const t = fixtureTemplate();
+    t.web.healthTimeoutSeconds = 300;
+    t.images.pg = { ...t.images.app };
+    t.releaseCommand = "/bin/true";
+    t.dependsOn = ["pg"];
+    t.companions = [{ image: "pg", memoryMb: 512, shmSizeMb: 128 }];
+    const pg = { path: `${t.workdir}/pg`, purpose: "Database", image: "pg", snapshot: "stopped" };
+    t.storage = [pg];
+    expect(problems(t)).toEqual([]);
+
+    t.companions[0].shmSizeMb = 1024;
+    t.dependsOn = ["pg", "other"];
+    expect(problems(t)).toEqual([
+      expect.stringMatching(/^dependsOn\.1: names `other`/),
+      expect.stringMatching(/^companions\.0\.shmSizeMb: must be at most/),
+    ]);
+    t.companions[0].shmSizeMb = 128;
+    t.dependsOn = ["pg"];
+    delete t.releaseCommand;
+    expect(problems(t)).toEqual([expect.stringMatching(/^dependsOn: is what the release/)]);
+    delete t.dependsOn;
+    t.storage = [{ path: `${t.workdir}/files`, purpose: "Files", snapshot: "stopped" }];
+    expect(problems(t)).toEqual([]);
+  });
+
+  it("takes `snapshotOnPortainer` only where OpsCrew would have to stop the app and can't", () => {
+    const t = fixtureTemplate();
+    const files = { path: `${t.workdir}/files`, purpose: "Files", snapshot: "stopped" };
+    t.storage = [{ ...files, snapshotOnPortainer: "live" }];
+    t.targets = ["server", "portainer"];
+    expect(problems(t)).toEqual([]);
+    const refused = [expect.stringMatching(/^storage\.0\.snapshotOnPortainer: is only for/)];
+    t.targets = ["server"];
+    expect(problems(t)).toEqual(refused);
+    t.targets = ["server", "portainer"];
+    t.storage = [{ ...files, snapshot: "none", snapshotOnPortainer: "live" }];
+    expect(problems(t)).toEqual(refused);
+    t.storage = [{ ...files, snapshotOnPortainer: "stopped" }];
+    expect(problems(t)).toEqual([expect.stringMatching(/^storage\.0\.snapshotOnPortainer: /)]);
+  });
+
   it.each(["/install.php?step=1", "/health#ready"])(
     "refuses the health route %s: the core's health check takes a path only",
     (path) => {
@@ -1000,6 +1067,120 @@ describe("TemplateSchema: ports, folders and companions as the core's 0.2.15 tak
     expect(problems(t)).toEqual([]);
   });
 
+  describe("a switch that opens a port (`settings[].opens`)", () => {
+    const opens = {
+      port: 8005,
+      protocol: "tcp",
+      purpose: "The live DJ.",
+      image: "sidecar",
+      about: "A DJ's program can connect.",
+      risk: "The password isn't encrypted on its way.",
+      connect: [{ label: "User", value: "source" }],
+    };
+    const flag = { key: "dj", label: "Take a live DJ", type: "boolean", default: false };
+    // biome-ignore lint/suspicious/noExplicitAny: tests change the parsed YAML freely.
+    const withSwitch = (change: Record<string, any> = {}, port: Record<string, any> = {}) =>
+      withParts((t) =>
+        t.settings.push({ ...flag, required: false, opens: { ...opens, ...port }, ...change }),
+      );
+    const at = (t: { settings: unknown[] }) => `settings.${t.settings.length - 1}`;
+
+    it("takes one with a variable the app reads, and one with none", () => {
+      expect(problems(withSwitch())).toEqual([]);
+      expect(problems(withSwitch({ env: "LIVE_DJ" }))).toEqual([]);
+    });
+
+    it("needs a variable on every other setting", () => {
+      const t = withSwitch({ opens: undefined });
+      expect(problems(t)).toEqual([
+        `${at(t)}.env: is missing: name the variable the app reads the value from`,
+      ]);
+    });
+
+    it("is off until the member turns it on: a boolean whose default is false", () => {
+      for (const change of [
+        { default: true },
+        { default: undefined },
+        { type: "string", default: "false" },
+      ]) {
+        const t = withSwitch({ env: "LIVE_DJ", ...change });
+        expect(problems(t)).toEqual([
+          `${at(t)}.opens: is only for a \`boolean\` setting with \`default: false\`: the port stays closed until the member turns it on`,
+        ]);
+      }
+    });
+
+    it("may open the app's own web port, which `ports` never does", () => {
+      expect(problems(withSwitch({}, { port: 8080, image: undefined }))).toEqual([]);
+    });
+
+    it("refuses the core's own ports, and a port listed or opened already", () => {
+      for (const [port, message] of [
+        [443, /is the core's own/],
+        [2525, /uses the public port `2525\/tcp` twice/],
+      ] as const) {
+        const t = withSwitch({}, { port });
+        expect(problems(t)).toEqual([expect.stringMatching(message)]);
+        expect(problems(t)[0]).toContain(`${at(t)}.opens.port: `);
+      }
+    });
+
+    it("refuses an image that runs as neither the app nor a companion", () => {
+      const t = withParts((t) => {
+        t.images.other = t.images.app;
+        t.settings.push({ ...flag, required: false, opens: { ...opens, image: "other" } });
+      });
+      expect(problems(t)).toEqual([
+        `${at(t)}.opens.image: names \`other\`, which is neither \`app\` nor one of \`companions\``,
+      ]);
+    });
+
+    it("counts toward the core's 32 ports", () => {
+      const t = withSwitch();
+      t.ports = Array.from({ length: 32 }, (_, i) => ({
+        port: 3000 + i,
+        protocol: "tcp",
+        purpose: "Game.",
+      }));
+      expect(problems(t)).toEqual([
+        "ports: has over 32 public ports with those `settings` open, the core's most",
+      ]);
+    });
+
+    it("takes text of one line for what it does and what to enter", () => {
+      for (const port of [
+        { about: "" },
+        { about: "a".repeat(161) },
+        { about: "one\ntwo" },
+        { risk: undefined },
+        { risk: "a".repeat(401) },
+        { risk: "one\ntwo" },
+        { connect: [] },
+        { connect: [{ label: "User", value: "one\ntwo" }] },
+        { connect: Array.from({ length: 9 }, () => ({ label: "User", value: "source" })) },
+      ]) {
+        expect(problems(withSwitch({}, port)), JSON.stringify(port).slice(0, 60)).toHaveLength(1);
+      }
+    });
+
+    it("refuses one on bare metal, whose ports its picker opens", () => {
+      const t = withSwitch();
+      t.runtime = "linuxgsm";
+      expect(problems(t)).toContainEqual(
+        `${at(t)}.opens: is only for a template that runs in containers; remove it`,
+      );
+    });
+
+    it("refuses one that would open RCON to the internet", () => {
+      const t = withSwitch({}, { port: 27015, image: undefined });
+      t.category = "game";
+      t.game = { console: "rcon", rcon: { port: 27015, passwordVar: "RCON_PASSWORD" } };
+      expect(problems(t)).toEqual([
+        expect.stringMatching(/^game\.rcon\.port: is also a public TCP port of the app/),
+      ]);
+    });
+  });
+
   it("trims a purpose before its checks, as the core does", () => {
     const blank = withParts((t) => {
       t.ports[0].purpose = "   ";
@@ -1121,9 +1302,26 @@ describe("TemplateSchema: the health check of an app without `web`", () => {
     [{ command: "a".repeat(501) }, /^healthCheck\.command: must be at most 500 characters/],
     [{ command: "a", startPeriodSeconds: 901 }, /^healthCheck\.startPeriodSeconds: /],
     [{ command: "a", startPeriodSeconds: 1.5 }, /^healthCheck\.startPeriodSeconds: /],
-    [{ command: "a", kind: "command" }, /^healthCheck: .*kind/],
+    [{ command: "a", kind: "process" }, /^healthCheck\.kind: /],
+    [{ kind: "linuxgsm", installSeconds: 299 }, /^healthCheck\.installSeconds: /],
+    [{ kind: "linuxgsm", installSeconds: 7201 }, /^healthCheck\.installSeconds: /],
+    [{ kind: "linuxgsm", command: "a" }, /^healthCheck: .*command/],
+    [{ command: "a", installSeconds: 1800 }, /^healthCheck: .*installSeconds/],
   ])("refuses %j", (healthCheck, why) => {
-    expect(problems(withCheck(healthCheck))).toEqual([expect.stringMatching(why)]);
+    const game = { console: "linuxgsm" };
+    expect(problems({ ...withCheck(healthCheck), game })).toEqual([expect.stringMatching(why)]);
+  });
+
+  it("takes LinuxGSM's own check for a game whose console is LinuxGSM's, and no other", () => {
+    for (const check of [{ kind: "linuxgsm" }, { kind: "linuxgsm", installSeconds: 7200 }]) {
+      expect(problems({ ...withCheck(check), game: { console: "linuxgsm" } })).toEqual([]);
+      for (const game of [undefined, { console: "attach" }]) {
+        expect(problems({ ...withCheck(check), game })).toEqual([
+          expect.stringMatching(/^healthCheck\.kind: is for a game on LinuxGSM's image/),
+        ]);
+      }
+    }
+    expect(problems(withCheck({ kind: "command", command: "check" }))).toEqual([]);
   });
 
   it("refuses it beside `web`, whose `healthPath` is the check", () => {
@@ -1221,6 +1419,8 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
       { console: "linuxgsm" },
       { console: "attach" },
       { console: "rcon", rcon: validRcon },
+      { console: "linuxgsm", rcon: { ...validRcon, commands: true } },
+      { console: "linuxgsm", rcon: { ...validRcon, commands: true, zeroId: true } },
     ]) {
       expect(problems({ ...fixtureTemplate(), game })).toEqual([]);
     }
@@ -1247,10 +1447,99 @@ describe("TemplateSchema: a game's console and RCON (`game`, the core's 0.2.15)"
     ]);
   });
 
-  it.each(["attach", "linuxgsm"])("refuses `rcon` when `console` is `%s`", (consoleKind) => {
-    expect(
-      problems({ ...fixtureTemplate(), game: { console: consoleKind, rcon: validRcon } }),
-    ).toEqual([expect.stringMatching(/^game\.rcon: is only for `console: rcon`/)]);
+  it.each([
+    ["attach", validRcon, /^game\.rcon: is only for `console: rcon`/],
+    ["attach", { ...validRcon, commands: true }, /^game\.rcon: is only for `console: rcon`/],
+    ["linuxgsm", validRcon, /^game\.rcon: needs `commands: true` with `console: linuxgsm`/],
+    ["rcon", { ...validRcon, commands: true }, /^game\.rcon\.commands: is only for/],
+    ["linuxgsm", { ...validRcon, commands: false }, /^game\.rcon\.commands: /],
+    [
+      "linuxgsm",
+      { ...validRcon, commands: true, dialect: "minecraft-java" },
+      /^game\.rcon\.dialect: is only for `console: rcon`/,
+    ],
+    ["rcon", { ...validRcon, protocol: "telnet" }, /^game\.rcon\.protocol: is only for/],
+    ["linuxgsm", { ...validRcon, commands: true, protocol: "quake" }, /^game\.rcon\.protocol: /],
+    ["linuxgsm", { ...validRcon, commands: true, zeroId: false }, /^game\.rcon\.zeroId: /],
+    [
+      "linuxgsm",
+      { ...validRcon, commands: true, zeroId: true, protocol: "webrcon" },
+      /^game\.rcon\.zeroId: is only for Source RCON/,
+    ],
+    [
+      "rcon",
+      { ...validRcon, zeroId: true },
+      /^game\.rcon\.zeroId: is only for `console: linuxgsm`/,
+    ],
+    [
+      "rcon",
+      { ...validRcon, zeroId: true, dialect: "minecraft-java" },
+      /^game\.rcon\.zeroId: can't be set with `dialect: minecraft-java`/,
+    ],
+  ])("refuses `console: %s` with `rcon` %j", (console, rcon, message) => {
+    expect(problems({ ...fixtureTemplate(), game: { console, rcon } })).toEqual([
+      expect.stringMatching(message),
+    ]);
+  });
+
+  it("checks the port and the variable of commands over RCON as RCON's own", () => {
+    const t = fixtureTemplate();
+    t.ports = [{ port: 25575, protocol: "tcp", purpose: "RCON." }];
+    const rcon = { port: 25575, passwordVar: t.settings[0].env, commands: true };
+    expect(problems({ ...t, game: { console: "linuxgsm", rcon } })).toEqual([
+      expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/),
+      expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),
+    ]);
+  });
+
+  it("takes a generated secret as the password of commands, but not for FiveM", () => {
+    const t = fixtureTemplate();
+    const secret = { ...t.secrets[0], source: "generated" };
+    const found = (own: object, more: object = {}) =>
+      problems({
+        ...t,
+        secrets: [own, ...t.secrets.slice(1)],
+        game: {
+          console: "linuxgsm",
+          rcon: { port: 25575, passwordVar: secret.env, commands: true, ...more },
+        },
+      });
+    const declared = [expect.stringMatching(/^game\.rcon\.passwordVar: is declared in/)];
+    expect(found(secret)).toEqual([]);
+    expect(found(secret, { protocol: "webrcon" })).toEqual([]);
+    expect(found(secret, { protocol: "fivem" })).toEqual(declared);
+    expect(found({ ...secret, source: "user" })).toEqual(declared);
+  });
+
+  it("takes the players' port for FiveM's console alone", () => {
+    const t = fixtureTemplate();
+    t.ports = [
+      { port: 30120, protocol: "tcp", purpose: "Game information." },
+      { port: 30120, protocol: "udp", purpose: "Game traffic." },
+    ];
+    const found = (protocol: string) =>
+      problems({
+        ...t,
+        game: {
+          console: "linuxgsm",
+          rcon: { port: 30120, passwordVar: "RCON_PASSWORD", commands: true, protocol },
+        },
+      });
+    expect(found("fivem")).toEqual([]);
+    for (const other of ["webrcon", "telnet"]) {
+      expect(found(other)).toEqual([
+        expect.stringMatching(/^game\.rcon\.port: is also a public TCP port/),
+      ]);
+    }
+  });
+
+  it("gives no control RCON for commands over it", () => {
+    const rcon = { ...validRcon, commands: true } as const;
+    expect(gameControlContextFor({ game: { console: "linuxgsm", rcon } })).toEqual({
+      runtime: "docker",
+      console: "linuxgsm",
+      hasRcon: false,
+    });
   });
 
   it.each([0, 65536, 25575.5, -1, "25575"])(

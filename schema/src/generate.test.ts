@@ -5,8 +5,8 @@ import { parse } from "yaml";
 import {
   CORE_TAG,
   coreCheck,
+  LATEST_CORE,
   LINUXGSM_CORE,
-  MAILCOW_CORE,
   NEXT_CORE,
 } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
@@ -660,7 +660,7 @@ describe("generate: services, workers and storage", () => {
       { kind: "postgres", memoryMb: 512, options: { extensions: ["vector", "pg_trgm"] } },
       { kind: "valkey", memoryMb: 256, options: { mode: "cache" } },
     ]);
-    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, MAILCOW_CORE] as const) {
+    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, LATEST_CORE] as const) {
       expect(coreCheck(file, core)).toEqual({ ok: true });
     }
   });
@@ -669,6 +669,17 @@ describe("generate: services, workers and storage", () => {
     expect(declaredApp(run().declared).processes.workers).toEqual([
       { name: "queue", command: "php worker.php", memoryMb: 256 },
     ]);
+  });
+
+  it("gives a worker the time to stop its template sets, which every core takes", () => {
+    const t = changed((t) => {
+      t.workers = [{ name: "queue", command: "php worker.php", stopGraceSeconds: 120 }];
+    });
+    const { declared } = run(t);
+    expect(declaredApp(declared).processes.workers[0]).toMatchObject({ stopGraceSeconds: 120 });
+    for (const core of [CORE_TAG, NEXT_CORE, LINUXGSM_CORE, LATEST_CORE] as const) {
+      expect(coreCheck(declared, core)).toEqual({ ok: true });
+    }
   });
 
   it("gives empty lists for a template without services or workers", () => {
@@ -814,6 +825,10 @@ describe("generate: blockers", () => {
       return file.app.healthCheck;
     };
     const check = { command: "check --port 25565", startPeriodSeconds: 600 };
+    const keys = ["kind", "command", "startPeriodSeconds"];
+    for (const given of [check, { kind: "command" as const, ...check }]) {
+      expect(Object.keys(at("0.2.17", given))).toEqual(keys);
+    }
     expect(at("0.2.14", check)).toEqual({ kind: "process" });
     expect(at("0.2.14", { command: "check" })).toEqual({ kind: "command", command: "check" });
     for (const core of ["0.2.15", "0.2.17"]) {
@@ -821,6 +836,34 @@ describe("generate: blockers", () => {
       expect(at(core, { command: "check" })).toEqual({ kind: "command", command: "check" });
       expect(at(core, undefined)).toEqual({ kind: "process" });
     }
+  });
+
+  it("writes LinuxGSM's check from core 0.2.18, and `process` before it as without one", () => {
+    const at = (coreVersion: string, healthCheck: Template["healthCheck"]) => {
+      const t = changed((t) => {
+        delete t.web;
+        t.targets = ["server"];
+        t.game = { console: "linuxgsm" };
+        t.healthCheck = healthCheck;
+      });
+      return ok(
+        generate(TemplateSchema.parse(t), files, sampleInputs, { ...CATALOG, coreVersion }),
+      );
+    };
+    const check = { kind: "linuxgsm" as const, installSeconds: 7200 };
+    for (const core of ["0.2.14", "0.2.15", "0.2.17"]) {
+      const generation = at(core, check);
+      const without = at(core, undefined);
+      expect(generation.files["opscrew/declared.yaml"]).toBe(
+        without.files["opscrew/declared.yaml"],
+      );
+      expect(declaredApp(generation.declared).app.healthCheck).toEqual({ kind: "process" });
+      expect(generation.blockers).toEqual(without.blockers);
+    }
+    const { declared } = at("0.2.18", check);
+    expect(declaredApp(declared).app.healthCheck).toEqual(check);
+    expect(coreCheck(declared, "0.2.18")).toEqual({ ok: true });
+    expect(coreCheck(declared, "0.2.17").ok).toBe(false);
   });
 
   it("emits a process health check without `web`, and omits healthCheck when `web` is present", () => {
@@ -956,7 +999,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   const entries = new Map<string, CatalogEntry>();
 
   beforeAll(async () => {
-    const ids = ["game-mcb", "immich", "paperless-ngx"];
+    const ids = ["example-bot", "game-mcb", "icecast", "immich", "paperless-ngx"];
     const tree = await readTree(ROOT, ["catalog.yaml", ...ids.map((id) => `templates/${id}`)]);
     const result = validateCatalog(tree);
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
@@ -1137,6 +1180,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       // The game templates target a server only; the ports are a game's all the same.
       const generation = at("game-mcb", "0.2.15", (t) => {
         t.targets = ["server", "portainer"];
+        delete t.healthCheck;
       });
       expect(declaredApp(generation.declared).app.publicPorts).toHaveLength(2);
       expect(generation.blockers).toEqual([
@@ -1178,6 +1222,108 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       const generation = at("game-mcb", "0.2.14");
       expect(codes(generation)).toEqual(["G3", "G8"]);
       expect(declaredApp(generation.declared).app).not.toHaveProperty("publicPorts");
+    });
+  });
+
+  describe("a switch that opens a port (`settings[].opens`)", () => {
+    const opens = {
+      port: 8000,
+      protocol: "tcp" as const,
+      purpose: "Broadcasting programs.",
+      about: "Programs can connect.",
+      risk: "The password isn't encrypted on its way.",
+      connect: [{ label: "User", value: "source" }],
+    };
+    const NEXT = { ...CATALOG, coreVersion: NEXT_CORE };
+    const flag = { key: "programs", label: "Let programs connect", type: "boolean" as const };
+    const web = { port: 8000, healthPath: "/health" };
+    const companions = [{ image: "dj", memoryMb: 128 }];
+    const make = (change: (t: Template) => void) =>
+      TemplateSchema.parse(
+        changed((t) => {
+          t.targets = ["server", "portainer"];
+          t.web = web;
+          t.workdir = "/";
+          delete t.ports;
+          t.images.dj = t.images.app as Template["images"][string];
+          t.companions = companions;
+          change(t);
+        }),
+      );
+    const without = () => make(() => {});
+    const withSwitch = (env?: string, image?: string) =>
+      make((t) => {
+        t.settings = [
+          ...(t.settings ?? []),
+          {
+            ...flag,
+            ...(env && { env }),
+            default: false,
+            required: false,
+            opens: { ...opens, ...(image && { image }) },
+          },
+        ];
+      });
+    const given = (value?: boolean) => ({
+      ...sampleInputs,
+      settings: { ...sampleInputs.settings, ...(value !== undefined && { programs: value }) },
+    });
+    const made = (t: Template, value?: boolean, catalog: object = NEXT) =>
+      ok(generate(t, files, given(value), { ...CATALOG, ...catalog }));
+
+    it("generates off, byte for byte, what the template does without it", () => {
+      expect(made(withSwitch(), false)).toEqual(made(without()));
+      expect(made(withSwitch())).toEqual(made(without()));
+      // One whose variable the app reads says `false`, as any other setting.
+      const { app } = declaredApp(made(withSwitch("LIVE"), false).declared);
+      expect(app).not.toHaveProperty("publicPorts");
+      expect(made(withSwitch("LIVE"), false).variables).toMatchObject({ LIVE: "false" });
+    });
+
+    it("opens the port on, on the app or its companion, as the core's schema takes it", () => {
+      const port = { port: 8000, protocol: "tcp", purpose: "Broadcasting programs." };
+      for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+        const app = made(withSwitch(), true, { coreVersion: core });
+        expect(declaredApp(app.declared).app.publicPorts).toEqual([port]);
+        expect(declaredApp(app.declared).app.env).toEqual(
+          declaredApp(made(without(), undefined, { coreVersion: core }).declared).app.env,
+        );
+        expect(coreCheck(app.declared, core)).toEqual({ ok: true });
+        const dj = made(withSwitch("LIVE", "dj"), true, { coreVersion: core });
+        expect(declaredApp(dj.declared).app).not.toHaveProperty("publicPorts");
+        expect(declaredApp(dj.declared).companions).toMatchObject([
+          { name: "dj", publicPorts: [port] },
+        ]);
+        expect(dj.variables).toMatchObject({ LIVE: "true" });
+        expect(coreCheck(dj.declared, core)).toEqual({ ok: true });
+      }
+      expect(made(withSwitch(), true).requirements.ports).toEqual([port]);
+    });
+
+    it("records the choice, which generates the same again", () => {
+      const on = made(withSwitch(), true);
+      expect(on.inputsRecorded.settings).toMatchObject({ programs: true });
+      expect(ok(generate(withSwitch(), files, on.inputsRecorded, NEXT))).toEqual(on);
+    });
+
+    it("can't go to a Portainer while it is on, and says what to turn off", () => {
+      expect(made(withSwitch(), false).blockers).toEqual([]);
+      expect(made(withSwitch(), true).blockers).toEqual([
+        {
+          code: "G3",
+          message:
+            "The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address. “Let programs connect” needs 8000/tcp: turn it off to use Portainer.",
+          targets: ["portainer"],
+        },
+      ]);
+    });
+
+    it("keeps the blocker of every target for a core that opens no port", () => {
+      const [blocker] = made(withSwitch(), true, { coreVersion: "0.2.14" }).blockers.filter(
+        ({ code }) => code === "G3",
+      );
+      expect(blocker?.message).toContain("8000/tcp (Broadcasting programs)");
+      expect(blocker).not.toHaveProperty("targets");
     });
   });
 
@@ -1313,7 +1459,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(declaredApp(generation.declared).companions).toEqual([
         { name: "broker", image: entryOf("paperless-ngx").template.images.broker, memoryMb: 64 },
       ]);
-      expect(generation.blockers).toEqual([]);
+      expect(codes(generation)).toEqual(["G11"]);
       fits(generation);
     });
 
@@ -1383,7 +1529,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
           envFrom: ["PAPERLESS_EMAIL_HOST"],
         },
       ]);
-      expect(generation.blockers).toEqual([]);
+      expect(codes(generation)).toEqual(["G11"]);
       fits(generation);
     });
 
@@ -1433,7 +1579,9 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
     const linuxgsm = (t: Template) => {
       t.game = { console: "linuxgsm" };
     };
+    // LinuxGSM's own check needs its console.
     const rcon = (t: Template) => {
+      delete t.healthCheck;
       t.game = { console: "rcon", rcon: { port: 25575, passwordVar: "RCON_PASSWORD" } };
     };
 
@@ -1468,8 +1616,46 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       });
     });
 
+    it("writes `rcon.commands` from 0.2.18, and below it what it wrote without", () => {
+      const answers = (t: Template) => {
+        t.game = {
+          console: "linuxgsm",
+          rcon: { port: 25575, passwordVar: "RCON_PASSWORD", commands: true },
+        };
+      };
+      const generation = at("game-mcb", "0.2.18", answers);
+      expect(declaredApp(generation.declared).game).toEqual({
+        console: "linuxgsm",
+        rcon: { port: 25575, passwordVar: "RCON_PASSWORD", commands: true },
+      });
+      // OpsCrew makes the password: nothing else is asked for, and the port isn't published.
+      expect(generation.generatedSecrets).not.toContain("RCON_PASSWORD");
+      expect(JSON.stringify(declaredApp(generation.declared).app)).not.toContain("RCON_PASSWORD");
+      expect(generation.requirements.ports?.map((p) => p.port)).not.toContain(25575);
+      const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+      expect(file).toEqual(generation.declared);
+      expect(coreCheck(file, "0.2.18")).toEqual({ ok: true });
+      expect(at("game-mcb", "0.2.17", answers)).toEqual(at("game-mcb", "0.2.17", linuxgsm));
+
+      // `zeroId` is written with it, and changes nothing below that.
+      const zeroId = (t: Template) => {
+        answers(t);
+        if (t.game?.rcon !== undefined) t.game.rcon.zeroId = true;
+      };
+      const zero = at("game-mcb", "0.2.18", zeroId);
+      expect(declaredApp(zero.declared).game).toEqual({
+        console: "linuxgsm",
+        rcon: { port: 25575, passwordVar: "RCON_PASSWORD", commands: true, zeroId: true },
+      });
+      expect(coreCheck(parse(zero.files["opscrew/declared.yaml"] ?? ""), "0.2.18")).toEqual({
+        ok: true,
+      });
+      expect(at("game-mcb", "0.2.17", zeroId)).toEqual(at("game-mcb", "0.2.17", linuxgsm));
+    });
+
     it("is left out of a template without one", () => {
       const generation = at("game-mcb", "0.2.15", (t) => {
+        delete t.healthCheck;
         delete t.game;
       });
       expect(generation.declared).not.toHaveProperty("game");
@@ -1485,6 +1671,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
 
     it("changes the output's SHA-256", () => {
       const attach = at("game-mcb", "0.2.15", (t) => {
+        delete t.healthCheck;
         t.game = { console: "attach" };
       });
       expect(attach.sha256).not.toBe(at("game-mcb", "0.2.15", linuxgsm).sha256);
@@ -1556,11 +1743,18 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
         companions: "0.2.15",
         capAdd: "0.2.15",
         healthStart: "0.2.15",
+        gameHealth: "0.2.18",
         game: "0.2.15",
         linuxgsm: "0.2.16",
         gameQuery: "0.2.18",
         gameRcon: "0.2.18",
+        rconCommands: "0.2.18",
         mailcow: "0.2.18",
+        single: "0.2.18",
+        streaming: "0.2.18",
+        probeRule: "0.2.18",
+        healthTimeout: "0.2.18",
+        ownDatabase: "0.2.18",
       });
     });
 
@@ -1573,6 +1767,161 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
           at("mail-stack", coreVersion, mailcow(["postfix"])).blockers,
         );
       }
+    });
+  });
+
+  describe("one copy at a time and the probe rule (`web.single`, `web.probeRule`)", () => {
+    const both = (t: Template) => {
+      if (t.web !== undefined) Object.assign(t.web, { single: true, probeRule: "root" });
+    };
+
+    it("are the core's `app.single` and `security.probeRule` from 0.2.18", () => {
+      const generation = at("paperless-ngx", "0.2.18", both);
+      const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+      expect(file.app.single).toBe(true);
+      expect(file.security).toEqual({ probeRule: "root" });
+      expect(coreCheck(file, "0.2.18")).toEqual({ ok: true });
+      expect(codes(generation)).toEqual([]);
+    });
+
+    it("are left out before it, where only `single` blocks the deploy", () => {
+      const generation = at("paperless-ngx", "0.2.17", both);
+      const file = parse(generation.files["opscrew/declared.yaml"] ?? "");
+      expect(file.app).not.toHaveProperty("single");
+      expect(file).not.toHaveProperty("security");
+      expect(coreCheck(file, "0.2.17")).toEqual({ ok: true });
+      expect(codes(generation)).toEqual(["G11"]);
+      const probeOnly = at("paperless-ngx", "0.2.17", (t) => {
+        if (t.web !== undefined) {
+          delete t.web.single;
+          t.web.probeRule = "root";
+        }
+      });
+      expect(codes(probeOnly)).toEqual([]);
+    });
+
+    it("are absent from an app that asks for neither", () => {
+      const { declared } = at("paperless-ngx", "0.2.18", (t) => {
+        if (t.web !== undefined) delete t.web.single;
+      });
+      expect(declaredApp(declared).app).not.toHaveProperty("single");
+      expect(declared).not.toHaveProperty("security");
+    });
+  });
+
+  it("writes the core's `app.streaming` from 0.2.18, and leaves it out before without a blocker", () => {
+    const stream = (t: Template) => {
+      if (t.web !== undefined) t.web.streaming = true;
+    };
+    const now = at("icecast", "0.2.18", stream);
+    expect(declaredApp(now.declared).app.streaming).toBe(true);
+    expect(coreCheck(now.declared, "0.2.18")).toEqual({ ok: true });
+    const older = at("icecast", "0.2.17", stream);
+    expect(declaredApp(older.declared).app).not.toHaveProperty("streaming");
+    expect(codes(older)).toEqual([]);
+  });
+
+  describe("an app's own database and a slow start, from core 0.2.18", () => {
+    const own = (t: Template) => {
+      if (t.web !== undefined) t.web.healthTimeoutSeconds = 300;
+      t.dependsOn = ["broker"];
+      for (const c of t.companions ?? []) c.shmSizeMb = 128;
+      for (const f of t.storage ?? []) f.snapshot = f.image === "broker" ? "stopped" : "live";
+    };
+    const snapshots = (generation: Generation) => volumesOf(generation).map((v) => v.snapshot);
+    const own018 = () => {
+      const entry = entryOf("paperless-ngx");
+      const t = structuredClone(entry.template);
+      own(t);
+      return (target?: "server" | "portainer") =>
+        generate(t, entry.files, entry.sampleInputs, {
+          ...CATALOG,
+          coreVersion: "0.2.18",
+          ...(target && { target }),
+        });
+    };
+    const on = (target: "server" | "portainer") => ok(own018()(target));
+
+    it("writes the core's fields", () => {
+      const generation = on("server");
+      const { app, companions } = declaredApp(generation.declared);
+      expect(app).toMatchObject({ healthTimeoutSeconds: 300, dependsOn: ["broker"] });
+      expect(companions?.map((c) => c.shmSizeMb)).toEqual([128]);
+      expect(snapshots(generation)).toEqual(["live", "stopped"]);
+      expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
+    });
+
+    it("leaves them out for an older core, without a blocker", () => {
+      const older = at("paperless-ngx", "0.2.17", own);
+      expect(older.declared).toEqual(
+        at("paperless-ngx", "0.2.17", (t) => {
+          if (t.web !== undefined) delete t.web.healthTimeoutSeconds;
+        }).declared,
+      );
+      expect(codes(older)).toEqual(["G11"]);
+    });
+
+    it("keeps an app's only folder as `storage.files`, on the same Docker volume, whatever its `snapshot`", () => {
+      const only = (coreVersion: string, snapshot?: "live" | "stopped" | "none") =>
+        at("example-bot", coreVersion, (t) => {
+          t.targets = ["server"];
+          for (const f of t.storage ?? []) {
+            delete f.snapshot;
+            if (snapshot !== undefined) f.snapshot = snapshot;
+          }
+        });
+      const files = { dir: "data" };
+      for (const snapshot of [undefined, "live", "stopped", "none"] as const) {
+        const now = only("0.2.18", snapshot);
+        expect(declaredApp(now.declared).storage).toEqual({
+          files: { ...files, ...(snapshot && { snapshot }) },
+        });
+        expect(coreCheck(now.declared, "0.2.18")).toEqual({ ok: true });
+        expect(declaredApp(only("0.2.17", snapshot).declared).storage).toEqual({ files });
+      }
+    });
+
+    it("copies an only folder while the app runs on a Portainer when the template says so", () => {
+      const on = (target: "server" | "portainer", snapshotOnPortainer?: "live") => {
+        const entry = entryOf("example-bot");
+        const t = structuredClone(entry.template);
+        t.targets = ["server", "portainer"];
+        for (const f of t.storage ?? [])
+          Object.assign(f, { snapshot: "stopped", snapshotOnPortainer });
+        const generation = ok(
+          generate(t, entry.files, entry.sampleInputs, {
+            ...CATALOG,
+            coreVersion: "0.2.18",
+            target,
+          }),
+        );
+        return declaredApp(generation.declared).storage;
+      };
+      expect(on("server", "live")).toEqual({ files: { dir: "data", snapshot: "stopped" } });
+      expect(on("portainer", "live")).toEqual({ files: { dir: "data", snapshot: "live" } });
+      expect(on("portainer")).toEqual({ files: { dir: "data", snapshot: "none" } });
+    });
+
+    it("copies nothing that needs a stop on a Portainer, which the core refuses there", () => {
+      const entry = entryOf("paperless-ngx");
+      const t = structuredClone(entry.template);
+      own(t);
+      expect(snapshots(on("portainer"))).toEqual(["live", "none"]);
+      // Either guess would be wrong on the other target, so a caller that forgets it is told.
+      expect(own018()()).toEqual({
+        ok: false,
+        problems: [
+          {
+            path: "target",
+            message:
+              "is missing: this template's snapshots differ by target. Give one of: server, portainer",
+          },
+        ],
+      });
+      t.targets = ["server"];
+      expect(
+        generate(t, entry.files, entry.sampleInputs, { ...CATALOG, target: "portainer" }),
+      ).toEqual({ ok: false, problems: [{ path: "target", message: "must be one of: server" }] });
     });
   });
 

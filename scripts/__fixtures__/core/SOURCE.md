@@ -39,15 +39,22 @@ byte for byte from `opscrew-hub/opscrew` at release tag `v0.2.17` (SHA-256
 Once the dashboard's workflow pins `v0.2.15`, make it the released schema above.
 
 OpsCrew `0.2.18` adds dedicated mailcow mail server declarations (`mailServer` with
-`runtime: "mailcow"`, `hostname`, `domain`, and `timezone`; core feature 103). Its schema is copied
-byte for byte from `opscrew-hub/opscrew` main before the `v0.2.18` tag (commit
-`22373d84a9f6b50704d54707463299e31dd01f76`, SHA-256
-`b7d01e3ede275ffa714483da6a0d5babfa4cb97dc13a26255c77e60cf54a3cd0`); replace with the file at tag
-`v0.2.18` when it is released:
+`runtime: "mailcow"`, `hostname`, `domain`, and `timezone`; core feature 103), an app that stops its
+old version before the new one starts (`app.single`), one whose answers never end
+(`app.streaming`), and where the edge looks for the names bots
+probe for (`security.probeRule`), a longer wait for a new version (`app.healthTimeoutSeconds`), and what an
+app's own database needs (`app.dependsOn`, `snapshot` in `storage.files` and `storage.volumes[]`, `companions[].shmSizeMb`),
+a health check that waits until a LinuxGSM game runs (`app.healthCheck.kind: linuxgsm`), and the
+RCON dialects of more games (`game.rcon.dialect`), the answers of Rust, 7 Days to Die and FiveM
+in Docker (`game.rcon.protocol`), and those of a game that sends them with packet id 0
+(`game.rcon.zeroId`). Its schema is copied
+byte for byte from `opscrew-hub/opscrew`'s `main` at commit `0dccdb5229660384cfe0fa527854fc61b39e0219`
+(SHA-256 `da48d4278b66b0420a0dcdfc603082b95099023fe476439dd27591cc826babb4`). Replace it with the one
+at tag `v0.2.18` when that is released:
 
 | File here | Path in `opscrew-hub/opscrew` | Git blob |
 |---|---|---|
-| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `784564a0d7a87291fa15e552316672983fea86a5` |
+| `0.2.18/declared.schema.json` | `packages/plan-schema/schemas/declared.schema.json` | `4d591f5beda0b9d0eca042de009b9226f7c2f662` |
 
 `scripts/core-check.ts` validates each generated `opscrew/declared.yaml` against
 `declared.schema.json`. Never edit it by hand: when a newer core release tag updates the file, copy

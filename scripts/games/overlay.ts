@@ -1,12 +1,13 @@
 /**
  * A game's curated overlay, `overlays/games/<shortname>.yaml`: what LinuxGSM doesn't publish for a
- * game (ports with their protocols and purposes, memory and disk, the saves folder, the editable
+ * game (ports with their protocols and purposes, memory, disk and download, the saves folder, the editable
  * configs, the mod folders, the secrets the member gives, GameSrv's flags and the console's save and
  * broadcast commands), each fact citing the sources it comes from. `pnpm games:generate` writes a game's template only when its overlay
  * exists, so it never guesses a port.
  */
 import { z } from "zod";
 import {
+  DOCKER_COMMAND_RCON_PROTOCOLS,
   GAME_CONTROLS_SCHEMA_VERSION,
   GAME_QUERY_PROTOCOLS,
   GameControlRefsSchema,
@@ -31,6 +32,8 @@ export const GENERATOR_LABELS: readonly string[] = [
   "core-mounts",
   "core-deploys",
   "core-console",
+  "core-answers",
+  "core-health",
 ];
 
 /** The labels of the sources a fact comes from: at least one. */
@@ -186,8 +189,18 @@ export const OverlaySchema = z
       }),
     /** Disk space in GB: the game's files, its saves and LinuxGSM's backups. */
     diskGb: z.strictObject({ value: z.number().positive(), source: CitesSchema }),
+    /**
+     * What the game's first install downloads, in GB (10^9 bytes): the generator gives a deploy
+     * its time to wait from it (`installSecondsFor`).
+     */
+    downloadGb: z.strictObject({ value: z.number().positive(), source: CitesSchema }),
     /** The folder the game keeps its saves in, relative to `/data`. */
     saves: z.strictObject({ path: DataPathSchema, source: CitesSchema }),
+    /**
+     * The database the game keeps in its folder, such as `SQLite's players.db`: a snapshot then stops
+     * the game while it copies the folder. Left out when the saves are plain files.
+     */
+    database: z.strictObject({ name: z.string().min(1), source: CitesSchema }).optional(),
     /**
      * The config files the dashboard may propose edits to, relative to `/data`. GameSrv's editor
      * shows and writes a whole file, so a file that holds a password isn't one, nor is LinuxGSM's
@@ -278,10 +291,31 @@ export const OverlaySchema = z
      * container, one run with `docker exec` included.
      */
     launchThroughStep: z.literal(true).optional(),
+    /**
+     * Why the game's start step needs `FOWNER` too, for a step that, as root, sets the mode of a
+     * file or folder the game's user owns: the end of "`FOWNER`: ", as the template's comment says
+     * it. Left out, the container doesn't get that capability.
+     */
+    fownerFor: z.string().min(1).optional(),
     /** The template's `upgradeNote`: what an existing project must do to move to it. */
     upgradeNote: z.string().min(1).optional(),
     /** Whether the server takes remote console commands over RCON. */
     rconSupported: FlagSchema,
+    /**
+     * Console commands go over the game's RCON, on this private TCP port, so their answers come
+     * back (the template's `game.rcon.commands`). Only for a game whose RCON the shared entrypoint
+     * turns on with the password in `RCON_PASSWORD`, or its own start step with the generated secret
+     * `passwordVar` names: while RCON doesn't answer, no command reaches the game. `protocol` is what
+     * the game speaks when that isn't Source RCON; `fivem` is on the game's own public port, over UDP.
+     */
+    rconCommands: z
+      .strictObject({
+        port: z.int().min(1).max(65535),
+        protocol: z.enum(DOCKER_COMMAND_RCON_PROTOCOLS).optional(),
+        passwordVar: z.string().optional(),
+        source: CitesSchema,
+      })
+      .optional(),
     /** Whether the game's client finds the server through a DNS SRV record. */
     srvSupported: FlagSchema,
     /**
@@ -386,7 +420,9 @@ export const OverlaySchema = z
     for (const [i, port] of overlay.ports.entries()) cites(["ports", i], port.source);
     cites(["memoryMb"], overlay.memoryMb.source);
     cites(["diskGb"], overlay.diskGb.source);
+    cites(["downloadGb"], overlay.downloadGb.source);
     cites(["saves"], overlay.saves.source);
+    if (overlay.database !== undefined) cites(["database"], overlay.database.source);
     for (const [i, config] of overlay.editableConfigs.entries()) {
       cites(["editableConfigs", i], config.source);
     }
@@ -397,6 +433,7 @@ export const OverlaySchema = z
     for (const flag of ["rconSupported", "srvSupported", "a2sQueryProtection"] as const) {
       cites([flag], overlay[flag].source);
     }
+    if (overlay.rconCommands !== undefined) cites(["rconCommands"], overlay.rconCommands.source);
     if (overlay.queryPort !== undefined) cites(["queryPort"], overlay.queryPort.source);
     if (overlay.gameControls !== undefined) cites(["gameControls"], overlay.gameControls.source);
     for (const field of [
@@ -438,6 +475,34 @@ export const OverlaySchema = z
       const key = `${port}/${protocol}`;
       if (ports.has(key)) issue(["ports", i], `lists ${key} twice`);
       ports.add(key);
+    }
+    if (overlay.rconCommands !== undefined) {
+      const { port, protocol, passwordVar } = overlay.rconCommands;
+      // 7 Days to Die's console is Telnet, which `rconSupported` doesn't count as RCON.
+      if (!overlay.rconSupported.value && protocol !== "telnet") {
+        issue(["rconCommands"], "is only for a server that takes RCON (`rconSupported`)");
+      }
+      if (protocol === "fivem") {
+        if (!ports.has(`${port}/udp`)) {
+          issue(
+            ["rconCommands", "port"],
+            "must be the game's own UDP port, where FiveM has its RCON",
+          );
+        }
+      } else if (ports.has(`${port}/tcp`)) {
+        issue(["rconCommands", "port"], "is in `ports` over TCP, which would publish RCON");
+      }
+      if (passwordVar !== undefined) {
+        const own = overlay.secrets.some(
+          (secret) => secret.env === passwordVar && secret.generated,
+        );
+        if (!own || protocol === "fivem") {
+          issue(
+            ["rconCommands", "passwordVar"],
+            "must be the variable of a `generated` secret of this overlay, and FiveM takes none",
+          );
+        }
+      }
     }
     const { queryPort } = overlay;
     if (overlay.a2sQueryProtection.value && queryPort === undefined) {

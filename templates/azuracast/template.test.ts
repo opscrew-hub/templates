@@ -42,7 +42,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * the agent that reads AzuraCast (its `build.test.ts` pins the same hash), copied byte for byte. A
  * new build is a new copy of the file and a new pin.
  */
-const AGENT_SHA256 = "71622806e2c9273a81dff87439550a42e7c78059d7f96b926f549640e12c37b2";
+const AGENT_SHA256 = "6fa7133f67697bd2edcfd2bc2cc1fa9d7900b2c5a9ae6a0f40fae4196cb6d8d0";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
@@ -66,7 +66,7 @@ function run(coreVersion?: string): Generation {
 }
 
 beforeAll(async () => {
-  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/example-radio"]));
+  const result = validateCatalog(await readTree(ROOT, ["catalog.yaml", "templates/azuracast"]));
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   const [found] = result.templates;
   if (found === undefined) throw new Error("the catalog has the AzuraCast template");
@@ -74,22 +74,23 @@ beforeAll(async () => {
 });
 
 describe("the AzuraCast template", () => {
-  it("validates as a radio template, never offered: AzuraCast doesn't start with every capability dropped", () => {
-    expect(entry.template.id).toBe("example-radio");
+  it("validates as a radio template, not offered until it's checked on a real server", () => {
+    expect(entry.template.id).toBe("azuracast");
     expect(entry.template.name).toBe("AzuraCast");
     expect(entry.template.stage).toBe("example");
     expect(entry.template.category).toBe("radio");
     expect(entry.template.version).toBe("0.24.1");
     // AzuraCast's licence, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("AGPL-3.0-or-later AND MIT");
-    // AzuraCast's own 20 GB, plus the library four times over for the core's snapshots.
+    // AzuraCast's own recommendation: the library is on the disk once, never in a snapshot.
     expect(entry.template.resources).toEqual({
       memoryMb: { minimum: 2048, recommended: 4096 },
-      diskGb: 80,
+      diskGb: 40,
     });
   });
 
   it("carries the radio module's block: the default mount only, at AzuraCast's default bitrate", () => {
+    expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "azuracast",
       frontend: "icecast-kh",
@@ -103,15 +104,8 @@ describe("the AzuraCast template", () => {
     expect(findSecretShapes(JSON.stringify(entry.template.extensions?.radiosrv))).toEqual([]);
   });
 
-  it("offers the other radio templates' actions, rollback included, and no module action", () => {
-    expect(entry.template.actions).toEqual([
-      "deploy",
-      "upgrade",
-      "rollback",
-      "logs",
-      "restore",
-      "destroy",
-    ]);
+  it("offers no rollback, which AzuraCast's database migrations don't allow, and no module action", () => {
+    expect(entry.template.actions).toEqual(["deploy", "upgrade", "logs", "restore", "destroy"]);
     expect(entry.template.actions.filter((action) => action.includes("."))).toEqual([]);
   });
 
@@ -132,6 +126,12 @@ describe("the AzuraCast template", () => {
       "    && install -d -o root -g root -m 0755 /opt/opscrew-radio-agent",
       `COPY --from=${pinned("node")} --chown=root:root --chmod=0755 /usr/local/bin/node /opt/opscrew-radio-agent/node`,
       `COPY --chown=root:root --chmod=0644 ${AGENT} /opt/opscrew-radio-agent/${AGENT}`,
+      "COPY --chown=root:root --chmod=0644 opscrew-events.php /var/azuracast/www/plugins/opscrew/events.php",
+      "COPY --chown=root:root --chmod=0644 opscrew-first-administrator.php /var/azuracast/www/plugins/opscrew/",
+      // Behind the database's setup and before nginx, and only when it could be put there.
+      "RUN chmod 0755 /var/azuracast/www/plugins/opscrew \\",
+      "    && sed -i '/^azuracast_cli azuracast:setup --init || exit 1$/a azuracast_cli opscrew:first-administrator || exit 1' /usr/local/bin/app_startup \\",
+      `    && [ "$(grep -c '^azuracast_cli opscrew:first-administrator || exit 1$' /usr/local/bin/app_startup)" = 1 ]`,
       "ENV OPSCREW_RADIO_STACK=azuracast",
       "WORKDIR /var",
       // The image's own `tini -- my_init --no-main-command`, under `env -u`: `my_init` writes
@@ -141,10 +141,20 @@ describe("the AzuraCast template", () => {
     ]);
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
+      "opscrew-events.php",
+      "opscrew-first-administrator.php",
       AGENT,
       "opscrew/declared.yaml",
     ]);
     expect(entry.template.companions).toBeUndefined();
+  });
+
+  it("gets back only the capabilities AzuraCast needs, from core 0.2.15", () => {
+    // Each was left out alone in a real container (template.yaml).
+    const capAdd = ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "KILL"];
+    expect(entry.template.app).toEqual({ capAdd });
+    expect(declaredApp(run(NEXT_CORE).declared).app.capAdd).toEqual(capAdd);
+    expect(declaredApp(run().declared).app).not.toHaveProperty("capAdd");
   });
 
   describe("the radio agent's file", () => {
@@ -167,7 +177,10 @@ describe("the AzuraCast template", () => {
       expect(text).toContain("OPSCREW_RADIO_STACK");
       expect(text).toContain('url: "http://app"');
       expect(text).toContain('"/api/nowplaying"');
+      expect(text).toMatch(/\/listen\/\$\{encodeURIComponent\(shortcode\)\}/);
       expect(text).not.toContain("/api/nowplaying/1");
+      // Where listeners reach a mount through the web port, beside the mount's own path.
+      expect(text).toMatch(/publicPath: `\$\{listen\}\$\{mount\.path\}`/);
     });
   });
 
@@ -189,10 +202,15 @@ describe("the AzuraCast template", () => {
       { name: "OPSCREW_RADIO_AGENT_TOKEN", secret: true },
     ]);
     const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
-    expect([...settings.keys()]).toEqual(["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]);
+    expect([...settings.keys()]).toEqual([
+      "OPSCREW_RADIOSRV_URL",
+      "OPSCREW_RADIO_STATION_ID",
+      "AZURACAST_ADMIN_EMAIL",
+    ]);
     expect(settings.get("OPSCREW_RADIOSRV_URL")).toMatchObject({ key: "agent-radiosrv-url" });
     expect(settings.get("OPSCREW_RADIO_STATION_ID")).toMatchObject({ key: "agent-station-id" });
-    for (const setting of settings.values()) {
+    for (const env of ["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]) {
+      const setting = settings.get(env);
       expect(setting).toMatchObject({ type: "string", required: true });
       expect(setting).not.toHaveProperty("default");
     }
@@ -208,6 +226,7 @@ describe("the AzuraCast template", () => {
       { env: "OPSCREW_RADIO_AGENT_TOKEN", module: "radiosrv" },
     ]);
     expect(generation.variables).toEqual({
+      AZURACAST_ADMIN_EMAIL: "admin@example.com",
       OPSCREW_RADIOSRV_URL: "https://dashboard.example.com/m/radiosrv",
       OPSCREW_RADIO_STATION_ID: "00000000-0000-4000-8000-000000000000",
     });
@@ -246,6 +265,15 @@ describe("the AzuraCast template", () => {
           purpose: expect.any(String),
         })),
       });
+      // From core 0.2.18: no copy of the music, MariaDB's files only while AzuraCast is stopped.
+      expect(declaredApp(run("0.2.18").declared).storage).toMatchObject({
+        volumes: [
+          { name: "stations", snapshot: "none" },
+          { name: "mysql", snapshot: "stopped" },
+          { name: "uploads", snapshot: "live" },
+          { name: "backups", snapshot: "live" },
+        ],
+      });
     });
 
     it("writes a declared app that fits the core's 0.2.15 schema", () => {
@@ -255,15 +283,45 @@ describe("the AzuraCast template", () => {
     });
   });
 
-  it("reports G3 and G4 without a core version, as every template that needs 0.2.15 does", () => {
+  it("gives a new version 300 seconds to answer from core 0.2.18, and fits its schema", () => {
+    const { declared } = run("0.2.18");
+    expect(declaredApp(declared).app).toMatchObject({ healthTimeoutSeconds: 300, streaming: true });
+    expect(coreCheck(declared, "0.2.18")).toEqual({ ok: true });
+    expect(declaredApp(run(NEXT_CORE).declared).app).not.toHaveProperty("healthTimeoutSeconds");
+  });
+
+  it("reports G3, G4 and G8 without a core version, as every template that needs 0.2.15 does", () => {
     const generation = run();
-    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4"]);
+    expect(generation.blockers.map((blocker) => blocker.code)).toEqual(["G3", "G4", "G8"]);
     expect(coreCheck(generation.declared, CORE_TAG)).toEqual({ ok: true });
+  });
+
+  it("makes the first administrator with a generated password, so its setup page is never open", () => {
+    const generation = run(NEXT_CORE);
+    expect(entry.template.settings?.find((s) => s.env === "AZURACAST_ADMIN_EMAIL")).toMatchObject({
+      type: "email",
+      fill: "email",
+      required: true,
+    });
+    expect(generation.generatedSecrets).toContain("AZURACAST_ADMIN_PASSWORD");
+    const command = generation.files["opscrew-first-administrator.php"] ?? "";
+    // Only without an account, and never one with an empty password.
+    expect(command).toContain("getRepository(User::class)->count([]) > 0");
+    expect(command).toContain("if ($email === '' || $password === '')");
+    // Its two variables are the ones the template gives the app.
+    const read = [...command.matchAll(/getenv\('(\w+)'\)/g)].map((found) => found[1]);
+    const given = declaredApp(generation.declared).app.env?.map((entry) => entry.name);
+    expect(read).toEqual(["AZURACAST_ADMIN_EMAIL", "AZURACAST_ADMIN_PASSWORD"]);
+    expect(given).toEqual(expect.arrayContaining(read));
   });
 
   it("generates both MariaDB passwords, so the bundled database starts and prints none", () => {
     const generation = run(NEXT_CORE);
-    expect(generation.generatedSecrets).toEqual(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
+    expect(generation.generatedSecrets).toEqual([
+      "AZURACAST_ADMIN_PASSWORD",
+      "MYSQL_PASSWORD",
+      "MYSQL_ROOT_PASSWORD",
+    ]);
     expect(
       declaredApp(generation.declared).app.env?.filter((entry) => entry.name.startsWith("MYSQL_")),
     ).toEqual([

@@ -5,15 +5,16 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { type CatalogEntry, declaredApp, generate, validateCatalog } from "../../schema/src/index";
-import { coreCheck, NEXT_CORE } from "../core-check";
+import { coreCheck, LATEST_CORE } from "../core-check";
 import { readTree } from "../read-tree";
 import {
   AGENT_COMMAND,
   AGENT_FILE,
+  capabilitiesFor,
   ENTRYPOINT_FILE,
   GAME_ACTIONS,
   IMAGE_REPOSITORY,
-  LINUXGSM_CAPABILITIES,
+  installSecondsFor,
   LINUXGSM_FILE,
   NODE_IMAGE,
   OVERLAY_DIR,
@@ -33,7 +34,7 @@ const agent = readFileSync(`${ROOT}/${AGENT_FILE}`, "utf8");
  * The SHA-256 of the game agent's build, vendored byte for byte: a new build of the agent changes
  * this pin on purpose, in the same change as the file.
  */
-const AGENT_SHA256 = "92fa1666cc54a137b20461747ca81178e66136dba948048425dd9b3bf34ec10c";
+const AGENT_SHA256 = "e64987820fbd2e10490676e196b97106db0cdb130f585d97aa6f76a295530638";
 
 /**
  * The agent token's declaration, the same in every game template: a token of the project's agents
@@ -83,7 +84,11 @@ let entries: Map<string, CatalogEntry>;
 
 beforeAll(async () => {
   const result = validateCatalog(
-    await readTree(ROOT, ["catalog.yaml", ...gameFolders.map((name) => `templates/${name}`)]),
+    await readTree(ROOT, [
+      "catalog.yaml",
+      "catalog/game-controls.yaml",
+      ...gameFolders.map((name) => `templates/${name}`),
+    ]),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.problems, null, 2));
   entries = new Map(result.templates.map((entry) => [entry.template.id, entry]));
@@ -123,7 +128,7 @@ describe("the generated game templates", () => {
         const { template } = entry();
         expect(template.images.app).toMatchObject({ repository: IMAGE_REPOSITORY, tag: shortname });
         expect(template.targets).toEqual(["server"]);
-        expect(template.app).toEqual({ capAdd: [...LINUXGSM_CAPABILITIES] });
+        expect(template.app).toEqual({ capAdd: capabilitiesFor(overlay) });
         expect(template.ports).toEqual(
           overlay.ports.map(({ port, protocol, purpose }) => ({ port, protocol, purpose })),
         );
@@ -135,7 +140,12 @@ describe("the generated game templates", () => {
           diskGb: overlay.diskGb.value,
         });
         expect(template.storage).toEqual([
-          { path: "/data", purpose: expect.stringContaining(`\`${overlay.saves.path}\``) },
+          {
+            path: "/data",
+            purpose: expect.stringContaining(`\`${overlay.saves.path}\``),
+            // A game that writes a database stops for a snapshot.
+            ...(overlay.database && { snapshot: "stopped" }),
+          },
         ]);
         expect(template.extensions?.gamesrv).toMatchObject({
           gameId: shortname,
@@ -251,24 +261,81 @@ describe("the generated game templates", () => {
         });
         if (!current.ok) throw new Error(JSON.stringify(current.problems));
         expect(current.generation.blockers).toEqual([]);
-        expect(declaredApp(current.generation.declared).app.capAdd).toEqual([
-          ...LINUXGSM_CAPABILITIES,
-        ]);
+        expect(declaredApp(current.generation.declared).app.capAdd).toEqual(
+          capabilitiesFor(overlay),
+        );
+      });
+
+      it("has a deploy wait until the game runs, from core 0.2.18", () => {
+        const { template, files, sampleInputs } = entry();
+        const check = {
+          kind: "linuxgsm",
+          installSeconds: installSecondsFor(overlay.downloadGb.value),
+        };
+        expect(template.healthCheck).toEqual(check);
+        for (const coreVersion of ["0.2.17", LATEST_CORE] as const) {
+          const result = generate(template, files, sampleInputs, {
+            commit: "0".repeat(40),
+            coreVersion,
+          });
+          if (!result.ok) throw new Error(JSON.stringify(result.problems));
+          expect(declaredApp(result.generation.declared).app.healthCheck).toEqual(
+            coreVersion === LATEST_CORE ? check : { kind: "process" },
+          );
+          expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+        }
       });
 
       it("names LinuxGSM's console, which its declared app carries from core 0.2.15", () => {
         const { template, files, sampleInputs } = entry();
-        expect(template.game).toEqual({ console: "linuxgsm" });
-        const result = generate(template, files, sampleInputs, {
-          commit: "0".repeat(40),
-          coreVersion: NEXT_CORE,
-        });
-        if (!result.ok) throw new Error(JSON.stringify(result.problems));
-        expect(declaredApp(result.generation.declared).game).toEqual({ console: "linuxgsm" });
-        expect(coreCheck(result.generation.declared, NEXT_CORE)).toEqual({ ok: true });
+        const { rcon, ...others } = template.game ?? {};
+        expect(others).toEqual({ console: "linuxgsm" });
+        const at = (coreVersion: "0.2.17" | "0.2.18") => {
+          const result = generate(template, files, sampleInputs, {
+            commit: "0".repeat(40),
+            coreVersion,
+          });
+          if (!result.ok) throw new Error(JSON.stringify(result.problems));
+          expect(coreCheck(result.generation.declared, coreVersion)).toEqual({ ok: true });
+          return declaredApp(result.generation.declared).game;
+        };
+        expect(at("0.2.17")).toEqual({ console: "linuxgsm" });
+        expect(at("0.2.18")).toEqual({ console: "linuxgsm", ...(rcon && { rcon }) });
       });
     });
   }
+
+  it("send commands over RCON exactly where a start script turns RCON on", () => {
+    const turnsOn = /^turn_rcon_on\(\) \{\n[\s\S]*?\n\}\n/m.exec(entrypoint)?.[0] ?? "";
+    const scripted = [...turnsOn.matchAll(/^ {4}([a-z0-9 |]+)\)\n([\s\S]*?);;/gm)].flatMap(
+      ([, names = "", body = ""]) => names.split(" | ").map((name) => ({ name, body })),
+    );
+    const ports = new Map(
+      [...overlays.keys()].flatMap((shortname) => {
+        const { game, extensions } = entries.get(`game-${shortname}`)?.template ?? {};
+        // A game with a password variable of its own sets its console up in its start step.
+        if (game?.rcon && game.rcon.passwordVar !== "RCON_PASSWORD") {
+          expect(startSteps.get(shortname), shortname).toMatch(
+            new RegExp(`(?:rcon\\.port |"RCONPort", ")${game.rcon.port}\\b`),
+          );
+          return [];
+        }
+        return game?.rcon ? [[String(extensions?.gamesrv?.linuxgsmCode), game.rcon.port]] : [];
+      }),
+    );
+    expect(scripted.map(({ name }) => name).sort()).toEqual([...ports.keys()].sort());
+    for (const { name, body } of scripted) {
+      // Counter-Strike 2 and FiveM have no setting for it: RCON is on the game's own port number.
+      const gamePort = new Map([
+        ["cs2server", 27015],
+        ["fivemserver", 30120],
+      ]).get(name);
+      const port = body.includes("turn_telnet_on")
+        ? /TelnetPort (\d+)/.exec(entrypoint)?.[1]
+        : (gamePort ?? /(?:rcon\.port|RCONPort)=(\d+)/.exec(body)?.[1]);
+      expect(Number(port), name).toBe(ports.get(name));
+    }
+  });
 });
 
 /**

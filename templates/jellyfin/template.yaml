@@ -5,7 +5,8 @@
 # ([proxies]); `upgradeNote` says what that asks of an owner.
 #
 # Known limit: behind a Cloudflare Tunnel, or behind your own proxy on a public address, all visitors
-# count as one.
+# count as one. The same on a Docker Swarm with OpsCrew's Caddy: Docker's routing mesh hides the
+# visitor's address (https://github.com/moby/moby/issues/25526).
 #
 # Sources:
 # [release]   https://github.com/jellyfin/jellyfin/releases/tag/v12.4 (2026-10-26, latest)
@@ -26,6 +27,9 @@
 #             in `system.xml` and close the first-time setup policy)
 # [config]    https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Extensions/ConfigurationExtensions.cs
 #             (`AddressOverrideKey = "PublishedServerUrl"`, read via `JELLYFIN_PublishedServerUrl`)
+# [backup]    https://jellyfin.org/docs/general/administration/backup-and-restore/ (its built-in backup
+#             runs while Jellyfin does and writes to `data/backups` in its data folder, "as opposed to
+#             the manual process that requires you to stop Jellyfin beforehand"), read on 2026-12-30
 # [proxies]   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs#L171-L187
 #             (read on 2026-12-26: Jellyfin takes the visitor's address from `X-Forwarded-For` only
 #             with `KnownProxies` in `network.xml`; the release command lists the private ranges)
@@ -33,9 +37,7 @@ id: jellyfin
 name: Jellyfin
 summary: Free and open-source media server for streaming movies, shows, music and photos.
 category: media
-# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): an update migrates the database as soon as it
-# starts, so the old copy has to stop before the new one starts (opscrew-hub/opscrew#623).
-stage: example
+stage: available
 upstream:
   homepage: https://jellyfin.org
   source: https://github.com/jellyfin/jellyfin
@@ -44,7 +46,9 @@ upstream:
 version: "12.4"
 upgradeNote: "Before you update, check Jellyfin's remote-connection settings: they now apply by each
   visitor's own address. Behind your own proxy, let it set X-Forwarded-For to the visitor's address
-  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr)."
+  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr). On a server,
+  Jellyfin now pauses for each snapshot. In a Portainer its database is copied while in use and may
+  not open after a restore, so make a backup on Jellyfin's own Backups page first."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
@@ -65,6 +69,8 @@ web:
   healthPath: /health
   # Metadata, cover art and subtitle uploads benefit from a 100 MB edge body limit.
   maxBodyMb: 100
+  # An update migrates the database as soon as it starts, so the old copy stops first.
+  single: true
 # [image]: keeps `config/` (SQLite database, XML settings, logs), `cache/` and `media/` together.
 # Note: the upstream image's `VOLUME /config /cache` declarations still create two empty unused
 # anonymous volumes at runtime; all persistent data is redirected under `/srv/jellyfin/data`.
@@ -73,6 +79,13 @@ web:
 storage:
   - path: /srv/jellyfin/data
     purpose: Jellyfin configuration, SQLite database, metadata, transcode cache, logs and media library.
+    # [backup]: a copy of its files needs Jellyfin stopped. It stops while a snapshot copies the folder,
+    # the media library in it too: with a large one that takes long, so schedule it for the night.
+    snapshot: stopped
+    # OpsCrew can't stop it there. The media is then copied whole, but the database may not open again
+    # after a restore: make a backup on Jellyfin's own Backups page first, which is copied too [backup].
+    # docs/snapshots.md says how to put it back.
+    snapshotOnPortainer: live
 resources:
   memoryMb:
     # Template's own judgement: .NET media server with ffmpeg transcoding benefits from >= 1 GB RAM.
@@ -108,4 +121,6 @@ targets: [server, portainer]
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Jellyfin runs forward-only EF Core SQLite migrations on startup; restore a snapshot
 # (`restore`) to roll back.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm there are none: back the folder up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

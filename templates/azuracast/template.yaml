@@ -2,23 +2,16 @@
 # MariaDB, Valkey, nginx, PHP-FPM, Icecast-KH, Liquidsoap and SFTPGo, under supervisord. Every fact
 # below names the official source it comes from, as read on 2026-12-11.
 #
-# Why `stage: example`, never offered (each point measured with Docker 29.10, amd64, 2026-12-11):
-# - Under the core's hardening of the app's container ([core-hardening]: every capability dropped,
-#   `no-new-privileges`) the image exits with code 2 about 5 seconds after it starts. Its init runs
-#   as root, which without DAC_OVERRIDE can't enter `/var/azuracast` (mode 0700, the home folder
-#   of `azuracast` [user]); MariaDB's entrypoint can't switch to `mysql` without SETUID ("failed
-#   switching to "mysql": operation not permitted"); and supervisord, which starts each program as
-#   its own user ([supervisor]), stops because it can't reach its log's folder.
-# - With CHOWN, SETUID, SETGID, DAC_OVERRIDE and FOWNER added back, and `no-new-privileges` kept,
-#   it starts, every program runs as its own user and `/api/status` answers 200, before a station
-#   exists. The core's `app.capAdd` does exactly that ([core-capadd]), but only in
-#   `opscrew/plan.yaml`: the declared app refuses it and this schema has no field for it, so a
-#   template can't carry it. A member deploying this by hand adds
-#   `app.capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]` there.
+# Why `stage: example`, never offered: nobody has checked it on a real server yet
+# (docs/live-checks.md). What runs in containers is in containers.sh.
 #
-# The radio agent reads AzuraCast's own now playing ([agent], [nowplaying]), not Icecast-KH's
-# `/status-json.xsl`, which gives no `stream_start_iso8601` and no `bitrate` even with a source
-# connected ([icecast-kh], [icecast-json]).
+# AzuraCast shows its setup page to whoever comes first while it has no account ([setup]). Here it has
+# one before its web server starts: [admin].
+#
+# The radio agent reads AzuraCast's own now playing ([agent], [nowplaying]) for the listeners, the song
+# and the bitrate. Icecast-KH's `/status-json.xsl` gives no `stream_start_iso8601` even with a source
+# connected ([icecast-kh], [icecast-json]), so the agent asks it only whether Icecast serves the
+# station's mounts.
 #
 # AzuraCast:
 # [tag]       https://github.com/AzuraCast/AzuraCast/tree/0.24.1 (the newest tag; the repository
@@ -69,8 +62,9 @@
 # [icecast-json] https://github.com/AzuraCast/icecast-azuracast-custom/blob/0e90dbe665dc27e0f3570a0694f013764c644532/web/status-json.xsl
 #             The source of `ghcr.io/azuracast/icecast-ac:2025-12-29` (its image's revision label),
 #             which builds karlheyes/icecast-kh's tag `icecast-2.4.0-kh22`: the file only turns
-#             KH's statistics into JSON. Measured with a source streaming: `stream_start` but no
-#             `stream_start_iso8601`, and `incoming_bitrate` but no `bitrate` or `audio_bitrate`.
+#             KH's statistics into JSON. Measured on an AutoDJ station in the pinned image: `stream_start`
+#             but no `stream_start_iso8601`, and `bitrate` (which Liquidsoap names; a source that names
+#             none has only `incoming_bitrate`) but no `audio_bitrate`.
 # [liquidsoap] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Radio/Backend/Liquidsoap/ConfigWriter.php
 #             AzuraCast writes each station's Liquidsoap script; a live DJ's `input.harbor` feeds
 #             `fallback([live, radio])`, the same mounts as AutoDJ, never a mount of its own.
@@ -88,10 +82,22 @@
 # [startup]   https://github.com/AzuraCast/AzuraCast/blob/0.24.1/util/docker/web/scripts/app_startup
 #             (`azuracast_cli azuracast:setup --init` at every start, run by supervisord's `startup`
 #             program) and backend/src/Console/Command/SetupCommand.php (it runs the database
-#             migrations)
+#             migrations, then writes every station's folders and configuration again)
+# [setup]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Controller/Frontend/SetupController.php
+#             (`/setup/register` makes a Super Administrator for anyone while there is no user; with
+#             one, every setup page asks for a sign-in)
+# [admin]     files/opscrew-events.php and files/opscrew-first-administrator.php
+#             AzuraCast has no command or variable that makes only the first administrator:
+#             `azuracast:setup --load-fixtures` reads `INIT_ADMIN_EMAIL` and `INIT_ADMIN_PASSWORD`,
+#             but also makes a demo user with a known password
+#             (backend/src/Entity/Fixture/UserFixture.php). So the template adds one the way AzuraCast
+#             offers, a plugin (https://www.azuracast.com/docs/developers/plugins/) with a console
+#             command. It does what [setup] does, only while there is no user. The Dockerfile runs it
+#             in [startup] after the database's setup and before nginx starts; when it fails,
+#             `app_startup` ends there and nothing answers on the web address.
 # [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             (the public `GET /api/status`). Measured: a fresh install answers 200
-#             `{"online":true,...}` about 45 seconds after it starts, before its setup.
+#             `{"online":true,...}` about 45 seconds after it starts.
 # [nowplaying] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             The public `GET /api/nowplaying` (backend/src/Controller/Api/NowPlayingAction.php,
 #             `security: []`, cached 15 seconds): every station whose public page is on (the default,
@@ -128,12 +134,16 @@
 #             with the lowest id, and posts one heartbeat to the dashboard with a token of the
 #             project's agents; it only reads and only calls out. AzuraCast calls a station online
 #             while its Liquidsoap runs (backend/src/Entity/ApiGenerator/NowPlayingApiGenerator.php
-#             at 0.24.1), not when Icecast takes the stream, and the agent reports a source on each
-#             AutoDJ mount while it is online: a station whose Icecast stopped while Liquidsoap
-#             runs reads as on air. Until a station exists with its public page on, the station
-#             shows unknown. With "Always Use HTTPS" on, AzuraCast redirects the agent's
-#             plain-HTTP read [https], which the agent doesn't follow: the station shows unknown
-#             and the agent's log says to turn the setting off. It runs on Node.js 22.18 or later
+#             at 0.24.1), not when Icecast takes the stream, so the agent also asks the station's own
+#             Icecast, through AzuraCast's web port and with no credential
+#             (`/listen/<station>/status-json.xsl`, backend/src/Nginx/ConfigWriter.php): stopped when
+#             Icecast doesn't answer (checked in containers.sh), dead air when it has no source on the
+#             station's mounts. It names each mount by its own path (`/radio.mp3`) and, as `publicPath`,
+#             the address listeners reach through the web port (`/listen/<station>/radio.mp3`). Until
+#             a station exists with its public page on, the station shows unknown. With "Always Use
+#             HTTPS" on, AzuraCast redirects the agent's plain-HTTP read [https], which the agent
+#             doesn't follow: the station shows unknown and the agent's log says to turn the setting
+#             off. It runs on Node.js 22.18 or later
 #             and reads OPSCREW_RADIOSRV_URL (https only), OPSCREW_RADIO_STATION_ID and
 #             OPSCREW_RADIO_AGENT_TOKEN.
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
@@ -151,21 +161,23 @@
 #             ALL`)" and `no-new-privileges`.
 # [core-capadd] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/game-server-agent.md
 #             `app.capAdd`, from the allowlist CHOWN, SETUID, SETGID, DAC_OVERRIDE,
-#             NET_BIND_SERVICE, FOWNER, FSETID and KILL, where the app runs as a Compose service; in
-#             no release yet. packages/plan-schema/src/declared.ts: set by design, never declared.
+#             NET_BIND_SERVICE, FOWNER, FSETID and KILL, where the app runs as a Compose service.
+#             Declared since OpsCrew 0.2.15 (CONTRIBUTING.md, "Capabilities").
 # [core-seal] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/build.ts
 #             `keptFoldersSeal`: `WORKDIR <folder>` for each kept folder, which leaves a folder the
 #             image already has as it is.
-# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/docs/guide/snapshots.md
-#             and docs/guide/rollback.md: each kept volume archived (`volumes/<name>.tar.gz`),
-#             "copied live while the app runs", on the app's own server, the last 3 versions'
-#             snapshots kept by default, and none taken with under 10% of the disk free.
+# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/972b85f7c4016ceba49006102220267983d96694/docs/guide/snapshots.md
+#             and docs/guide/rollback.md: each kept volume archived (`volumes/<name>.tar.gz`), live,
+#             with the app stopped or not at all, as its `snapshot` says (0.2.18; an older OpsCrew
+#             copies every one live), on the app's own server, the last 3 versions' snapshots kept by
+#             default, and none taken with under 10% of the disk free.
 #
 # [blockers]  This catalog's CONTRIBUTING.md, "Blockers": the core opens no public port on
-#             Portainer, so a template with `ports` that lists `portainer` keeps G3 there.
+#             a Portainer without a Docker Swarm, so a template with `ports` that lists `portainer`
+#             keeps G3 there.
 #
 # [radiosrv]  The dashboard's radio module, which reads `extensions.radiosrv`.
-id: example-radio
+id: azuracast
 name: AzuraCast
 summary: A self-hosted web radio suite with AutoDJ, live DJs, listener stats and a public player.
 category: radio
@@ -197,7 +209,12 @@ web:
   # [compose]: the web app, its player pages and API on plain HTTP; the edge ends TLS, so 443 and
   # the image's own certificates stay unused.
   port: 80
+  # Listeners can also take the stream from here (`/listen/<station>/...`), an answer that never ends,
+  # so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
+  streaming: true
   healthPath: /api/status
+  # [status]: about 45 seconds to the first answer, and a slower server takes longer.
+  healthTimeoutSeconds: 300
 ports:
   # [ports]: the first station's stream. Its live DJ port (8005), SFTP (2022) and the other
   # stations' ports stay closed until a member opens them.
@@ -210,16 +227,26 @@ ports:
 # closed) and acme (the edge ends TLS) are left out: AzuraCast creates them again at each start
 # [persist].
 storage:
+  # Left out of snapshots, which would copy the whole library onto the same disk each time: the music,
+  # and the recordings and podcast episodes beside it. AzuraCast writes the rest again from its
+  # database as it starts [startup]. On a lost server they are gone, so docs/radio.md says to keep a
+  # copy, and how to put it back.
   - path: /var/azuracast/stations
-    purpose: Stations' media, playlists and configuration.
-  # Copied live into each snapshot [core-snapshots], so this folder alone is no consistent
-  # restore point for the database; AzuraCast's own backup, which dumps it, is [backup].
+    purpose: Stations' music, recordings and podcasts, which snapshots leave out.
+    snapshot: none
+  # Every setting, account and playlist. OpsCrew 0.2.18 stops AzuraCast while a snapshot copies this
+  # folder, so every station is off the air then. An older one copies it live [core-snapshots], which
+  # is no consistent restore point for the database; AzuraCast's own backup, which dumps it, is
+  # [backup].
   - path: /var/lib/mysql
     purpose: The bundled MariaDB's data.
+    snapshot: stopped
   - path: /var/azuracast/storage/uploads
     purpose: Uploaded artwork and files.
+    snapshot: live
   - path: /var/azuracast/backups
     purpose: AzuraCast's own backups.
+    snapshot: live
 # [agent]: the radio agent, run from the app's image [core-workers], which the Dockerfile gives
 # the agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
 # AzuraCast, as the image's user, root, with no `my_init`; root under the core's hardening of the
@@ -236,13 +263,12 @@ resources:
     # [reqs]. Measured: about 690 MiB on a fresh install with no station.
     minimum: 2048
     recommended: 4096
-  # The template's own judgement: AzuraCast's own 20 GB [reqs] (its image alone is 3.3 GB) plus the
-  # library, which every snapshot copies onto the same disk, barely smaller (MP3 hardly
-  # compresses), keeping 10% free [core-snapshots]. With the 3 snapshots kept by default the
-  # library fits four times: 80 GB holds about 13 GB of music (some 3,000 songs of 4 MB), or about
-  # 26 GB with one snapshot kept. AzuraCast's scheduled backups, off by default, add a copy each
-  # in `backups` unless they leave the media out [backup].
-  diskGb: 80
+  # [reqs]: AzuraCast's own recommendation. The library is on it once, since snapshots leave it out:
+  # beside the image (3.3 GB, twice while an update runs) and the 10% that stays free
+  # [core-snapshots], about 20 GB of music fits (some 5,000 songs of 4 MB; the template's own
+  # judgement). AzuraCast's scheduled backups, off by default, add a copy each in `backups`, which
+  # snapshots do copy, unless they leave the media out [backup].
+  diskGb: 40
 settings:
   # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
   # The dashboard fills in both when a member adds a station.
@@ -258,7 +284,19 @@ settings:
     env: OPSCREW_RADIO_STATION_ID
     type: string
     required: true
+  # [admin]: the first administrator, made once, before the web server starts.
+  - key: admin-email
+    label: Administrator email
+    env: AZURACAST_ADMIN_EMAIL
+    type: email
+    fill: email
+    required: true
 secrets:
+  # [admin]: read only while AzuraCast has no account. Changed in AzuraCast after that.
+  - key: admin-password
+    label: Administrator's first password
+    env: AZURACAST_ADMIN_PASSWORD
+    source: generated
   # [env], [dockerfile]: the bundled MariaDB's password for AzuraCast's own user, generated here
   # instead of the image's fixed default.
   - key: database-login
@@ -282,11 +320,27 @@ secrets:
     env: OPSCREW_RADIO_AGENT_TOKEN
     source: agent
     module: radiosrv
-# [blockers]: the stream's port is public, which the core opens only on a server.
+# [blockers]: the stream's port is public, which the core doesn't open on a Portainer without a Docker
+# Swarm. The server may be a Docker Swarm of your own: OpsCrew 0.2.18 opens the port there, on the
+# node that keeps the data.
 targets: [server]
-# A rollback to an earlier AzuraCast version isn't supported: every start runs the database
-# migrations [startup], so the earlier version would start on a database already migrated past it.
-actions: [deploy, upgrade, rollback, logs, restore, destroy]
+# Under the core's hardening of the app's container ([core-hardening]: every capability dropped,
+# `no-new-privileges`) AzuraCast doesn't start. These are all it needs, each measured by leaving it
+# out alone (Docker 29.10, amd64, 2026-12-30):
+# - CHOWN: supervisord can't give its socket to `azuracast` and ends with code 2.
+# - SETUID, SETGID: MariaDB, Valkey and the web app can't switch to their own users [supervisor].
+# - DAC_OVERRIDE: root can't enter `/var/azuracast`, mode 0700 [user], and supervisord ends with code 2.
+# - KILL: supervisord, which is root, can't signal programs of other users. AzuraCast starts, but a
+#   stop cuts MariaDB off without a shutdown and still ends with code 0, so a snapshot would copy a
+#   database that wasn't closed.
+# FOWNER isn't needed: without it only a `chmod` of its unused certificates' folder (`acme`) fails.
+app:
+  capAdd: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, KILL]
+# No `rollback`: every start runs the database migrations [startup], so an earlier version would
+# start on a database already migrated past it. The way back is the CLI's rollback with the database
+# of before the update (`--database snapshot`, docs/radio.md): `restore` refuses a snapshot of another
+# version.
+actions: [deploy, upgrade, logs, restore, destroy]
 extensions:
   # [radiosrv]: the radio module's metadata for this station. No secrets here.
   radiosrv:
@@ -295,7 +349,7 @@ extensions:
     frontend: icecast-kh
     # [mounts]: the first station's default mount. A live DJ reaches it too [liquidsoap], so no
     # mount sits idle without a source, and with nothing to play it streams AzuraCast's error
-    # jingle [fallback].
+    # jingle [fallback]. `path` is the mount's own name, which the agent reports it by [agent].
     mountpoints:
       - path: /radio.mp3
         codec: mp3

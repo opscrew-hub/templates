@@ -22,7 +22,7 @@ import {
   generate,
   validateCatalog,
 } from "../../schema/src/index";
-import { CORE_TAG, coreCheck, NEXT_CORE } from "../../scripts/core-check";
+import { CORE_TAG, coreCheck, LATEST_CORE, NEXT_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -50,7 +50,7 @@ const pinned = (name: keyof typeof PINS) => `${PINS[name].repository}@${PINS[nam
  * agent (its `build.test.ts` pins the same hash), copied byte for byte. A new build is a new copy
  * of the file and a new pin.
  */
-const AGENT_SHA256 = "ed5e78b2395360a116f6c454dfe3aa9d559acc63320382e70e064dc30efc664b";
+const AGENT_SHA256 = "6fa7133f67697bd2edcfd2bc2cc1fa9d7900b2c5a9ae6a0f40fae4196cb6d8d0";
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
@@ -66,8 +66,12 @@ const AGENT_TOKEN = {
 
 let entry: CatalogEntry;
 
-function run(coreVersion?: string): Generation {
-  const generated = generate(entry.template, entry.files, entry.sampleInputs, {
+function run(coreVersion?: string, settings: Record<string, boolean> = {}): Generation {
+  const inputs = {
+    ...entry.sampleInputs,
+    settings: { ...entry.sampleInputs.settings, ...settings },
+  };
+  const generated = generate(entry.template, entry.files, inputs, {
     ...CATALOG,
     ...(coreVersion !== undefined && { coreVersion }),
   });
@@ -177,6 +181,8 @@ describe("the Icecast 2.5.0 template", () => {
     expect(entry.template.version).toBe("2.5.0");
     // Icecast's licence, and the Node binary's the radio agent runs on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND MIT");
+    expect(entry.template.upgradeNote).toMatch(/proxy, a CDN or a tunnel is refused/);
+    expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "icecast",
       frontend: "icecast",
@@ -306,7 +312,7 @@ describe("the Icecast 2.5.0 template", () => {
       { name: "OPSCREW_RADIO_STATION_ID", secret: false },
       { name: "OPSCREW_RADIO_AGENT_TOKEN", secret: true },
     ]);
-    const settings = new Map((entry.template.settings ?? []).map((s) => [s.env, s]));
+    const settings = new Map((entry.template.settings ?? []).map((s) => [s.env ?? s.key, s]));
     expect(settings.get("OPSCREW_RADIOSRV_URL")).toMatchObject({ key: "agent-radiosrv-url" });
     expect(settings.get("OPSCREW_RADIO_STATION_ID")).toMatchObject({ key: "agent-station-id" });
     for (const name of ["OPSCREW_RADIOSRV_URL", "OPSCREW_RADIO_STATION_ID"]) {
@@ -344,6 +350,7 @@ describe("the Icecast 2.5.0 template", () => {
   it("holds no secret in a setting: no default, sample value or variable is one", () => {
     const secretEnvs = (entry.template.secrets ?? []).map((secret) => secret.env);
     for (const setting of entry.template.settings ?? []) {
+      if (setting.env === undefined) continue;
       expect(secretEnvs).not.toContain(setting.env);
       if (setting.default !== undefined) {
         expect(findSecretShapes(String(setting.default))).toEqual([]);
@@ -365,6 +372,56 @@ describe("the Icecast 2.5.0 template", () => {
     const file = parse(run(NEXT_CORE).files["opscrew/declared.yaml"] ?? "");
     expect(file).toEqual(run(NEXT_CORE).declared);
     expect(coreCheck(file, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("opens port 8000 for BUTT and Mixxx only when the member turns it on", () => {
+    const setting = entry.template.settings?.find(({ key }) => key === "broadcasting-programs");
+    for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+      const off = run(core);
+      expect(run(core, { "broadcasting-programs": false })).toEqual(off);
+      expect(declaredApp(off.declared).app).not.toHaveProperty("publicPorts");
+
+      const on = run(core, { "broadcasting-programs": true });
+      const { app } = declaredApp(on.declared);
+      expect(app.publicPorts).toEqual([{ port: 8000, protocol: "tcp", purpose: "The encoder" }]);
+      expect({ ...app, publicPorts: undefined }).toEqual(declaredApp(off.declared).app);
+      expect(on.variables).toEqual(off.variables);
+      expect(coreCheck(on.declared, core)).toEqual({ ok: true });
+      expect(on.blockers).toEqual([
+        expect.objectContaining({ code: "G3", targets: ["portainer"] }),
+      ]);
+    }
+    // What the dashboard shows to enter is what the station has.
+    const connect = new Map(setting?.opens?.connect.map(({ label, value }) => [label, value]));
+    expect(`/${connect.get("Mountpoint")}`).toBe(mountpoints()[0]?.path);
+    expect(connect.get("Password")).toBe("ICECAST_SOURCE_PASSWORD in the vault");
+    expect(setting?.opens?.risk).toMatch(
+      /unencrypted, and anyone on the internet can try to guess/,
+    );
+    const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
+    expect(guide.replace(/\s+/g, " ")).toContain(`**${setting?.label}**`);
+  });
+
+  it("opens port 8000 for BUTT and Mixxx with what docs/radio.md adds to declared.yaml", () => {
+    const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
+    const part = guide.split("\n## Sending a stream to Icecast\n")[1]?.split("\n## ")[0] ?? "";
+    const added = parse(/```yaml\n([^`]+)```/.exec(part)?.[1] ?? "");
+    expect(added).toEqual({
+      app: { publicPorts: [{ port: 8000, protocol: "tcp", purpose: "The encoder" }] },
+    });
+    for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+      const declared = declaredApp(run(core).declared);
+      expect(declared.app).toMatchObject({ port: 8000 });
+      expect(declared.app).not.toHaveProperty("publicPorts");
+      const app = { ...declared.app, ...added.app };
+      expect(coreCheck({ ...declared, app }, core)).toEqual({ ok: true });
+    }
+    // What the guide says to type into the program.
+    expect(entry.template.secrets?.map((secret) => secret.env)).toContain(
+      "ICECAST_SOURCE_PASSWORD",
+    );
+    expect(part).toContain("`ICECAST_SOURCE_PASSWORD`");
+    expect(part).toContain("`radio.mp3`");
   });
 
   describe("the generated icecast.xml", () => {

@@ -18,6 +18,14 @@
 # [readme] https://github.com/tModLoader/tModLoader/blob/v2026.10.3.1/patches/tModLoader/Terraria/release_extras/DedicatedServerUtils/README.md
 #   tModLoader's own guide to dedicated servers. It has no support for arm64, and its own Dockerfile
 #   runs the server as user 1000 on port 7777.
+# [workshop] https://github.com/tModLoader/tModLoader/blob/v2026.10.3.1/patches/tModLoader/Terraria/release_extras/DedicatedServerUtils/manage-tModLoaderServer.sh
+#   tModLoader's own server script. It gets mods with SteamCMD, `+login anonymous` and
+#   `+workshop_download_item 1281930 <id>`, and starts the server with `-steamworkshopfolder` and the
+#   `steamapps/workshop` folder they are in.
+# [steamcmd] https://developer.valvesoftware.com/wiki/SteamCMD
+#   Valve's own page: the Linux archive the Dockerfile downloads, and `lib32gcc-s1`, which it needs on
+#   64-bit Debian. Valve last changed the archive on 2018-01-05 and publishes no hash for it, so the
+#   Dockerfile pins the SHA-256 of the file read on 2026-12-26. SteamCMD updates itself when it runs.
 # [registry] https://mcr.microsoft.com/v2/dotnet/runtime/manifests/8.0.34-bookworm-slim
 #   The digest of the image index of Microsoft's .NET 8 runtime on Debian 12, read on 2026-12-25;
 #   its manifests: linux/amd64, linux/arm/v7, linux/arm64/v8.
@@ -59,10 +67,18 @@
 # Note: No `update` action: the version is the release this template pins, so a new one comes with a
 # new version of the template.
 
-# Note: Mods. tModLoader's mods come from the Steam Workshop, and the server reads `.tmod` files from
-# `/data/Mods` and the names to load from `/data/Mods/enabled.json`, a JSON list such as
-# `["ExampleMod"]`. Nothing installs them yet, so no mod folder is named here: the owner puts the
-# files there by hand.
+# Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside the
+# Dockerfile, which copies it to `/opt/gamesrv/mods.sh`, owned by root. The starter installs nothing.
+# When a member pins Steam Workshop items in GameSrv, GameSrv writes it again, and the entrypoint
+# runs it as the game's user before each start: it downloads the items with SteamCMD, which needs no
+# Steam login for them, into `/data/steamapps/workshop` [workshop], and adds their mods' names to
+# `/data/Mods/enabled.json`, a JSON list such as `["ExampleMod"]`. They go in no folder a member
+# picks, so no mod folder is named here. The owner's own mods still work: a `.tmod` file in
+# `/data/Mods`, with its name in that list.
+
+# Note: SteamCMD runs only when a mod has to be downloaded, from a copy among those downloads, which
+# go once the mods are in place. `TMODLOADER_VERSION` in the Dockerfile is the pinned release's year
+# and month, by which GameSrv's script knows which build of a mod fits; both change together.
 
 # Note: The password players type to join is a required setting, the owner's to choose. The
 # entrypoint gives it to the server at every start, in a copy of the settings file outside `/data`,
@@ -81,8 +97,8 @@
 
 id: game-tmodloader
 name: Terraria (tModLoader)
-summary: A dedicated server for Terraria on tModLoader, the mod loader. You add the mods' files
-  yourself. It needs an amd64 server, and it runs on .NET 8, which Microsoft stopped supporting on
+summary: A dedicated server for Terraria on tModLoader, the mod loader, with mods from the Steam
+  Workshop. It needs an amd64 server, and it runs on .NET 8, which Microsoft stopped supporting on
   2026-11-10.
 category: game
 stage: available
@@ -113,8 +129,8 @@ ports:
     purpose: Game traffic from players.
 storage:
   - path: /data
-    purpose: "Worlds, `serverconfig.txt` and logs. For a mod, put its `.tmod` file in `Mods` and its
-      name in `Mods/enabled.json`, then restart the server."
+    purpose: "Worlds, `serverconfig.txt`, logs and mods. For a mod of your own, put its `.tmod` file
+      in `Mods` and its name in `Mods/enabled.json`, then restart."
 workers:
   - name: agent
     command: /opt/opscrew-game-agent/node /opt/opscrew-game-agent/opscrew-game-agent.mjs
@@ -183,6 +199,9 @@ secrets:
     env: GAMESRV_AGENT_TOKEN
     source: agent
     module: gamesrv
+# A server may be a Docker Swarm of your own: OpsCrew 0.2.18 opens the game's port there, on the node
+# that keeps the data, so players connect to that node. It refuses the plan's game server agent
+# there (`gameServer.agent`), and with it the dashboard's actions on the game.
 targets:
   - server
 actions:

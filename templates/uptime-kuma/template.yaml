@@ -53,6 +53,9 @@ web:
 storage:
   - path: /app/data
     purpose: Uptime Kuma data directory (db-config.json, uploaded icons and monitor state).
+    # No database here: Uptime Kuma's is MariaDB (`UPTIME_KUMA_DB_TYPE`), which a snapshot dumps. So the
+    # monitoring goes on.
+    snapshot: live
 services:
   # [db], [core]: external MariaDB bridged from OpsCrew's DB_* / DATABASE_URL into
   # `UPTIME_KUMA_DB_*`.
@@ -87,4 +90,6 @@ targets: [server, portainer]
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Uptime Kuma runs forward-only database patches on startup; restore a snapshot
 # (`restore`) to roll back.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm there are none: back the data up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

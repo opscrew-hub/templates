@@ -9,6 +9,11 @@ licence:
   source: [eula, bds]
 read: "2026-12-07"
 sources:
+  leveldb:
+    url: https://learn.microsoft.com/en-us/minecraft/creator/documents/actorstorage
+    says: >-
+      Microsoft's page on how a Bedrock world stores its actors: each is a key in the world's
+      LevelDB, beside the chunks. Read on 2026-12-30.
   bds:
     url: https://minecraft.wiki/w/Bedrock_Dedicated_Server
     says: >-
@@ -111,6 +116,11 @@ sources:
     says: >-
       Bedrock Edition's syntax is `say <message: message>`; it "Broadcasts message in the chat to
       all players on the server." Read on 2026-12-10.
+  download:
+    url: https://net-secondary.web.minecraft-services.net/api/v1.0/download/links
+    says: >-
+      Mojang's download links, read on 2026-12-26: the Linux server's zip, 1.26.71.1, is 102 MB
+      (its Content-Length).
 ports:
   - port: 19132
     protocol: tcp
@@ -127,9 +137,15 @@ memoryMb:
 diskGb:
   value: 5
   source: [bds, sizes]
+downloadGb:
+  value: 0.1
+  source: [download]
 saves:
   path: serverfiles/worlds
   source: [bds, props, lgsm-config, lgsm-image]
+database:
+  name: each world as a LevelDB
+  source: [leveldb]
 launchThroughStep: true
 editableConfigs:
   - path: serverfiles/allowlist.json

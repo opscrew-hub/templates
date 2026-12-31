@@ -1,0 +1,186 @@
+# Gitea, the self-hosted Git service, on its official rootless image with PostgreSQL.
+# Every fact below names the official page it comes from, as read on 2026-12-29.
+#
+# Sources:
+# [release]   https://github.com/go-gitea/gitea/releases/tag/v29.0.0 (2026-12-28, latest)
+# [licence]   https://github.com/go-gitea/gitea/blob/v29.0.0/LICENSE (MIT)
+# [image]     https://github.com/go-gitea/gitea/blob/v29.0.0/Dockerfile.rootless
+#             (runs as `USER 1000:1000` (`git:git`), binary `/app/gitea/gitea` owned by
+#             `root:root`, `EXPOSE 2222 3000`, `GITEA_WORK_DIR=/var/lib/gitea`,
+#             `GITEA_CUSTOM=/var/lib/gitea/custom`, `GITEA_TEMP=/tmp/gitea`, `TMPDIR=/tmp/gitea`,
+#             default `GITEA_APP_INI=/etc/gitea/app.ini` redirected by the starter Dockerfile to
+#             `/var/lib/gitea/custom/conf/app.ini`,
+#             `ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/docker-entrypoint.sh"]`)
+# [registry]  https://docker.gitea.com/v2/gitea/manifests/29.0.0-rootless (the
+#             Docker-Content-Digest of the OCI image index; its platforms: linux/amd64,
+#             linux/arm64, linux/riscv64)
+# [setup]     https://github.com/go-gitea/gitea/blob/v29.0.0/docker/rootless/usr/local/bin/docker-setup.sh
+#             and docker/rootless/etc/templates/app.ini (`environment-to-ini` applies
+#             `GITEA__SECTION_NAME__KEY_NAME` overrides on every start)
+# [security]  https://github.com/go-gitea/gitea/blob/v29.0.0/modules/setting/security.go
+#             (`INSTALL_LOCK`, `SECRET_KEY`; when `INSTALL_LOCK=true` and `INTERNAL_TOKEN` is
+#             unset, Gitea generates and saves a valid `INTERNAL_TOKEN` in `app.ini`)
+# [health]    https://github.com/go-gitea/gitea/blob/v29.0.0/routers/web/healthcheck/check.go
+#             (`GET /api/healthz` checks `database:ping` and `cache:ping` when `INSTALL_LOCK=true`,
+#             returning 200 on pass and 424 on failure)
+# [mailer]    https://github.com/go-gitea/gitea/blob/v29.0.0/modules/setting/mailer.go
+#             (`ENABLED`, `PROTOCOL` in `"smtp+starttls" | "smtps" | "smtp"`, `SMTP_ADDR`,
+#             `SMTP_PORT`, `FROM`, `USER`, `PASSWD`)
+# [cli]       https://github.com/go-gitea/gitea/blob/v29.0.0/cmd/migrate.go,
+#             cmd/admin_user_list.go, cmd/admin_user_create.go and cmd/helper.go (`gitea migrate`,
+#             `gitea admin user list --admin`, `gitea admin user create --admin --password-file -`
+#             with username, email and vaulted password read from stdin)
+# [backup]    https://docs.gitea.com/administration/backup-and-restore ("Stop the Gitea service (`server`
+#             here) and run the dump."), read on 2026-12-30
+# [queue]     https://github.com/go-gitea/gitea/blob/v29.0.0/custom/conf/app.example.ini (the queues
+#             are LevelDB in `queues/common` and the issue index is bleve's in `indexers`, both by
+#             default) and modules/nosql/manager_leveldb.go (a corrupted LevelDB is recovered at start)
+# [index]     https://github.com/go-gitea/gitea/blob/v29.0.0/modules/indexer/issues/indexer.go
+#             (`log.Fatal` when bleve can't open it; its log says to remove the folder)
+# [core]      OpsCrew v0.2.18, packages/iac-templates/src/catalog/entries.ts (the PostgreSQL entry)
+id: gitea
+name: Gitea
+summary: A lightweight, self-hosted Git service with pull requests, issues, packages and Actions.
+category: git
+stage: available
+upstream:
+  homepage: https://about.gitea.com
+  source: https://github.com/go-gitea/gitea
+  # [licence]: MIT License.
+  licence: MIT
+version: 29.0.0
+upgradeNote:
+  "On a server, Gitea now pauses for each snapshot, the one before each release included. In a
+  Portainer its files are copied while in use: after a restore, a push made during the copy may be half
+  there. If Gitea doesn't start then, delete its folder indexers and start it again."
+releaseNotes: https://github.com/go-gitea/gitea/releases/tag/v29.0.0
+images:
+  app:
+    # [image], [release], [registry]: official rootless image (`USER 1000:1000`, root-owned binary).
+    repository: docker.gitea.com/gitea
+    tag: 29.0.0-rootless
+    digest: sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64
+# [image]: the starter Dockerfile redirects `GITEA_APP_INI` to `/var/lib/gitea/custom/conf/app.ini`
+# so all writable state lives in `/var/lib/gitea`. OpsCrew keeps folders relative to `WORKDIR`,
+# never `WORKDIR` itself, so the starter Dockerfile sets `WORKDIR /var/lib` and keeps
+# `/var/lib/gitea`.
+workdir: /var/lib
+web:
+  # [image], [setup]: Gitea listens on HTTP port 3000; Git works over HTTPS behind the edge.
+  # Built-in SSH (port 2222) stays disabled (`DISABLE_SSH=true`) until OpsCrew publishes non-web
+  # TCP ports (G3).
+  port: 3000
+  # [health]: `GET /api/healthz` pings PostgreSQL and the cache once `INSTALL_LOCK=true` is set,
+  # answering 200 when healthy and 424 while the database is unreachable.
+  healthPath: /api/healthz
+  # Git pushes, release assets and package uploads benefit from a 100 MB edge body limit.
+  maxBodyMb: 100
+  # Two copies of Gitea can't share one data folder, so the old one stops before the new one starts.
+  single: true
+  # A repository's pages hold its files' names in their paths, such as `.env.example`.
+  probeRule: root
+# [image]: repositories, LFS objects, avatars, attachments, logs and `custom/conf/app.ini` all live
+# under `/var/lib/gitea`.
+# Note: the image also declares `VOLUME /etc/gitea` [image], which a Dockerfile can't take back. Nothing
+# is written there, so each container only gets an empty, unused volume.
+storage:
+  - path: /var/lib/gitea
+    purpose: Git repositories, LFS objects, attachments, logs and app.ini.
+    # [backup], [queue]: Gitea says to stop it for a backup, and its queues and issue index are
+    # databases, so it stops while a snapshot copies the folder: longer, the more it holds.
+    snapshot: stopped
+    # OpsCrew can't stop it there, and no copy would lose the repositories. After a restore, a push made
+    # during the copy may be half there. Gitea recovers its queues itself [queue], but ends at its start
+    # when its issue index doesn't open [index]: without the folder `indexers` it starts and makes a
+    # new one (docs/snapshots.md).
+    snapshotOnPortainer: live
+services:
+  # [setup]: the starter `opscrew-entrypoint.sh` bridges OpsCrew's PostgreSQL variables
+  # (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` or `DATABASE_URL`) into
+  # `GITEA__database__*` so `environment-to-ini` keeps `app.ini` in sync on every boot.
+  # [core]: OpsCrew chooses the version (default 17), memory and licence.
+  - kind: postgres
+    memoryMb: 512
+    licence: PostgreSQL
+resources:
+  memoryMb:
+    # Upstream gives no fixed memory floor: Gitea is a single Go binary; 256 MB minimum and
+    # 512 MB recommended are this template's judgement for small teams.
+    minimum: 256
+    recommended: 512
+  # 10 GB holds Git repositories, LFS objects and database growth for a small team.
+  diskGb: 10
+settings:
+  # [setup]: public host name written to `[server] DOMAIN`.
+  - key: domain
+    label: Forge domain
+    env: GITEA__server__DOMAIN
+    type: hostname
+    fill: domain
+    required: true
+  # [setup]: full public https:// URL written to `[server] ROOT_URL`.
+  - key: root-url
+    label: Forge URL
+    env: GITEA__server__ROOT_URL
+    type: string
+    fill: url
+    required: true
+  # [setup], [cli]: defaults to `true` here so no open registration page is exposed on the public
+  # web. With `INSTALL_LOCK=true`, the release command idempotently creates the first admin user
+  # from `GITEA_ADMIN_USERNAME`, `GITEA_ADMIN_EMAIL` and the generated `GITEA_ADMIN_PASSWORD`
+  # when no admin exists yet.
+  - key: disable-registration
+    label: Disable public registration
+    env: GITEA__service__DISABLE_REGISTRATION
+    type: boolean
+    default: true
+    required: true
+  # [cli]: initial administrator username created on first deploy when no admin account exists.
+  - key: admin-username
+    label: Admin username
+    env: GITEA_ADMIN_USERNAME
+    type: string
+    default: gitea-admin
+    required: true
+  # [cli]: initial administrator email address required by `gitea admin user create`.
+  - key: admin-email
+    label: Admin email
+    env: GITEA_ADMIN_EMAIL
+    type: email
+    fill: email
+    required: true
+secrets:
+  # [security]: encrypts stored secrets (such as webhooks and 2FA keys) in the database; also
+  # ensures `INSTALL_LOCK=true` on first boot.
+  - key: secret-key
+    label: Encryption secret key
+    env: GITEA_SECRET_KEY
+    source: generated
+  # [cli]: initial administrator password sealed in the member's vault and passed via stdin
+  # (`--password-file -`) by the release command only when no admin user exists yet.
+  - key: admin-password
+    label: Admin password
+    env: GITEA_ADMIN_PASSWORD
+    source: generated
+# [mailer]: when `SMTP_HOST` is set, the starter entrypoint enables `[mailer]` and maps these
+# variables to `GITEA__mailer__*`. Without `SMTP_HOST`, Gitea runs without outbound mail.
+smtp:
+  need: optional
+  env:
+    host: SMTP_HOST
+    port: SMTP_PORT
+    tls: SMTP_PROTOCOL
+    from: SMTP_FROM
+    username: SMTP_USERNAME
+    password: SMTP_PASSWORD
+  tlsValues:
+    starttls: smtp+starttls
+    implicit: smtps
+    none: smtp
+targets: [server, portainer]
+# [cli]: runs database migrations and creates the initial admin user once (when no admin
+# exists yet) before each release starts, without ever printing the password or passing it in argv.
+releaseCommand: /usr/local/bin/opscrew-release.sh
+# No `rollback`: Gitea runs forward-only database schema migrations; a backup (`restore`) is the
+# way back.
+actions: [deploy, upgrade, logs, restore, destroy]

@@ -1,7 +1,18 @@
-// The shared template schema (@opscrew/templates): the catalog's CI and the control plane run the
-// same source. It does no I/O: it takes file contents and returns results.
+// The shared template schema (@opscrew/templates): the catalog's CI and OpsCrew's dashboard run
+// the same source. It does no I/O: it takes file contents and returns results.
 
+export { CORE_DIALECTS_COMMIT, CORE_RCON_DIALECTS } from "./core-rcon-dialects";
 export {
+  CORE_RCON_COMMIT,
+  CORE_RCON_GAMES,
+  CORE_RCON_PROTOCOLS,
+  CORE_RCON_REFUSALS,
+} from "./core-rcon-games";
+export {
+  type CoreControlParam,
+  type CoreRconDialect,
+  type CoreRconGame,
+  type CoreRconWrite,
   consoleGameOf,
   GAME_CONSOLES_CATALOG_FILE,
   GAME_RCON_DIALECTS,
@@ -14,8 +25,12 @@ export {
   type GameRconProtocol,
   type GameRconSupport,
   gameConsoleOf,
+  gameHasZeroId,
   gameRconSupport,
   nativeRconDialect,
+  nativeRconGame,
+  nativeRconRefusal,
+  RCON_COMMANDS_SINCE,
 } from "./game-consoles";
 export {
   CAPABILITY_MIN_CONFIRMATION,
@@ -124,6 +139,7 @@ export {
   LOOPBACK_RCON_HOST,
   PUBLIC_PORTS_REFUSED_ON,
   sha256Hex,
+  targetMatters,
 } from "./generate";
 export { GIT_HOSTS, type GitHost, gitHostLimits } from "./git-hosts";
 export {
@@ -156,9 +172,13 @@ export {
   CAP_ADD_ALLOWLIST,
   type CatalogFile,
   CatalogFileSchema,
+  DOCKER_COMMAND_RCON_PROTOCOLS,
   gameControlContextFor,
   IMAGE_PLACEHOLDER,
+  openedPorts,
+  type PortSwitch,
   SHARED_ACTIONS,
+  settingVariables,
   TEMPLATE_SCHEMA_VERSION,
   type Template,
   type TemplatePicker,
@@ -168,6 +188,7 @@ export {
   TemplateSchema,
   type TemplateTarget,
   templateRuntime,
+  withOpenedPorts,
 } from "./template";
 export {
   type CatalogEntry,

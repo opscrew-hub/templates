@@ -66,6 +66,14 @@
 #   game's user" types the command into the game's tmux session; for `attach` "the reply carries
 #   `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set
 #   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
+# [core-health] https://github.com/opscrew-hub/opscrew/blob/c556bf7d7d9814b89fd616deb0367fbf95dc3865/docs/guide/apps-without-web.md
+#   OpsCrew's guide, from 0.2.18: "LinuxGSM's container stays up when its game never starts", so
+#   `kind: linuxgsm` "looks for the game's session instead": "A deploy succeeds once the game has
+#   run for 30 seconds without a break." `installSeconds`, 300 to 7200, "is the longest a deploy
+#   waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts
+#   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
+#   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
+#   deploy goes on from there.
 # [guide] https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
 #   Iron Gate's guide: "Valheim uses the specified Port AND specified Port+1. Default Ports are
 #   2456-2457." It names no protocol. The default save path on Linux is
@@ -107,6 +115,9 @@
 # [no-srv] https://www.valheimgame.com/support/a-guide-to-dedicated-servers/
 #   Not published: the guide names no DNS SRV lookup; players join by address and port, or
 #   through the server list. False, so GameSrv publishes no SRV record.
+# [download] https://api.steamcmd.net/v1/info/896660
+#   Steam's own data on app 896660 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+#   its Linux and shared depots download 1.91 GB in the public branch.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -116,8 +127,10 @@
 # starter entrypoint runs it at each start of the game, as the game's user. At the first start,
 # while `serverfiles` is empty, it runs LinuxGSM's `auto-install` first, because LinuxGSM installs
 # the game only while `serverfiles` is empty and a mod folder made before the install would stop it
-# [base-user]. A failed install or a failed script stops the start, so the game never runs without
-# its pinned mods.
+# [base-user]. An install that was cut off runs again at the next start; when it keeps failing
+# although the game is complete, remove the folder `/data/.opscrew-installing` to start the game as
+# it is. A failed install or a failed script stops the start, so the game never runs without its
+# pinned mods.
 
 # Note: The password players type to join is a required setting, the owner's to choose: Valheim
 # takes one of at least 5 characters (lgsm-config) and quits without it. The start step
@@ -135,7 +148,10 @@
 # line in them.
 
 # Note: LinuxGSM's start parameters turn Crossplay on (-crossplay, lgsm-config): players then join
-# through a relay, and the ports still tell servers on one address apart (guide).
+# through a relay, and the ports still tell servers on one address apart (guide). The query port,
+# UDP 2457, then doesn't answer: LinuxGSM offers Steam's server queries only for a public server
+# without Crossplay (lgsm-config). So GameSrv shows no player count. Without -crossplay only Steam
+# players can join (guide).
 
 # Note: The vanilla server loads no mods. Its mod folder, serverfiles/BepInEx/plugins, is read only
 # once BepInEx is in the server's folder (the pack's BepInExPack_Valheim folder, bepinex-pack) and
@@ -190,7 +206,7 @@ images:
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: vh
-    digest: sha256:3216f8ce592c03255d411b43c72bdb2211e6fc662daa92e7878c70d8070c2070
+    digest: sha256:abff4d14ef16db26d1823c35f85bdc955b77d6f403dfdd0a22992198ad86166c
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:
@@ -201,8 +217,14 @@ images:
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
-# reports G3.
+# [core-health]: a deploy waits until the game itself runs. The first install downloads 1.91 GB
+# ([download]); `installSeconds` is three times what that takes at 100 Mbit/s and 15 minutes more,
+# from the core's default of 30 minutes to its most, 120. An update of a server that has its files
+# installs nothing. Before core 0.2.18 a deploy only checks that the container keeps running.
+healthCheck:
+  kind: linuxgsm
+  installSeconds: 1800
+# No `web`: a game server serves no HTTP; generation reports G3.
 ports:
   # [guide], [lgsm-ports], [lgsm-config].
   - port: 2456
@@ -367,16 +389,14 @@ extensions:
 # [base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container
 # hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which
 # belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and
-# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that
-# sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The
-# game itself keeps none.
+# runs the game as that user through gosu (`SETUID`, `SETGID`); and `KILL` lets the entrypoint end
+# a stuck update of that user's. The game itself keeps none.
 app:
   capAdd:
     - CHOWN
     - SETUID
     - SETGID
     - DAC_OVERRIDE
-    - FOWNER
     - KILL
 # [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay
 # from the game's own image types console commands there and their delivery is confirmed.

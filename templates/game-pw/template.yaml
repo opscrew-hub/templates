@@ -66,6 +66,21 @@
 #   game's user" types the command into the game's tmux session; for `attach` "the reply carries
 #   `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set
 #   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
+# [core-health] https://github.com/opscrew-hub/opscrew/blob/c556bf7d7d9814b89fd616deb0367fbf95dc3865/docs/guide/apps-without-web.md
+#   OpsCrew's guide, from 0.2.18: "LinuxGSM's container stays up when its game never starts", so
+#   `kind: linuxgsm` "looks for the game's session instead": "A deploy succeeds once the game has
+#   run for 30 seconds without a break." `installSeconds`, 300 to 7200, "is the longest a deploy
+#   waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts
+#   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
+#   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
+#   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
 # [requirements] https://docs.palworldgame.com/getting-started/requirements
 #   Pocketpair's server requirements: CPU "4 Core +", memory "16GB" and "Recommended for larger
 #   than 32GB", and "8GB is also bootable, but increases the possibility of server crashes due to
@@ -104,6 +119,9 @@
 # [no-srv] https://docs.palworldgame.com/settings-and-operation/arguments
 #   Not published: Pocketpair's server pages name no DNS SRV lookup; players join by address and
 #   port, or through the community server list. False, so GameSrv publishes no SRV record.
+# [download] https://api.steamcmd.net/v1/info/2394010
+#   Steam's own data on app 2394010 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+#   its Linux and shared depots download 4.52 GB in the public branch.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -113,8 +131,10 @@
 # starter entrypoint runs it at each start of the game, as the game's user. At the first start,
 # while `serverfiles` is empty, it runs LinuxGSM's `auto-install` first, because LinuxGSM installs
 # the game only while `serverfiles` is empty and a mod folder made before the install would stop it
-# [base-user]. A failed install or a failed script stops the start, so the game never runs without
-# its pinned mods.
+# [base-user]. An install that was cut off runs again at the next start; when it keeps failing
+# although the game is complete, remove the folder `/data/.opscrew-installing` to start the game as
+# it is. A failed install or a failed script stops the start, so the game never runs without its
+# pinned mods.
 
 # Note: The saves folder is Pal/Saved, the folder the server's settings live in (configuration);
 # its worlds are kept beside them. Pocketpair's pages read here don't name the save folder itself,
@@ -136,9 +156,14 @@
 
 # Note: The admin password is a required setting: OpsCrew generates it, the owner reads or changes
 # it in the project's secrets, and the start step (scripts/games/start-steps/pw.sh, copied into the
-# starter files) writes it to AdminPassword in PalWorldSettings.ini (configuration) at every start.
-# The server doesn't start without one of at least 12 characters. A password the owner set in that
-# file stays.
+# starter files) writes it to AdminPassword in PalWorldSettings.ini (configuration) at every start,
+# in place of any other, with RCONEnabled and RCONPort. The server doesn't start without one of at
+# least 12 characters, and console commands need 24 to 128 letters and digits: with any other the
+# server starts, and its log says so.
+
+# Note: Pocketpair has deprecated RCON (https://docs.palworldgame.com/api/rcon/, read on
+# 2026-12-27) and says that a later update removes it. Console commands fail from then on, until
+# this template changes.
 
 # Note: The 16 GB least memory is Pocketpair's figure (requirements); 8 GB boots but risks crashes.
 
@@ -165,17 +190,19 @@ upstream:
 # LinuxGSM installs the game's own build into `/data` at the first start, so neither pins the
 # game's version: `gamesrv.update` moves it.
 version: v26.6.0
-upgradeNote: "The admin password is now a setting of the project, and the server gets it at every
-  start: change it in the project's secrets. An admin password you set in the server's settings
-  yourself stays. If LinuxGSM's config sets preexecutable, remove that line, or the server doesn't
-  start."
+upgradeNote: "With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go
+  over the game's private remote console (RCON), so you approve a new plan before the deploy. The
+  console takes the admin password, which is a secret of the project. At every start it replaces one
+  you set in PalWorldSettings.ini, so give your admins the project's. Console commands need the
+  password OpsCrew made, or one of 24 to 128 letters and digits. If LinuxGSM's config sets
+  preexecutable, remove that line, or the server doesn't start."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: pw
-    digest: sha256:bff1a0763257c1958f89961c1761812bd2b8f8c90d2e63877e962a18a05b6df7
+    digest: sha256:ec5430c76105f6d89acffc462d53425c18216e1cd5080ea8bcaf0922ba729074
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:
@@ -186,8 +213,14 @@ images:
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
-# reports G3.
+# [core-health]: a deploy waits until the game itself runs. The first install downloads 4.52 GB
+# ([download]); `installSeconds` is three times what that takes at 100 Mbit/s and 15 minutes more,
+# from the core's default of 30 minutes to its most, 120. An update of a server that has its files
+# installs nothing. Before core 0.2.18 a deploy only checks that the container keeps running.
+healthCheck:
+  kind: linuxgsm
+  installSeconds: 2100
+# No `web`: a game server serves no HTTP; generation reports G3.
 ports:
   # [requirements], [arguments], [lgsm-ports], [lgsm-config].
   - port: 8211
@@ -331,16 +364,14 @@ extensions:
 # [base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container
 # hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which
 # belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and
-# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that
-# sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The
-# game itself keeps none.
+# runs the game as that user through gosu (`SETUID`, `SETGID`); and `KILL` lets the entrypoint end
+# a stuck update of that user's. The game itself keeps none.
 app:
   capAdd:
     - CHOWN
     - SETUID
     - SETGID
     - DAC_OVERRIDE
-    - FOWNER
     - KILL
 # [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay
 # from the game's own image types console commands there and their delivery is confirmed.
@@ -349,3 +380,14 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [configuration]: from core 0.2.18 a console command goes over the game's RCON,
+  # and the reply has the game's answer. The password is the secret in PW_ADMIN_PASSWORD, which
+  # OpsCrew generates, and the game's own start step turns RCON on with it before each start of the
+  # game. The port isn't in `ports`, so nothing publishes it. The game's answers carry packet id 0
+  # or the login's instead of the command's, as OpsCrew's own list of RCON games says, so `zeroId`
+  # has the agent take those. An earlier core gets the console alone.
+  rcon:
+    port: 25575
+    passwordVar: PW_ADMIN_PASSWORD
+    commands: true
+    zeroId: true

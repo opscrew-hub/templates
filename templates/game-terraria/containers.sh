@@ -22,6 +22,7 @@ clean_all() {
 trap clean_all EXIT
 
 join=$(made)
+dummy=$(made)
 caps=(--cap-add CHOWN --cap-add SETUID --cap-add SETGID)
 settings=(
   -e WORLD_NAME="Test World"
@@ -51,9 +52,12 @@ wait_started() { # container name, max seconds
 
 # 1. First start: creates world, serverconfig.txt, and banlist.txt as a non-root user, listens on
 #    TCP 7777, takes `say` on stdin, and keeps the password out of logs, `/proc` cmdlines, and `/data`.
-app first -d -i "${caps[@]}" > /dev/null
+#    The game's own process doesn't have the game agent's token.
+app first -d -i "${caps[@]}" -e GAMESRV_AGENT_TOKEN="$dummy" > /dev/null
 want "$(wait_started first 120)" started "first start reaches Server started"
 want "$(docker exec "$id-first" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "TerrariaServer.bin.x86_64" || continue; uid=$(awk "/^Uid:/ { print \$2 }" "$p/status"); [ "$uid" -gt 0 ] && echo nonroot || echo root; break; done')" nonroot "runs as an ordinary non-root user"
+# Read as the game's user: only it may read its processes' environment here. HOME shows it was read.
+want "$(docker exec -u 1000:1000 "$id-first" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q "^[^ ]*TerrariaServer.bin.x86_64" || continue; tr "\0" "\n" < "$p/environ" | sed -n -e "s/^HOME=.*/read/p" -e "s/^GAMESRV_AGENT_TOKEN=.*/token/p"; break; done')" read "the game's process doesn't have the agent's token"
 want "$(docker exec "$id-first" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < "$p/cmdline" 2>/dev/null; echo; done' | grep -cF "$join" || true)" 0 "join password absent from process command lines"
 want "$(docker logs "$id-first" 2>&1 | grep -cF "$join" || true)" 0 "join password absent from container logs"
 want "$(docker exec -u 1000:1000 "$id-first" sh -c 'cat /data/serverconfig.txt' | grep -cF "$join" || true)" 0 "join password absent from /data/serverconfig.txt"

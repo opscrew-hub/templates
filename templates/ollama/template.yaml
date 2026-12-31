@@ -81,6 +81,8 @@ web:
 storage:
   - path: /home/ollama/.ollama
     purpose: Downloaded LLM weights, manifests, server config and instance identity key.
+    # No database here: weights are files named by their hash, written once.
+    snapshot: live
 resources:
   memoryMb:
     # Template's own judgement: CPU-only inference requires enough RAM to hold quantized model
@@ -137,4 +139,6 @@ secrets:
 targets: [server, portainer]
 # No `rollback`: newer Ollama releases can pull model formats or write `server.json` fields that
 # older releases may not read; restore a snapshot (`restore`) to roll back.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm there are none: back the folder up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

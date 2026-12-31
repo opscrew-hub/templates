@@ -32,6 +32,7 @@ export const TEMPLATES_GAME_CONTROL_EXTRA_LIMITS = {
   promptLength: 200,
   patternLength: 256,
   maxChoicePoints: 3,
+  maxWaysToMatch: 10_000,
 } as const;
 
 export const CORE_091_GAME_CONTROL_ID_PATTERN = "^[a-z][a-z0-9-]{1,31}\\.[a-z][a-z0-9-]{1,31}$";

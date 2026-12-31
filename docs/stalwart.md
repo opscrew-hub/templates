@@ -5,6 +5,10 @@ a server of your own. The first deploy sets it up: the host name, your mail doma
 the first administrator and how it reads a visitor's address behind OpsCrew's HTTPS proxy. These
 steps are left for you.
 
+Don't deploy it to a Docker Swarm. OpsCrew 0.2.18 opens the mail ports there and doesn't refuse the
+app, but on the web address Stalwart can't tell visitors apart there, so
+[a ban](#when-an-address-is-banned) could shut out everyone.
+
 ## After the first deploy
 
 1. **Sign in** at `https://<the app's address>/admin` as `admin@<your mail domain>`, with the
@@ -28,6 +32,25 @@ steps are left for you.
 
 The figures' exporter is on from the first deploy, and only with its user name and password. Keep
 both set: with neither, anyone could read the figures.
+
+## Snapshots pause the mail
+
+OpsCrew 0.2.18 stops Stalwart while it copies the mail folder, at every snapshot: by hand, on a
+schedule and before each release. Stalwart's database can't be copied safely while it runs. Until the
+copy is done nobody can read or send mail, and other servers can't deliver; they normally keep the
+mail and try again. The pause is short for a small server and grows with the mail it holds. Schedule
+snapshots for a quiet hour, and leave room on the disk: each one holds all the mail.
+
+**Don't rely on a snapshot taken with OpsCrew 0.2.17 or older.** It copied the database while Stalwart
+wrote to it, so it may not open again. Take a new one after you update OpsCrew and deploy again. The
+mail stays where it is: nothing moves.
+
+**On a Docker Swarm of your own** OpsCrew takes no snapshot before a release. Take one by hand before
+you upgrade: `npx opscrew snapshot`.
+
+To back up without a pause, turn on [Stalwart's own backup](https://stalw.art/docs/management/backup)
+in `/admin` under Settings > Storage > Data Retention, to a bucket outside the server. OpsCrew's
+`restore` can't put that one back; follow Stalwart's page.
 
 ## When an address is banned
 

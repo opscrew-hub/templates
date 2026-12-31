@@ -1,7 +1,8 @@
-#!/bin/sh
+#!/bin/bash
 # Renders Icecast 2.5.0's runtime XML configuration from environment variables into an ephemeral
 # 0600 file (never written to the persistent volume or an editable file), validates it with
-# xmllint, and execs Icecast. Never echoes secret values.
+# xmllint, and runs Icecast with HAProxy in front of it (opscrew-haproxy.cfg): when one of the two
+# ends, so does the container, which Docker then starts again. Never echoes secret values.
 set -eu
 
 if [ -z "${ICECAST_SOURCE_PASSWORD:-}" ]; then
@@ -101,12 +102,22 @@ umask 077
     printf '    <option name="timeout" value="15" />\n'
     printf '  </yp-directory>\n'
   fi
-  # The public port comes first: Icecast takes its own port, which a mount's `listenurl` names,
-  # from the first <listen-socket> (src/cfgfile.c, `_parse_listen_socket`). The second one listens
-  # on the loopback address only (doc/config_file: <bind-address> "limits this port to only listen
-  # for connections from this address"), and is the one place `/admin/` answers (see <paths>).
-  printf '  <listen-socket>\n'
+  # HAProxy listens on the public port, 8000, for Icecast: the first socket, a virtual one, says so.
+  # Icecast takes its own port, which a mount's `listenurl` names, from the first <listen-socket>
+  # (src/cfgfile.c, `_parse_listen_socket`), and counts a request from HAProxy's address that has an
+  # X-Forwarded-For as that socket's, with the visitor's address in the access log
+  # (<client-address>, <trusted-proxy>; src/connection_handle.c, `check_trusted_proxy`).
+  # The real ones listen on the loopback address only (doc/config_file: <bind-address> "limits this
+  # port to only listen for connections from this address"): 8002 for HAProxy, and 8001, the one
+  # place `/admin/` answers (see <paths>).
+  printf '  <listen-socket type="virtual" id="haproxy">\n'
   printf '    <port>8000</port>\n'
+  printf '    <client-address>127.0.0.1</client-address>\n'
+  printf '  </listen-socket>\n'
+  printf '  <listen-socket>\n'
+  printf '    <port>8002</port>\n'
+  printf '    <bind-address>127.0.0.1</bind-address>\n'
+  printf '    <trusted-proxy>#haproxy</trusted-proxy>\n'
   printf '  </listen-socket>\n'
   printf '  <listen-socket>\n'
   printf '    <port>8001</port>\n'
@@ -138,14 +149,17 @@ umask 077
   # `/admin/` answers only on the loopback port. Icecast matches each request's path against the
   # <resource> entries in order, the first match winning, before it decides whether the request is
   # an admin command (src/connection_handle.c, `connection_handle_client`: `_handle_resources`,
-  # then `_update_admin_command`). On the public port, `/admin/...` becomes a path of no file, so
+  # then `_update_admin_command`). On the public port (8000 behind HAProxy, 8002 for an encoder's
+  # connection, which says no visitor's address), `/admin/...` becomes a path of no file, so
   # it answers 404. The encoders' metadata update, `/admin/metadata` with the source password,
   # stays on the public port: an MP3 source sends its song titles there. SHOUTcast's
   # `/admin.cgi` (its metadata command, src/admin.c) is refused there too, so the public port
   # takes no admin password at all.
-  printf '    <resource source="/admin.cgi" port="8000" destination="/opscrew-admin-refused/admin.cgi"/>\n'
-  printf '    <resource source="/admin/metadata" port="8000"/>\n'
-  printf '    <resource source="/admin/" prefixmatch="true" port="8000" destination="/opscrew-admin-refused/"/>\n'
+  for port in 8000 8002; do
+    printf '    <resource source="/admin.cgi" port="%s" destination="/opscrew-admin-refused/admin.cgi"/>\n' "$port"
+    printf '    <resource source="/admin/metadata" port="%s"/>\n' "$port"
+    printf '    <resource source="/admin/" prefixmatch="true" port="%s" destination="/opscrew-admin-refused/"/>\n' "$port"
+  done
   printf '    <alias source="/" destination="/status.xsl"/>\n'
   printf '  </paths>\n'
   # The error log goes to the container's output: a log file named `-` is standard error
@@ -166,4 +180,21 @@ umask 077
 
 chmod 0600 "$CONF_PATH"
 xmllint --noout "$CONF_PATH"
-exec icecast -c "$CONF_PATH"
+
+# Neither program reads its passwords from its environment.
+unset ICECAST_SOURCE_PASSWORD ICECAST_RELAY_PASSWORD ICECAST_ADMIN_PASSWORD
+# Icecast refuses a listener over its own limit itself, so HAProxy takes more: the station page, the
+# health check and the players' status requests come on top.
+export STATION_MAX_CONNECTIONS=$((MAX_CLIENTS_VAL + 200))
+
+stopping=
+trap 'stopping=1' TERM INT
+icecast -c "$CONF_PATH" &
+haproxy -db -f "${STATION_HAPROXY_CONFIG:-/usr/local/etc/opscrew-haproxy.cfg}" &
+# Ends when one of the two does, or at a signal. Docker's stop ends a stream that plays: neither
+# program waits for its listeners.
+wait -n || true
+# shellcheck disable=SC2046
+kill -TERM $(jobs -p) 2> /dev/null || true
+wait || true
+[ -n "$stopping" ] || { echo "error: Icecast or HAProxy ended by itself" >&2; exit 1; }

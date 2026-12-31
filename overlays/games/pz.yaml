@@ -8,6 +8,11 @@ licence:
   source: [steam]
 read: "2026-12-04"
 sources:
+  databases:
+    url: https://theindiestone.com/forums/index.php?/topic/48819-mp-file-types-what-are-these/
+    says: >-
+      The Indie Stone's forum: a multiplayer save's players.db and vehicles.db are SQLite databases.
+      Read through a web search's extract on 2026-12-30.
   wiki:
     url: https://pzwiki.net/wiki/Dedicated_server
     says: >-
@@ -49,6 +54,16 @@ sources:
       servercfgdir="${HOME}/Zomboid/Server" and servercfg="${selfname}.ini", so the server's
       settings are Zomboid/Server/pzserver.ini; querymode 2 with querytype "protocol-valve"
       (Steam's A2S); SteamCMD appid 380870, with no Steam login.
+  lgsm-game-config:
+    url: https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/pz/server.ini
+    says: >-
+      The settings file LinuxGSM installs as Zomboid/Server/pzserver.ini: RCONPort=27015, and
+      RCONPassword=ADMINPASSWORD, a placeholder. Read on 2026-12-27.
+  lgsm-install:
+    url: https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/install_config.sh
+    says: >-
+      For `pz`, the install downloads that settings file and puts a password it makes at random in
+      the placeholder's place (fn_set_config_vars). Read on 2026-12-27.
   lgsm-image:
     url: https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
     says: >-
@@ -93,6 +108,11 @@ sources:
       connected players, used as /servermsg "My Message"; `quit` saves and shuts the server down.
       It documents no command to pause autosave while the world is copied. Read through a web
       search's extract on 2026-12-10: the wiki refuses automated reads.
+  download:
+    url: https://api.steamcmd.net/v1/info/380870
+    says: >-
+      Steam's own data on app 380870 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 2.04 GB in the public branch.
 ports:
   - port: 16261
     protocol: udp
@@ -109,9 +129,15 @@ memoryMb:
 diskGb:
   value: 20
   source: [sizes]
+downloadGb:
+  value: 2.04
+  source: [download]
 saves:
   path: Zomboid
   source: [wiki, settings, lgsm-config, lgsm-image]
+database:
+  name: SQLite's players.db and vehicles.db
+  source: [databases]
 editableConfigs: []
 modFolders:
   - path: Zomboid/mods
@@ -123,13 +149,22 @@ secrets:
     generated: true
     source: [admin-password, lgsm-config]
 launchThroughStep: true
+fownerFor: >-
+  as root, the start step replaces the game's settings file, which the game's user owns, with a copy
+  that keeps its mode.
 upgradeNote: >-
   The admin password is now a setting of the project, and the server gets it at every start: change
   it in the project's secrets. A change made in the game is lost at its next start.
   This is also a good time to look through the game's list of administrators.
+  With OpsCrew 0.2.18 or later, a console command shows the game's answer: commands go over the
+  game's private remote console (RCON), so you approve a new plan before the deploy. The server gets
+  a new RCON password at its next start, in place of one you set in pzserver.ini.
 rconSupported:
   value: true
-  source: [settings]
+  source: [settings, lgsm-game-config, lgsm-install]
+rconCommands:
+  port: 27015
+  source: [settings, lgsm-game-config]
 srvSupported:
   value: false
   source: [no-srv]
@@ -149,8 +184,15 @@ notes:
     (Zomboid/Saves/Multiplayer/pzserver, wiki), the server's settings (Zomboid/Server, settings)
     and the mods, so a backup keeps them together.
   - >-
-    RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON is
-    off until pzserver.ini sets an RCON password (settings).
+    RCON's TCP 27015 (settings) stays private: only the project's own containers reach it. RCON is
+    on from the first start: LinuxGSM's install writes pzserver.ini with an RCON password it makes
+    at random (lgsm-game-config, lgsm-install). With an empty one there, RCON is off (settings).
+    From OpsCrew 0.2.18 the start-up script puts the password OpsCrew generates there before each
+    start, with the port, and changes nothing else.
+  - >-
+    RCON answers about a minute after the game starts, while it still loads its world. A console
+    command sent before that fails, and one sent while the world loads can take too long: send it
+    again once the server is up.
   - >-
     Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the RCON
     and join passwords, which come from the vault, and GameSrv's config editor shows and writes

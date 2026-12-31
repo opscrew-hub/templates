@@ -5,6 +5,9 @@
 # them when it ends. Exit code 1 means that a check failed. Nothing runs them by itself: run one when
 # its template's image or release command changes.
 #
+# A script with more kept folders than one mounts each from a volume named `$id-<name>`, which is
+# removed too.
+#
 # A script sets `kept` (the kept folder's path) and `settings` (`docker run` options, the
 # environment), sources this file, and ends with `finish`. Containers start as OpsCrew starts them: with no
 # capability and no way to new privileges.
@@ -19,13 +22,13 @@ clean() { # Docker complains about what was never made, so what counts is what i
   left=$(docker ps -aq --filter "name=^$id-")
   [ -z "$left" ] || docker rm -f -v $left > /dev/null 2>&1
   docker network rm $id $id-edge > /dev/null 2>&1
-  docker volume rm $id > /dev/null 2>&1
+  docker volume rm $id $(docker volume ls -q --filter "name=^$id-") > /dev/null 2>&1
   docker rmi $id > /dev/null 2>&1
   rm -rf "$work"
   left=$(
     docker ps -a --filter "name=^$id-" --format 'container {{.Names}}'
     docker network ls --format 'network {{.Name}}' | grep -x -e "network $id" -e "network $id-edge"
-    docker volume ls --format 'volume {{.Name}}' | grep -x "volume $id"
+    docker volume ls --format 'volume {{.Name}}' | grep -x -e "volume $id" -e "volume $id-.*"
     docker image ls --format 'image {{.Repository}}' | grep -x "image $id"
     [ ! -e "$work" ] || echo "folder $work"
   )
@@ -77,6 +80,11 @@ healthy() { # container, path, seconds
   local s
   for s in $(seq "$3"); do [ "$(status "$1" "$2")" = 200 ] && { echo healthy; return; }; sleep 1; done
   echo "not healthy"
+}
+stops() { # container: stops as OpsCrew stops it for a snapshot of a `stopped` folder, not killed
+  local began=$SECONDS code; docker stop -t 120 $id-$1 > /dev/null
+  code=$(docker inspect $id-$1 --format '{{.State.ExitCode}}')
+  want "$([ "$code" = 137 ] && echo killed || echo "by itself")" "by itself" "it stops, code $code after $((SECONDS - began)) s"
 }
 
 mariadb() {

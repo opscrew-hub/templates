@@ -395,8 +395,8 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       {
         settings: {},
         linuxgsm: {
-          shortname: "mc",
-          appSlug: "mc-1",
+          shortname: "vh",
+          appSlug: "vh-1",
           rconPort: 25575,
           ports: [{ port: 25565, protocol: "tcp", purpose: "Game" }],
         },
@@ -414,8 +414,8 @@ describe("generate and validateCatalog for bare-metal linuxgsm", () => {
       {
         settings: {},
         linuxgsm: {
-          shortname: "mc",
-          appSlug: "mc-1",
+          shortname: "vh",
+          appSlug: "vh-1",
           console: "linuxgsm",
           rconPort: 25575,
           ports: [{ port: 25565, protocol: "tcp", purpose: "Game" }],

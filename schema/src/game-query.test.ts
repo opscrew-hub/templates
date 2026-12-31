@@ -213,10 +213,13 @@ describe("the template's query facts", () => {
     TemplateSchema.safeParse(t).error?.issues.map(({ path, message }) => [path.join("."), message]);
 
   it("are only under `extensions`, where earlier versions of this schema take any key", () => {
-    for (const id of ["game-rust", LGSM]) {
+    for (const [id, keys] of [
+      ["game-rust", ["console", "rcon"]],
+      [LGSM, ["console"]],
+    ] as const) {
       const { extensions: _, ...rest } = entry(id).template;
       expect(JSON.stringify(rest)).not.toContain('"a2s"');
-      expect(Object.keys(rest.game ?? {})).toEqual(["console"]);
+      expect(Object.keys(rest.game ?? {}).sort()).toEqual(keys);
     }
   });
 

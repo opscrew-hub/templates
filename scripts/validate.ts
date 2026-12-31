@@ -1,8 +1,8 @@
 /**
  * `pnpm validate [templates/<id>]`: the catalog's CI. Reads the tree (or one template's folder
  * with `catalog.yaml`), runs `validateCatalog`, then generates each template with its sample
- * inputs, for the released core and for the next one, and runs the core check of each on its
- * `opscrew/declared.yaml`. Prints every problem with its
+ * inputs, for the released core, the next one and the newest on each target, and runs the core check
+ * of each on its `opscrew/declared.yaml`. Prints every problem with its
  * path and exits 1 on any.
  */
 import { execFileSync } from "node:child_process";
@@ -17,6 +17,7 @@ import {
   GAME_SETTINGS_CATALOG_FILE,
   type Generation,
   generate,
+  type Template,
   templateRuntime,
   validateCatalog,
 } from "../schema/src/index";
@@ -24,8 +25,8 @@ import {
   CORE_TAG,
   type CoreSchema,
   coreCheck,
+  LATEST_CORE,
   LINUXGSM_CORE,
-  MAILCOW_CORE,
   NEXT_CORE,
 } from "./core-check";
 
@@ -35,16 +36,42 @@ type CoreCheck = (
   core: CoreSchema,
 ) => { ok: true } | { ok: false; problems: string[] };
 
+/** One generation the catalog checks; `target` only for a core whose output depends on it. */
+interface Check {
+  coreVersion: string | undefined;
+  core: CoreSchema;
+  target?: Template["targets"][number];
+}
+
 /**
  * Each generation the catalog checks: for no core version (every released core), and for the
  * next release, each against that release's schema.
  */
-const CHECKS: { coreVersion: string | undefined; core: CoreSchema }[] = [
+const CHECKS: Check[] = [
   { coreVersion: undefined, core: CORE_TAG },
   { coreVersion: NEXT_CORE, core: NEXT_CORE },
 ];
 
 import { readTree } from "./read-tree";
+
+/**
+ * The folders a declared app for a Portainer copies while the app is stopped. The core refuses that
+ * there in a rule its JSON schema can't hold.
+ */
+export function stoppedFolders(declared: {
+  storage?: {
+    files?: { snapshot?: string };
+    volumes?: { name: string; snapshot?: string }[];
+  };
+}): string[] {
+  const refused = "can't have `snapshot: stopped` on a Portainer";
+  return [
+    ...(declared.storage?.files?.snapshot === "stopped" ? [`storage.files: ${refused}`] : []),
+    ...(declared.storage?.volumes ?? [])
+      .filter((volume) => volume.snapshot === "stopped")
+      .map(({ name }) => `storage.volumes: ${name} ${refused}`),
+  ];
+}
 
 /** One template generated with its sample inputs, for no core version. */
 export interface Generated {
@@ -76,14 +103,21 @@ export function validateTree(
     let first: Generation | undefined;
     let fits = true;
     const runtime = templateRuntime(template);
-    const checks: { coreVersion: string | undefined; core: CoreSchema }[] =
+    const checks: Check[] =
       runtime === "linuxgsm"
         ? [...CHECKS, { coreVersion: LINUXGSM_CORE, core: LINUXGSM_CORE }]
-        : runtime === "mailcow"
-          ? [...CHECKS, { coreVersion: MAILCOW_CORE, core: MAILCOW_CORE }]
-          : CHECKS;
-    for (const { coreVersion, core } of checks) {
-      const result = generate(template, starter, sampleInputs, { commit, coreVersion });
+        : [
+            ...CHECKS,
+            ...template.targets.map(
+              (target): Check => ({
+                coreVersion: LATEST_CORE,
+                core: LATEST_CORE,
+                target,
+              }),
+            ),
+          ];
+    for (const { coreVersion, core, target } of checks) {
+      const result = generate(template, starter, sampleInputs, { commit, coreVersion, target });
       if (!result.ok) {
         for (const { path, message } of result.problems) {
           problems.push({
@@ -105,13 +139,18 @@ export function validateTree(
       ) {
         continue;
       }
-      const checked = check(parse(result.generation.files[DECLARED_FILE] ?? ""), core);
-      if (checked.ok) continue;
+      const declared = parse(result.generation.files[DECLARED_FILE] ?? "");
+      const checked = check(declared, core);
+      const refused = [
+        ...(checked.ok ? [] : checked.problems),
+        ...(target === "portainer" ? stoppedFolders(declared) : []),
+      ];
+      if (refused.length === 0) continue;
       fits = false;
-      for (const problem of checked.problems) {
+      for (const problem of refused) {
         problems.push({
           path: `${base}/template.yaml`,
-          message: `its generated opscrew/declared.yaml${coreVersion === undefined ? "" : ` for core ${coreVersion}`} doesn't fit the core's declared.schema.json (${core}): ${problem}`,
+          message: `its generated opscrew/declared.yaml${coreVersion === undefined ? "" : ` for core ${coreVersion}${target === undefined ? "" : ` on a ${target}`}`} doesn't fit the core's declared.schema.json (${core}): ${problem}`,
         });
       }
     }

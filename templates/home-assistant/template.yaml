@@ -28,6 +28,11 @@
 # [health]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/frontend/__init__.py
 #             (`ManifestJSONView`: `GET /manifest.json`, `requires_auth = False`, answers HTTP 200
 #             before and after onboarding without redirecting)
+# [recorder]  https://www.home-assistant.io/integrations/recorder/ (SQLite's `home-assistant_v2.db` in
+#             `/config`; when it finds it corrupt, it moves it aside and starts a new one)
+# [backup]    https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/recorder/backup.py
+#             (Home Assistant's own backup locks the database for writes while it runs), read on
+#             2026-12-30
 # [languages] https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/generated/languages.py
 # [onboard]   https://github.com/home-assistant/core/blob/2026.12.0/homeassistant/components/onboarding/views.py
 #             and homeassistant/auth/providers/homeassistant.py (`GET /api/onboarding`,
@@ -38,15 +43,17 @@ id: home-assistant
 name: Home Assistant
 summary: Open-source home automation platform for devices, dashboards and automations (bridged networking behind HTTPS; HTTP, cloud, MQTT and IP integrations work without host mDNS).
 category: automation
-# Offered with OpsCrew 0.2.18 (opscrew-hub/templates#67): two copies of Home Assistant can't share one
-# data folder, so the old one has to stop before the new one starts (opscrew-hub/opscrew#623).
-stage: example
+stage: available
 upstream:
   homepage: https://www.home-assistant.io
   source: https://github.com/home-assistant/core
   # [licence]: Apache License 2.0.
   licence: Apache-2.0
 version: 2026.12.0
+upgradeNote: "On a server, Home Assistant now pauses for each snapshot, the one before each release
+  included, and its automations don't run meanwhile. In a Portainer its history's database is copied
+  while in use: if it doesn't open after a restore, Home Assistant starts a new one and the history is
+  lost, but accounts, settings and automations are plain files."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
@@ -67,10 +74,21 @@ web:
   healthPath: /manifest.json
   # Backups, camera snapshots and uploaded media benefit from a 50 MB edge body limit.
   maxBodyMb: 50
+  # Two copies of Home Assistant can't share one data folder, so the old one stops before the new one
+  # starts.
+  single: true
 # [image], [config]: holds `configuration.yaml`, `.storage/`, SQLite recorder database and logs.
 storage:
   - path: /config
     purpose: Home Assistant configuration, auth storage, SQLite recorder database and logs.
+    # [recorder], [backup]: a copy of SQLite's files while it writes may not open again, and only Home
+    # Assistant itself can lock it. So it stops while a snapshot copies the folder, and its automations
+    # don't run until it is back.
+    snapshot: stopped
+    # OpsCrew can't stop it there. The configuration and the accounts are plain files. If the copied
+    # database doesn't open after a restore, Home Assistant starts a new one: only the history is lost
+    # [recorder].
+    snapshotOnPortainer: live
 resources:
   memoryMb:
     # Template's own judgement: Python asyncio core, frontend and SQLite recorder run in 512 MB
@@ -194,4 +212,6 @@ targets: [server, portainer]
 releaseCommand: /usr/local/bin/opscrew-release.sh
 # No `rollback`: Home Assistant runs forward-only `.storage` and SQLite recorder schema migrations;
 # restore a snapshot (`restore`) to roll back.
+# On a Docker Swarm of your own, take that snapshot by hand before an upgrade: OpsCrew takes none at a
+# deploy there. In a Portainer with a Swarm there are none: back the folder up yourself.
 actions: [deploy, upgrade, logs, restore, destroy]

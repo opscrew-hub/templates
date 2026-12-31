@@ -44,6 +44,8 @@ storage:
   # `/home/eggdrop/eggdrop/data`, which is the folder to keep.
   - path: /home/eggdrop/eggdrop/data
     purpose: The generated eggdrop.conf, the user file and the channel file.
+    # Plain text files, no database.
+    snapshot: live
 resources:
   memoryMb:
     # Upstream gives no figure. BotSrv's docs put a typical bot at 40 to 120 MB [botsrv]; these

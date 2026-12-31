@@ -32,7 +32,10 @@ let generation: Generation;
 function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -66,7 +69,7 @@ describe("the n8n template", () => {
     expect(dockerfile).toContain("N8N_SECURE_COOKIE=true");
     expect(dockerfile).toContain("N8N_VERSION_NOTIFICATIONS_ENABLED=false");
     expect(dockerfile).toContain("N8N_DIAGNOSTICS_ENABLED=false");
-    expect(dockerfile).toContain("N8N_DISABLED_MODULES=data-table");
+    expect(dockerfile).not.toContain("N8N_DISABLED_MODULES");
     expect(Object.keys(generation.files).sort()).toEqual([
       "Dockerfile",
       "opscrew-bootstrap.mjs",
@@ -91,14 +94,17 @@ describe("the n8n template", () => {
       releaseCommand: "/usr/local/bin/opscrew-release.sh",
       maxBodyMb: 50,
       memoryMb: 1024,
+      single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: ".n8n" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: ".n8n", snapshot: "live" },
+    });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
     ]);
     expect(generation.blockers.map((blocker) => blocker.code)).toEqual([]);
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 
   it("fills domain URLs, generates N8N_ENCRYPTION_KEY, keeps N8N_OWNER_PASSWORD as user vault secret, and supports optional SMTP", () => {
@@ -239,7 +245,9 @@ describe("the n8n template", () => {
             async connect() {}
             async end() {}
             async query(sql) {
-              const grant = sql.includes("GRANT TEMPORARY ON DATABASE");
+              const grant =
+                sql.includes("GRANT TEMPORARY ON DATABASE") &&
+                sql.includes("GRANT CREATE ON SCHEMA public");
               fs.appendFileSync(process.env.LOG, grant ? "grant\\n" : "owner?\\n");
               return { rows: [{ claimed: fs.existsSync(process.env.LOG + ".owner") }] };
             }

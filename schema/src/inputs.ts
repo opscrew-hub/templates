@@ -4,7 +4,13 @@
  * name is the one exception the inputs carry, for the vault: generation records it nowhere.
  */
 import { z } from "zod";
-import { nativeRconDialect } from "./game-consoles";
+import { CORE_RCON_GAMES } from "./core-rcon-games";
+import {
+  GAME_RCON_DIALECTS,
+  GAME_RCON_TRANSPORTS,
+  type GameRconProtocol,
+  nativeRconDialect,
+} from "./game-consoles";
 import { gameQueryFor } from "./game-query";
 import { findSecretShapes } from "./secrets";
 import { PortSchema, plainTextProblem, SmtpSettingsSchema } from "./smtp";
@@ -87,7 +93,7 @@ export type LinuxGsmAptPackage = z.infer<typeof LinuxGsmAptPackageSchema>;
 
 /**
  * LinuxGSM game shortname, such as `armar`, `mc`, `rust`, `cs2`.
- * Format-checked here; Control Plane and GameSrv validate it against the pinned LinuxGSM `v26.6.0`
+ * Format-checked here; OpsCrew's dashboard and GameSrv validate it against the pinned LinuxGSM `v26.6.0`
  * catalog, and Core `0.2.16` validates the resolved `serverScript` on apply.
  */
 export const LinuxGsmShortnameSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, {
@@ -210,6 +216,21 @@ export const LinuxGsmConsoleModeSchema = z
   })
   .transform((value) => value as "linuxgsm" | "rcon");
 
+/**
+ * The protocols of a public port that may have RCON's number, for `input`'s game: UDP where RCON
+ * answers on TCP at the game's own port, both where players reach the console itself.
+ */
+export function rconSharesPort(input: {
+  shortname: string;
+  console?: string | undefined;
+}): readonly ("tcp" | "udp")[] {
+  if (!Object.hasOwn(CORE_RCON_GAMES, input.shortname)) return [];
+  // Beside the usual console, only a game with controls over its players has RCON.
+  if (input.console !== "rcon" && nativeRconDialect(input.shortname) === undefined) return [];
+  const port = CORE_RCON_GAMES[input.shortname]?.port;
+  return port === "game" ? ["udp"] : port === "public" ? ["tcp", "udp"] : [];
+}
+
 /** Structured bare-metal LinuxGSM generation input (`inputs.linuxgsm`). */
 export const LinuxGsmInputSchema = z
   .strictObject({
@@ -235,9 +256,10 @@ export const LinuxGsmInputSchema = z
       .optional(),
     console: LinuxGsmConsoleModeSchema.optional(),
     /**
-     * RCON's private port on this server's own address: for a game whose RCON the core's agent uses
-     * for approved controls (Arma Reforger), beside the tmux console, or with `console: "rcon"`,
-     * which generation refuses from core 0.2.18.
+     * RCON's port, which only this server itself reaches: with `console: "rcon"`, or beside the
+     * tmux console for a game whose RCON serves approved controls over its players. A game
+     * whose RCON shares its own port number (`port: "game"` in the core's list) takes that number,
+     * and lists it under `ports` for UDP alone.
      */
     rconPort: LinuxGsmPortNumberSchema.optional(),
     aptPackages: z
@@ -246,11 +268,12 @@ export const LinuxGsmInputSchema = z
         message: `At most ${MAX_LINUXGSM_APT_PACKAGES} extra OS packages are allowed.`,
       })
       .optional(),
-    /** Recorded and hashed here for audit parity with Control Plane's catalog-backed EULA gate. */
+    /** Recorded and hashed here for audit parity with the dashboard's own EULA gate. */
     eulaAccepted: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
     const seen = new Set<string>();
+    const shared = rconSharesPort(input);
     for (const [i, entry] of input.ports.entries()) {
       const key = `${entry.protocol}:${entry.port}`;
       if (seen.has(key)) {
@@ -262,7 +285,11 @@ export const LinuxGsmInputSchema = z
       } else {
         seen.add(key);
       }
-      if (input.rconPort !== undefined && entry.port === input.rconPort) {
+      if (
+        input.rconPort !== undefined &&
+        entry.port === input.rconPort &&
+        !shared.includes(entry.protocol)
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["ports", i, "port"],
@@ -503,14 +530,28 @@ export function inputsSchemaFor(template: Template) {
         code: "custom",
         path: ["linuxgsm", "rconPort"],
         message:
-          'Console mode "rcon" requires a loopback RCON port (1024–65535): set `console: "linuxgsm"`, or provide `rconPort` below OpsCrew 0.2.18, the first that no longer takes this mode.',
+          'Console mode "rcon" requires a loopback RCON port (1024–65535): provide `rconPort`, or set `console: "linuxgsm"`.',
       });
-    } else if (consoleMode === "linuxgsm" && lgsm.rconPort !== undefined) {
-      // With this console, only a dialect's RCON uses the port, over UDP as the query does.
+    } else if (lgsm.rconPort !== undefined) {
+      const dialect = nativeRconDialect(lgsm.shortname);
+      const game = Object.hasOwn(CORE_RCON_GAMES, lgsm.shortname)
+        ? CORE_RCON_GAMES[lgsm.shortname]
+        : undefined;
+      const protocol =
+        dialect !== undefined
+          ? GAME_RCON_DIALECTS[dialect].protocol
+          : (game?.protocol as GameRconProtocol | undefined);
+      // A TCP port may have the query's number: only RCON over UDP clashes with it. A console on the
+      // public port answers beside the query there.
+      const clashes =
+        lgsm.rconPort === inputs.queryPort &&
+        (game?.port ?? "own") === "own" &&
+        protocol !== undefined &&
+        GAME_RCON_TRANSPORTS[protocol] === "udp";
       const problem =
-        nativeRconDialect(lgsm.shortname) === undefined
-          ? "is only for Arma Reforger, whose RCON OpsCrew uses beside this console; remove `rconPort`."
-          : lgsm.rconPort === inputs.queryPort
+        consoleMode === "linuxgsm" && dialect === undefined
+          ? "is only for a game whose players OpsCrew has controls over: they use its RCON beside this console; remove `rconPort`."
+          : clashes
             ? "is the query port too; give RCON a port of its own."
             : undefined;
       if (problem !== undefined) {

@@ -5,6 +5,8 @@
  * the core's `opscrew/plan.yaml` with them.
  */
 import { z } from "zod";
+import { CORE_RCON_DIALECTS } from "./core-rcon-dialects";
+import { type GameRconDialect, nativeRconDialect } from "./game-consoles";
 import {
   checkControlPrerequisites,
   type ResolveGameControlsContext,
@@ -19,6 +21,15 @@ import {
   plainTextProblem,
   SmtpUseSchema,
 } from "./smtp";
+
+/** From the copy itself: `game-consoles.ts` imports this file, and may load after it. */
+const DIALECT_IDS = Object.keys(CORE_RCON_DIALECTS) as [GameRconDialect, ...GameRconDialect[]];
+
+/**
+ * The protocols besides Source RCON in which the core (0.2.18) sends a LinuxGSM image's console
+ * commands in Docker (`game.rcon.commands`): Rust's, 7 Days to Die's and FiveM's.
+ */
+export const DOCKER_COMMAND_RCON_PROTOCOLS = ["webrcon", "telnet", "fivem"] as const;
 
 /** The schema version `catalog.yaml` declares. A catalog of another version is refused whole. */
 export const TEMPLATE_SCHEMA_VERSION = 1;
@@ -192,15 +203,41 @@ export function templateRuntime(template: { runtime?: TemplateRuntime }): Templa
  * `game` fields alone (never from untyped `extensions`). Used consistently by `TemplateSchema`,
  * `validateCatalog`, and `scripts/games/generate.ts`.
  */
-export function gameControlContextFor(template: {
-  readonly runtime?: TemplateRuntime;
-  readonly game?: {
-    readonly console: "attach" | "linuxgsm" | "rcon";
-    readonly rcon?: { readonly port: number; readonly passwordVar: string };
-  };
-}): ResolveGameControlsContext {
+export function gameControlContextFor(
+  template: {
+    readonly runtime?: TemplateRuntime;
+    readonly game?: {
+      readonly console: "attach" | "linuxgsm" | "rcon";
+      readonly rcon?: {
+        readonly port: number;
+        readonly passwordVar: string;
+        readonly commands?: true;
+      };
+    };
+  },
+  /**
+   * One server on bare metal, whose game and RCON port are its own (`inputs.linuxgsm`), not the
+   * template's.
+   */
+  server?: {
+    readonly shortname: string;
+    readonly console?: "linuxgsm" | "rcon";
+    readonly rconPort?: number;
+  },
+): ResolveGameControlsContext {
   const runtime = templateRuntime(template) === "linuxgsm" ? "linuxgsm" : "docker";
+  if (runtime === "linuxgsm" && server !== undefined) {
+    const consoleMode = server.console ?? defaultLinuxGsmConsole(template);
+    // Beside the tmux console, only a dialect's RCON is there, for its controls.
+    const usesRcon = consoleMode === "rcon" || nativeRconDialect(server.shortname) !== undefined;
+    return {
+      runtime,
+      console: consoleMode,
+      hasRcon: usesRcon && server.rconPort !== undefined,
+    };
+  }
   const consoleMode = template.game?.console ?? (runtime === "docker" ? "attach" : "linuxgsm");
+  // `rcon.commands` beside LinuxGSM's console is for commands alone, never for a control.
   const hasRcon = consoleMode === "rcon" && template.game?.rcon !== undefined;
   return { runtime, console: consoleMode, hasRcon };
 }
@@ -461,6 +498,43 @@ const ModuleIdSchema = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/, {
 
 const LANGUAGE_TAG = "must be a language's web tag, such as `de` or `pt-BR`";
 
+/** A port of a container that OpsCrew opens to the internet. */
+const PublicPortShape = {
+  /** The port number. */
+  port: PortSchema,
+  /** Its protocol. */
+  protocol: z.enum(["tcp", "udp"]),
+  /** What it is for, such as `SMTP submission`: one line of at most 120 characters. */
+  purpose: SingleLineSchema(120),
+};
+
+/** The public port a `boolean` setting opens while it is on ({@link withOpenedPorts}). */
+const OpenedPortSchema = z.strictObject({
+  ...PublicPortShape,
+  /**
+   * Whose container listens on it: `app` (the default) or one of `companions`. Unlike in `ports`, it
+   * may be the app's web port, for programs that can't go through the edge: they then reach the app
+   * without the edge's TLS and login, which `risk` has to say.
+   */
+  image: NameSchema.optional(),
+  /** Who needs it, which the form always shows: one sentence of at most 160 characters. */
+  about: SingleLineSchema(160),
+  /**
+   * What it risks and costs, which the form shows while it is on: one line of at most 400
+   * characters. The form itself says which port opens and where OpsCrew can't open one.
+   */
+  risk: SingleLineSchema(400),
+  /**
+   * What to enter in the program that connects, in its form's order: 1 to 8 names and values, one
+   * line each. The dashboard shows them after the app's address and this port. For a password, name
+   * the variable the vault keeps it in, never a value.
+   */
+  connect: z
+    .array(z.strictObject({ label: SingleLineSchema(60), value: SingleLineSchema(200) }))
+    .min(1)
+    .max(8),
+});
+
 /** A value the member gives at generation, which the app reads from a variable. Never a secret. */
 const SettingSchema = z
   .strictObject({
@@ -468,8 +542,8 @@ const SettingSchema = z
     key: NameSchema,
     /** What the dashboard calls it. */
     label: z.string().min(1),
-    /** The variable the app reads it from. */
-    env: EnvVarNameSchema,
+    /** The variable the app reads it from. Only a setting with `opens` may do without. */
+    env: EnvVarNameSchema.optional(),
     /** What its value is. */
     type: SettingTypeSchema,
     /** The values an `enum` setting takes; only for `enum`. */
@@ -518,6 +592,12 @@ const SettingSchema = z
         message: "must have at least one language",
       })
       .optional(),
+    /**
+     * Only on a `boolean` setting whose default is `false`: a public port that opens while the member
+     * has it on, for a port most members don't need. Off, the template generates what it would
+     * without it, but for the setting's own `env`.
+     */
+    opens: OpenedPortSchema.optional(),
     /** Few members change it: the form keeps it behind "More settings". */
     advanced: z.literal(true).optional(),
     /** Whether generation needs a value: given, the default, or filled. */
@@ -526,8 +606,17 @@ const SettingSchema = z
   .superRefine((setting, ctx) => {
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
+    if (setting.env === undefined && setting.opens === undefined) {
+      issue("env", "is missing: name the variable the app reads the value from");
+    }
+    if (setting.opens !== undefined && (setting.type !== "boolean" || setting.default !== false)) {
+      issue(
+        "opens",
+        "is only for a `boolean` setting with `default: false`: the port stays closed until the member turns it on",
+      );
+    }
     for (const field of ["key", "env"] as const) {
-      if (isCredentialName(setting[field])) {
+      if (isCredentialName(setting[field] ?? "")) {
         issue(
           field,
           "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`",
@@ -693,6 +782,31 @@ export const TemplateSchema = z
         }),
         /** The largest request body the edge lets through, in MB. */
         maxBodyMb: z.int().min(1).max(2048).optional(),
+        /**
+         * `true` when two copies of the app must never run at once, as when both would write one
+         * folder: every deploy then stops the old version before the new one starts (the core's
+         * `app.single`, 0.2.18). An older core can't promise that, so there the template has a
+         * blocker (G11).
+         */
+        single: z.literal(true).optional(),
+        /**
+         * `true` when the app's answers never end, such as a radio stream: OpsCrew then refuses a
+         * proxy, CDN or tunnel in front of it, which could cut the stream or hold it back (the core's
+         * `app.streaming`, 0.2.18). An older core has no such field, so it is left out there.
+         */
+        streaming: z.literal(true).optional(),
+        /**
+         * `root` for an app whose own paths hold a name bots probe for, such as
+         * `/files/site/.env`: the edge's rule then blocks such names only at the start of a path
+         * (the core's `security.probeRule`, 0.2.18). An older core has no such field, so it is left
+         * out there. Never for a WordPress site: the core refuses it.
+         */
+        probeRule: z.literal("root").optional(),
+        /**
+         * The longest a new version may take to answer `healthPath`, in seconds (the core's
+         * `app.healthTimeoutSeconds`, 0.2.18). Without it, and on an older core, 60.
+         */
+        healthTimeoutSeconds: z.int().min(60).max(900).optional(),
       })
       .optional(),
     /**
@@ -702,12 +816,23 @@ export const TemplateSchema = z
      * absent) and 90 seconds more for that. Never put a secret in the command. Only for the target
      * `server`. A start period needs core 0.2.15: before it such a check is left out, and the core
      * checks that the container keeps running, as it does without this field.
+     *
+     * `kind: linuxgsm` is for a game on LinuxGSM's image (core 0.2.18): a deploy waits until the
+     * game itself runs, for up to `installSeconds` (1800 when absent) while LinuxGSM installs or
+     * updates it. Before 0.2.18 it is left out like a start period.
      */
     healthCheck: z
-      .strictObject({
-        command: CommandLineSchema.max(500, { message: "must be at most 500 characters" }),
-        startPeriodSeconds: z.int().min(0).max(900).optional(),
-      })
+      .discriminatedUnion("kind", [
+        z.strictObject({
+          kind: z.literal("command").optional(),
+          command: CommandLineSchema.max(500, { message: "must be at most 500 characters" }),
+          startPeriodSeconds: z.int().min(0).max(900).optional(),
+        }),
+        z.strictObject({
+          kind: z.literal("linuxgsm"),
+          installSeconds: z.int().min(300).max(7200).optional(),
+        }),
+      ])
       .optional(),
     /**
      * Public ports besides the web process's, such as a mail server's 25 and 587: at most 32, each
@@ -717,12 +842,7 @@ export const TemplateSchema = z
     ports: z
       .array(
         z.strictObject({
-          /** The port number. */
-          port: PortSchema,
-          /** Its protocol. */
-          protocol: z.enum(["tcp", "udp"]),
-          /** What it is for, such as `SMTP submission`: one line of at most 120 characters. */
-          purpose: SingleLineSchema(120),
+          ...PublicPortShape,
           /**
            * The image whose container listens on it: `app` (the default) or one of `companions`.
            * A port of another image stays a blocker (G3).
@@ -745,6 +865,23 @@ export const TemplateSchema = z
            * mounts it at `path`. A folder of another image stays a blocker (G4).
            */
           image: NameSchema.optional(),
+          /**
+           * How a snapshot copies it (`snapshot` in the core's `storage.files` or
+           * `storage.volumes[]`, 0.2.18): `live` while the app runs; `stopped`, for a database's
+           * files, which only make a whole copy while nothing writes to them; or `none`, for what
+           * the app makes again. OpsCrew can't stop an app in a Portainer for a copy, so `stopped`
+           * becomes `none` there, or `snapshotOnPortainer`. Left out, it is `live`, except for an
+           * app's only folder on a Docker Swarm of the member's own, where the app stops.
+           *
+           * Adding or changing it moves nothing: the folder keeps its Docker volume.
+           */
+          snapshot: z.enum(["live", "stopped", "none"]).optional(),
+          /**
+           * With `snapshot: stopped`, how a Portainer copies it: `live`, when a copy made while the
+           * app runs is still worth more than none, because most of the folder is plain files. The
+           * template says what may not open again after a restore, and how to get it back.
+           */
+          snapshotOnPortainer: z.literal("live").optional(),
         }),
       )
       .max(MAX_STORAGE_FOLDERS)
@@ -784,11 +921,21 @@ export const TemplateSchema = z
             .optional(),
           /** The variables of `settings`, `secrets` or `smtp` it is given, each once (at most 64). */
           envFrom: z.array(EnvVarNameSchema).min(1).max(64).optional(),
+          /**
+           * Its shared memory (/dev/shm) in MB, at most its `memoryMb`, whose limit it counts
+           * toward (the core's `shmSizeMb`, 0.2.18). Without it, and on an older core, Docker's 64.
+           */
+          shmSizeMb: z.int().min(64).max(4096).optional(),
         }),
       )
       .min(1)
       .max(MAX_COMPANIONS)
       .optional(),
+    /**
+     * The companions that are up before `releaseCommand` runs, such as the app's own database (the
+     * core's `app.dependsOn`, 0.2.18). An older core starts every companion after the command.
+     */
+    dependsOn: z.array(NameSchema).min(1).max(MAX_COMPANIONS).optional(),
     /** Backing services OpsCrew runs next to the app, from the core's service catalog. */
     services: z
       .array(
@@ -851,6 +998,11 @@ export const TemplateSchema = z
           command: CommandLineSchema,
           /** Its memory in MB; the core's default when absent. */
           memoryMb: MemoryMbSchema.optional(),
+          /**
+           * How long a stop waits for it to finish what it does before it is ended, in seconds; the
+           * core's default, 30, when absent.
+           */
+          stopGraceSeconds: z.int().min(5).max(600).optional(),
         }),
       )
       .optional(),
@@ -960,25 +1112,56 @@ export const TemplateSchema = z
      * writes to the container's stdin, which a LinuxGSM game never reads, and the reply says
      * `unconfirmed`. `rcon`: sends commands over the game's RCON on a private network, with
      * `rcon.port` and `rcon.passwordVar` (which OpsCrew generates; never declare it in `settings`,
-     * `secrets` or `smtp`, and never publish `rcon.port` as a public TCP port of the app).
+     * `secrets` or `smtp` here, and never publish `rcon.port` as a public TCP port of the app).
+     * `linuxgsm` takes `rcon` too, with `commands: true`: from the core's 0.2.18, commands then go
+     * over RCON and the reply has the game's answer.
      */
     game: z
       .strictObject({
         /** How a console command reaches the game. */
         console: z.enum(["linuxgsm", "attach", "rcon"]),
         /**
-         * With `console: rcon` only: the TCP port the game listens on for RCON in its container,
-         * and the variable it reads RCON's password from (generated by OpsCrew).
+         * With `console: rcon`, or `console: linuxgsm` and `commands: true`: the TCP port the game
+         * listens on for RCON in its container, and the variable it reads RCON's password from
+         * (generated by OpsCrew).
          */
         rcon: z
           .strictObject({
-            /** The TCP port of RCON in the game's container, never a public TCP port of the app. */
+            /**
+             * The port of RCON in the game's container: a TCP port that is never a public one of the
+             * app, but for FiveM the game's own port, over UDP.
+             */
             port: PortSchema,
             /**
              * The variable the game reads RCON's password from, generated by OpsCrew: never
-             * declared in `settings`, `secrets` or `smtp`.
+             * declared in `settings` or `smtp`. With `commands` it may be a generated one of
+             * `secrets`, for a game whose RCON takes its admin password. Not for FiveM.
              */
             passwordVar: EnvVarNameSchema,
+            /**
+             * What the game speaks, when that isn't Source RCON. With `commands` only: `webrcon`
+             * (Rust), `telnet` (7 Days to Die) or `fivem`, whose RCON is on the port players use.
+             */
+            protocol: z.enum(DOCKER_COMMAND_RCON_PROTOCOLS).optional(),
+            /**
+             * The game's own command set, for a game whose players OpsCrew's agent can act on in
+             * Docker. Without it a plan can't allow controls over them. An older core gets none.
+             */
+            dialect: z.enum(DIALECT_IDS).optional(),
+            /**
+             * With `console: linuxgsm` only: console commands go over RCON instead of the game's tmux
+             * session, so the reply has the game's answer (the core's 0.2.18). A command fails while
+             * RCON does; it is never typed into the session instead. So the image's own start step
+             * must turn RCON on, with the password in `passwordVar`, before the game starts.
+             */
+            commands: z.literal(true).optional(),
+            /**
+             * With `commands` and Source RCON only: the game's answers carry packet id 0 or the
+             * login's instead of the command's, as Palworld's do, and without this no answer arrives
+             * (the core's 0.2.18). For exactly the games the core's own list marks so, since others
+             * send unasked packets with these ids: {@link gameHasZeroId}.
+             */
+            zeroId: z.literal(true).optional(),
           })
           .optional(),
       })
@@ -1026,6 +1209,14 @@ export const TemplateSchema = z
           path: ["healthCheck"],
           message:
             "is for an app on a server: OpsCrew runs no app without `web` in a Portainer; remove `portainer` from `targets`",
+        });
+      }
+      if (template.healthCheck?.kind === "linuxgsm" && template.game?.console !== "linuxgsm") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["healthCheck", "kind"],
+          message:
+            "is for a game on LinuxGSM's image: set `game.console` to `linuxgsm`, or give a `command`",
         });
       }
     } else if (runtime === "linuxgsm") {
@@ -1258,17 +1449,68 @@ export const TemplateSchema = z
           message:
             "is required with `console: rcon`: name RCON's TCP port and the variable holding its password",
         });
-      } else if (kind !== "rcon" && rcon !== undefined) {
+      } else if (kind === "linuxgsm" && rcon !== undefined && rcon.commands === undefined) {
         ctx.addIssue({
           code: "custom",
           path: ["game", "rcon"],
-          message: "is only for `console: rcon`; remove it, or set `console: rcon`",
+          message:
+            "needs `commands: true` with `console: linuxgsm`, for console commands over RCON; add it, or remove `rcon`",
         });
+      } else if (kind === "linuxgsm" && rcon?.dialect !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "rcon", "dialect"],
+          message:
+            "is only for `console: rcon`: with `commands` RCON is for console commands alone",
+        });
+      } else if (kind === "rcon" && rcon?.commands !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "rcon", "commands"],
+          message:
+            "is only for `console: linuxgsm`: with `console: rcon` commands go over RCON anyway",
+        });
+      } else if (kind === "rcon" && rcon?.protocol !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "rcon", "protocol"],
+          message: "is only for `console: linuxgsm` with `commands: true`; remove it",
+        });
+      } else if (kind === "attach" && rcon !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["game", "rcon"],
+          message:
+            "is only for `console: rcon`, or for `console: linuxgsm` with `commands: true`; remove it, or set `console: rcon`",
+        });
+      }
+      if (rcon?.zeroId !== undefined) {
+        const problem =
+          rcon.protocol !== undefined
+            ? `is only for Source RCON, and \`protocol\` is \`${rcon.protocol}\``
+            : rcon.dialect !== undefined
+              ? `can't be set with \`dialect: ${rcon.dialect}\`, which already says how its game answers`
+              : rcon.commands === undefined
+                ? "is only for `console: linuxgsm` with `commands: true`"
+                : undefined;
+        if (problem !== undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["game", "rcon", "zeroId"],
+            message: `${problem}; remove it`,
+          });
+        }
       }
       if (rcon !== undefined) {
         const declaredVariables = new Set([
-          ...(template.settings ?? []).map((s) => s.env),
-          ...(template.secrets ?? []).map((s) => s.env),
+          ...settingVariables(template),
+          ...(template.secrets ?? [])
+            // The game's admin password, which OpsCrew makes in the variable as it does for RCON.
+            .filter(
+              (s) =>
+                s.source !== "generated" || rcon.commands !== true || rcon.protocol === "fivem",
+            )
+            .map((s) => s.env),
           ...Object.values(template.smtp?.env ?? {}),
         ]);
         if (declaredVariables.has(rcon.passwordVar)) {
@@ -1279,15 +1521,16 @@ export const TemplateSchema = z
               "is declared in `settings`, `secrets` or `smtp`, but OpsCrew generates RCON's password in it; remove it from the template's variables",
           });
         }
-        const exposed = (template.ports ?? []).some(
+        const exposed = [...(template.ports ?? []), ...openable(template)].some(
           (p) => p.protocol === "tcp" && (p.image ?? "app") === "app" && p.port === rcon.port,
         );
-        if (exposed) {
+        // FiveM has its RCON on the port players use, over UDP; the TCP half of that port isn't RCON.
+        if (exposed && rcon.protocol !== "fivem") {
           ctx.addIssue({
             code: "custom",
             path: ["game", "rcon", "port"],
             message:
-              "is also a public TCP port of the app in `ports`, which would expose RCON to the internet; remove it from `ports`, or give RCON another port",
+              "is also a public TCP port of the app in `ports` or `settings[].opens`, which would expose RCON to the internet; remove it there, or give RCON another port",
           });
         }
       }
@@ -1342,10 +1585,9 @@ export const TemplateSchema = z
       ctx,
       "variable",
       [
-        ...(template.settings ?? []).map((s, i) => ({
-          value: s.env,
-          path: ["settings", i, "env"],
-        })),
+        ...(template.settings ?? []).flatMap(({ env }, i) =>
+          env === undefined ? [] : [{ value: env, path: ["settings", i, "env"] }],
+        ),
         ...(template.secrets ?? []).map((s, i) => ({ value: s.env, path: ["secrets", i, "env"] })),
         ...Object.entries(template.smtp?.env ?? {}).map(([field, env]) => ({
           value: env,
@@ -1386,6 +1628,44 @@ export const TemplateSchema = z
   });
 export type Template = z.infer<typeof TemplateSchema>;
 
+/** The variables of `template`'s settings: all but a switch that only opens a port has one. */
+export function settingVariables(template: Pick<Template, "settings">): string[] {
+  return (template.settings ?? []).flatMap(({ env }) => (env === undefined ? [] : [env]));
+}
+
+/** The ports `template`'s settings can open, whether or not they are on. */
+function openable(template: Pick<Template, "settings">): z.infer<typeof OpenedPortSchema>[] {
+  return (template.settings ?? []).flatMap(({ opens }) => (opens === undefined ? [] : [opens]));
+}
+
+/** A setting that opens a public port while it is on. */
+export type PortSwitch = NonNullable<Template["settings"]>[number] & {
+  opens: z.infer<typeof OpenedPortSchema>;
+};
+
+/** `template`'s settings that open a port and are on in `settings`, the member's values by key. */
+export function openedPorts(
+  template: Pick<Template, "settings">,
+  settings: Readonly<Record<string, SettingValue>>,
+): PortSwitch[] {
+  return (template.settings ?? []).filter(
+    (setting): setting is PortSwitch =>
+      setting.opens !== undefined && settings[setting.key] === true,
+  );
+}
+
+/** `template` with the ports of {@link openedPorts} among its own; itself when there are none. */
+export function withOpenedPorts(
+  template: Template,
+  settings: Readonly<Record<string, SettingValue>>,
+): Template {
+  const opened = openedPorts(template, settings).map(
+    ({ opens: { about: _about, risk: _risk, connect: _connect, ...port } }) => port,
+  );
+  if (opened.length === 0) return template;
+  return { ...template, ports: [...(template.ports ?? []), ...opened] };
+}
+
 /**
  * The rules between `ports`, `storage` and `companions` that the core's declared app holds them to
  * (0.2.15), so what generation writes from them always fits it.
@@ -1425,15 +1705,49 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
       );
     }
   }
+  for (const [i, { opens }] of (template.settings ?? []).entries()) {
+    if (opens === undefined) continue;
+    const path = ["settings", i, "opens"];
+    if (templateRuntime(template) !== "docker") {
+      issue(path, "is only for a template that runs in containers; remove it");
+      continue;
+    }
+    const { image = "app" } = opens;
+    if (image !== "app" && !companionImages.has(image)) {
+      issue(
+        [...path, "image"],
+        `names \`${image}\`, which is neither \`app\` nor one of \`companions\``,
+      );
+    }
+    if (RESERVED_PORTS.has(`${opens.port}/${opens.protocol}`)) {
+      issue(
+        [...path, "port"],
+        `${opens.port}/${opens.protocol} is the core's own (SSH, or the edge's HTTP and HTTPS): choose another port`,
+      );
+    }
+  }
   unique(
     ctx,
     "public port",
-    (template.ports ?? []).map((p, i) => ({
-      value: `${p.port}/${p.protocol}`,
-      path: ["ports", i, "port"],
-    })),
+    [
+      ...(template.ports ?? []).map((p, i) => ({
+        value: `${p.port}/${p.protocol}`,
+        path: ["ports", i, "port"],
+      })),
+      ...(template.settings ?? []).flatMap(({ opens }, i) =>
+        opens === undefined
+          ? []
+          : [{ value: `${opens.port}/${opens.protocol}`, path: ["settings", i, "opens", "port"] }],
+      ),
+    ],
     "list each port and protocol once",
   );
+  if ((template.ports ?? []).length + openable(template).length > MAX_PUBLIC_PORTS) {
+    issue(
+      ["ports"],
+      `has over ${MAX_PUBLIC_PORTS} public ports with those \`settings\` open, the core's most`,
+    );
+  }
 
   const storage = template.storage ?? [];
   for (const [i, folder] of storage.entries()) {
@@ -1443,6 +1757,15 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
       issue(
         ["storage", i, "path"],
         `is \`${earlier.path}\` or nested with it: the core keeps each folder on a volume of its own, so give each a separate folder`,
+      );
+    }
+    if (
+      folder.snapshotOnPortainer !== undefined &&
+      (folder.snapshot !== "stopped" || !template.targets.includes("portainer"))
+    ) {
+      issue(
+        ["storage", i, "snapshotOnPortainer"],
+        "is only for a folder with `snapshot: stopped` in a template with the target `portainer`; remove it",
       );
     }
     if (folder.image === undefined || !companionImages.has(folder.image)) continue;
@@ -1459,8 +1782,22 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     }
   }
 
+  for (const [i, name] of (template.dependsOn ?? []).entries()) {
+    if (companionImages.has(name)) continue;
+    issue(["dependsOn", i], `names \`${name}\`, which isn't one of \`companions\``);
+  }
+  unique(
+    ctx,
+    "companion",
+    (template.dependsOn ?? []).map((value, i) => ({ value, path: ["dependsOn", i] })),
+    "list each companion once",
+  );
+  if (template.dependsOn !== undefined && template.releaseCommand === undefined) {
+    issue(["dependsOn"], "is what the release command needs: give a `releaseCommand` or remove it");
+  }
+
   const variables = new Set([
-    ...(template.settings ?? []).map((setting) => setting.env),
+    ...settingVariables(template),
     ...(template.secrets ?? []).map((secret) => secret.env),
     ...Object.values(template.smtp?.env ?? {}),
   ]);
@@ -1482,6 +1819,12 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
     "rename the worker or keep one of the two services: the core names a service's container after its mode, `db` for postgres, or its kind",
   );
   for (const [i, companion] of companions.entries()) {
+    if (companion.shmSizeMb !== undefined && companion.shmSizeMb > companion.memoryMb) {
+      issue(
+        ["companions", i, "shmSizeMb"],
+        `must be at most the companion's memoryMb (${companion.memoryMb}), whose limit it counts toward`,
+      );
+    }
     const path = ["companions", i, "image"];
     if (companion.image === "app") {
       issue(path, "is the app's own image, which the web process runs: name another of `images`");

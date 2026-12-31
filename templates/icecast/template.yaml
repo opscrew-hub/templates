@@ -83,6 +83,9 @@ upstream:
   # agent runs on. The agent itself is this catalog's file, under the catalog's licence.
   licence: GPL-2.0-only AND MIT
 version: 2.5.0
+upgradeNote:
+  "With OpsCrew 0.2.18 or later, a station behind Cloudflare's proxy, a CDN or a tunnel is
+  refused: serve it with DNS only."
 images:
   app:
     # [registry]: official Debian Trixie slim multi-arch OCI index (amd64 + arm64); compiles
@@ -100,8 +103,12 @@ images:
 workdir: /var/lib
 web:
   # [config]: Icecast's default HTTP listen socket serves listener streams, `/status-json.xsl`,
-  # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it).
+  # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it). Through
+  # the HTTPS address only a PUT in chunks goes on, so the setting `broadcasting-programs` opens the
+  # port on the server for programs that send another way (measured with containers.sh, 2026-12-31).
   port: 8000
+  # A listener's answer never ends, so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
+  streaming: true
   # [status]: public XSL status endpoint returning JSON once Icecast is up.
   healthPath: /status-json.xsl
 # One kept folder under `workdir: /var/lib` so no G4 multi-volume blocker applies.
@@ -110,6 +117,8 @@ storage:
     # [icecast-logs]: the error log goes to the container's output; the access log, which holds
     # every listener's IP address, stays here.
     purpose: Icecast's access log, plus optional intro or fallback audio files.
+    # Plain files, no database, so the station stays on the air while a snapshot copies them.
+    snapshot: live
 # [agent]: the radio agent, run from the app's image [core-workers], which the Dockerfile gives
 # the agent's file and its Node binary; its command replaces the image's CMD, so it runs instead of
 # Icecast. It publishes no port and the template gives it no folder: it reads Icecast only over
@@ -179,6 +188,30 @@ settings:
     type: boolean
     default: false
     required: true
+  # Off, port 8000 answers only behind the HTTPS address (`web` above). The app reads nothing of it, so
+  # it has no variable. What to enter: docs/radio.md, "Sending a stream to Icecast".
+  - key: broadcasting-programs
+    label: Let BUTT, Mixxx and similar programs broadcast to the station
+    type: boolean
+    default: false
+    required: true
+    opens:
+      port: 8000
+      protocol: tcp
+      purpose: The encoder
+      about: >-
+        Needed for programs on your computer that send the station its sound; Liquidsoap works
+        without it.
+      risk: >-
+        Your password is sent unencrypted, and anyone on the internet can try to guess it, so use it
+        for nothing else. The station also stops for a moment each time you deploy.
+      connect:
+        - { label: Server type, value: Icecast }
+        - { label: User, value: source }
+        - { label: Password, value: ICECAST_SOURCE_PASSWORD in the vault }
+        - { label: Mountpoint, value: radio.mp3 }
+        - { label: Format, value: MP3 }
+        - { label: SSL or TLS, value: "off" }
   # [agent]: where the radio agent posts its heartbeat, and the id of the station it reports as.
   # RadioSrv fills in both when a member adds a station in its tab.
   - key: agent-radiosrv-url
@@ -194,10 +227,11 @@ settings:
     type: string
     required: true
 secrets:
-  # [config]: generated password for encoder/source clients (BUTT, Mixxx, Liquidsoap); rendered
+  # [config]: generated password for encoder/source clients (Liquidsoap over HTTPS; BUTT and Mixxx
+  # with `broadcasting-programs` on: docs/radio.md, "Sending a stream to Icecast"); rendered
   # into an ephemeral `0600` runtime config, never stored in an editable file.
   - key: source-password
-    label: Source encoder password
+    label: Source password, which your own encoder streams with
     env: ICECAST_SOURCE_PASSWORD
     source: generated
   # [config]: generated password for secondary relay servers.

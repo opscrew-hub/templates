@@ -65,7 +65,8 @@ for p in 25 465 993 995 4190; do
 done
 docker restart $id-web > /dev/null; want "$(healthy web /healthz/live 60), $(letters)" "healthy, 1" "a restart keeps it"
 
-echo "== a snapshot"
+echo "== a snapshot, taken as OpsCrew 0.2.18 does: with Stalwart stopped"
+docker stop -t 120 $id-web > /dev/null; want "exit $(docker inspect $id-web --format '{{.State.ExitCode}}')" "exit 0" "it stops by itself, not killed"
 docker rm -f -v $id-web > /dev/null
 files "tar -C $kept -cf - ." > "$work/snapshot.tar"; no_files
 app files --rm -i --entrypoint sh -- -c "tar -C $kept -xf -" < "$work/snapshot.tar"

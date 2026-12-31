@@ -8,10 +8,15 @@
 import { stringify } from "yaml";
 import { CORE_VERSION, coreAtLeast } from "./core-version";
 import {
+  type CoreRconGame,
   GAME_RCON_DIALECTS,
+  GAME_RCON_TRANSPORTS,
   type GameRconDialect,
   type GameRconProtocol,
   nativeRconDialect,
+  nativeRconGame,
+  nativeRconRefusal,
+  RCON_COMMANDS_SINCE,
 } from "./game-consoles";
 import { type GameQuery, gameAgentAllowsStatus, gameQueryFor } from "./game-query";
 import { GIT_HOSTS, type GitHost, gitHostLimits } from "./git-hosts";
@@ -26,9 +31,12 @@ import {
   defaultLinuxGsmConsole,
   filledFromDomain,
   IMAGE_PLACEHOLDERS,
+  openedPorts,
+  type PortSwitch,
   relativeToWorkdir,
   type Template,
   templateRuntime,
+  withOpenedPorts,
 } from "./template";
 import { DECLARED_FILE, fieldName, instructions } from "./validate";
 
@@ -76,16 +84,34 @@ export const CORE_DEPLOYS = {
   capAdd: "0.2.15",
   /** `app.healthCheck.startPeriodSeconds`. Below it, a template's check with one is `process`. */
   healthStart: "0.2.15",
+  /** `app.healthCheck.kind: "linuxgsm"`. Below it, a template's check of that kind is `process`. */
+  gameHealth: "0.2.18",
   /** `game`: how the game agent reaches the game's console. Below it, the core's default. */
   game: "0.2.15",
   /** `game.runtime: "linuxgsm"`: bare-metal LinuxGSM game server runtime (G9). */
   linuxgsm: "0.2.16",
   /** The plan's `gameServer.agent.query`: how the game server agent reads the player count. */
   gameQuery: "0.2.18",
-  /** The plan's `gameServer.agent.rcon` with a protocol and a dialect: RCON for approved controls. */
+  /** The plan's `gameServer.agent.rcon` with a protocol: RCON on bare metal, by the core's list. */
   gameRcon: "0.2.18",
+  /** `game.rcon.commands`: a LinuxGSM image's commands over RCON. Below it, the game's console. */
+  rconCommands: RCON_COMMANDS_SINCE,
   /** `mailServer` with `runtime: "mailcow"`: dedicated mailcow mail server (G10). */
   mailcow: "0.2.18",
+  /** `app.single`: the old version stops before the new one starts (G11). */
+  single: "0.2.18",
+  /** `app.streaming`: no edge in front of the app. An older core doesn't check that. */
+  streaming: "0.2.18",
+  /** `security.probeRule`. Below it, the edge blocks the names bots probe for anywhere in a path. */
+  probeRule: "0.2.18",
+  /** `app.healthTimeoutSeconds`. An older core waits 60 seconds. */
+  healthTimeout: "0.2.18",
+  /**
+   * What an app's own database needs: `app.dependsOn`, `snapshot` in `storage.files` and
+   * `storage.volumes[]`, and `companions[].shmSizeMb`. An older core copies every folder while the
+   * app runs.
+   */
+  ownDatabase: "0.2.18",
 } as const;
 
 /** A part of {@link CORE_DEPLOYS}. */
@@ -93,8 +119,10 @@ export type CorePart = keyof typeof CORE_DEPLOYS;
 
 /**
  * The template targets where the core opens no public port, the app's or a companion's (0.2.15):
- * a Portainer stack publishes only the web address. (The core refuses them on localhost, behind a
- * tunnel and on home hosting too, which a member chooses on a server at deploy time.)
+ * a Portainer stack publishes only the web address. From 0.2.18 one on a Docker Swarm opens
+ * them, but `targets` doesn't tell the two apart, so the whole target stays here. (The core refuses
+ * them on localhost, behind a tunnel and on home hosting too, which a member chooses on a server at
+ * deploy time.)
  */
 export const PUBLIC_PORTS_REFUSED_ON: readonly Template["targets"][number][] = ["portainer"];
 
@@ -158,6 +186,11 @@ export type Blocker =
        */
       code: "G10";
       message: string;
+    }
+  | {
+      /** An app that must never run twice (`web.single`) requires OpsCrew Core `>= 0.2.18`. */
+      code: "G11";
+      message: string;
     };
 
 /** Dedicated mail server declaration (`mailServer` in `opscrew/declared.yaml`, Core 0.2.18). */
@@ -201,11 +234,24 @@ export interface DeclaredLinuxGsm {
 
 /** Game server configuration emitted under `game` in `opscrew/declared.yaml`. */
 export type DeclaredGame =
-  | NonNullable<Template["game"]>
+  | (Omit<NonNullable<Template["game"]>, "rcon"> & {
+      rcon?: {
+        port: number;
+        passwordVar: string;
+        /** From core 0.2.18, with the game's own command set or `commands`: it speaks this protocol. */
+        protocol?: GameRconProtocol;
+        dialect?: GameRconDialect;
+        /** From core 0.2.18, beside LinuxGSM's console: commands go over RCON. */
+        commands?: true;
+        /** With `commands`: the game's answers carry packet id 0 or the login's. */
+        zeroId?: true;
+      };
+    })
   | {
       runtime: "linuxgsm";
       linuxgsm: DeclaredLinuxGsm;
-      console: "linuxgsm" | "rcon";
+      /** Left out where the plan's agent has the console: a declared one would replace it. */
+      console?: "linuxgsm" | "rcon";
       rcon?: { port: number; passwordVar: string };
     };
 
@@ -236,10 +282,20 @@ export interface DeclaredApp {
     healthPath?: string;
     healthCheck?:
       | { kind: "process" }
-      | { kind: "command"; command: string; startPeriodSeconds?: number };
+      | { kind: "command"; command: string; startPeriodSeconds?: number }
+      /** From core 0.2.18. */
+      | { kind: "linuxgsm"; installSeconds?: number };
+    /** From core 0.2.18: the template's `web.single`. */
+    single?: true;
+    /** From core 0.2.18: the template's `web.streaming`. */
+    streaming?: true;
+    /** From core 0.2.18: the template's `web.healthTimeoutSeconds`. */
+    healthTimeoutSeconds?: number;
     /** From core 0.2.15: the app's `ports`. */
     publicPorts?: DeclaredPublicPort[];
     releaseCommand?: string;
+    /** From core 0.2.18: the template's `dependsOn`. */
+    dependsOn?: string[];
     memoryMb: number;
     maxBodyMb?: number;
     /** From core 0.2.15: the template's `app.capAdd`. */
@@ -252,19 +308,26 @@ export interface DeclaredApp {
      */
     build?: { builder: "own-dockerfile"; runtime: { language: "other" }; probe: "none" };
   };
-  processes: { workers: { name: string; command: string; memoryMb?: number }[] };
+  processes: {
+    workers: { name: string; command: string; memoryMb?: number; stopGraceSeconds?: number }[];
+  };
   /** Each backing service by kind, with its options; the core's service catalog picks its version. */
   services: Pick<NonNullable<Template["services"]>[number], "kind" | "memoryMb" | "options">[];
   /**
    * The first `storage` folder, relative to the app's folder: the template's `workdir`. From core
    * 0.2.15, with more than one folder or a companion's, every folder written as a named volume.
+   * From core 0.2.18, each says how a snapshot copies it, when the template does.
    */
-  storage?: { files: { dir: string } } | { volumes: DeclaredVolume[] };
+  storage?:
+    | { files: { dir: string; snapshot?: DeclaredVolume["snapshot"] } }
+    | { volumes: DeclaredVolume[] };
   /** From core 0.2.15: the images that run as containers of their own. */
   companions?: DeclaredCompanion[];
   /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
   game?: DeclaredGame;
   mailServer?: never;
+  /** From core 0.2.18: the template's `web.probeRule`. */
+  security?: { probeRule: "root" };
 }
 
 /** One public port outside the web edge (the core's `PublicPortSchema`, 0.2.15). */
@@ -280,6 +343,8 @@ export interface DeclaredVolume {
   /** Relative to the app's folder, as `storage.files.dir` is. */
   dir: string;
   purpose: string;
+  /** From core 0.2.18: how a snapshot copies it. */
+  snapshot?: "live" | "stopped" | "none";
 }
 
 /** One companion container (the core's `CompanionServiceSchema`, 0.2.15). */
@@ -293,14 +358,17 @@ export interface DeclaredCompanion {
   /** Its command in exec form, as the template gives it; the image's own without it. */
   command?: string[];
   envFrom?: string[];
+  /** From core 0.2.18: its shared memory. */
+  shmSizeMb?: number;
   volumes?: { volume: string; target: string }[];
   publicPorts?: DeclaredPublicPort[];
 }
 
-/** The core's `gameServer.agent.rcon` with a dialect (0.2.18). `port` is private, never published. */
+/** The core's `gameServer.agent.rcon` on bare metal (0.2.18). Nothing publishes `port` for RCON. */
 export interface GameAgentRcon {
   protocol: GameRconProtocol;
-  dialect: GameRconDialect;
+  /** The game's command set, for approved controls. */
+  dialect?: GameRconDialect;
   port: number;
   /** The variable OpsCrew generates RCON's password in. */
   passwordVar: string;
@@ -335,13 +403,13 @@ export interface Generation {
   /**
    * From core 0.2.18: what to put in the `gameServer.agent` the plan already has. `query` when the
    * game is verified to answer one, its port is known and the template's agent allows `status`.
-   * `rcon` on bare metal, when the owner names a private RCON port for a game whose commands the
-   * agent knows: it serves approved controls, and the password is only named, never written. It is
-   * apart from {@link Generation.declared}, because a declared `game.agent` replaces every grant of
+   * `rcon` on bare metal, when the owner names RCON's port: with `console: rcon` console commands go
+   * over it, and without for a game whose commands the agent knows it serves approved controls. The
+   * password is only named, never written: the core makes it. It is apart from {@link Generation.declared}, because a declared `game.agent` replaces every grant of
    * the plan's agent, and the core takes none for Docker. Only when there is one, so another
    * template's output, and its hash, stay as they were.
    */
-  gameAgent?: { query?: Required<GameQuery>; rcon?: GameAgentRcon };
+  gameAgent?: { console?: "rcon"; query?: Required<GameQuery>; rcon?: GameAgentRcon };
   /**
    * What doesn't work on the project's Git host, to show before its repository is created
    * ({@link gitHostLimits}). Only when there is any, so GitHub's output stays as it was.
@@ -370,16 +438,18 @@ export type GenerationResult =
  * revision they come from, and `coreVersion` the OpsCrew release the output is for: from the
  * releases {@link CORE_DEPLOYS} names, the declared app holds the parts that release deploys.
  * Without it the output is the one every core since 0.2.14 takes. `gitHost` is where the project's
- * repository is, GitHub unless given: the files are the same on each, but where OpsCrew can't
- * reach the game's agent, the output has no {@link Generation.gameAgent} and says so in
- * {@link Generation.gitHostLimits}. A placeholder naming an image
- * the template lacks is a problem, and so is a malformed `coreVersion`.
+ * repository is, GitHub unless given: the output is the same on each. Where a host had a limit
+ * ({@link gitHostLimits}, none today), the output would say so in {@link Generation.gitHostLimits}
+ * and have no {@link Generation.gameAgent}. `target` is where it is deployed: on a Portainer a folder
+ * with `snapshot: stopped` gets its `snapshotOnPortainer`, or `none`, so a template with such a folder
+ * that takes both targets needs it. A placeholder naming an image the template lacks is a problem, and
+ * so is a malformed `coreVersion`.
  */
 export function generate(
   template: Template,
   files: Readonly<Record<string, string>>,
   inputs: unknown,
-  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost },
+  catalog: { commit: string; coreVersion?: string; gitHost?: GitHost; target?: Target },
 ): GenerationResult {
   if (templateRuntime(template) === "linuxgsm") {
     return generateLinuxGsm(template, files, inputs, catalog);
@@ -404,14 +474,32 @@ export function generate(
           },
         ]),
     ...gitHostProblems(catalog.gitHost),
+    ...(catalog.target === undefined || template.targets.includes(catalog.target)
+      ? []
+      : [{ path: "target", message: `must be one of: ${template.targets.join(", ")}` }]),
+    ...(catalog.target === undefined && targetMatters(template, catalog.coreVersion)
+      ? [
+          {
+            path: "target",
+            message: `is missing: this template's snapshots differ by target. Give one of: ${template.targets.join(", ")}`,
+          },
+        ]
+      : []),
   ];
   if (!parsed.success || problems.length > 0) return { ok: false, problems };
   const given = parsed.data;
 
   const limits = gitHostLimits(template, catalog.gitHost ?? "github");
   const { env, variables } = environment(template, given);
-  const written = parts(template, files, catalog.coreVersion, new Set(env.map((v) => v.name)));
-  const app = declared(template, env, written);
+  const opened = withOpenedPorts(template, given.settings);
+  const written = parts(
+    opened,
+    files,
+    catalog.coreVersion,
+    new Set(env.map((v) => v.name)),
+    catalog.target,
+  );
+  const app = declared(template, env, written, catalog.coreVersion);
   // Variables are unique in a template, so no two compare equal.
   const agentSecrets = (template.secrets ?? [])
     .flatMap(({ source, env, module }) =>
@@ -432,21 +520,36 @@ export function generate(
     ...(limits.length > 0
       ? { gitHostLimits: limits }
       : gameAgent(agentQuery(template, given, catalog.coreVersion))),
-    blockers: blockersOf(template, written),
+    blockers: blockersOf(opened, written, openedPorts(template, given.settings)),
     requirements: {
-      ...(template.ports && { ports: template.ports }),
+      ...(opened.ports && { ports: opened.ports }),
       ...(template.mail && { mail: template.mail }),
       resources: template.resources,
       ...(template.provides && { provides: template.provides }),
     },
     pins: template.images,
-    inputsRecorded: withoutLogin(given),
+    inputsRecorded: withoutClosedPorts(template, withoutLogin(given)),
   };
   const canonical = sortKeys(output) as Omit<Generation, "sha256">;
   return {
     ok: true,
     generation: { ...canonical, sha256: sha256Hex(JSON.stringify(canonical)) },
   };
+}
+
+/**
+ * `inputs` without a switch that only opens a port and is off: the output, and its hash, are then the
+ * same as before the template had it.
+ */
+function withoutClosedPorts(template: Template, inputs: GenerationInputs): GenerationInputs {
+  const off = new Set(
+    (template.settings ?? []).flatMap(({ key, env, opens }) =>
+      env === undefined && opens !== undefined && inputs.settings[key] === false ? [key] : [],
+    ),
+  );
+  if (off.size === 0) return inputs;
+  const kept = Object.entries(inputs.settings).filter(([key]) => !off.has(key));
+  return { ...inputs, settings: Object.fromEntries(kept) };
 }
 
 /**
@@ -478,14 +581,29 @@ function gitHostProblems(gitHost: string | undefined): { path: string; message: 
   return [{ path: "gitHost", message: `must be one of: ${hosts}` }];
 }
 
-/** {@link Generation.gameAgent}, only when there is something in it. */
+/** A Docker game's RCON as the core at `coreVersion` takes it: an older one knows no such dialect. */
+function dockerRcon(
+  { dialect, ...rcon }: NonNullable<NonNullable<Template["game"]>["rcon"]>,
+  coreVersion: string | undefined,
+): NonNullable<Extract<DeclaredGame, { console: "attach" | "linuxgsm" | "rcon" }>["rcon"]> {
+  if (dialect === undefined) return rcon;
+  const { protocol, since } = GAME_RCON_DIALECTS[dialect];
+  return coreAtLeast(coreVersion, since) ? { ...rcon, protocol, dialect } : rcon;
+}
+
+/** {@link Generation.gameAgent}, only when there is something in it. `overRcon`: commands too. */
 function gameAgent(
   query: Required<GameQuery> | undefined,
   rcon?: GameAgentRcon,
+  overRcon = false,
 ): Pick<Generation, "gameAgent"> {
   if (query === undefined && rcon === undefined) return {};
   return {
-    gameAgent: { ...(query !== undefined && { query }), ...(rcon !== undefined && { rcon }) },
+    gameAgent: {
+      ...(rcon !== undefined && overRcon && { console: "rcon" as const }),
+      ...(query !== undefined && { query }),
+      ...(rcon !== undefined && { rcon }),
+    },
   };
 }
 
@@ -544,7 +662,7 @@ function credentialVariables(template: Template): { path: string; message: strin
     "looks like a credential: declare it under `secrets`, which the vault fills, instead of `settings`";
   for (const [i, setting] of (template.settings ?? []).entries()) {
     for (const field of ["key", "env"] as const) {
-      if (isCredentialName(setting[field])) {
+      if (isCredentialName(setting[field] ?? "")) {
         problems.push({ path: `settings[${i}].${field}`, message: advice });
       }
     }
@@ -576,6 +694,8 @@ function environment(
   };
 
   for (const setting of template.settings ?? []) {
+    // A switch that only opens a port ({@link withOpenedPorts}).
+    if (setting.env === undefined) continue;
     const value = Object.hasOwn(inputs.settings, setting.key)
       ? inputs.settings[setting.key]
       : (filledFromDomain(setting, inputs.domain) ?? setting.default);
@@ -601,22 +721,43 @@ function environment(
   return { env, variables: Object.fromEntries(variables) };
 }
 
+/** The check of an app without `web`: the template's, or `process` when the core lacks its kind. */
+function declaredHealthCheck(
+  check: Template["healthCheck"],
+  on: Parts["on"],
+): NonNullable<NonNullable<DeclaredApp["app"]>["healthCheck"]> {
+  if (check?.kind === "linuxgsm") return on.gameHealth ? { ...check } : { kind: "process" };
+  if (check === undefined || (check.startPeriodSeconds !== undefined && !on.healthStart)) {
+    return { kind: "process" };
+  }
+  // `kind` first, as always: the file's bytes are hashed.
+  const { kind: _, ...command } = check;
+  return { kind: "command", ...command };
+}
+
 /** The core's declared app for `template`, its keys in the order of the core's schema. */
-function declared(template: Template, env: DeclaredVariable[], written: Parts): DeclaredApp {
+function declared(
+  template: Template,
+  env: DeclaredVariable[],
+  written: Parts,
+  coreVersion: string | undefined,
+): DeclaredApp {
   return {
     schemaVersion: 1,
     app: {
       ...(template.web
         ? { port: template.web.port, healthPath: template.web.healthPath }
-        : {
-            healthCheck:
-              template.healthCheck !== undefined &&
-              (written.on.healthStart || template.healthCheck.startPeriodSeconds === undefined)
-                ? { kind: "command" as const, ...template.healthCheck }
-                : { kind: "process" as const },
-          }),
+        : { healthCheck: declaredHealthCheck(template.healthCheck, written.on) }),
+      ...(written.on.single && template.web?.single && { single: template.web.single }),
+      ...(written.on.streaming && template.web?.streaming && { streaming: template.web.streaming }),
+      ...(written.on.healthTimeout &&
+        template.web?.healthTimeoutSeconds !== undefined && {
+          healthTimeoutSeconds: template.web.healthTimeoutSeconds,
+        }),
       ...(written.appPorts.length > 0 && { publicPorts: written.appPorts }),
       ...(template.releaseCommand !== undefined && { releaseCommand: template.releaseCommand }),
+      ...(written.on.ownDatabase &&
+        template.dependsOn !== undefined && { dependsOn: [...template.dependsOn] }),
       memoryMb: template.resources.memoryMb.recommended,
       ...(template.web?.maxBodyMb !== undefined && { maxBodyMb: template.web.maxBodyMb }),
       ...(written.capAdd !== undefined && { capAdd: written.capAdd }),
@@ -628,6 +769,7 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
         name: worker.name,
         command: worker.command,
         ...(worker.memoryMb !== undefined && { memoryMb: worker.memoryMb }),
+        ...(worker.stopGraceSeconds !== undefined && { stopGraceSeconds: worker.stopGraceSeconds }),
       })),
     },
     services: (template.services ?? []).map((service) => ({
@@ -641,14 +783,21 @@ function declared(template: Template, env: DeclaredVariable[], written: Parts): 
       template.game !== undefined && {
         game: {
           console: template.game.console,
-          ...(template.game.rcon !== undefined && { rcon: { ...template.game.rcon } }),
+          ...(template.game.rcon !== undefined &&
+            (template.game.rcon.commands === undefined || written.on.rconCommands) && {
+              rcon: dockerRcon(template.game.rcon, coreVersion),
+            }),
         },
       }),
+    ...(written.on.probeRule &&
+      template.web?.probeRule !== undefined && { security: { probeRule: template.web.probeRule } }),
   };
 }
 
 type Port = NonNullable<Template["ports"]>[number];
 type Folder = NonNullable<Template["storage"]>[number];
+/** One of a template's `targets`. */
+type Target = Template["targets"][number];
 
 /**
  * What generation writes of `template`'s ports, folders and other images for the core at
@@ -661,7 +810,7 @@ interface Parts {
   appPorts: DeclaredPublicPort[];
   /** The app's added capabilities, for a core that takes them. */
   capAdd: NonNullable<DeclaredApp["app"]>["capAdd"];
-  /** The kept folders: one as `storage.files`, or each as a named volume. */
+  /** The kept folders: the app's only one as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
   /** The ports it doesn't write (G3). */
@@ -670,6 +819,30 @@ interface Parts {
   foldersLeft: Folder[];
   /** The images that would each run as a container of their own without a companion (G6). */
   imagesLeft: string[];
+}
+
+/**
+ * Whether the output of `template` for the core at `coreVersion` depends on where it is deployed, so
+ * that {@link generate} needs its `target`.
+ */
+export function targetMatters(template: Template, coreVersion: string | undefined): boolean {
+  return (
+    coreDeploys("ownDatabase", coreVersion) &&
+    template.targets.includes("portainer") &&
+    template.targets.length > 1 &&
+    (template.storage ?? []).some((folder) => folder.snapshot === "stopped")
+  );
+}
+
+/**
+ * How a snapshot copies `folder` on `target`, if the template says: the core refuses `stopped` on a
+ * Portainer, whose app it can't stop.
+ */
+function snapshotOn(folder: Folder, target: Target | undefined): Pick<DeclaredVolume, "snapshot"> {
+  if (folder.snapshot === undefined) return {};
+  return folder.snapshot === "stopped" && target === "portainer"
+    ? { snapshot: folder.snapshotOnPortainer ?? "none" }
+    : { snapshot: folder.snapshot };
 }
 
 /**
@@ -682,6 +855,7 @@ function parts(
   files: Readonly<Record<string, string>>,
   coreVersion: string | undefined,
   env?: ReadonlySet<string>,
+  target?: Target,
 ): Parts {
   const on = {
     publicPorts: coreDeploys("publicPorts", coreVersion),
@@ -689,11 +863,18 @@ function parts(
     companions: coreDeploys("companions", coreVersion),
     capAdd: coreDeploys("capAdd", coreVersion),
     healthStart: coreDeploys("healthStart", coreVersion),
+    gameHealth: coreDeploys("gameHealth", coreVersion),
     game: coreDeploys("game", coreVersion),
     linuxgsm: coreDeploys("linuxgsm", coreVersion),
     gameQuery: coreDeploys("gameQuery", coreVersion),
     gameRcon: coreDeploys("gameRcon", coreVersion),
+    rconCommands: coreDeploys("rconCommands", coreVersion),
     mailcow: coreDeploys("mailcow", coreVersion),
+    single: coreDeploys("single", coreVersion),
+    streaming: coreDeploys("streaming", coreVersion),
+    probeRule: coreDeploys("probeRule", coreVersion),
+    healthTimeout: coreDeploys("healthTimeout", coreVersion),
+    ownDatabase: coreDeploys("ownDatabase", coreVersion),
   };
   const listed = on.companions ? (template.companions ?? []) : [];
   const companions = new Set(listed.map((companion) => companion.image));
@@ -708,11 +889,14 @@ function parts(
   const storage = template.storage ?? [];
   // Below the volumes' release, the first folder only, as `storage.files`, whoever keeps it.
   const kept = on.volumes ? storage.filter((folder) => runs(folder.image)) : storage.slice(0, 1);
+  // Never by `snapshot`: `storage.files` and a named volume are two Docker volumes, and the core copies
+  // nothing between them.
   const asVolumes =
     on.volumes && (kept.length > 1 || kept.some((folder) => (folder.image ?? "app") !== "app"));
   const names = volumeNames(kept.map((folder) => folder.path));
   // The template's schema holds every folder inside its `workdir`.
   const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir ?? "/", folder.path) ?? "";
+  const snapshotOf = (folder: Folder) => (on.ownDatabase ? snapshotOn(folder, target) : {});
   const [first] = kept;
   const written: DeclaredApp["storage"] = asVolumes
     ? {
@@ -720,9 +904,10 @@ function parts(
           name: names[i] ?? "",
           dir: dirOf(folder),
           purpose: folder.purpose,
+          ...snapshotOf(folder),
         })),
       }
-    : first && { files: { dir: dirOf(first) } };
+    : first && { files: { dir: dirOf(first), ...snapshotOf(first) } };
   const mountsOf = (image: string) =>
     asVolumes
       ? kept.flatMap((folder, i) =>
@@ -749,6 +934,8 @@ function parts(
         ...(companion.user !== undefined && { user: companion.user }),
         ...(companion.command !== undefined && { command: [...companion.command] }),
         ...(envFrom.length > 0 && { envFrom }),
+        ...(on.ownDatabase &&
+          companion.shmSizeMb !== undefined && { shmSizeMb: companion.shmSizeMb }),
         ...(mounts.length > 0 && { volumes: mounts }),
         ...(published.length > 0 && { publicPorts: published }),
       };
@@ -1007,16 +1194,15 @@ function generateLinuxGsm(
   const { env, variables } = environment(template, given);
   const effectiveMemoryMb = lgsm.memoryMb ?? template.resources.memoryMb.recommended;
   const consoleMode = lgsm.console ?? defaultLinuxGsmConsole(template);
-  if (consoleMode === "rcon" && coreDeploys("gameRcon", catalog.coreVersion)) {
-    return {
-      ok: false,
-      problems: [
-        {
-          path: "linuxgsm.console",
-          message: `is \`rcon\`, which OpsCrew ${CORE_DEPLOYS.gameRcon} and later no longer take on a server without Docker: set \`console: "linuxgsm"\`, and remove \`rconPort\` unless the game is Arma Reforger.`,
-        },
-      ],
-    };
+  const limits = gitHostLimits(template, catalog.gitHost ?? "github");
+  const agentConsole = coreDeploys("gameRcon", catalog.coreVersion);
+  const consoleRcon =
+    consoleMode === "rcon" ? nativeRconGame(lgsm.shortname, catalog.coreVersion) : undefined;
+  if (consoleMode === "rcon") {
+    const problem = agentConsole
+      ? nativeConsoleProblem(lgsm, consoleRcon, limits)
+      : sharedPortProblem(lgsm);
+    if (problem !== undefined) return { ok: false, problems: [problem] };
   }
   const rconPasswordVar = template.game?.rcon?.passwordVar ?? DEFAULT_RCON_PASSWORD_VAR;
 
@@ -1061,20 +1247,29 @@ function generateLinuxGsm(
   }
 
   const rconBinding =
-    consoleMode === "rcon" && lgsm.rconPort !== undefined
+    consoleMode === "rcon" && !agentConsole && lgsm.rconPort !== undefined
       ? { host: LOOPBACK_RCON_HOST, port: lgsm.rconPort, passwordVar: rconPasswordVar }
       : undefined;
-  const limits = gitHostLimits(template, catalog.gitHost ?? "github");
-  const dialect = nativeRconDialect(lgsm.shortname);
+  // With either console the plan may add controls over the game's players, which need the dialect.
+  const own = nativeRconDialect(lgsm.shortname);
+  const dialect =
+    own !== undefined && coreAtLeast(catalog.coreVersion, GAME_RCON_DIALECTS[own].since)
+      ? own
+      : undefined;
+  if (consoleMode === "linuxgsm" && dialect !== undefined && lgsm.rconPort !== undefined) {
+    const game = nativeRconGame(lgsm.shortname, catalog.coreVersion);
+    const problem = game && rconPortProblem(lgsm, game);
+    if (problem !== undefined) return { ok: false, problems: [problem] };
+  }
+  const protocol =
+    dialect !== undefined
+      ? GAME_RCON_DIALECTS[dialect].protocol
+      : (consoleRcon?.protocol as GameRconProtocol | undefined);
   const agentRcon: GameAgentRcon | undefined =
-    limits.length === 0 &&
-    consoleMode === "linuxgsm" &&
-    lgsm.rconPort !== undefined &&
-    dialect !== undefined &&
-    coreDeploys("gameRcon", catalog.coreVersion)
+    limits.length === 0 && lgsm.rconPort !== undefined && protocol !== undefined && agentConsole
       ? {
-          protocol: GAME_RCON_DIALECTS[dialect].protocol,
-          dialect,
+          protocol,
+          ...(dialect !== undefined && { dialect }),
           port: lgsm.rconPort,
           passwordVar: rconPasswordVar,
         }
@@ -1128,7 +1323,7 @@ function generateLinuxGsm(
           memoryMb: effectiveMemoryMb,
           ...(lgsm.cpuQuotaPercent !== undefined && { cpuQuotaPercent: lgsm.cpuQuotaPercent }),
         },
-        console: consoleMode,
+        ...(consoleRcon === undefined && { console: consoleMode }),
         ...(rconBinding !== undefined && {
           rcon: { port: rconBinding.port, passwordVar: rconBinding.passwordVar },
         }),
@@ -1174,7 +1369,8 @@ function generateLinuxGsm(
       ...(template.secrets ?? [])
         .filter((secret) => secret.source === "generated")
         .map((secret) => secret.env),
-      ...(rconBinding !== undefined || agentRcon !== undefined ? [rconPasswordVar] : []),
+      // From core 0.2.18 the core makes RCON's password itself, so nobody else ever holds it.
+      ...(rconBinding !== undefined ? [rconPasswordVar] : []),
     ]),
   ].sort();
 
@@ -1205,7 +1401,11 @@ function generateLinuxGsm(
     ...(agentSecrets.length > 0 && { agentSecrets }),
     ...(limits.length > 0
       ? { gitHostLimits: limits }
-      : gameAgent(agentQuery(template, given, catalog.coreVersion), agentRcon)),
+      : gameAgent(
+          agentQuery(template, given, catalog.coreVersion),
+          agentRcon,
+          consoleMode === "rcon",
+        )),
     blockers: blockers(template, files, { coreVersion: catalog.coreVersion }),
     requirements: {
       ports: normalizedPorts,
@@ -1228,8 +1428,73 @@ function generateLinuxGsm(
   };
 }
 
-/** The blockers of what {@link parts} left. */
-function blockersOf(template: Template, left: Parts): Blocker[] {
+/** Why the core at 0.2.18 or later wouldn't take `console: rcon` for this server, if it wouldn't. */
+function nativeConsoleProblem(
+  lgsm: NonNullable<GenerationInputs["linuxgsm"]>,
+  game: CoreRconGame | undefined,
+  limits: readonly string[],
+): { path: string; message: string } | undefined {
+  const back =
+    'Set `console: "linuxgsm"`, and remove `rconPort` unless OpsCrew has controls over this game\'s players.';
+  if (game === undefined) {
+    return {
+      path: "linuxgsm.console",
+      message: `is \`rcon\`, but OpsCrew doesn't set up this game's RCON on a server without Docker. ${nativeRconRefusal(lgsm.shortname)} ${back}`,
+    };
+  }
+  if (limits.length > 0) {
+    return {
+      path: "linuxgsm.console",
+      message: `is \`rcon\`, which goes through the game's agent, and OpsCrew can't reach that on this Git host. ${back}`,
+    };
+  }
+  return rconPortProblem(lgsm, game);
+}
+
+/** Why the server's RCON port isn't where `game` answers, if it isn't. */
+function rconPortProblem(
+  lgsm: NonNullable<GenerationInputs["linuxgsm"]>,
+  game: CoreRconGame,
+): { path: string; message: string } | undefined {
+  if (game.port === "own") return undefined;
+  // Players reach the game itself over UDP; a console on the public port has a protocol of its own.
+  const played =
+    game.port === "public" ? GAME_RCON_TRANSPORTS[game.protocol as GameRconProtocol] : "udp";
+  const numbers = lgsm.ports.flatMap((p) => (p.protocol === played ? [p.port] : []));
+  if (!numbers.some((port) => port === lgsm.rconPort)) {
+    return {
+      path: "linuxgsm.rconPort",
+      message: `must be the game's own port, one of the public ${played.toUpperCase()} ports under \`ports\`: this game answers RCON on that number.`,
+    };
+  }
+  // Nothing says which of several UDP ports is the game's, so none may have its TCP twin public.
+  const twin = lgsm.ports.findIndex((p) => p.protocol === "tcp" && numbers.includes(p.port));
+  if (game.port === "game" && twin !== -1) {
+    return {
+      path: `linuxgsm.ports[${twin}].port`,
+      message: `is public over TCP and UDP. This game answers RCON on TCP at the number of its own UDP port, so make ${lgsm.ports[twin]?.port} public for UDP alone.`,
+    };
+  }
+  return undefined;
+}
+
+/** Below core 0.2.18, a public port with RCON's number is refused whatever the game. */
+function sharedPortProblem(
+  lgsm: NonNullable<GenerationInputs["linuxgsm"]>,
+): { path: string; message: string } | undefined {
+  if (!lgsm.ports.some((p) => p.port === lgsm.rconPort)) return undefined;
+  return {
+    path: "linuxgsm.rconPort",
+    message: `is a public port too, which OpsCrew takes for this game only from ${CORE_DEPLOYS.gameRcon}; give RCON a private port of its own.`,
+  };
+}
+
+/** The blockers of what {@link parts} left; `switches` are the settings that opened some of its ports. */
+function blockersOf(
+  template: Template,
+  left: Parts,
+  switches: readonly PortSwitch[] = [],
+): Blocker[] {
   const found: Blocker[] = [];
   const neither = "belong to images that run as neither";
   if (left.portsLeft.length > 0) {
@@ -1250,9 +1515,16 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
   const refused = template.targets.filter((target) => PUBLIC_PORTS_REFUSED_ON.includes(target));
   if (left.portsLeft.length === 0 && published.length > 0 && refused.length > 0) {
     const list = published.map((p) => `${p.port}/${p.protocol}`).join(", ");
+    const rule =
+      "The core opens no public port on Portainer without a Docker Swarm, whose stack publishes only the web address";
+    // Every port may be one the member opened, and may close again.
+    const optional = switches.length === published.length;
+    const names = switches.map(({ label }) => `“${label}”`).join(" and ");
     found.push({
       code: "G3",
-      message: `The core opens no public port on Portainer, whose stack publishes only the web address; this template needs ${list}, so it can't be deployed there.`,
+      message: optional
+        ? `${rule}. ${names} need${switches.length > 1 ? "" : "s"} ${list}: turn ${switches.length > 1 ? "them" : "it"} off to use Portainer.`
+        : `${rule}; this template needs ${list}, so it isn't offered on Portainer.`,
       targets: refused,
     });
   }
@@ -1288,6 +1560,12 @@ function blockersOf(template: Template, left: Parts): Blocker[] {
       code: "G8",
       message: `The core gives the app's container back no Linux capability; this template needs ${capabilities.join(", ")}.`,
       capabilities,
+    });
+  }
+  if (template.web?.single && !left.on.single) {
+    found.push({
+      code: "G11",
+      message: `Stopping the old version before the new one starts needs OpsCrew ${CORE_DEPLOYS.single}; an older one could run two copies of this app at once.`,
     });
   }
   return found;

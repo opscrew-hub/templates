@@ -1,0 +1,5 @@
+settings:
+  nick: examplebot
+  server: irc.example.com
+  channels: "#example,#example-help"
+  owner: exampleowner

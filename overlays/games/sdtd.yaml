@@ -108,6 +108,11 @@ sources:
     says: >-
       Not published: the wiki names no DNS SRV lookup; players join by address and port, or
       through the server list. False, so GameSrv publishes no SRV record.
+  download:
+    url: https://api.steamcmd.net/v1/info/294420
+    says: >-
+      Steam's own data on app 294420 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+      its Linux and shared depots download 13.89 GB in the public branch.
 ports:
   - port: 26900
     protocol: tcp
@@ -132,6 +137,9 @@ memoryMb:
 diskGb:
   value: 40
   source: [sizes]
+downloadGb:
+  value: 13.89
+  source: [download]
 choices:
   - key: players
     label: >-
@@ -143,12 +151,13 @@ choices:
     source: [epic, crossplay, characters]
 launchThroughStep: true
 upgradeNote: >-
-  Who can join is now a setting. With steam, the default, console players can't join and Easy
-  Anti-Cheat is off. If Epic already accepts your server and you want either, choose crossplay.
-  EACEnabled and ServerAllowCrossplay in sdtdserver.xml no longer count; to change one, add it to
-  LinuxGSM's startparameters. If LinuxGSM's config sets preexecutable, remove that line, or the
-  server doesn't start. The world stays, and players keep their characters unless they turn Epic off
-  in their own game.
+  With OpsCrew 0.2.18 or later, console commands show the game's answer: approve the new plan first.
+  OpsCrew sets Telnet's port and password in sdtdserver.xml. Who can join is now a setting.
+  With steam, the default, console players can't join and Easy Anti-Cheat is off; if Epic already
+  accepts your server, you can choose crossplay. EACEnabled and ServerAllowCrossplay in the file no
+  longer count: use LinuxGSM's startparameters. If LinuxGSM's config sets preexecutable, remove that
+  line, or the server doesn't start. Players keep their characters unless they turn Epic off in their
+  own game.
 saves:
   path: .local/share/7DaysToDie
   source: [saves, lgsm-image]
@@ -159,6 +168,10 @@ modFolders:
 rconSupported:
   value: false
   source: [no-rcon]
+rconCommands:
+  port: 8081
+  protocol: telnet
+  source: [wiki, lgsm-ports]
 srvSupported:
   value: false
   source: [no-srv]
@@ -182,8 +195,9 @@ notes:
     .local/share/.eos_sdk, beside it, which OpsCrew's snapshots of `/data` keep and that backup
     doesn't, so with `crossplay` Epic may refuse a server moved with only its world backup.
   - >-
-    The web control panel (8080) and telnet (8081) stay private (wiki): the panel is off by default,
-    and telnet without a password listens only on the server itself.
+    The web control panel (8080) and telnet (8081) stay private (wiki). The panel is off by default.
+    Telnet without a password listens only inside the game's container (wiki), so the start-up script
+    writes OpsCrew's password into sdtdserver.xml before each start.
   - >-
     No editable configs. The server's config, serverfiles/sdtdserver.xml (lgsm-config, wiki), holds
     the join, control panel and telnet passwords, which come from the vault, and GameSrv's config

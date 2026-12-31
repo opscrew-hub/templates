@@ -1,92 +1,18 @@
 #!/usr/bin/env node
 /**
  * OpsCrew's radio agent for RadioSrv, built into this one file with Rolldown; don't edit it by hand.
- * Every 60 seconds it reads Icecast's public status (/status-json.xsl, no credential) and posts one
- * heartbeat to RadioSrv on the OpsCrew dashboard with the project's agent token. It only reads,
- * and only calls out.
+ * Every 60 seconds it reads the station's public status with no credential, Icecast's
+ * (/status-json.xsl) or AzuraCast's now playing (/api/nowplaying, the station with the lowest id)
+ * and that station's Icecast (/listen/<station>/status-json.xsl), follows no redirect, and posts one heartbeat to RadioSrv on the OpsCrew dashboard with the
+ * project's agent token. It only reads, and only calls out.
  *
  * Run it with Node.js 22.18 or later: `node opscrew-radio-agent.mjs`. Its settings come from the
  * environment: OPSCREW_RADIOSRV_URL, OPSCREW_RADIO_STATION_ID and OPSCREW_RADIO_AGENT_TOKEN;
- * optionally OPSCREW_RADIO_ICECAST_URL (default http://app:8000).
+ * optionally OPSCREW_RADIO_STACK (icecast, the default, or azuracast) and the stack's address,
+ * OPSCREW_RADIO_ICECAST_URL (default http://app:8000) or OPSCREW_RADIO_AZURACAST_URL (default
+ * http://app).
  */
 import { setTimeout } from "node:timers/promises";
-const MAX_MOUNTS = 32;
-const MAX_LISTENERS = 5e5;
-const MAX_NOW_PLAYING = 240;
-const PATH = /^(?:\/|(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+)$/;
-const MAX_PATH = 120;
-const CODEC = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$/;
-const MIN_BITRATE = 8;
-const MAX_BITRATE = 1536;
-function numberOf(value) {
-	if (typeof value === "number") return value;
-	if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim())) return Number(value);
-}
-function textOf(value) {
-	return value === null || value === void 0 ? "" : String(value).trim();
-}
-function pathOf(listenurl) {
-	if (!URL.canParse(listenurl) || !/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*\//.test(listenurl)) return;
-	return new URL(listenurl).pathname;
-}
-function codecOf(source) {
-	const type = source.server_type?.split(";")[0]?.trim().toLowerCase();
-	if (!type?.includes("/")) return void 0;
-	if (type === "audio/mpeg") return "mp3";
-	if (type === "audio/aacp") return "aac+";
-	if (type === "application/ogg" || type === "audio/ogg") return textOf(source.subtype).split("/")[0]?.trim().toLowerCase() || "ogg";
-	return type.slice(type.indexOf("/") + 1).replace(/^x-/, "");
-}
-function bitrateOf(source) {
-	const kbps = numberOf(source.bitrate);
-	if (kbps !== void 0) return Math.round(kbps);
-	const bps = numberOf(source.audio_bitrate);
-	return bps === void 0 ? void 0 : Math.round(bps / 1e3);
-}
-function mountOf(source, redact) {
-	const path = pathOf(source.listenurl);
-	const codec = codecOf(source);
-	const bitrateKbps = bitrateOf(source);
-	if (path === void 0 || path.length > MAX_PATH || !PATH.test(path)) return void 0;
-	if (codec === void 0 || !CODEC.test(codec)) return void 0;
-	if (bitrateKbps === void 0 || bitrateKbps < MIN_BITRATE || bitrateKbps > MAX_BITRATE) return;
-	if (redact(path) !== path || redact(codec) !== codec) return void 0;
-	return {
-		path,
-		codec,
-		bitrateKbps,
-		listeners: Math.min(source.listeners ?? 0, MAX_LISTENERS),
-		sourceConnected: typeof source.stream_start_iso8601 === "string"
-	};
-}
-function nowPlayingOf(sources, redact) {
-	for (const source of sources) {
-		if (typeof source.stream_start_iso8601 !== "string") continue;
-		const title = textOf(source.title);
-		if (!title) continue;
-		const artist = textOf(source.artist);
-		return redact(artist ? `${artist} - ${title}` : title).slice(0, MAX_NOW_PLAYING);
-	}
-}
-function heartbeatOf(reading, redact) {
-	const sources = "sources" in reading ? reading.sources : [];
-	const listeners = sources.reduce((sum, source) => sum + (source.listeners ?? 0), 0);
-	const mounts = [];
-	for (const source of sources) {
-		const mount = mountOf(source, redact);
-		if (mount && mounts.length < MAX_MOUNTS) mounts.push(mount);
-	}
-	const heartbeat = {
-		v: 1,
-		type: "heartbeat",
-		status: reading.status,
-		listenersOnline: Math.min(listeners, MAX_LISTENERS),
-		mounts
-	};
-	const nowPlaying = nowPlayingOf(sources, redact);
-	if (nowPlaying) heartbeat.nowPlaying = nowPlaying;
-	return heartbeat;
-}
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
 function jsonStringifyReplacer(_, value) {
 	if (typeof value === "bigint") return value.toString();
@@ -125,6 +51,9 @@ function assignProp(target, prop, value) {
 const captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace : (..._args) => {};
 function isObject(data) {
 	return typeof data === "object" && data !== null && !Array.isArray(data);
+}
+function escapeRegex(str) {
+	return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
 	const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -663,6 +592,23 @@ const $ZodCheckNumberFormat = $constructor("$ZodCheckNumberFormat", (inst, def) 
 		});
 	};
 });
+const $ZodCheckStartsWith = $constructor("$ZodCheckStartsWith", (inst, def) => {
+	$ZodCheck.init(inst, def);
+	const pattern = new RegExp(`^${escapeRegex(def.prefix)}.*`);
+	def.pattern ?? (def.pattern = pattern);
+	inst._zod.check = (payload) => {
+		if (payload.value.startsWith(def.prefix)) return;
+		payload.issues.push({
+			origin: "string",
+			code: "invalid_format",
+			format: "starts_with",
+			prefix: def.prefix,
+			input: payload.value,
+			inst,
+			continue: !def.abort
+		});
+	};
+});
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
 const version = {
 	major: 4,
@@ -1193,6 +1139,14 @@ function _gte(value, params) {
 function _nonnegative(params) {
 	return _gte(0, params);
 }
+function _startsWith(prefix, params) {
+	return new $ZodCheckStartsWith({
+		check: "string_format",
+		format: "starts_with",
+		...normalizeParams(params),
+		prefix
+	});
+}
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/mini/schemas.js
 const ZodMiniType = $constructor("ZodMiniType", (inst, def) => {
 	if (!inst._zod) throw new Error("Uninitialized schema in ZodMiniType.");
@@ -1377,11 +1331,11 @@ async function readCapped(body, maxBytes) {
 	}
 	return Buffer.concat(chunks).toString("utf8");
 }
-async function readIcecast(icecastUrl, deps, signal) {
-	const get = () => deps.fetch(`${icecastUrl}${ICECAST_STATUS_PATH}`, {
+async function readStatus(url, deps, signal) {
+	const get = () => deps.fetch(url, {
 		method: "GET",
 		headers: {},
-		redirect: "error",
+		redirect: "manual",
 		signal
 	});
 	let answer;
@@ -1401,7 +1355,8 @@ async function readIcecast(icecastUrl, deps, signal) {
 		await answer.body?.cancel().catch(() => {});
 		return {
 			status: "unknown",
-			problem: `answered ${answer.status}`
+			problem: `answered ${answer.status}`,
+			answer: answer.status
 		};
 	}
 	let text;
@@ -1418,7 +1373,19 @@ async function readIcecast(icecastUrl, deps, signal) {
 		status: "unknown",
 		problem: "is larger than 256 KiB"
 	};
-	const sources = parseIcecastStatus(text);
+	return {
+		status: "read",
+		text
+	};
+}
+async function readIcecast(icecastUrl, deps, signal) {
+	const read = await readStatus(`${icecastUrl}${ICECAST_STATUS_PATH}`, deps, signal);
+	if (read.status === "stopped") return read;
+	if (read.status === "unknown") return {
+		status: "unknown",
+		problem: read.problem
+	};
+	const sources = parseIcecastStatus(read.text);
 	if (!sources) return {
 		status: "unknown",
 		problem: "isn't Icecast's status JSON"
@@ -1428,11 +1395,279 @@ async function readIcecast(icecastUrl, deps, signal) {
 		sources
 	};
 }
+// src/azuracast.ts
+const AZURACAST_NOW_PLAYING_PATH = "/api/nowplaying";
+const ICECAST_CHECK_MS = 5e3;
+const ListenersSchema = object({ total: int().check(_nonnegative()) });
+const AzuraCastMountSchema = object({
+	path: string().check(_startsWith("/")),
+	url: optional(nullable(string())),
+	bitrate: optional(nullable(int())),
+	format: optional(nullable(string())),
+	listeners: ListenersSchema
+});
+const AzuraCastNowPlayingSchema = object({
+	station: object({
+		id: int(),
+		shortcode: string(),
+		frontend: string(),
+		mounts: array(AzuraCastMountSchema)
+	}),
+	listeners: ListenersSchema,
+	now_playing: optional(nullable(object({ song: object({ text: string() }) }))),
+	is_online: boolean()
+});
+const IcecastKhSourceSchema = object({
+	listenurl: optional(nullable(string())),
+	server_type: optional(nullable(string()))
+});
+const IcecastKhStatusSchema = object({ icestats: object({ source: optional(nullable(union([array(IcecastKhSourceSchema), IcecastKhSourceSchema]))) }) });
+const REDIRECTED = ": AzuraCast redirects the agent's plain-HTTP read to HTTPS. Turn off \"Always Use HTTPS\" in AzuraCast's System Settings (Security & Privacy) for the agent to read the station";
+const NOT_SERVING = "answers, but the station's Icecast doesn't: listeners probably can't connect";
+function parseAzuraCastStations(text) {
+	let json;
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	const parsed = array(AzuraCastNowPlayingSchema).safeParse(json);
+	return parsed.success ? parsed.data : null;
+}
+function decoded(path) {
+	try {
+		return decodeURIComponent(path);
+	} catch {
+		return path;
+	}
+}
+function listenPath(shortcode) {
+	if ([
+		"",
+		".",
+		".."
+	].includes(shortcode) || /\p{Surrogate}/u.test(shortcode)) return void 0;
+	return `/listen/${encodeURIComponent(shortcode)}`;
+}
+function servedMounts(text, station) {
+	let json;
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	const parsed = IcecastKhStatusSchema.safeParse(json);
+	if (!parsed.success) return null;
+	const { source } = parsed.data.icestats;
+	const urls = (Array.isArray(source) ? source : source ? [source] : []).flatMap((s) => s.server_type && s.listenurl && URL.canParse(s.listenurl) ? [new URL(s.listenurl)] : []);
+	const live = new Set(urls.flatMap((url) => [url.href, decoded(url.pathname)]));
+	return station.mounts.filter(({ path, url }) => live.has(decoded(path)) || live.has(decoded(`/listen/${station.shortcode}${path}`)) || url && URL.canParse(url) && live.has(new URL(url).href)).map((mount) => mount.path);
+}
+async function checkIcecast(azuracastUrl, station, deps, signal) {
+	const listen = listenPath(station.shortcode);
+	if (listen === void 0) return {
+		status: "unknown",
+		problem: "names the station with no usable short name"
+	};
+	const read = await readStatus(`${azuracastUrl}${listen}${ICECAST_STATUS_PATH}`, deps, AbortSignal.any([signal, AbortSignal.timeout(ICECAST_CHECK_MS)]));
+	if (read.status === "stopped") return read;
+	const page = "answers, but the station's Icecast status page";
+	if (read.status === "unknown") {
+		if (read.answer === 502 || read.answer === 504) return { status: "stopped" };
+		if (read.answer === 403) return { status: "serving" };
+		return {
+			status: "unknown",
+			problem: `${page} ${read.problem}`
+		};
+	}
+	const served = servedMounts(read.text, station);
+	if (!served) return {
+		status: "unknown",
+		problem: `${page} isn't Icecast's status JSON`
+	};
+	return {
+		status: "serving",
+		served
+	};
+}
+async function readAzuraCast(azuracastUrl, deps, signal) {
+	const read = await readStatus(`${azuracastUrl}${AZURACAST_NOW_PLAYING_PATH}`, deps, signal);
+	if (read.status === "stopped") return read;
+	if (read.status === "unknown") {
+		const redirected = read.answer !== void 0 && read.answer >= 300 && read.answer < 400;
+		return {
+			status: "unknown",
+			problem: `${read.problem}${redirected ? REDIRECTED : ""}`
+		};
+	}
+	const stations = parseAzuraCastStations(read.text);
+	if (!stations) return {
+		status: "unknown",
+		problem: "isn't AzuraCast's now-playing JSON"
+	};
+	const [first] = stations.toSorted((a, b) => a.station.id - b.station.id);
+	if (!first) return {
+		status: "unknown",
+		problem: "lists no station: AzuraCast has no station yet, or none with its public page on"
+	};
+	const online = first.is_online;
+	if (first.station.frontend !== "icecast") return {
+		status: online ? "on_air" : "dead_air",
+		azuracast: first
+	};
+	const icecast = await checkIcecast(azuracastUrl, first.station, deps, signal);
+	if (signal.aborted) return { status: "stopped" };
+	if (icecast.status === "stopped") return {
+		status: "stopped",
+		problem: NOT_SERVING
+	};
+	if (icecast.status === "unknown") return online ? icecast : {
+		status: "dead_air",
+		azuracast: first
+	};
+	const { served } = icecast;
+	const heard = !served || served.length > 0 || first.station.mounts.length === 0;
+	return {
+		status: online && heard ? "on_air" : "dead_air",
+		azuracast: first,
+		...served && { served }
+	};
+}
+const MAX_MOUNTS = 32;
+const MAX_LISTENERS = 5e5;
+const MAX_NOW_PLAYING = 240;
+const PATH = /^(?:\/|(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+)$/;
+const MAX_PATH = 120;
+const PUBLIC_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))(?:[A-Za-z0-9._~()-]|%[0-9A-F]{2})+)+$/;
+const MAX_PUBLIC_PATH = 480;
+const CODEC = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$/;
+const MIN_BITRATE = 8;
+const MAX_BITRATE = 1536;
+function numberOf(value) {
+	if (typeof value === "number") return value;
+	if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim())) return Number(value);
+}
+function textOf(value) {
+	return value === null || value === void 0 ? "" : String(value).trim();
+}
+function pathOf(listenurl) {
+	if (!URL.canParse(listenurl) || !/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*\//.test(listenurl)) return;
+	return new URL(listenurl).pathname;
+}
+function codecOf(source) {
+	const type = source.server_type?.split(";")[0]?.trim().toLowerCase();
+	if (!type?.includes("/")) return void 0;
+	if (type === "audio/mpeg") return "mp3";
+	if (type === "audio/aacp") return "aac+";
+	if (type === "application/ogg" || type === "audio/ogg") return textOf(source.subtype).split("/")[0]?.trim().toLowerCase() || "ogg";
+	return type.slice(type.indexOf("/") + 1).replace(/^x-/, "");
+}
+function bitrateOf(source) {
+	const kbps = numberOf(source.bitrate);
+	if (kbps !== void 0) return Math.round(kbps);
+	const bps = numberOf(source.audio_bitrate);
+	return bps === void 0 ? void 0 : Math.round(bps / 1e3);
+}
+function checkedMount({ path, publicPath, codec, bitrateKbps, listeners, sourceConnected }, redact) {
+	if (path === void 0 || path.length > MAX_PATH || !PATH.test(path)) return void 0;
+	if (codec === void 0 || !CODEC.test(codec)) return void 0;
+	if (bitrateKbps === void 0 || bitrateKbps < MIN_BITRATE || bitrateKbps > MAX_BITRATE) return;
+	if (redact(path) !== path || redact(codec) !== codec) return void 0;
+	return {
+		path,
+		...publicPath !== void 0 && publicPath.length <= MAX_PUBLIC_PATH && PUBLIC_PATH.test(publicPath) && redact(publicPath) === publicPath && { publicPath },
+		codec,
+		bitrateKbps,
+		listeners: Math.min(listeners, MAX_LISTENERS),
+		sourceConnected
+	};
+}
+function mountOf(source, redact) {
+	return checkedMount({
+		path: pathOf(source.listenurl),
+		codec: codecOf(source),
+		bitrateKbps: bitrateOf(source),
+		listeners: source.listeners ?? 0,
+		sourceConnected: typeof source.stream_start_iso8601 === "string"
+	}, redact);
+}
+function songOf(text, redact) {
+	return redact(text).slice(0, MAX_NOW_PLAYING);
+}
+function nowPlayingOf(sources, redact) {
+	for (const source of sources) {
+		if (typeof source.stream_start_iso8601 !== "string") continue;
+		const title = textOf(source.title);
+		if (!title) continue;
+		const artist = textOf(source.artist);
+		return songOf(artist ? `${artist} - ${title}` : title, redact);
+	}
+}
+function azuracastHeartbeat({ status, azuracast, served }, redact) {
+	const mounts = [];
+	const listen = listenPath(azuracast.station.shortcode);
+	for (const mount of azuracast.station.mounts) {
+		const checked = checkedMount({
+			path: mount.path,
+			...listen !== void 0 && { publicPath: `${listen}${mount.path}` },
+			codec: mount.format?.trim().toLowerCase() || void 0,
+			bitrateKbps: mount.bitrate ?? void 0,
+			listeners: mount.listeners.total,
+			sourceConnected: azuracast.is_online && (served?.includes(mount.path) ?? true)
+		}, redact);
+		if (checked && mounts.length < MAX_MOUNTS) mounts.push(checked);
+	}
+	const heartbeat = {
+		v: 1,
+		type: "heartbeat",
+		status,
+		listenersOnline: Math.min(azuracast.listeners.total, MAX_LISTENERS),
+		mounts
+	};
+	const song = status === "on_air" ? azuracast.now_playing?.song.text.trim() ?? "" : "";
+	if (song) heartbeat.nowPlaying = songOf(song, redact);
+	return heartbeat;
+}
+function heartbeatOf(reading, redact) {
+	if ("azuracast" in reading) return azuracastHeartbeat(reading, redact);
+	const sources = "sources" in reading ? reading.sources : [];
+	const listeners = sources.reduce((sum, source) => sum + (source.listeners ?? 0), 0);
+	const mounts = [];
+	for (const source of sources) {
+		const mount = mountOf(source, redact);
+		if (mount && mounts.length < MAX_MOUNTS) mounts.push(mount);
+	}
+	const heartbeat = {
+		v: 1,
+		type: "heartbeat",
+		status: reading.status,
+		listenersOnline: Math.min(listeners, MAX_LISTENERS),
+		mounts
+	};
+	const nowPlaying = nowPlayingOf(sources, redact);
+	if (nowPlaying) heartbeat.nowPlaying = nowPlaying;
+	return heartbeat;
+}
 // src/agent.ts
 const HEARTBEAT_MS = 6e4;
 const MAX_REFUSAL_BYTES = 4096;
 const MAX_MESSAGE = 300;
-const DEFAULT_ICECAST_URL = "http://app:8000";
+const STACKS = {
+	icecast: {
+		name: "Icecast",
+		page: "Icecast's status page",
+		setting: "OPSCREW_RADIO_ICECAST_URL",
+		url: "http://app:8000",
+		read: readIcecast
+	},
+	azuracast: {
+		name: "AzuraCast",
+		page: "AzuraCast's now playing",
+		setting: "OPSCREW_RADIO_AZURACAST_URL",
+		url: "http://app",
+		read: readAzuraCast
+	}
+};
 function isLoopback(hostname) {
 	const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
 	return host === "127.0.0.1" || host === "::1";
@@ -1448,14 +1683,18 @@ function configFrom(env) {
 	if (!dashboard || !(dashboard.protocol === "https:" || dashboard.protocol === "http:" && isLoopback(dashboard.hostname))) throw new Error("OPSCREW_RADIOSRV_URL must be an https:// address of RadioSrv's agent routes.");
 	const stationId = need("OPSCREW_RADIO_STATION_ID");
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(stationId)) throw new Error("OPSCREW_RADIO_STATION_ID must be the station's id from RadioSrv.");
-	const rawIcecast = env.OPSCREW_RADIO_ICECAST_URL?.trim() || DEFAULT_ICECAST_URL;
-	const icecast = URL.canParse(rawIcecast) ? new URL(rawIcecast) : null;
-	if (icecast?.protocol !== "http:" || !(icecast.hostname === "app" || isLoopback(icecast.hostname)) || icecast.username || icecast.password) throw new Error("OPSCREW_RADIO_ICECAST_URL must be an http:// address at app, 127.0.0.1 or ::1, with no user or password.");
+	const stack = env.OPSCREW_RADIO_STACK?.trim() || "icecast";
+	if (stack !== "icecast" && stack !== "azuracast") throw new Error("OPSCREW_RADIO_STACK must be icecast or azuracast.");
+	const { setting, url: fallback } = STACKS[stack];
+	const raw = env[setting]?.trim() || fallback;
+	const origin = URL.canParse(raw) ? new URL(raw) : null;
+	if (origin?.protocol !== "http:" || !(origin.hostname === "app" || isLoopback(origin.hostname)) || origin.username || origin.password) throw new Error(`${setting} must be an http:// address at app, 127.0.0.1 or ::1, with no user or password.`);
 	return {
 		url,
 		token: need("OPSCREW_RADIO_AGENT_TOKEN"),
 		stationId,
-		icecastUrl: icecast.origin
+		stack,
+		stackUrl: origin.origin
 	};
 }
 function reporter(log) {
@@ -1467,7 +1706,8 @@ function reporter(log) {
 }
 function createAgent(config, deps, redact) {
 	const log = (message) => deps.log(redact(message));
-	const icecastProblem = reporter(log);
+	const stackProblem = reporter(log);
+	const stack = STACKS[config.stack];
 	const radiosrvProblem = reporter(log);
 	const heartbeatUrl = `${config.url}/agent/stations/${config.stationId}/heartbeat`;
 	const messageOf = async (answer) => {
@@ -1508,11 +1748,13 @@ function createAgent(config, deps, redact) {
 		return false;
 	};
 	const heartbeat = async (signal) => {
-		const reading = await readIcecast(config.icecastUrl, deps, signal);
+		const reading = await stack.read(config.stackUrl, deps, signal);
 		if (signal.aborted) return false;
-		if (reading.status === "stopped") icecastProblem(`Icecast doesn't answer at ${config.icecastUrl}; the station shows stopped.`);
-		else if (reading.status === "unknown") icecastProblem(`Icecast's status page at ${config.icecastUrl} ${reading.problem}; the station shows unknown.`);
-		else icecastProblem("");
+		if (reading.status === "stopped") {
+			const problem = "problem" in reading ? reading.problem : void 0;
+			stackProblem(problem ? `${stack.name} at ${config.stackUrl} ${problem}; the station shows stopped.` : `${stack.name} doesn't answer at ${config.stackUrl}; the station shows stopped.`);
+		} else if (reading.status === "unknown") stackProblem(`${stack.page} at ${config.stackUrl} ${reading.problem}; the station shows unknown.`);
+		else stackProblem("");
 		return send(heartbeatOf(reading, redact), signal);
 	};
 	const run = async (signal) => {

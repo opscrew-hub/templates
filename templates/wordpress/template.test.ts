@@ -40,7 +40,10 @@ let generation: Generation;
 function run(change: (inputs: Record<string, unknown>) => void = () => {}): Generation {
   const inputs = structuredClone(entry.sampleInputs) as Record<string, unknown>;
   change(inputs);
-  const generated = generate(entry.template, entry.files, inputs, CATALOG);
+  const generated = generate(entry.template, entry.files, inputs, {
+    ...CATALOG,
+    coreVersion: "0.2.18",
+  });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
 }
@@ -62,8 +65,7 @@ beforeAll(async () => {
 describe("the WordPress template", () => {
   it("validates as the catalog's only template here", () => {
     expect(entry.template.id).toBe("wordpress");
-    // `available` again once the released OpsCrew has opscrew-hub/opscrew#629.
-    expect(entry.template.stage).toBe("example");
+    expect(entry.template.stage).toBe("available");
     expect(entry.template.category).toBe("cms");
     expect(entry.template.smtp?.need).toBe("optional");
   });
@@ -117,7 +119,9 @@ describe("the WordPress template", () => {
     });
     // The core reads the app's folder, which `storage` is relative to, from this WORKDIR.
     expect(generation.files.Dockerfile?.split("\n")).toContain("WORKDIR /usr/src/wordpress");
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "wp-content" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: "wp-content", snapshot: "live" },
+    });
     const health = generation.files["opscrew-health.php"] ?? "";
     expect(health).toContain("define( 'SHORTINIT', true );");
     expect(health).toContain("require __DIR__ . '/wp-load.php';");
@@ -292,7 +296,7 @@ describe("the WordPress template", () => {
   });
 
   it("passes the core check", () => {
-    expect(coreCheck(generation.declared)).toEqual({ ok: true });
+    expect(coreCheck(generation.declared, "0.2.18")).toEqual({ ok: true });
   });
 
   it("reports no blockers", () => {

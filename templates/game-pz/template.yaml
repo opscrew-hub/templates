@@ -66,6 +66,24 @@
 #   game's user" types the command into the game's tmux session; for `attach` "the reply carries
 #   `delivery: "unconfirmed"`". "A declared console wins." "When the declared settings set
 #   `game.console`, it replaces `gameServer.agent.console` in `opscrew/plan.yaml`."
+# [core-health] https://github.com/opscrew-hub/opscrew/blob/c556bf7d7d9814b89fd616deb0367fbf95dc3865/docs/guide/apps-without-web.md
+#   OpsCrew's guide, from 0.2.18: "LinuxGSM's container stays up when its game never starts", so
+#   `kind: linuxgsm` "looks for the game's session instead": "A deploy succeeds once the game has
+#   run for 30 seconds without a break." `installSeconds`, 300 to 7200, "is the longest a deploy
+#   waits in all, while the image prepares its folders and LinuxGSM installs, updates or starts
+#   the game". It needs an image that sets `GAMESERVER`, as LinuxGSM's do, and is refused on a
+#   Docker Swarm. A container in which LinuxGSM still installs at the limit stays, and the next
+#   deploy goes on from there.
+# [core-answers] https://github.com/opscrew-hub/opscrew/blob/dcd800607228ef4b5717bd7261f9e69c4ffe6e83/docs/guide/game-server-agent.md
+#   OpsCrew's guide, from 0.2.18, on `rcon.commands`: "`rcon.commands: true` sends each command
+#   over RCON instead, and the reply carries the game's answer". "OpsCrew generates it and puts
+#   it in the variable `passwordVar` names", and the app's own start script must "write the
+#   variable's value into the game's config as its RCON password before the game starts, and turn
+#   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
+#   console instead."
+# [databases] https://theindiestone.com/forums/index.php?/topic/48819-mp-file-types-what-are-these/
+#   The Indie Stone's forum: a multiplayer save's players.db and vehicles.db are SQLite
+#   databases. Read through a web search's extract on 2026-12-30.
 # [wiki] https://pzwiki.net/wiki/Dedicated_server
 #   The official Project Zomboid wiki: a dedicated server needs "16261 UDP" and "16262 UDP -
 #   Direct Connection Port" open. On Linux the server's settings file is in ~/Zomboid/Server, and
@@ -96,6 +114,12 @@
 #   servercfgdir="${HOME}/Zomboid/Server" and servercfg="${selfname}.ini", so the server's
 #   settings are Zomboid/Server/pzserver.ini; querymode 2 with querytype "protocol-valve"
 #   (Steam's A2S); SteamCMD appid 380870, with no Steam login.
+# [lgsm-game-config] https://github.com/GameServerManagers/Game-Server-Configs/blob/0908d34ab7cb933ea569bf68f2d2ee03a9e31b49/pz/server.ini
+#   The settings file LinuxGSM installs as Zomboid/Server/pzserver.ini: RCONPort=27015, and
+#   RCONPassword=ADMINPASSWORD, a placeholder. Read on 2026-12-27.
+# [lgsm-install] https://github.com/GameServerManagers/LinuxGSM/blob/v26.6.0/lgsm/modules/install_config.sh
+#   For `pz`, the install downloads that settings file and puts a password it makes at random in
+#   the placeholder's place (fn_set_config_vars). Read on 2026-12-27.
 # [lgsm-image] https://github.com/GameServerManagers/docker-linuxgsm/blob/4addc532d418f03e93b6620de1f17a069bb3a6ea/Dockerfile
 #   The base image sets LGSM_SERVERFILES=/data/serverfiles; its entrypoint.sh moves the linuxgsm
 #   user's home to /data (usermod -d /data, HOME=/data), so "~" and "$HOME" are /data.
@@ -126,6 +150,9 @@
 #   connected players, used as /servermsg "My Message"; `quit` saves and shuts the server down.
 #   It documents no command to pause autosave while the world is copied. Read through a web
 #   search's extract on 2026-12-10: the wiki refuses automated reads.
+# [download] https://api.steamcmd.net/v1/info/380870
+#   Steam's own data on app 380870 (a public mirror of SteamCMD's app_info), read on 2026-12-26:
+#   its Linux and shared depots download 2.04 GB in the public branch.
 
 # Note: Mods: GameSrv's mod install script is `gamesrv-mods.sh` at the repository's root, beside
 # the Dockerfile, which bakes it into the image as /opt/gamesrv/mods.sh, owned by root. The starter
@@ -135,15 +162,24 @@
 # starter entrypoint runs it at each start of the game, as the game's user. At the first start,
 # while `serverfiles` is empty, it runs LinuxGSM's `auto-install` first, because LinuxGSM installs
 # the game only while `serverfiles` is empty and a mod folder made before the install would stop it
-# [base-user]. A failed install or a failed script stops the start, so the game never runs without
-# its pinned mods.
+# [base-user]. An install that was cut off runs again at the next start; when it keeps failing
+# although the game is complete, remove the folder `/data/.opscrew-installing` to start the game as
+# it is. A failed install or a failed script stops the start, so the game never runs without its
+# pinned mods.
 
 # Note: The saves folder is all of Zomboid, the game's folder in LinuxGSM's home: it holds the
 # world (Zomboid/Saves/Multiplayer/pzserver, wiki), the server's settings (Zomboid/Server,
 # settings) and the mods, so a backup keeps them together.
 
-# Note: RCON's TCP 27015 (settings) stays private: GameSrv reaches RCON on the server itself. RCON
-# is off until pzserver.ini sets an RCON password (settings).
+# Note: RCON's TCP 27015 (settings) stays private: only the project's own containers reach it. RCON
+# is on from the first start: LinuxGSM's install writes pzserver.ini with an RCON password it makes
+# at random (lgsm-game-config, lgsm-install). With an empty one there, RCON is off (settings). From
+# OpsCrew 0.2.18 the start-up script puts the password OpsCrew generates there before each start,
+# with the port, and changes nothing else.
+
+# Note: RCON answers about a minute after the game starts, while it still loads its world. A
+# console command sent before that fails, and one sent while the world loads can take too long:
+# send it again once the server is up.
 
 # Note: Zomboid/Server/pzserver.ini (settings, lgsm-config) isn't an editable config: it holds the
 # RCON and join passwords, which come from the vault, and GameSrv's config editor shows and writes
@@ -190,14 +226,17 @@ upstream:
 version: v26.6.0
 upgradeNote: "The admin password is now a setting of the project, and the server gets it at every
   start: change it in the project's secrets. A change made in the game is lost at its next start.
-  This is also a good time to look through the game's list of administrators."
+  This is also a good time to look through the game's list of administrators. With OpsCrew 0.2.18 or
+  later, a console command shows the game's answer: commands go over the game's private remote
+  console (RCON), so you approve a new plan before the deploy. The server gets a new RCON password
+  at its next start, in place of one you set in pzserver.ini."
 images:
   # [serverlist]: the tag is the shortname; [registry]: the digest. The index has no linux/arm64
   # image, so the template doesn't run on arm64 servers.
   app:
     repository: ghcr.io/gameservermanagers/gameserver
     tag: pz
-    digest: sha256:4718a6c6678a3b34143dbb01db3ae30e309e24498df0b7ceb5b0285543a61d45
+    digest: sha256:f3fd829b891108a63f6a7769f4976b012035c172447e4ad22607494f4ba5d08c
   # [node-registry], [node-image]: the official Node.js image; the Dockerfile copies only its Node
   # binary, which the game agent runs on.
   node:
@@ -208,8 +247,14 @@ images:
 # to it. [base]: the starter entrypoint names LinuxGSM's by its full path, which changes to `/app`
 # itself.
 workdir: /
-# No `web`: a game server serves no HTTP, so the app gets a process health check; generation
-# reports G3.
+# [core-health]: a deploy waits until the game itself runs. The first install downloads 2.04 GB
+# ([download]); `installSeconds` is three times what that takes at 100 Mbit/s and 15 minutes more,
+# from the core's default of 30 minutes to its most, 120. An update of a server that has its files
+# installs nothing. Before core 0.2.18 a deploy only checks that the container keeps running.
+healthCheck:
+  kind: linuxgsm
+  installSeconds: 1800
+# No `web`: a game server serves no HTTP; generation reports G3.
 ports:
   # [wiki], [devblog], [settings], [lgsm-ports].
   - port: 16261
@@ -220,9 +265,14 @@ ports:
     protocol: udp
     purpose: Direct connections from players, outside Steam's network.
 # [image]: `/data`; [wiki], [settings], [lgsm-config], [lgsm-image]: the saves' folder.
+# [databases]: the game keeps SQLite's players.db and vehicles.db in it. A database is only copied
+# whole while nothing writes to it, so a snapshot stops the game while it copies the folder (from
+# core 0.2.18). GameSrv's agent, when it runs, keeps the data in a folder of its own instead, which
+# OpsCrew copies while the game runs.
 storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in `Zomboid`."
+    snapshot: stopped
 # [agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the
 # agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so
 # it runs instead of the game. It publishes no port: it only calls out. On the app's own server it
@@ -342,7 +392,7 @@ extensions:
     engine: linuxgsm
     # [serverlist]: the server script.
     linuxgsmCode: pzserver
-    # [settings].
+    # [settings], [lgsm-game-config], [lgsm-install].
     rconSupported: true
     # [no-srv].
     srvSupported: false
@@ -375,17 +425,17 @@ extensions:
 # [base], [core-mounts]: LinuxGSM's image needs these capabilities under OpsCrew's container
 # hardening, which drops every one. It starts as root, writes the machine's id into `/data`, which
 # belongs to the game's user (`DAC_OVERRIDE`), hands `/data` and `/app` to that user (`CHOWN`) and
-# runs the game as that user through gosu (`SETUID`, `SETGID`). `FOWNER` is for a start step that
-# sets a mode in `/data`, and `KILL` lets the entrypoint end a stuck update of that user's. The
-# game itself keeps none.
+# runs the game as that user through gosu (`SETUID`, `SETGID`); and `KILL` lets the entrypoint end
+# a stuck update of that user's. `FOWNER`: as root, the start step replaces the game's settings
+# file, which the game's user owns, with a copy that keeps its mode. The game itself keeps none.
 app:
   capAdd:
     - CHOWN
     - SETUID
     - SETGID
     - DAC_OVERRIDE
-    - FOWNER
     - KILL
+    - FOWNER
 # [core-console]: every game here runs on LinuxGSM's image, in its tmux session, so a console relay
 # from the game's own image types console commands there and their delivery is confirmed.
 # Generation writes it into the declared app from core 0.2.15; an earlier core gets none and uses
@@ -393,3 +443,12 @@ app:
 # agent replies `unconfirmed`.
 game:
   console: linuxgsm
+  # [core-answers], [settings], [lgsm-game-config]: from core 0.2.18 a console command goes over
+  # the game's RCON, and the reply has the game's answer. OpsCrew generates the password in
+  # RCON_PASSWORD, and the start-up script turns RCON on with it before each start of the game. The
+  # port isn't in `ports`, so nothing publishes it. An earlier core gets the console alone, and
+  # RCON stays as LinuxGSM set it.
+  rcon:
+    port: 27015
+    passwordVar: RCON_PASSWORD
+    commands: true
