@@ -32,8 +32,9 @@ the updated template.
 - **AzuraCast** plays its own error message when it has no music. The station then counts as on the
   air, so nothing warns you: listen to it after a restore. It also plays that message for up to ten
   minutes after you add the first station with its music.
-- **A deploy or a restart** interrupts every kind of station. So does a snapshot of AzuraCast, for as
-  long as it takes to stop and start. Listeners' players have to connect again.
+- **A deploy or a restart** interrupts every kind of station, and so does a new password for one of its
+  parts (`npx opscrew rotate`). A snapshot of AzuraCast does too, for as long as it takes to stop and
+  start. Listeners' players have to connect again.
 
 ## The station page
 
@@ -41,11 +42,17 @@ A station with Liquidsoap has a page of its own, at `https://<your station>/stud
 list and delete audio files, see what plays and how many people listen, skip a track, and disconnect
 a live DJ. It does nothing else.
 
-**Sign in** with `STATION_PAGE_PASSWORD` from your project's vault. A session ends after two hours without
-use, after twelve in any case, and with every deploy. After ten wrong passwords in fifteen minutes, that
-visitor's address has to wait, and all others can still sign in. (On a Docker Swarm all visitors have
-the same address, so there someone else's wrong guesses can make you wait too, for fifteen minutes at a
-time.) To change the password, run `npx opscrew rotate app:STATION_PAGE_PASSWORD`: everyone is signed out.
+**Sign in** with `STATION_PAGE_PASSWORD` from your project's vault. You are signed out after twelve hours,
+and with every deploy. When the page is closed or in the background, two hours are enough; a page left open
+in view never counts as unused, because it asks every ten seconds what plays. So sign out on a computer
+that others use.
+
+After ten wrong passwords in fifteen minutes, that visitor's address has to wait, and all others can still
+sign in. (On a Docker Swarm all visitors have the same address, so there someone else's wrong guesses can
+make you wait too, for fifteen minutes at a time.)
+
+To change the password, run `npx opscrew rotate app:STATION_PAGE_PASSWORD`. Everyone is signed out.
+**The stream stops for a moment,** because Liquidsoap starts again, and listeners have to connect again.
 
 **Uploading:**
 
@@ -97,13 +104,16 @@ turn it on, and takes two steps, because such programs can't connect through the
 The DJ's program then connects to your server's address with these: type Icecast, port `8005`, user
 `source`, password `STATION_DJ_PASSWORD` from the vault, mountpoint `live`, format MP3 or OGG.
 
-- **The DJ plays at once,** on the same address as your music, which goes on when the DJ leaves.
+- **The DJ takes over at once,** on the same address as your music, which goes on when the DJ leaves.
+  Players run some seconds behind, so DJs who listen to the station hear themselves with that delay.
 - **Disconnect the DJ** on the page ends the connection, but most programs connect again by themselves. To
-  keep someone out, change the password with `npx opscrew rotate app:STATION_DJ_PASSWORD`.
+  keep someone out, change the password with `npx opscrew rotate app:STATION_DJ_PASSWORD`. The stream
+  stops for a moment then too.
 - **The password isn't encrypted on its way,** so use it for this only. It opens nothing but the live input.
 - **With a public port, each deploy stops the station's web address for a moment,** before the new
   release starts.
-- **A Portainer** can't open a port for a companion, so the live input needs a server.
+- **A Portainer** can open the port only when it runs a Docker Swarm. On any other Portainer, and on a
+  server at home, a DJ can't go live.
 
 ## Adding music to Icecast with Liquidsoap
 
