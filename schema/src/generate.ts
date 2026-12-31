@@ -104,8 +104,9 @@ export const CORE_DEPLOYS = {
   /** `app.healthTimeoutSeconds`. An older core waits 60 seconds. */
   healthTimeout: "0.2.18",
   /**
-   * What an app's own database needs: `app.dependsOn`, `storage.volumes[].snapshot` and
-   * `companions[].shmSizeMb`. An older core copies every folder while the app runs.
+   * What an app's own database needs: `app.dependsOn`, `snapshot` in `storage.files` and
+   * `storage.volumes[]`, and `companions[].shmSizeMb`. An older core copies every folder while the
+   * app runs.
    */
   ownDatabase: "0.2.18",
 } as const;
@@ -312,8 +313,11 @@ export interface DeclaredApp {
   /**
    * The first `storage` folder, relative to the app's folder: the template's `workdir`. From core
    * 0.2.15, with more than one folder or a companion's, every folder written as a named volume.
+   * From core 0.2.18, each says how a snapshot copies it, when the template does.
    */
-  storage?: { files: { dir: string } } | { volumes: DeclaredVolume[] };
+  storage?:
+    | { files: { dir: string; snapshot?: DeclaredVolume["snapshot"] } }
+    | { volumes: DeclaredVolume[] };
   /** From core 0.2.15: the images that run as containers of their own. */
   companions?: DeclaredCompanion[];
   /** From core 0.2.15: the template's `game`; from core 0.2.16: also bare-metal `game.runtime: "linuxgsm"`. */
@@ -434,9 +438,9 @@ export type GenerationResult =
  * repository is, GitHub unless given: the output is the same on each. Where a host had a limit
  * ({@link gitHostLimits}, none today), the output would say so in {@link Generation.gitHostLimits}
  * and have no {@link Generation.gameAgent}. `target` is where it is deployed: on a Portainer a folder
- * with `snapshot: stopped` gets `none`, so a template with such a folder that takes both targets
- * needs it. A placeholder naming an image the template lacks is a problem, and so is a malformed
- * `coreVersion`.
+ * with `snapshot: stopped` gets its `snapshotOnPortainer`, or `none`, so a template with such a folder
+ * that takes both targets needs it. A placeholder naming an image the template lacks is a problem, and
+ * so is a malformed `coreVersion`.
  */
 export function generate(
   template: Template,
@@ -785,7 +789,7 @@ interface Parts {
   appPorts: DeclaredPublicPort[];
   /** The app's added capabilities, for a core that takes them. */
   capAdd: NonNullable<DeclaredApp["app"]>["capAdd"];
-  /** The kept folders: one without `snapshot` as `storage.files`, or each as a named volume. */
+  /** The kept folders: the app's only one as `storage.files`, or each as a named volume. */
   storage: DeclaredApp["storage"];
   companions: DeclaredCompanion[];
   /** The ports it doesn't write (G3). */
@@ -809,9 +813,15 @@ export function targetMatters(template: Template, coreVersion: string | undefine
   );
 }
 
-/** `snapshot` on `target`: the core refuses `stopped` on a Portainer, whose app it can't stop. */
-function snapshotOn(snapshot: NonNullable<Folder["snapshot"]>, target: Target | undefined) {
-  return snapshot === "stopped" && target === "portainer" ? "none" : snapshot;
+/**
+ * How a snapshot copies `folder` on `target`, if the template says: the core refuses `stopped` on a
+ * Portainer, whose app it can't stop.
+ */
+function snapshotOn(folder: Folder, target: Target | undefined): Pick<DeclaredVolume, "snapshot"> {
+  if (folder.snapshot === undefined) return {};
+  return folder.snapshot === "stopped" && target === "portainer"
+    ? { snapshot: folder.snapshotOnPortainer ?? "none" }
+    : { snapshot: folder.snapshot };
 }
 
 /**
@@ -858,15 +868,14 @@ function parts(
   const storage = template.storage ?? [];
   // Below the volumes' release, the first folder only, as `storage.files`, whoever keeps it.
   const kept = on.volumes ? storage.filter((folder) => runs(folder.image)) : storage.slice(0, 1);
-  // `storage.files` has no `snapshot`. A folder with one is a volume for every core that has them, not
-  // only from `ownDatabase` on: its Docker volume must stay the same when the core is updated.
+  // Never by `snapshot`: `storage.files` and a named volume are two Docker volumes, and the core copies
+  // nothing between them.
   const asVolumes =
-    on.volumes &&
-    (kept.length > 1 ||
-      kept.some((folder) => (folder.image ?? "app") !== "app" || folder.snapshot !== undefined));
+    on.volumes && (kept.length > 1 || kept.some((folder) => (folder.image ?? "app") !== "app"));
   const names = volumeNames(kept.map((folder) => folder.path));
   // The template's schema holds every folder inside its `workdir`.
   const dirOf = (folder: Folder) => relativeToWorkdir(template.workdir ?? "/", folder.path) ?? "";
+  const snapshotOf = (folder: Folder) => (on.ownDatabase ? snapshotOn(folder, target) : {});
   const [first] = kept;
   const written: DeclaredApp["storage"] = asVolumes
     ? {
@@ -874,11 +883,10 @@ function parts(
           name: names[i] ?? "",
           dir: dirOf(folder),
           purpose: folder.purpose,
-          ...(on.ownDatabase &&
-            folder.snapshot !== undefined && { snapshot: snapshotOn(folder.snapshot, target) }),
+          ...snapshotOf(folder),
         })),
       }
-    : first && { files: { dir: dirOf(first) } };
+    : first && { files: { dir: dirOf(first), ...snapshotOf(first) } };
   const mountsOf = (image: string) =>
     asVolumes
       ? kept.flatMap((folder, i) =>

@@ -64,6 +64,8 @@ web:
 storage:
   - path: /data
     purpose: Uploaded application icons, media assets and generated reports.
+    # No database here: authentik's is PostgreSQL, which a snapshot dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [defaults], [core]: PostgreSQL stores all state, queues and cache (no Redis required).
   - kind: postgres

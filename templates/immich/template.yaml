@@ -10,8 +10,8 @@
 # Backups: on a server, OpsCrew's snapshot stops Immich while it copies the database's folder
 # ([pg]), and copies the photos and videos while it runs. In a Portainer OpsCrew can't stop it, so the
 # database's folder isn't in a snapshot: restore it from Immich's own nightly dump, which lies in the
-# uploads folder. On a Docker Swarm of your own a snapshot is good for the photos and the dumps only,
-# and in a Portainer with a Swarm OpsCrew takes none. docs/immich.md has the steps.
+# uploads folder. On a Docker Swarm of your own a snapshot works as on a server, but none is taken
+# before a release. In a Portainer with a Swarm OpsCrew takes none. docs/immich.md has the steps.
 #
 # Immich lets the first person who opens a new site become its administrator ([install]), or restore a
 # backup of their own there. Neither is ever open here: `opscrew-start.sh` registers the administrator
@@ -112,9 +112,12 @@ web:
 storage:
   - path: /data
     purpose: Photos and videos, thumbnails, transcoded video, profile pictures and Immich's nightly database dumps.
+    # No database writes here: Immich's is in a folder of its own below.
+    snapshot: live
   # [cache].
   - path: /cache
     purpose: Data the server downloads (cache).
+    snapshot: live
   # [ml-df]. `/cache` in upstream's container; a folder of its own here, since each path is one folder.
   - path: /model-cache
     purpose: Machine-learning models, downloaded at their first use.

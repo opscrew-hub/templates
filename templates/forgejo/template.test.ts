@@ -34,6 +34,7 @@ function run(change: (inputs: Record<string, unknown>) => void = () => {}): Gene
   const generated = generate(entry.template, entry.files, inputs, {
     ...CATALOG,
     coreVersion: "0.2.18",
+    target: "server",
   });
   if (!generated.ok) throw new Error(JSON.stringify(generated.problems, null, 2));
   return generated.generation;
@@ -96,7 +97,9 @@ describe("the Forgejo template", () => {
       single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: "gitea" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: "gitea", snapshot: "stopped" },
+    });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
     ]);

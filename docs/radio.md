@@ -64,19 +64,19 @@ the music:
 - **With less than 10% of the disk free,** a deploy goes ahead without its snapshot.
 
 With a large library you may want to leave the music out. That needs OpsCrew 0.2.18. In
-`opscrew/declared.yaml`, add `snapshot: none` to the `liquidsoap` volume:
+`opscrew/declared.yaml`, change `snapshot: live` to `snapshot: none` on the `liquidsoap` volume:
 
 ```yaml
 storage:
   volumes:
     - name: liquidsoap
       dir: liquidsoap
-      snapshot: none # add this line and change nothing else
+      snapshot: none # was `live`; change nothing else
 ```
 
 Then run `npx opscrew design` and `npx opscrew provision`. From then on,
 [When the music is left out](#when-the-music-is-left-out) holds for your station too. To have it in
-snapshots again, remove the line and run both commands again.
+snapshots again, set it back to `live` and run both commands again.
 
 - **Change it in `declared.yaml`, not only in `opscrew/plan.yaml`:** the next `design` writes the
   plan's volumes from `declared.yaml` again.
@@ -107,8 +107,11 @@ for each snapshot kept.
 
 ## Running AzuraCast
 
-- **Create the administrator at once.** After the first deploy the setup page is open to whoever comes
-  first.
+- **Sign in with the administrator OpsCrew made.** The email address is the one from the template's
+  form, the password is `AZURACAST_ADMIN_PASSWORD` in the project's vault. AzuraCast has that account
+  before its web address opens, so nobody else can take the station. It then leads you through adding
+  the first station. Change the password in AzuraCast: the one in the vault is only read while there is
+  no account.
 - **A snapshot takes every station off the air.** OpsCrew stops AzuraCast while it copies the database,
   which can't be copied safely while it runs: at every snapshot by hand, on a schedule and before each
   release. The database is small, so most of the pause is AzuraCast stopping and starting. Schedule

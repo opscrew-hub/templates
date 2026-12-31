@@ -53,6 +53,9 @@ web:
 storage:
   - path: /app/data
     purpose: Uptime Kuma data directory (db-config.json, uploaded icons and monitor state).
+    # No database here: Uptime Kuma's is MariaDB (`UPTIME_KUMA_DB_TYPE`), which a snapshot dumps. So the
+    # monitoring goes on.
+    snapshot: live
 services:
   # [db], [core]: external MariaDB bridged from OpsCrew's DB_* / DATABASE_URL into
   # `UPTIME_KUMA_DB_*`.

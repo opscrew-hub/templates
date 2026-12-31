@@ -81,6 +81,11 @@ healthy() { # container, path, seconds
   for s in $(seq "$3"); do [ "$(status "$1" "$2")" = 200 ] && { echo healthy; return; }; sleep 1; done
   echo "not healthy"
 }
+stops() { # container: stops as OpsCrew stops it for a snapshot of a `stopped` folder, not killed
+  local began=$SECONDS code; docker stop -t 120 $id-$1 > /dev/null
+  code=$(docker inspect $id-$1 --format '{{.State.ExitCode}}')
+  want "$([ "$code" = 137 ] && echo killed || echo "by itself")" "by itself" "it stops, code $code after $((SECONDS - began)) s"
+}
 
 mariadb() {
   docker run -d --name $id-db --network $id --network-alias db -e MARIADB_ROOT_PASSWORD="$root" -e MARIADB_USER=app \

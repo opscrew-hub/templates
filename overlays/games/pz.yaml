@@ -8,6 +8,11 @@ licence:
   source: [steam]
 read: "2026-12-04"
 sources:
+  databases:
+    url: https://theindiestone.com/forums/index.php?/topic/48819-mp-file-types-what-are-these/
+    says: >-
+      The Indie Stone's forum: a multiplayer save's players.db and vehicles.db are SQLite databases.
+      Read through a web search's extract on 2026-12-30.
   wiki:
     url: https://pzwiki.net/wiki/Dedicated_server
     says: >-
@@ -130,6 +135,9 @@ downloadGb:
 saves:
   path: Zomboid
   source: [wiki, settings, lgsm-config, lgsm-image]
+database:
+  name: SQLite's players.db and vehicles.db
+  source: [databases]
 editableConfigs: []
 modFolders:
   - path: Zomboid/mods

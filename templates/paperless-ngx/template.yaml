@@ -137,12 +137,15 @@ web:
 storage:
   - path: /usr/src/paperless/storage
     purpose: Paperless-ngx search index, archived documents, thumbnails and consumption directory (data, media, consume).
+    # The database is PostgreSQL's. The search index is built again with `document_index reindex`.
+    snapshot: live
   # [compose] keeps the broker's data too: a document waiting to be read outlives a restart.
   # Snapshots copy it while it runs: Valkey replaces its file in one step, so a copy is whole, and
   # stopping it would take the site down at each deploy.
   - path: /usr/src/paperless/redis
     purpose: Queued tasks (Valkey).
     image: broker
+    snapshot: live
 companions:
   # [compose]: reached as `broker` on the app's private network, with no password, as upstream runs
   # it. The image's entrypoint starts as root and switches to `valkey`, which a container without

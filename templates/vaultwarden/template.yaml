@@ -59,6 +59,8 @@ web:
 storage:
   - path: /data
     purpose: Vault attachments, Sends, icon cache and RSA signing keys.
+    # No database here: the vault is in PostgreSQL, which a snapshot dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [image], [config]: Vaultwarden natively reads `DATABASE_URL` (`postgresql://…`), which OpsCrew
   # injects for a PostgreSQL service. [core]: OpsCrew chooses the version (default 17), memory and

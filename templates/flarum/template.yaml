@@ -68,6 +68,8 @@ web:
 storage:
   - path: /var/www/flarum/data
     purpose: Uploaded avatars and logos, compiled assets, caches, sessions and logs.
+    # No database here: Flarum's is MariaDB, which a snapshot dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [install]: MariaDB 10.3 or later, and MariaDB 11.8 LTS is what Flarum recommends and is "actively
   # developed and tested against". [core]: OpsCrew's catalog chooses the version (its default, 12.3,

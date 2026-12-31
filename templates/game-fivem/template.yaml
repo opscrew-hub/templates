@@ -81,6 +81,9 @@
 #   variable's value into the game's config as its RCON password before the game starts, and turn
 #   RCON on there". "When RCON fails, the command fails": "OpsCrew never types it into the
 #   console instead."
+# [kvs] https://github.com/citizenfx/fivem/blob/7ed0acb05ce13a581b6b244ccddee724dfe4a9ea/code/components/citizen-server-impl/src/ServerKVScriptFunctions.cpp
+#   FXServer keeps what resources store on the server (its key-value functions) in a RocksDB, in
+#   `db/default` in the server's folder. Read on 2026-12-30.
 # [fivem] https://fivem.net/
 #   FiveM's home page: "FiveM is a multiplayer modification framework for GTA V, allowing you to
 #   play on customized dedicated servers." Its two clients: FiveM Legacy, "Requires Grand Theft
@@ -305,10 +308,15 @@ ports:
     protocol: udp
     purpose: Game traffic from players (the UDP half of the game port).
 # [image]: `/data`; [lgsm-config], [lgsm-docs], [lgsm-image], [cfx-vanilla]: the saves' folder.
+# [kvs]: the game keeps what its resources store in a RocksDB in it. A database is only copied
+# whole while nothing writes to it, so a snapshot stops the game while it copies the folder (from
+# core 0.2.18). GameSrv's agent, when it runs, keeps the data in a folder of its own instead, which
+# OpsCrew copies while the game runs.
 storage:
   - path: /data
     purpose: "LinuxGSM's home: the game's files, LinuxGSM's config and backups, and the saves in
       `serverfiles`."
+    snapshot: stopped
 # [agent]: the game agent, run from the app's image [core-workers], which the Dockerfile gives the
 # agent's file and its Node binary; its command replaces the image's CMD, the start-up script, so
 # it runs instead of the game. It publishes no port: it only calls out. On the app's own server it

@@ -671,6 +671,22 @@ describe("TemplateSchema", () => {
     expect(problems(t)).toEqual([]);
   });
 
+  it("takes `snapshotOnPortainer` only where OpsCrew would have to stop the app and can't", () => {
+    const t = fixtureTemplate();
+    const files = { path: `${t.workdir}/files`, purpose: "Files", snapshot: "stopped" };
+    t.storage = [{ ...files, snapshotOnPortainer: "live" }];
+    t.targets = ["server", "portainer"];
+    expect(problems(t)).toEqual([]);
+    const refused = [expect.stringMatching(/^storage\.0\.snapshotOnPortainer: is only for/)];
+    t.targets = ["server"];
+    expect(problems(t)).toEqual(refused);
+    t.targets = ["server", "portainer"];
+    t.storage = [{ ...files, snapshot: "none", snapshotOnPortainer: "live" }];
+    expect(problems(t)).toEqual(refused);
+    t.storage = [{ ...files, snapshotOnPortainer: "stopped" }];
+    expect(problems(t)).toEqual([expect.stringMatching(/^storage\.0\.snapshotOnPortainer: /)]);
+  });
+
   it.each(["/install.php?step=1", "/health#ready"])(
     "refuses the health route %s: the core's health check takes a path only",
     (path) => {

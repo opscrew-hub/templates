@@ -27,6 +27,9 @@
 #             in `system.xml` and close the first-time setup policy)
 # [config]    https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Extensions/ConfigurationExtensions.cs
 #             (`AddressOverrideKey = "PublishedServerUrl"`, read via `JELLYFIN_PublishedServerUrl`)
+# [backup]    https://jellyfin.org/docs/general/administration/backup-and-restore/ (its built-in backup
+#             runs while Jellyfin does and writes to `data/backups` in its data folder, "as opposed to
+#             the manual process that requires you to stop Jellyfin beforehand"), read on 2026-12-30
 # [proxies]   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs#L171-L187
 #             (read on 2026-12-26: Jellyfin takes the visitor's address from `X-Forwarded-For` only
 #             with `KnownProxies` in `network.xml`; the release command lists the private ranges)
@@ -43,7 +46,9 @@ upstream:
 version: "12.4"
 upgradeNote: "Before you update, check Jellyfin's remote-connection settings: they now apply by each
   visitor's own address. Behind your own proxy, let it set X-Forwarded-For to the visitor's address
-  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr)."
+  instead of adding to it (nginx: proxy_set_header X-Forwarded-For $remote_addr). On a server,
+  Jellyfin now pauses for each snapshot. In a Portainer its database is copied while in use and may
+  not open after a restore, so make a backup on Jellyfin's own Backups page first."
 images:
   app:
     # [image], [release], [registry]: official multi-arch image (linux/amd64 + linux/arm64).
@@ -74,6 +79,13 @@ web:
 storage:
   - path: /srv/jellyfin/data
     purpose: Jellyfin configuration, SQLite database, metadata, transcode cache, logs and media library.
+    # [backup]: a copy of its files needs Jellyfin stopped. It stops while a snapshot copies the folder,
+    # the media library in it too: with a large one that takes long, so schedule it for the night.
+    snapshot: stopped
+    # OpsCrew can't stop it there. The media is then copied whole, but the database may not open again
+    # after a restore: make a backup on Jellyfin's own Backups page first, which is copied too [backup].
+    # docs/snapshots.md says how to put it back.
+    snapshotOnPortainer: live
 resources:
   memoryMb:
     # Template's own judgement: .NET media server with ffmpeg transcoding benefits from >= 1 GB RAM.

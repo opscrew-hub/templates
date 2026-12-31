@@ -197,6 +197,11 @@ export const OverlaySchema = z
     /** The folder the game keeps its saves in, relative to `/data`. */
     saves: z.strictObject({ path: DataPathSchema, source: CitesSchema }),
     /**
+     * The database the game keeps in its folder, such as `SQLite's players.db`: a snapshot then stops
+     * the game while it copies the folder. Left out when the saves are plain files.
+     */
+    database: z.strictObject({ name: z.string().min(1), source: CitesSchema }).optional(),
+    /**
      * The config files the dashboard may propose edits to, relative to `/data`. GameSrv's editor
      * shows and writes a whole file, so a file that holds a password isn't one, nor is LinuxGSM's
      * own config ({@link isLinuxGsmConfig}) or a file the game runs as code ({@link isCode}).
@@ -417,6 +422,7 @@ export const OverlaySchema = z
     cites(["diskGb"], overlay.diskGb.source);
     cites(["downloadGb"], overlay.downloadGb.source);
     cites(["saves"], overlay.saves.source);
+    if (overlay.database !== undefined) cites(["database"], overlay.database.source);
     for (const [i, config] of overlay.editableConfigs.entries()) {
       cites(["editableConfigs", i], config.source);
     }

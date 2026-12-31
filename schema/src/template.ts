@@ -819,18 +819,22 @@ export const TemplateSchema = z
            */
           image: NameSchema.optional(),
           /**
-           * How a snapshot copies it (the core's `storage.volumes[].snapshot`, 0.2.18): `live`
-           * while the app runs, as without this field; `stopped`, for a database's files, which
-           * only make a whole copy while nothing writes to them; or `none`, for what the app makes
-           * again. OpsCrew can't stop an app in a Portainer for a copy, so `stopped` becomes `none`
-           * there, and the template's guide says how to back it up.
+           * How a snapshot copies it (`snapshot` in the core's `storage.files` or
+           * `storage.volumes[]`, 0.2.18): `live` while the app runs; `stopped`, for a database's
+           * files, which only make a whole copy while nothing writes to them; or `none`, for what
+           * the app makes again. OpsCrew can't stop an app in a Portainer for a copy, so `stopped`
+           * becomes `none` there, or `snapshotOnPortainer`. Left out, it is `live`, except for an
+           * app's only folder on a Docker Swarm of the member's own, where the app stops.
            *
-           * On an app's only folder it also moves the folder from the core's `storage.files` to a
-           * named volume. Those are two Docker volumes and the core copies nothing between them, so
-           * never add it to, or remove it from, such a template once members have deployed it: the
-           * core refuses their next plan, and without the old folder in it their app starts empty.
+           * Adding or changing it moves nothing: the folder keeps its Docker volume.
            */
           snapshot: z.enum(["live", "stopped", "none"]).optional(),
+          /**
+           * With `snapshot: stopped`, how a Portainer copies it: `live`, when a copy made while the
+           * app runs is still worth more than none, because most of the folder is plain files. The
+           * template says what may not open again after a restore, and how to get it back.
+           */
+          snapshotOnPortainer: z.literal("live").optional(),
         }),
       )
       .max(MAX_STORAGE_FOLDERS)
@@ -1635,6 +1639,15 @@ function containerParts(template: Template, ctx: z.RefinementCtx): void {
       issue(
         ["storage", i, "path"],
         `is \`${earlier.path}\` or nested with it: the core keeps each folder on a volume of its own, so give each a separate folder`,
+      );
+    }
+    if (
+      folder.snapshotOnPortainer !== undefined &&
+      (folder.snapshot !== "stopped" || !template.targets.includes("portainer"))
+    ) {
+      issue(
+        ["storage", i, "snapshotOnPortainer"],
+        "is only for a folder with `snapshot: stopped` in a template with the target `portainer`; remove it",
       );
     }
     if (folder.image === undefined || !companionImages.has(folder.image)) continue;

@@ -999,7 +999,7 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
   const entries = new Map<string, CatalogEntry>();
 
   beforeAll(async () => {
-    const ids = ["game-mcb", "icecast", "immich", "paperless-ngx"];
+    const ids = ["example-bot", "game-mcb", "icecast", "immich", "paperless-ngx"];
     const tree = await readTree(ROOT, ["catalog.yaml", ...ids.map((id) => `templates/${id}`)]);
     const result = validateCatalog(tree);
     if (!result.ok) throw new Error(JSON.stringify(result.problems));
@@ -1759,18 +1759,45 @@ describe("generate: public ports, volumes and companions from core 0.2.15", () =
       expect(codes(older)).toEqual(["G11"]);
     });
 
-    it("keeps an app's only folder on the same named volume for every core once it has a `snapshot`", () => {
-      const only = (coreVersion: string, snapshot?: "stopped") =>
-        at("game-mcb", coreVersion, (t) => {
-          for (const f of t.storage ?? []) if (snapshot !== undefined) f.snapshot = snapshot;
+    it("keeps an app's only folder as `storage.files`, on the same Docker volume, whatever its `snapshot`", () => {
+      const only = (coreVersion: string, snapshot?: "live" | "stopped" | "none") =>
+        at("example-bot", coreVersion, (t) => {
+          t.targets = ["server"];
+          for (const f of t.storage ?? []) {
+            delete f.snapshot;
+            if (snapshot !== undefined) f.snapshot = snapshot;
+          }
         });
-      expect(declaredApp(only("0.2.18").declared).storage).toHaveProperty("files");
-      const [now] = volumesOf(only("0.2.18", "stopped"));
-      const [older] = volumesOf(only("0.2.17", "stopped"));
-      expect(now?.snapshot).toBe("stopped");
-      expect(older).not.toHaveProperty("snapshot");
-      expect(older?.name).toBe(now?.name);
-      expect(coreCheck(only("0.2.18", "stopped").declared, "0.2.18")).toEqual({ ok: true });
+      const files = { dir: "data" };
+      for (const snapshot of [undefined, "live", "stopped", "none"] as const) {
+        const now = only("0.2.18", snapshot);
+        expect(declaredApp(now.declared).storage).toEqual({
+          files: { ...files, ...(snapshot && { snapshot }) },
+        });
+        expect(coreCheck(now.declared, "0.2.18")).toEqual({ ok: true });
+        expect(declaredApp(only("0.2.17", snapshot).declared).storage).toEqual({ files });
+      }
+    });
+
+    it("copies an only folder while the app runs on a Portainer when the template says so", () => {
+      const on = (target: "server" | "portainer", snapshotOnPortainer?: "live") => {
+        const entry = entryOf("example-bot");
+        const t = structuredClone(entry.template);
+        t.targets = ["server", "portainer"];
+        for (const f of t.storage ?? [])
+          Object.assign(f, { snapshot: "stopped", snapshotOnPortainer });
+        const generation = ok(
+          generate(t, entry.files, entry.sampleInputs, {
+            ...CATALOG,
+            coreVersion: "0.2.18",
+            target,
+          }),
+        );
+        return declaredApp(generation.declared).storage;
+      };
+      expect(on("server", "live")).toEqual({ files: { dir: "data", snapshot: "stopped" } });
+      expect(on("portainer", "live")).toEqual({ files: { dir: "data", snapshot: "live" } });
+      expect(on("portainer")).toEqual({ files: { dir: "data", snapshot: "none" } });
     });
 
     it("copies nothing that needs a stop on a Portainer, which the core refuses there", () => {

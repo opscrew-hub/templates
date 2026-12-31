@@ -73,6 +73,10 @@ describe("validateTree", () => {
     expect(stoppedFolders({ storage: { volumes } })).toEqual([
       "storage.volumes: database can't have `snapshot: stopped` on a Portainer",
     ]);
+    expect(stoppedFolders({ storage: { files: { snapshot: "stopped" } } })).toEqual([
+      "storage.files: can't have `snapshot: stopped` on a Portainer",
+    ]);
+    expect(stoppedFolders({ storage: { files: { snapshot: "live" } } })).toEqual([]);
     expect(stoppedFolders({})).toEqual([]);
   });
 

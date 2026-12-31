@@ -89,6 +89,9 @@ web:
 storage:
   - path: /app/backend/data
     purpose: Open WebUI uploads, caches and runtime data directory.
+    # No database here: accounts, chats and document vectors are in PostgreSQL [vector], which a snapshot
+    # dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [env], [deps]: Open WebUI reads OpsCrew's `DATABASE_URL` directly. [vector]: keeps the vectors of
   # documents and memories.

@@ -65,6 +65,8 @@ web:
 storage:
   - path: /usr/src/wordpress/wp-content
     purpose: Themes, plugins and uploads.
+    # No database here: WordPress's is MariaDB, which a snapshot dumps. So nothing has to stop.
+    snapshot: live
 services:
   # [reqs]: "MariaDB version 10.11 or greater OR MySQL version 8.4 or greater". [core]: OpsCrew's
   # catalog chooses the version (its default, 12.3), and names MariaDB's memory and licence. The

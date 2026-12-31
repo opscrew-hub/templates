@@ -88,6 +88,9 @@ web:
 storage:
   - path: /var/www/html
     purpose: Nextcloud files, configuration, installed apps and user data.
+    # No database here: Nextcloud's is PostgreSQL, which a snapshot dumps. A stop would take the site down
+    # for as long as copying everybody's files takes.
+    snapshot: live
 services:
   # [install], [core]: PostgreSQL backend bridged from OpsCrew's DB_* / DATABASE_URL.
   - kind: postgres

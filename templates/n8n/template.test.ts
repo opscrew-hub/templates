@@ -97,7 +97,9 @@ describe("the n8n template", () => {
       single: true,
       build: { builder: "own-dockerfile", probe: "none" },
     });
-    expect(declaredApp(generation.declared).storage).toEqual({ files: { dir: ".n8n" } });
+    expect(declaredApp(generation.declared).storage).toEqual({
+      files: { dir: ".n8n", snapshot: "live" },
+    });
     expect(declaredApp(generation.declared).services).toEqual([
       { kind: "postgres", memoryMb: 512 },
     ]);

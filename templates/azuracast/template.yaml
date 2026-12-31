@@ -2,12 +2,11 @@
 # MariaDB, Valkey, nginx, PHP-FPM, Icecast-KH, Liquidsoap and SFTPGo, under supervisord. Every fact
 # below names the official source it comes from, as read on 2026-12-11.
 #
-# Why `stage: example`, never offered:
-# - Its first-run setup page is open to whoever comes first, against CONTRIBUTING.md's "No open setup
-#   wizard". `azuracast:setup --load-fixtures` isn't the way to close it: it also makes a demo user
-#   with a known password.
-# - Nobody has checked it on a real server yet (docs/live-checks.md). What runs in containers is in
-#   containers.sh.
+# Why `stage: example`, never offered: nobody has checked it on a real server yet
+# (docs/live-checks.md). What runs in containers is in containers.sh.
+#
+# AzuraCast shows its setup page to whoever comes first while it has no account ([setup]). Here it has
+# one before its web server starts: [admin].
 #
 # The radio agent reads AzuraCast's own now playing ([agent], [nowplaying]) for the listeners, the song
 # and the bitrate. Icecast-KH's `/status-json.xsl` gives no `stream_start_iso8601` even with a source
@@ -84,9 +83,21 @@
 #             (`azuracast_cli azuracast:setup --init` at every start, run by supervisord's `startup`
 #             program) and backend/src/Console/Command/SetupCommand.php (it runs the database
 #             migrations, then writes every station's folders and configuration again)
+# [setup]     https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/src/Controller/Frontend/SetupController.php
+#             (`/setup/register` makes a Super Administrator for anyone while there is no user; with
+#             one, every setup page asks for a sign-in)
+# [admin]     files/opscrew-events.php and files/opscrew-first-administrator.php
+#             AzuraCast has no command or variable that makes only the first administrator:
+#             `azuracast:setup --load-fixtures` reads `INIT_ADMIN_EMAIL` and `INIT_ADMIN_PASSWORD`,
+#             but also makes a demo user with a known password
+#             (backend/src/Entity/Fixture/UserFixture.php). So the template adds one the way AzuraCast
+#             offers, a plugin (https://www.azuracast.com/docs/developers/plugins/) with a console
+#             command. It does what [setup] does, only while there is no user. The Dockerfile runs it
+#             in [startup] after the database's setup and before nginx starts; when it fails,
+#             `app_startup` ends there and nothing answers on the web address.
 # [status]    https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             (the public `GET /api/status`). Measured: a fresh install answers 200
-#             `{"online":true,...}` about 45 seconds after it starts, before its setup.
+#             `{"online":true,...}` about 45 seconds after it starts.
 # [nowplaying] https://github.com/AzuraCast/AzuraCast/blob/0.24.1/backend/config/routes/api_public.php
 #             The public `GET /api/nowplaying` (backend/src/Controller/Api/NowPlayingAction.php,
 #             `security: []`, cached 15 seconds): every station whose public page is on (the default,
@@ -127,10 +138,12 @@
 #             Icecast, through AzuraCast's web port and with no credential
 #             (`/listen/<station>/status-json.xsl`, backend/src/Nginx/ConfigWriter.php): stopped when
 #             Icecast doesn't answer (checked in containers.sh), dead air when it has no source on the
-#             station's mounts. Until a station exists with its public page on, the station shows
-#             unknown. With "Always Use HTTPS" on, AzuraCast redirects the agent's
-#             plain-HTTP read [https], which the agent doesn't follow: the station shows unknown
-#             and the agent's log says to turn the setting off. It runs on Node.js 22.18 or later
+#             station's mounts. It names each mount by its own path (`/radio.mp3`) and, as `publicPath`,
+#             the address listeners reach through the web port (`/listen/<station>/radio.mp3`). Until
+#             a station exists with its public page on, the station shows unknown. With "Always Use
+#             HTTPS" on, AzuraCast redirects the agent's plain-HTTP read [https], which the agent
+#             doesn't follow: the station shows unknown and the agent's log says to turn the setting
+#             off. It runs on Node.js 22.18 or later
 #             and reads OPSCREW_RADIOSRV_URL (https only), OPSCREW_RADIO_STATION_ID and
 #             OPSCREW_RADIO_AGENT_TOKEN.
 # [core-workers] https://github.com/opscrew-hub/opscrew/blob/997e262e3baef514370e9e2ad8462ccb8cce6c68/docs/guide/workers-and-cron.md
@@ -153,7 +166,7 @@
 # [core-seal] https://github.com/opscrew-hub/opscrew/blob/ab355a7ebaa8cc3b3112ce703b8bc44789c82ab1/packages/iac-templates/src/workflow/build.ts
 #             `keptFoldersSeal`: `WORKDIR <folder>` for each kept folder, which leaves a folder the
 #             image already has as it is.
-# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/a7b0ec6d421115592d2a73ef01f2e3c4a687e79f/docs/guide/snapshots.md
+# [core-snapshots] https://github.com/opscrew-hub/opscrew/blob/972b85f7c4016ceba49006102220267983d96694/docs/guide/snapshots.md
 #             and docs/guide/rollback.md: each kept volume archived (`volumes/<name>.tar.gz`), live,
 #             with the app stopped or not at all, as its `snapshot` says (0.2.18; an older OpsCrew
 #             copies every one live), on the app's own server, the last 3 versions' snapshots kept by
@@ -271,7 +284,19 @@ settings:
     env: OPSCREW_RADIO_STATION_ID
     type: string
     required: true
+  # [admin]: the first administrator, made once, before the web server starts.
+  - key: admin-email
+    label: Administrator email
+    env: AZURACAST_ADMIN_EMAIL
+    type: email
+    fill: email
+    required: true
 secrets:
+  # [admin]: read only while AzuraCast has no account. Changed in AzuraCast after that.
+  - key: admin-password
+    label: Administrator's first password
+    env: AZURACAST_ADMIN_PASSWORD
+    source: generated
   # [env], [dockerfile]: the bundled MariaDB's password for AzuraCast's own user, generated here
   # instead of the image's fixed default.
   - key: database-login
@@ -324,7 +349,7 @@ extensions:
     frontend: icecast-kh
     # [mounts]: the first station's default mount. A live DJ reaches it too [liquidsoap], so no
     # mount sits idle without a source, and with nothing to play it streams AzuraCast's error
-    # jingle [fallback].
+    # jingle [fallback]. `path` is the mount's own name, which the agent reports it by [agent].
     mountpoints:
       - path: /radio.mp3
         codec: mp3
