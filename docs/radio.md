@@ -55,7 +55,7 @@ app in the dashboard, turn on **Let BUTT, Mixxx and similar programs broadcast t
 unless you do.
 
 The program then connects to your station's address, without `https://`, with these: type Icecast, port
-`8000`, no SSL or TLS, user `source`, password `ICECAST_SOURCE_PASSWORD` from the project's vault,
+`8000`, no SSL or TLS, user `source`, password `ICECAST_SOURCE_PASSWORD` from the vault,
 mountpoint `radio.mp3`, format MP3.
 
 For a station that already runs, or without the dashboard, open the port in the project. In
@@ -88,7 +88,7 @@ A station with Liquidsoap has a page of its own, at `https://<your station>/stud
 list and delete audio files, see what plays and how many people listen, skip a track, and disconnect
 a live DJ. It does nothing else.
 
-**Sign in** with `STATION_PAGE_PASSWORD` from your project's vault. You are signed out after twelve hours,
+**Sign in** with `STATION_PAGE_PASSWORD` from the vault. You are signed out after twelve hours,
 and with every deploy. When the page is closed or in the background, two hours are enough; a page left open
 in view never counts as unused, because it asks every ten seconds what plays. So sign out on a computer
 that others use.
@@ -136,7 +136,7 @@ app in the dashboard, turn on **Take a live DJ**. It is off unless you do. It al
 8005, because such programs can't stream through the station's HTTPS address.
 
 The DJ's program connects to your station's address, without `https://`, with these: type Icecast, port
-`8005`, no SSL or TLS, user `source`, password `STATION_DJ_PASSWORD` from the project's vault, mountpoint
+`8005`, no SSL or TLS, user `source`, password `STATION_DJ_PASSWORD` from the vault, mountpoint
 `live`, format MP3 or OGG.
 
 For a station that already runs, or without the dashboard:
@@ -245,7 +245,7 @@ for each snapshot kept.
 ## Running AzuraCast
 
 - **Sign in with the administrator OpsCrew made.** The email address is the one from the template's
-  form, the password is `AZURACAST_ADMIN_PASSWORD` in the project's vault. AzuraCast has that account
+  form, the password is `AZURACAST_ADMIN_PASSWORD` in the vault. AzuraCast has that account
   before its web address opens, so nobody else can take the station. It then leads you through adding
   the first station. Change the password in AzuraCast: the one in the vault is only read while there is
   no account.
