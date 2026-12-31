@@ -698,7 +698,13 @@ describe("the station page", () => {
     expect(new Set(playerCalls)).toEqual(new Set([`GET /status Bearer ${controlSecret}`]));
     playerUp = false;
     await close(icecast);
-    expect(await shown()).toEqual({ onAir: false, listeners: null, player: false });
+    // Off the air, it also says whether there is anything to play.
+    const off = { onAir: false, listeners: null, player: false };
+    expect(await shown()).toEqual({ ...off, empty: true });
+    writeFileSync(join(root, "music", "notes.txt"), "x");
+    expect(await shown()).toEqual({ ...off, empty: true });
+    writeFileSync(join(root, "fallback", "a.mp3"), audio());
+    expect(await shown()).toEqual({ ...off, empty: false });
   });
 
   it("skips a track and disconnects the DJ, and says so when the player doesn't answer", async () => {

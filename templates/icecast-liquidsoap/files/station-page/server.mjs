@@ -282,6 +282,12 @@ export async function createStationPage({
     return found.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   }
 
+  /** Whether there is nothing to play. A folder that can't be read isn't called empty. */
+  async function nothingToPlay() {
+    const all = await Promise.all(FOLDERS.map(audioFiles));
+    return all.every((files) => files.length === 0);
+  }
+
   function knownFolder(folder) {
     if (!FOLDERS.includes(folder)) {
       throw new Refusal(400, "folder", "Files go into the music or the fallback folder only.");
@@ -432,7 +438,8 @@ export async function createStationPage({
         listeners().catch(() => ({ onAir: false, listeners: null })),
         playing().catch(() => ({ player: false })),
       ]);
-      return { ...station, ...track };
+      if (station.onAir) return { ...station, ...track };
+      return { ...station, ...track, empty: await nothingToPlay().catch(() => false) };
     },
     "GET files": async (_req, params) => {
       const folder = knownFolder(params.get("folder"));

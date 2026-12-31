@@ -126,8 +126,9 @@ async function readPlaying() {
   if (djLive) $("track-detail").textContent = title && title !== now.file ? title : "";
   else if (now.onAir) $("track-detail").textContent = title === now.file ? "" : (now.file ?? "");
   else {
-    $("track-detail").textContent =
-      "The stream is off while both folders are empty. Add at least one file.";
+    $("track-detail").textContent = now.empty
+      ? "The stream is off while both folders are empty. Add at least one file."
+      : "The stream is off. It starts within about a minute of the first upload or a restart.";
   }
   $("listeners").textContent =
     now.listeners === null
