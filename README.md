@@ -29,7 +29,7 @@ policy checks, and the user's approval bound to that plan's SHA-256 hash.
 | [`vaultwarden`](templates/vaultwarden) | Vaultwarden, a Bitwarden-compatible password manager | identity | available |
 | [`forgejo`](templates/forgejo) | Forgejo, a self-hosted Git forge | git | available |
 | [`gitea`](templates/gitea) | Gitea, a self-hosted Git service | git | available |
-| [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server | radio | available |
+| [`icecast`](templates/icecast) | Icecast 2.5.0, the Xiph.org audio streaming server (streaming to it with BUTT, Mixxx or Liquidsoap: [docs/radio.md](docs/radio.md)) | radio | available |
 | [`icecast-liquidsoap`](templates/icecast-liquidsoap) | Icecast 2.5.0 with Liquidsoap 2.4.7 as its AutoDJ, and a page to upload music and skip tracks (the page, adding music and keeping a copy of it: [docs/radio.md](docs/radio.md)) | radio | available |
 | [`nextcloud`](templates/nextcloud) | Nextcloud, a self-hosted file sync and collaboration suite | files | example |
 | [`paperless-ngx`](templates/paperless-ngx) | Paperless-ngx, a self-hosted document management system with OCR | files | available |

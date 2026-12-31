@@ -1,11 +1,11 @@
 # Radio stations
 
-What the three radio templates leave for you: adding the music, keeping a copy of it, and knowing
+What the three radio templates leave for you: sending a stream, adding the music, keeping a copy of it, and knowing
 what makes a station fall silent.
 
 | Template | What plays | The music's folder | In a snapshot |
 |---|---|---|---|
-| [`icecast`](../templates/icecast) | What your own encoder sends (BUTT, Mixxx or Liquidsoap on your computer) | None | Icecast's access log |
+| [`icecast`](../templates/icecast) | What a program on your own computer sends ([how](#sending-a-stream-to-icecast)) | None | Icecast's access log |
 | [`icecast-liquidsoap`](../templates/icecast-liquidsoap) | Liquidsoap, from a music folder | `/var/lib/liquidsoap` | The music, the fallback audio and the access log |
 | [`azuracast`](../templates/azuracast) (not checked on a real server yet, so the dashboard doesn't offer it) | AzuraCast's AutoDJ and live DJs | `/var/azuracast/stations` | The database, uploaded artwork and AzuraCast's own backups, not the music |
 
@@ -35,6 +35,42 @@ the updated template.
 - **A deploy or a restart** interrupts every kind of station, and so does a new password for one of its
   parts (`npx opscrew rotate`). A snapshot of AzuraCast does too, for as long as it takes to stop and
   start. Listeners' players have to connect again.
+
+## Sending a stream to Icecast
+
+With the `icecast` template, the music comes from a program on your own computer. Which one you use
+decides how it connects. (For a station that plays by itself, take `icecast-liquidsoap`.)
+
+**Liquidsoap** streams to the station's HTTPS address, so its password is encrypted and there is nothing to
+open. It needs both `method="put"` and `chunked=true`, or it is cut off again and again:
+
+```liquidsoap
+output.icecast(%mp3, host="<your station>", port=443, transport=http.transport.ssl(),
+  method="put", chunked=true, password="<ICECAST_SOURCE_PASSWORD>", mount="/radio.mp3", radio)
+```
+
+**BUTT, Mixxx** and most other programs can't use the HTTPS address: they connect, are cut off within
+seconds and connect again. They need Icecast's own port, 8000, open on the server. In
+`opscrew/declared.yaml`, add this to the `app` that is already there, then run `npx opscrew design` and `npx
+opscrew provision`:
+
+```yaml
+app:
+  publicPorts: # add these four lines; change nothing else
+    - port: 8000
+      protocol: tcp
+      purpose: The encoder
+```
+
+The program then connects to your server's address with these: type Icecast, port `8000`, no SSL or TLS, user
+`source`, password `ICECAST_SOURCE_PASSWORD` from the project's vault, mountpoint `radio.mp3`, format MP3.
+
+- **The password isn't encrypted on its way,** so use it for this only. Whoever reads it can put their own
+  audio on the air. `npx opscrew rotate app:ICECAST_SOURCE_PASSWORD` makes a new one.
+- **With a public port, each deploy stops the station for a moment,** because the old release has to end
+  before the new one starts. Set your program to connect again by itself.
+- **A Portainer** can open the port only when it runs a Docker Swarm. On any other Portainer, and on a
+  server at home, use Liquidsoap.
 
 ## The station page
 
@@ -86,7 +122,7 @@ nothing to upload.
 ### Letting a DJ go live
 
 A DJ with a program such as BUTT or Mixxx can take over the station from anywhere. This is off until you
-turn it on, and takes two steps, because such programs can't connect through the station's HTTPS address:
+turn it on, and takes two steps, because such programs can't stream through the station's HTTPS address:
 
 1. Turn on **Take a live DJ** in the template's settings.
 2. Open the DJ's port. In `opscrew/declared.yaml`, add this to the companion `liquidsoap`, then run `npx
