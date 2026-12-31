@@ -1,11 +1,11 @@
 # Radio stations
 
-What the three radio templates leave for you: adding the music, keeping a copy of it, and knowing
+What the three radio templates leave for you: sending a stream, adding the music, keeping a copy of it, and knowing
 what makes a station fall silent.
 
 | Template | What plays | The music's folder | In a snapshot |
 |---|---|---|---|
-| [`icecast`](../templates/icecast) | What your own encoder sends (BUTT, Mixxx or Liquidsoap on your computer) | None | Icecast's access log |
+| [`icecast`](../templates/icecast) | What a program on your own computer sends ([how](#sending-a-stream-to-icecast)) | None | Icecast's access log |
 | [`icecast-liquidsoap`](../templates/icecast-liquidsoap) | Liquidsoap, from a music folder | `/var/lib/liquidsoap` | The music, the fallback audio and the access log |
 | [`azuracast`](../templates/azuracast) (not checked on a real server yet, so the dashboard doesn't offer it) | AzuraCast's AutoDJ and live DJs | `/var/azuracast/stations` | The database, uploaded artwork and AzuraCast's own backups, not the music |
 
@@ -32,18 +32,135 @@ the updated template.
 - **AzuraCast** plays its own error message when it has no music. The station then counts as on the
   air, so nothing warns you: listen to it after a restore. It also plays that message for up to ten
   minutes after you add the first station with its music.
-- **A deploy or a restart** interrupts every kind of station. So does a snapshot of AzuraCast, for as
-  long as it takes to stop and start. Listeners' players have to connect again.
+- **A deploy or a restart** interrupts every kind of station, and so does a new password for one of its
+  parts (`npx opscrew rotate`). A snapshot of AzuraCast does too, for as long as it takes to stop and
+  start. Listeners' players have to connect again.
+
+## Sending a stream to Icecast
+
+With the `icecast` template, the music comes from a program on your own computer. Which one you use
+decides how it connects. (For a station that plays by itself, take `icecast-liquidsoap`.)
+
+**Liquidsoap** streams to the station's HTTPS address, so its password is encrypted and there is nothing to
+open. It needs both `method="put"` and `chunked=true`, or it is cut off again and again:
+
+```liquidsoap
+output.icecast(%mp3, host="<your station>", port=443, transport=http.transport.ssl(),
+  method="put", chunked=true, password="<ICECAST_SOURCE_PASSWORD>", mount="/radio.mp3", radio)
+```
+
+**BUTT, Mixxx** and most other programs can't use the HTTPS address: they connect, are cut off within
+seconds and connect again. They need Icecast's own port, 8000, open on the server. In
+`opscrew/declared.yaml`, add this to the `app` that is already there, then run `npx opscrew design` and `npx
+opscrew provision`:
+
+```yaml
+app:
+  publicPorts: # add these four lines; change nothing else
+    - port: 8000
+      protocol: tcp
+      purpose: The encoder
+```
+
+The program then connects to your server's address with these: type Icecast, port `8000`, no SSL or TLS, user
+`source`, password `ICECAST_SOURCE_PASSWORD` from the project's vault, mountpoint `radio.mp3`, format MP3.
+
+- **The password isn't encrypted on its way,** so use it for this only. Whoever reads it can put their own
+  audio on the air. `npx opscrew rotate app:ICECAST_SOURCE_PASSWORD` makes a new one.
+- **With a public port, each deploy stops the station for a moment,** because the old release has to end
+  before the new one starts. Set your program to connect again by itself.
+- **A Portainer** can open the port only when it runs a Docker Swarm. On any other Portainer, and on a
+  server at home, use Liquidsoap.
+
+## The station page
+
+A station with Liquidsoap has a page of its own, at `https://<your station>/studio/`. There you upload,
+list and delete audio files, see what plays and how many people listen, skip a track, and disconnect
+a live DJ. It does nothing else.
+
+**Sign in** with `STATION_PAGE_PASSWORD` from your project's vault. You are signed out after twelve hours,
+and with every deploy. When the page is closed or in the background, two hours are enough; a page left open
+in view never counts as unused, because it asks every ten seconds what plays. So sign out on a computer
+that others use.
+
+After ten wrong passwords in fifteen minutes, that visitor's address has to wait, and all others can still
+sign in. (On a Docker Swarm all visitors have the same address, so there someone else's wrong guesses can
+make you wait too, for fifteen minutes at a time.)
+
+To change the password, run `npx opscrew rotate app:STATION_PAGE_PASSWORD`. Everyone is signed out.
+**The stream stops for a moment,** because Liquidsoap starts again, and listeners have to connect again.
+
+**Uploading:**
+
+- MP3, OGG, Opus, FLAC, M4A and WAV files, up to 500 MB each, one after the other. A file that isn't
+  audio inside is refused.
+- **Music** plays in random order. **Fallback** plays when the music folder has nothing to play: keep at
+  least one file there.
+- A new file joins within about a minute of the upload and plays when its turn comes.
+- A tenth of the disk, and at least 1 GB, stays free for the station's snapshots. When an upload would take
+  that, the page refuses it.
+- A deploy or a restart ends an upload that is running. Nothing of it stays: upload the file again.
+
+**A whole library** goes faster over SSH, [as below](#adding-music-to-icecast-with-liquidsoap).
+
+**"This folder belongs to another user on the server"** means that the folder was made over SSH, before the
+page existed. Hand it over once, on the server:
+
+```bash
+docker run --rm -v <project>_vol_liquidsoap:/to busybox chown -R 1000:999 /to
+```
+
+**The risk.** The page is on the internet, and its password is all that protects it. Whoever has the
+password can put their own audio on the air and delete yours. The page's program runs in a container of
+its own, without Icecast's passwords and the radio agent's token, and without a shell on the server.
+Someone who breaks into it could still change the audio files and read Icecast's access log, with your
+listeners' addresses, because OpsCrew gives every part of an app the app's folders.
+
+**The `icecast` template has no such page:** there the music comes from your own encoder, so there is
+nothing to upload.
+
+### Letting a DJ go live
+
+A DJ with a program such as BUTT or Mixxx can take over the station from anywhere. This is off until you
+turn it on, and takes two steps, because such programs can't stream through the station's HTTPS address:
+
+1. Turn on **Take a live DJ** in the template's settings.
+2. Open the DJ's port. In `opscrew/declared.yaml`, add this to the companion `liquidsoap`, then run `npx
+   opscrew design` and `npx opscrew provision`:
+
+   ```yaml
+   companions:
+     - name: liquidsoap
+       publicPorts: # add these four lines; change nothing else
+         - port: 8005
+           protocol: tcp
+           purpose: The live DJ
+   ```
+
+The DJ's program then connects to your server's address with these: type Icecast, port `8005`, user
+`source`, password `STATION_DJ_PASSWORD` from the vault, mountpoint `live`, format MP3 or OGG.
+
+- **The DJ takes over at once,** on the same address as your music, which goes on when the DJ leaves.
+  Players run some seconds behind, so DJs who listen to the station hear themselves with that delay.
+- **Disconnect the DJ** on the page ends the connection, but most programs connect again by themselves. To
+  keep someone out, change the password with `npx opscrew rotate app:STATION_DJ_PASSWORD`. The stream
+  stops for a moment then too.
+- **The password isn't encrypted on its way,** so use it for this only. It opens nothing but the live input.
+- **With a public port, each deploy stops the station's web address for a moment,** before the new
+  release starts.
+- **A Portainer** can open the port only when it runs a Docker Swarm. On any other Portainer, and on a
+  server at home, a DJ can't go live.
 
 ## Adding music to Icecast with Liquidsoap
 
-Copy the files to the server first, for example with `scp -r music <user>@<server>:`. Then, on the
-server, put them in Liquidsoap's folder, readable by everyone. `<project>` is your project's name;
-`docker volume ls` shows the exact name:
+For a few files, use [the station page](#the-station-page). For a whole library, copy the files to the
+server first, for example with `scp -r music <user>@<server>:`. Then, on the server, put them in
+Liquidsoap's folder, readable by everyone and owned by the station page's user. `<project>` is your
+project's name; `docker volume ls` shows the exact name:
 
 ```bash
 docker run --rm -v ~/music:/from:ro -v <project>_vol_liquidsoap:/to busybox \
-  sh -c 'mkdir -p /to/music && cp -r /from/. /to/music/ && chmod -R a+rX /to'
+  sh -c 'mkdir -p /to/music && cp -r /from/. /to/music/ && chmod -R a+rX /to && chown -R 1000:999 /to'
 ```
 
 For the fallback audio, copy to `/to/fallback` instead. The new files play within a minute, without a
@@ -102,7 +219,7 @@ for each snapshot kept.
 - **`npx opscrew retarget`,** which moves the station to another server, takes the music along, as long
   as the old server still runs.
 - **After a restore on a new server** the music's folder is empty. Icecast with Liquidsoap is silent
-  until you add the music as above. AzuraCast's stations stay silent until it has started a second time,
+  until you add the music, on [the station page](#the-station-page) or over SSH. AzuraCast's stations stay silent until it has started a second time,
   because it writes their programs only after the first start: stop and start it once, as below.
 
 ## Running AzuraCast

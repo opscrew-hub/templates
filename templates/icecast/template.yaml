@@ -103,7 +103,9 @@ images:
 workdir: /var/lib
 web:
   # [config]: Icecast's default HTTP listen socket serves listener streams, `/status-json.xsl`,
-  # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it).
+  # and HTTP PUT/SOURCE encoders on port 8000 (one HTTP port only, so core 066 deploys it). Through
+  # the HTTPS address only a PUT in chunks goes on, so docs/radio.md opens the port on the server for
+  # programs that send another way (measured with containers.sh, 2026-12-31).
   port: 8000
   # A listener's answer never ends, so OpsCrew 0.2.18 refuses a proxy, CDN or tunnel in front of it.
   streaming: true
@@ -201,10 +203,11 @@ settings:
     type: string
     required: true
 secrets:
-  # [config]: generated password for encoder/source clients (BUTT, Mixxx, Liquidsoap); rendered
+  # [config]: generated password for encoder/source clients (Liquidsoap over HTTPS; BUTT and Mixxx
+  # once port 8000 is open: docs/radio.md, "Sending a stream to Icecast"); rendered
   # into an ephemeral `0600` runtime config, never stored in an editable file.
   - key: source-password
-    label: Source encoder password
+    label: Source password, which your own encoder streams with
     env: ICECAST_SOURCE_PASSWORD
     source: generated
   # [config]: generated password for secondary relay servers.

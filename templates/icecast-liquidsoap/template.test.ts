@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -62,6 +62,11 @@ const AGENT_SHA256 = "6fa7133f67697bd2edcfd2bc2cc1fa9d7900b2c5a9ae6a0f40fae4196c
 const AGENT = "opscrew-radio-agent.mjs";
 const AGENT_COMMAND = `/opt/opscrew-radio-agent/node /opt/opscrew-radio-agent/${AGENT}`;
 
+/** The files of the station page, in the app's image. */
+const PAGE_FILES = ["index.html", "page.css", "page.js", "server.mjs"].map(
+  (name) => `station-page/${name}`,
+);
+
 let entry: CatalogEntry;
 
 function run(coreVersion?: string): Generation {
@@ -94,10 +99,10 @@ function script(): string {
   return (liquidsoap().command ?? []).join("\n");
 }
 
-const shBin =
-  process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\sh.exe")
-    ? "C:\\Program Files\\Git\\bin\\sh.exe"
-    : "sh";
+const bashBin =
+  process.platform === "win32" && existsSync("C:\\Program Files\\Git\\bin\\bash.exe")
+    ? "C:\\Program Files\\Git\\bin\\bash.exe"
+    : "bash";
 const pathSep = process.platform === "win32" ? ";" : ":";
 const tmp = mkdtempSync(
   join(process.env.OPSCREW_TEST_TMP ?? tmpdir(), "icecast-liquidsoap-entrypoint-"),
@@ -110,11 +115,19 @@ const SECRETS = {
   ICECAST_ADMIN_PASSWORD: `${randomBytes(6).toString("hex")}<admin>`,
 };
 
+/** The worker `name`'s command, as the template declares it. */
+function workerCommand(name: string): string {
+  const worker = entry.template.workers?.find((w) => w.name === name);
+  if (worker === undefined) throw new Error(`the template has a worker ${name}`);
+  return worker.command;
+}
+
 let runs = 0;
 
 /**
- * Runs the generated entrypoint with fake `xmllint` and `icecast` on `PATH`, and returns what it
- * printed, the arguments each fake got, and the `icecast.xml` it handed to Icecast.
+ * Runs the generated entrypoint with fake `xmllint`, `icecast` and `haproxy` on `PATH`, and returns
+ * what it printed, the arguments each fake got, and the `icecast.xml` it handed to Icecast. The fake
+ * Icecast ends at once, as one that crashed, and the fake HAProxy only when it is stopped.
  */
 function startEntrypoint(env: Record<string, string | undefined> = {}) {
   const dir = join(tmp, `run-${runs++}`);
@@ -131,11 +144,16 @@ function startEntrypoint(env: Record<string, string | undefined> = {}) {
   chmodSync(join(binDir, "xmllint"), 0o755);
   writeFileSync(
     join(binDir, "icecast"),
-    `#!/bin/sh\necho "icecast $*" >> "${recordPath}"\ncp "$2" "${capturedXmlPath}"\n`,
+    `#!/bin/sh\necho "icecast $*" >> "${recordPath}"\nenv >> "${recordPath}"\ncp "$2" "${capturedXmlPath}"\nsleep 1\n`,
   );
   chmodSync(join(binDir, "icecast"), 0o755);
+  writeFileSync(
+    join(binDir, "haproxy"),
+    `#!/bin/sh\necho "haproxy $*, at most $STATION_MAX_CONNECTIONS" >> "${recordPath}"\nenv >> "${recordPath}"\nexec sleep 20\n`,
+  );
+  chmodSync(join(binDir, "haproxy"), 0o755);
 
-  const stdout = execFileSync(shBin, [scriptPath], {
+  const { stdout, stderr, status } = spawnSync(bashBin, [scriptPath], {
     env: {
       ...process.env,
       PATH: `${binDir}${pathSep}${process.env.PATH ?? ""}`,
@@ -154,8 +172,10 @@ function startEntrypoint(env: Record<string, string | undefined> = {}) {
     stdio: "pipe",
     encoding: "utf8",
   });
+  if (!existsSync(capturedXmlPath)) throw new Error(stderr);
   return {
-    stdout,
+    status,
+    output: stdout + stderr,
     calls: readFileSync(recordPath, "utf8"),
     xml: readFileSync(capturedXmlPath, "utf8"),
   };
@@ -191,10 +211,13 @@ describe("the Icecast with Liquidsoap template", () => {
     expect(entry.template.version).toBe("2.5.0");
     // The library, plus the copies the core's snapshots keep on the same disk (template.yaml).
     expect(entry.template.resources.diskGb).toBe(40);
-    // Icecast's, Liquidsoap's, and the Node binary's the radio agent runs on.
+    // Icecast's, Liquidsoap's and HAProxy's, and the Node binary's the workers run on.
     expect(entry.template.upstream.licence).toBe("GPL-2.0-only AND GPL-2.0-or-later AND MIT");
     expect(entry.template.upgradeNote).toMatch(/proxy, a CDN or a tunnel is refused/);
     expect(entry.template.upgradeNote).not.toMatch(/music|snapshot/);
+    // What an owner has to know about the page the update brings.
+    expect(entry.template.upgradeNote).toMatch(/\/studio\/, on the internet/);
+    expect(entry.template.upgradeNote).toContain("STATION_PAGE_PASSWORD");
     expect(entry.template.web?.streaming).toBe(true);
     expect(entry.template.extensions?.radiosrv).toEqual({
       stack: "icecast-liquidsoap",
@@ -208,7 +231,7 @@ describe("the Icecast with Liquidsoap template", () => {
     });
   });
 
-  it("leaves skip-track and disconnect-dj out: they need Liquidsoap's server, which stays off", () => {
+  it("leaves skip-track and disconnect-dj out: they are the station page's, not the module's", () => {
     const block = entry.template.extensions?.radiosrv as { allowedActions: string[] };
     expect(block.allowedActions).not.toContain("skip-track");
     expect(block.allowedActions).not.toContain("disconnect-dj");
@@ -231,14 +254,21 @@ describe("the Icecast with Liquidsoap template", () => {
       expect(generation.blockers).toEqual([]);
     });
 
-    it("runs Liquidsoap as the companion `liquidsoap`, with the source password and its own folder", () => {
+    it("runs Liquidsoap as the companion `liquidsoap`, with its four variables and its own folder", () => {
+      const envFrom = [
+        "ICECAST_SOURCE_PASSWORD",
+        "STATION_CONTROL_SECRET",
+        "STATION_LIVE_DJ",
+        "STATION_DJ_PASSWORD",
+      ];
+      expect(liquidsoap().envFrom).toEqual(envFrom);
       expect(declaredApp(generation.declared).companions).toEqual([
         {
           name: "liquidsoap",
           image: PINS.liquidsoap,
           memoryMb: 512,
           command: liquidsoap().command,
-          envFrom: ["ICECAST_SOURCE_PASSWORD"],
+          envFrom,
           volumes: [{ volume: "liquidsoap", target: LIQUIDSOAP_DIR }],
         },
       ]);
@@ -258,7 +288,7 @@ describe("the Icecast with Liquidsoap template", () => {
       });
     });
 
-    it("publishes no port but Icecast's web port: the live DJ harbor stays closed", () => {
+    it("publishes no port but the web port: neither the DJ's nor the page's handlers", () => {
       expect(entry.template.ports).toBeUndefined();
       expect(declaredApp(generation.declared).app.publicPorts).toBeUndefined();
       for (const companion of declaredApp(generation.declared).companions ?? []) {
@@ -268,7 +298,6 @@ describe("the Icecast with Liquidsoap template", () => {
         port: 8000,
         healthPath: "/status-json.xsl",
       });
-      expect(script()).not.toMatch(/harbor/);
     });
 
     it("writes a declared app that fits the core's 0.2.15 schema", () => {
@@ -342,8 +371,89 @@ describe("the Icecast with Liquidsoap template", () => {
     it("holds no secret: the password reaches it only as a variable of its envFrom", () => {
       expect(findSecretShapes(script())).toEqual([]);
       for (const value of Object.values(SECRETS)) expect(script()).not.toContain(value);
-      expect(liquidsoap().envFrom).toEqual(["ICECAST_SOURCE_PASSWORD"]);
+      expect(
+        script().match(/password=(?!environment\.get\("[A-Z_]+"\)|dj_password\b)/g),
+      ).toBeNull();
     });
+
+    it("takes a live DJ only with the setting on, ahead of the tracks on the same mount", () => {
+      const setting = entry.template.settings?.find((s) => s.key === "live-dj");
+      expect(setting).toMatchObject({ env: "STATION_LIVE_DJ", type: "boolean", default: false });
+      expect(script().match(/input\.harbor/g)).toHaveLength(1);
+      expect(script()).toMatch(
+        /if environment\.get\("STATION_LIVE_DJ"\) == "true" and dj_password != "" then input\.harbor\(/,
+      );
+      expect(script()).toContain("fallback(track_sensitive=false, [null.get(dj), tracks])");
+    });
+
+    it("answers the page's three requests only, each with the secret", () => {
+      expect(
+        [...script().matchAll(/^control\("([A-Z]+)", "([^"]+)"/gm)].map((m) => m.slice(1)),
+      ).toEqual([
+        ["GET", "/status"],
+        ["POST", "/skip"],
+        ["POST", "/disconnect-dj"],
+      ]);
+      // The one place a handler is registered asks for a secret that isn't empty first.
+      expect(script().match(/harbor\.http/g)).toHaveLength(1);
+      expect(script()).toMatch(/fun \(req, res\) -> if secret != "" and /);
+    });
+  });
+
+  describe("the station page", () => {
+    it("runs as the worker `studio`, without Icecast's, the agent's or the DJ's secrets", () => {
+      const command = workerCommand("studio");
+      const kept = (entry.template.secrets ?? [])
+        .map((secret) => secret.env)
+        .filter((env) => !command.includes(` -u ${env} `));
+      expect(kept).toEqual(["STATION_PAGE_PASSWORD", "STATION_CONTROL_SECRET"]);
+      expect(command).toContain(
+        "/opt/opscrew-radio-agent/node /opt/opscrew-station-page/server.mjs",
+      );
+    });
+
+    it("leaves Icecast's container without the secrets of the others", () => {
+      const cmd = /^CMD (\[.*\])$/m.exec(run(NEXT_CORE).files.Dockerfile ?? "")?.[1] ?? "[]";
+      const args: string[] = JSON.parse(cmd);
+      expect(args.flatMap((arg) => /^--unset=(.*)$/.exec(arg)?.[1] ?? [])).toEqual([
+        "OPSCREW_RADIO_AGENT_TOKEN",
+        "STATION_PAGE_PASSWORD",
+        "STATION_CONTROL_SECRET",
+        "STATION_DJ_PASSWORD",
+      ]);
+    });
+
+    it("takes files up to the size OpsCrew's edge lets through", async () => {
+      const { MAX_FILE_BYTES }: { MAX_FILE_BYTES: number } = await import(
+        new URL("./files/station-page/server.mjs", import.meta.url).href
+      );
+      expect(MAX_FILE_BYTES).toBe((entry.template.web?.maxBodyMb ?? 0) * 1024 * 1024);
+    });
+
+    it("is reached by HAProxy at the worker's name, and reaches Liquidsoap on the script's port", () => {
+      const { files } = run(NEXT_CORE);
+      expect(files["opscrew-haproxy.cfg"]).toContain("server studio studio:8090 ");
+      expect(files["station-page/server.mjs"]).toContain("http://liquidsoap:8006");
+      expect(script()).toContain("port=8006");
+      expect(files["opscrew-haproxy.cfg"]).toContain(`bind :${entry.template.web?.port}\n`);
+    });
+
+    // A signal to a shell works on Linux only; the repository's CI runs there.
+    it.skipIf(process.platform === "win32")(
+      "waits in an earlier image that has no page yet, as after a rollback, and stops at once",
+      async () => {
+        const child = spawn("sh", ["-c", workerCommand("studio")], { stdio: "ignore" });
+        const ended = new Promise<number | null>((resolve) => child.once("exit", resolve));
+        const early = await Promise.race([
+          ended.then(() => "ended"),
+          new Promise((resolve) => setTimeout(resolve, 1500, "waits")),
+        ]);
+        expect(early).toBe("waits");
+        child.kill("SIGTERM");
+        expect(await ended).toBe(0);
+      },
+      15_000,
+    );
   });
 
   it("builds the app's image as the Icecast template does, with the agent, never Liquidsoap", () => {
@@ -361,8 +471,10 @@ describe("the Icecast with Liquidsoap template", () => {
     expect(Object.keys(run(NEXT_CORE).files).sort()).toEqual([
       "Dockerfile",
       "opscrew-entrypoint.sh",
+      "opscrew-haproxy.cfg",
       AGENT,
       "opscrew/declared.yaml",
+      ...PAGE_FILES,
     ]);
   });
 
@@ -377,9 +489,10 @@ describe("the Icecast with Liquidsoap template", () => {
 
     it("runs as the worker `agent` from the app's image, with its two settings and its token", () => {
       const worker = { name: "agent", command: AGENT_COMMAND, memoryMb: 128 };
-      expect(entry.template.workers).toEqual([worker]);
+      expect(entry.template.workers?.map(({ name }) => name)).toEqual(["agent", "studio"]);
+      expect(entry.template.workers?.[0]).toEqual(worker);
       const generation = run(NEXT_CORE);
-      expect(declaredApp(generation.declared).processes.workers).toEqual([worker]);
+      expect(declaredApp(generation.declared).processes.workers).toEqual(entry.template.workers);
       expect(
         (declaredApp(generation.declared).app.env ?? []).filter((e) =>
           e.name.startsWith("OPSCREW_"),
@@ -395,12 +508,15 @@ describe("the Icecast with Liquidsoap template", () => {
     });
   });
 
-  it("generates the three Icecast passwords and holds no secret in a setting", () => {
+  it("generates Icecast's three passwords and the page's three, and holds no secret in a setting", () => {
     const generation = run(NEXT_CORE);
     expect(generation.generatedSecrets).toEqual([
       "ICECAST_ADMIN_PASSWORD",
       "ICECAST_RELAY_PASSWORD",
       "ICECAST_SOURCE_PASSWORD",
+      "STATION_CONTROL_SECRET",
+      "STATION_DJ_PASSWORD",
+      "STATION_PAGE_PASSWORD",
     ]);
     const secretEnvs = (entry.template.secrets ?? []).map((secret) => secret.env);
     for (const [name, value] of Object.entries(generation.variables)) {
@@ -412,14 +528,22 @@ describe("the Icecast with Liquidsoap template", () => {
 
   describe("the generated icecast.xml", () => {
     it("is XML-escaped, never printed, and checked by xmllint before Icecast starts", () => {
-      const { stdout, calls, xml } = startEntrypoint();
-      for (const secret of Object.values(SECRETS)) expect(stdout).not.toContain(secret);
+      const { output, calls, xml } = startEntrypoint();
+      for (const secret of Object.values(SECRETS)) expect(output).not.toContain(secret);
       expect(xml).toContain(
         `<source-password>${xmlEscape(SECRETS.ICECAST_SOURCE_PASSWORD)}</source-password>`,
       );
       expect(xml).not.toContain("yp-directory");
       expect(calls).toContain("xmllint --noout ");
       expect(calls).toContain("icecast -c ");
+    }, 30_000);
+
+    it("runs Icecast and HAProxy without the passwords, and ends when one of the two does", () => {
+      const { status, output, calls } = startEntrypoint({ ICECAST_MAX_CLIENTS: "300" });
+      expect(calls).toMatch(/^haproxy -db -f \S*opscrew-haproxy\.cfg, at most 500$/m);
+      expect(calls).not.toMatch(/_PASSWORD=/);
+      expect(output).toContain("Icecast or HAProxy ended by itself");
+      expect(status).toBe(1);
     }, 30_000);
 
     it("declares exactly the block's mountpoints, which Liquidsoap feeds: no mount sits idle", () => {
@@ -436,18 +560,27 @@ describe("the Icecast with Liquidsoap template", () => {
       for (const { path } of mountpoints()) expect(script()).toContain(`mount="${path}"`);
     }, 30_000);
 
-    it("listens publicly on 8000 and answers /admin/ only on the loopback port", () => {
+    it("listens on the loopback only, behind HAProxy's 8000, and answers /admin/ only on 8001", () => {
       const { xml } = startEntrypoint();
-      const sockets = [...xml.matchAll(/<listen-socket>([\s\S]*?)<\/listen-socket>/g)].map(
-        (match) => match[1]?.replace(/\s+/g, ""),
+      const sockets = [...xml.matchAll(/<listen-socket([^>]*)>([\s\S]*?)<\/listen-socket>/g)].map(
+        (match) => [match[1]?.trim(), match[2]?.replace(/\s+/g, "")],
       );
       expect(sockets).toEqual([
-        "<port>8000</port>",
-        "<port>8001</port><bind-address>127.0.0.1</bind-address>",
+        [
+          'type="virtual" id="haproxy"',
+          "<port>8000</port><client-address>127.0.0.1</client-address>",
+        ],
+        [
+          "",
+          "<port>8002</port><bind-address>127.0.0.1</bind-address><trusted-proxy>#haproxy</trusted-proxy>",
+        ],
+        ["", "<port>8001</port><bind-address>127.0.0.1</bind-address>"],
       ]);
-      expect(xml).toContain(
-        '<resource source="/admin/" prefixmatch="true" port="8000" destination="/opscrew-admin-refused/"/>',
-      );
+      for (const port of [8000, 8002]) {
+        expect(xml).toContain(
+          `<resource source="/admin/" prefixmatch="true" port="${port}" destination="/opscrew-admin-refused/"/>`,
+        );
+      }
     }, 30_000);
 
     it("refuses to start without a required password, printing none", () => {

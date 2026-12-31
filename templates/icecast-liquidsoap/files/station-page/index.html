@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Station page</title>
+    <link rel="stylesheet" href="page.css" />
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Station page</h1>
+        <p id="station"></p>
+      </div>
+      <button type="button" id="sign-out" hidden>Sign out</button>
+    </header>
+
+    <main>
+      <noscript><p class="problem">This page needs JavaScript. Turn it on for this site.</p></noscript>
+      <p id="page-problem" class="problem" role="alert" hidden></p>
+
+      <form id="sign-in" hidden>
+        <h2>Sign in</h2>
+        <input type="text" name="username" value="station" autocomplete="username" hidden />
+        <label for="password">Password</label>
+        <input
+          type="password"
+          id="password"
+          name="password"
+          autocomplete="current-password"
+          enterkeyhint="done"
+          aria-describedby="password-help"
+          required
+        />
+        <p id="password-help" class="quiet">
+          It is <code>STATION_PAGE_PASSWORD</code> in your project's vault on the OpsCrew dashboard.
+        </p>
+        <label class="check"><input type="checkbox" id="show-password" /> Show password</label>
+        <p id="sign-in-problem" class="problem" role="alert" hidden></p>
+        <button type="submit" class="main">Sign in</button>
+      </form>
+
+      <div id="signed-in" hidden>
+        <section aria-labelledby="on-air-title">
+          <h2 id="on-air-title">On the air</h2>
+          <p id="track" class="track">Loading…</p>
+          <p id="track-detail" class="quiet"></p>
+          <p id="listeners"></p>
+          <div class="buttons">
+            <button type="button" id="skip" disabled>Skip this track</button>
+            <button type="button" id="disconnect" hidden>Disconnect the DJ</button>
+          </div>
+          <p id="on-air-problem" class="problem" role="alert" hidden></p>
+        </section>
+
+        <section aria-labelledby="files-title">
+          <h2 id="files-title">Audio files</h2>
+          <fieldset id="folders">
+            <legend>Folder</legend>
+            <label><input type="radio" name="folder" value="music" checked /> Music</label>
+            <label><input type="radio" name="folder" value="fallback" /> Fallback</label>
+          </fieldset>
+          <p id="folder-help" class="quiet"></p>
+
+          <label for="choose">Add files</label>
+          <input
+            type="file"
+            id="choose"
+            multiple
+            accept=".mp3,.ogg,.opus,.flac,.m4a,.wav"
+            aria-describedby="choose-help"
+          />
+          <p id="choose-help" class="quiet">
+            MP3, OGG, Opus, FLAC, M4A or WAV, up to 500 MB each. New files play within a minute or so of
+            the upload, once their turn comes.
+          </p>
+          <div id="upload" hidden>
+            <label for="progress" id="upload-name">Uploading</label>
+            <progress id="progress" max="100" value="0"></progress>
+            <button type="button" id="cancel">Cancel</button>
+          </div>
+          <ul id="results" aria-label="Uploads"></ul>
+
+          <p id="files-problem" class="problem" role="alert" hidden></p>
+          <p id="summary" class="quiet"></p>
+          <ul id="files" aria-labelledby="files-title"></ul>
+          <button type="button" id="more" hidden>Show more</button>
+        </section>
+        <p id="said" class="unseen" role="status"></p>
+      </div>
+    </main>
+
+    <footer>
+      <a
+        href="https://github.com/opscrew-hub/templates/blob/main/docs/radio.md#the-station-page"
+        target="_blank"
+        rel="noreferrer"
+        >How this page works</a
+      >
+    </footer>
+
+    <dialog id="ask" aria-labelledby="ask-title">
+      <form method="dialog">
+        <h1 id="ask-title">Are you sure?</h1>
+        <p id="ask-text"></p>
+        <div class="buttons">
+          <button type="submit" value="no" id="ask-no" autofocus>Cancel</button>
+          <button type="submit" value="yes" id="ask-yes" class="danger">Yes</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

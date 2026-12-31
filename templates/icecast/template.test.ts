@@ -22,7 +22,7 @@ import {
   generate,
   validateCatalog,
 } from "../../schema/src/index";
-import { CORE_TAG, coreCheck, NEXT_CORE } from "../../scripts/core-check";
+import { CORE_TAG, coreCheck, LATEST_CORE, NEXT_CORE } from "../../scripts/core-check";
 import { readTree } from "../../scripts/read-tree";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -367,6 +367,28 @@ describe("the Icecast 2.5.0 template", () => {
     const file = parse(run(NEXT_CORE).files["opscrew/declared.yaml"] ?? "");
     expect(file).toEqual(run(NEXT_CORE).declared);
     expect(coreCheck(file, NEXT_CORE)).toEqual({ ok: true });
+  });
+
+  it("opens port 8000 for BUTT and Mixxx with what docs/radio.md adds to declared.yaml", () => {
+    const guide = readFileSync(join(ROOT, "docs", "radio.md"), "utf8");
+    const part = guide.split("\n## Sending a stream to Icecast\n")[1]?.split("\n## ")[0] ?? "";
+    const added = parse(/```yaml\n([^`]+)```/.exec(part)?.[1] ?? "");
+    expect(added).toEqual({
+      app: { publicPorts: [{ port: 8000, protocol: "tcp", purpose: "The encoder" }] },
+    });
+    for (const core of [NEXT_CORE, LATEST_CORE] as const) {
+      const declared = declaredApp(run(core).declared);
+      expect(declared.app).toMatchObject({ port: 8000 });
+      expect(declared.app).not.toHaveProperty("publicPorts");
+      const app = { ...declared.app, ...added.app };
+      expect(coreCheck({ ...declared, app }, core)).toEqual({ ok: true });
+    }
+    // What the guide says to type into the program.
+    expect(entry.template.secrets?.map((secret) => secret.env)).toContain(
+      "ICECAST_SOURCE_PASSWORD",
+    );
+    expect(part).toContain("`ICECAST_SOURCE_PASSWORD`");
+    expect(part).toContain("`radio.mp3`");
   });
 
   describe("the generated icecast.xml", () => {
