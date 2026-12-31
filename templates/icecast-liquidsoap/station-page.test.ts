@@ -32,6 +32,7 @@ interface StationPage {
     statfs?: () => Promise<{ bavail: number; blocks: number; bsize: number }>;
     now?: () => number;
     log?: (line: string) => void;
+    bodyTimeout?: number;
   }): Promise<Server>;
 }
 const program: StationPage = await import(
@@ -188,6 +189,7 @@ beforeEach(async () => {
     now: () => now,
     statfs: async () => disk,
     log: (line: string) => logs.push(line),
+    bodyTimeout: 1000,
   });
   port = await listen(page);
 });
@@ -381,6 +383,31 @@ describe("the station page", () => {
     page = await createStationPage({ password: another, controlSecret, root, log: () => {} });
     port = await listen(page);
     expect((await call("GET", "/studio/api/state", { headers })).json).toEqual({ signedIn: false });
+  });
+
+  it("lets sign-ins that never finish keep nobody else out for long", async () => {
+    const answers: string[] = [];
+    const sockets = Array.from({ length: page.maxConnections }, () => {
+      const socket = connect(port, "127.0.0.1");
+      socket.on("error", () => {});
+      socket.on("data", (data) => answers.push(String(data)));
+      socket.write(
+        `POST /studio/api/sign-in HTTP/1.1\r\nHost: ${HOST}\r\nOrigin: https://${HOST}\r\nX-Forwarded-Proto: https\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{`,
+      );
+      return socket;
+    });
+    try {
+      const open = () => new Promise<number>((done) => page.getConnections((_, n) => done(n)));
+      await expect.poll(open).toBe(page.maxConnections);
+      await expect(signIn(password)).rejects.toThrow();
+      await expect.poll(open, { timeout: 5000 }).toBe(0);
+      expect((await signIn(password)).status).toBe(200);
+      expect(answers).toHaveLength(page.maxConnections);
+      for (const answer of answers) expect(answer).toMatch(/^HTTP\/1\.1 408 .*"code":"slow"/s);
+      expect(logs).toEqual(["Signed in."]);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+    }
   });
 
   it("counts guesses that arrive at the same time", async () => {

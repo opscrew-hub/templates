@@ -46,6 +46,8 @@ const WRONG_WINDOW = 15 * MINUTE;
 const MAX_ADDRESSES = 10_000;
 /** An upload that sends nothing for this long has ended. */
 const UPLOAD_IDLE = MINUTE;
+/** Every other request is small, and has to be here within this time. */
+const BODY_TIMEOUT = 10_000;
 const COOKIE = "__Secure-station";
 
 const PAGE_FILES = {
@@ -192,16 +194,26 @@ const cookieOf = (req) =>
 const cookie = (value, seconds) =>
   `${COOKIE}=${value}; Path=/studio/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Strict`;
 
-/** A request's JSON object: at most 4 KB. */
-async function readJson(req) {
-  if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) {
-    throw new Refusal(415, "bad-request", "The request isn't JSON.");
-  }
+/** A request's text: at most 4 KB. */
+async function readText(req) {
   let text = "";
   for await (const chunk of req.setEncoding("utf8")) {
     text += chunk;
     if (text.length > 4096) throw new Refusal(413, "bad-request", "The request is too long.");
   }
+  return text;
+}
+/** A request's JSON object. One that doesn't end gives its connection back after `timeout` ms. */
+async function readJson(req, timeout) {
+  if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) {
+    throw new Refusal(415, "bad-request", "The request isn't JSON.");
+  }
+  let timer;
+  const late = new Promise((_, reject) => {
+    const refusal = new Refusal(408, "slow", "The request took too long to arrive. Try again.");
+    timer = setTimeout(reject, timeout, refusal);
+  });
+  const text = await Promise.race([readText(req), late]).finally(() => clearTimeout(timer));
   try {
     const value = JSON.parse(text);
     if (typeof value === "object" && value !== null) return value;
@@ -210,7 +222,7 @@ async function readJson(req) {
 }
 
 /**
- * The page's server. `statfs`, `now` and `log` are for the tests.
+ * The page's server. `statfs`, `now`, `log` and `bodyTimeout` are for the tests.
  */
 export async function createStationPage({
   password = "",
@@ -221,6 +233,7 @@ export async function createStationPage({
   statfs = nodeStatfs,
   now = Date.now,
   log = console.log,
+  bodyTimeout = BODY_TIMEOUT,
 }) {
   const brake = createBrake(now);
   const sessions = createSessions(now);
@@ -429,7 +442,7 @@ export async function createStationPage({
       };
     },
     "POST check": async (req) => {
-      const { folder, name, size, start } = await readJson(req);
+      const { folder, name, size, start } = await readJson(req, bodyTimeout);
       if (typeof start !== "string") {
         throw new Refusal(400, "bad-request", "The request can't be read.");
       }
@@ -440,7 +453,7 @@ export async function createStationPage({
     },
     "POST files": upload,
     "POST delete": async (req) => {
-      const { folder, path } = await readJson(req);
+      const { folder, path } = await readJson(req, bodyTimeout);
       // Only what the list shows can be deleted, so no other path is ever tried.
       if (!(await audioFiles(knownFolder(folder))).includes(path)) {
         throw new Refusal(404, "gone", "This file isn't there any more.");
@@ -473,7 +486,7 @@ export async function createStationPage({
       );
     }
     // Read before the address is looked at, so that guesses sent at the same time all count.
-    const given = (await readJson(req)).password;
+    const given = (await readJson(req, bodyTimeout)).password;
     const key = addressKey(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "");
     const wait = brake.wait(key);
     if (wait > 0) {
