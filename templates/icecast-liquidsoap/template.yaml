@@ -277,7 +277,7 @@ workers:
 resources:
   memoryMb:
     # Icecast, as the Icecast template judges it, with HAProxy; Liquidsoap and the workers have their
-    # own. Measured the same way: at most 34 MiB for the two, with 227 listeners at once.
+    # own. Measured on the same computer: at most 34 MiB for the two, with 227 listeners at once.
     minimum: 128
     recommended: 256
   # The template's own judgement. Each snapshot copies the library onto the same disk, barely
