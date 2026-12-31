@@ -630,6 +630,34 @@ describe("the station page", () => {
     },
   );
 
+  it("makes a folder that is missing, also after its start", async () => {
+    const headers = await session();
+    for (const folder of [".uploads", "music"]) rmSync(join(root, folder), { recursive: true });
+    expect((await upload(headers, "a.mp3", audio())).status).toBe(201);
+    expect(files()).toEqual(["a.mp3"]);
+  });
+
+  it("blames SSH only for a folder of another user, not for a disk that takes no change", async () => {
+    const headers = await session();
+    const refused = async (code: string) => {
+      disk = {
+        get bavail(): number {
+          throw Object.assign(new Error(code), { code });
+        },
+        blocks: 100,
+        bsize: GIB,
+      };
+      return (await upload(headers, "a.mp3", audio())).json;
+    };
+    expect((await refused("EACCES")).message).toContain("SSH");
+    for (const code of ["EPERM", "EROFS"]) {
+      const { code: given, message } = await refused(code);
+      expect(given, code).toBe("not-writable");
+      expect(message, code).not.toContain("SSH");
+      expect(message, code).toContain("disk");
+    }
+  });
+
   it("shows what plays, the listeners and the DJ", async () => {
     const headers = await session();
     const shown = async () => (await call("GET", "/studio/api/now", { headers })).json;

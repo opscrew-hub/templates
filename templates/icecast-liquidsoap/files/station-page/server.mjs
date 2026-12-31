@@ -581,11 +581,18 @@ export async function createStationPage({
   /** What a failure looks like to the page: never the system's own text. */
   function refusalOf(error) {
     if (error instanceof Refusal) return error;
-    if (["EACCES", "EPERM", "EROFS"].includes(error.code)) {
+    if (error.code === "EACCES") {
       return new Refusal(
         409,
         "not-writable",
         "This folder belongs to another user on the server, because it was made over SSH. The guide, docs/radio.md in the OpsCrew templates, has the one command that hands it over.",
+      );
+    }
+    if (["EPERM", "EROFS"].includes(error.code)) {
+      return new Refusal(
+        409,
+        "not-writable",
+        "The server doesn't allow this change to the station's files. Its disk may be read-only: check the server.",
       );
     }
     if (["ENOSPC", "EDQUOT"].includes(error.code)) {
