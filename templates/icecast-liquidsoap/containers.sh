@@ -70,6 +70,29 @@ want "${#ticket}" 43 "the owner signs in meanwhile, from another address"
 want "$(owner grep -c '#HttpOnly_radio.example.com.*/studio/.*TRUE.*__Secure-station' /tmp/jar)" 1 "the cookie, for /studio/ over HTTPS only"
 want "$(code /studio/api/skip -X POST -H 'X-Station-Token: x')" 403 "a change without the page's token"
 
+# A folder made over SSH, and sign-ins that never finish.
+as_root() { docker run --rm -v $id-liquidsoap:$music --user 0 --entrypoint sh $id -c "$1"; }
+check() { ask /studio/api/check -H "$json" -d '{"folder":"music","name":"a.mp3","size":4000,"start":"SUQz"}'; }
+as_root "chown 0:0 $music/music"
+want "$(check | said_json code)" not-writable "before an upload to a folder of root's"
+as_root "chown -R 1000:999 $music"
+want "$(check)" "{}" "once it is handed over, without a restart"
+docker run -d --name $id-slow --network $id-edge --ip 203.0.113.71 --entrypoint /opt/opscrew-radio-agent/node $id -e '
+  const to = { host: "203.0.113.2", port: 443, servername: "radio.example.com", rejectUnauthorized: false };
+  const request = "POST /studio/api/sign-in HTTP/1.1\r\nHost: radio.example.com\r\nOrigin: https://radio.example.com\r\n" +
+    "Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{";
+  for (let n = 0; n < 120; n++) {
+    const socket = require("node:tls").connect(to, () => socket.write(request)).on("error", () => {});
+  }
+  setTimeout(() => {}, 90_000);' > /dev/null
+sleep 3; began=$SECONDS
+owner_signs_in() { visit 72 /studio/api/sign-in -m 5 -H "Origin: https://$host" -H "$json" -d "$(login "$key")"; }
+meanwhile=$(owner_signs_in); last=$meanwhile
+while [ "$last" != 200 ] && [ $((SECONDS - began)) -lt 15 ]; do sleep 1; last=$(owner_signs_in); done
+want "$last" 200 "the owner signs in $((SECONDS - began)) s after 120 sign-ins that never finish (at first: $meanwhile)"
+want "$(visit 72 /status-json.xsl)" 200 "Icecast meanwhile"
+docker rm -f $id-slow > /dev/null
+
 # Uploads, and what is on the air.
 noise fallback.wav 20; noise song.wav 40; noise library.wav 2600
 owner sh -c 'echo "<?php phpinfo();" > /tmp/script.mp3'
