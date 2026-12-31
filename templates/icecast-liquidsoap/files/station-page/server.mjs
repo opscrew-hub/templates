@@ -9,6 +9,8 @@
 // skips a track, disconnects the DJ. It runs no command and changes no setting.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
+  access,
+  constants,
   link,
   mkdir,
   statfs as nodeStatfs,
@@ -242,13 +244,17 @@ export async function createStationPage({
     pageFiles.set(path, { type, body: await readFile(new URL(file, import.meta.url)) });
   }
 
+  /** Makes a folder that is missing, and fails when this program can't write in it. */
+  async function prepare(folder) {
+    await mkdir(join(root, folder), { recursive: true });
+    await access(join(root, folder), constants.W_OK);
+  }
+
   // A killed upload's file is of no use to anyone. A folder made over SSH may belong to another
-  // user: the page still starts, and an upload says what to do.
+  // user: the page still starts, and says what to do before an upload.
   try {
     await rm(join(root, UNFINISHED), { recursive: true, force: true });
-    for (const folder of [UNFINISHED, ...FOLDERS]) {
-      await mkdir(join(root, folder), { recursive: true });
-    }
+    for (const folder of [UNFINISHED, ...FOLDERS]) await prepare(folder);
   } catch (error) {
     log(`The music's folder can't be prepared (${error.code}): uploads won't work.`);
   }
@@ -308,6 +314,7 @@ export async function createStationPage({
         "The server's disk is nearly full. Delete some files here first: a tenth of the disk, and at least 1 GB, has to stay free for the station's snapshots.",
       );
     }
+    for (const needed of [UNFINISHED, folder]) await prepare(needed);
     if (!replace) {
       const there = await stat(join(root, folder, name)).catch(() => undefined);
       if (there !== undefined) throw exists();

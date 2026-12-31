@@ -622,11 +622,26 @@ describe("the station page", () => {
     async () => {
       const headers = await session();
       chmodSync(join(root, "music"), 0o555);
+      // Before the upload, so that nobody sends 500 MB for nothing; and at the upload itself.
+      const before = await call("POST", "/studio/api/check", {
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          folder: "music",
+          name: "a.mp3",
+          size: 4000,
+          start: audio().toString("base64", 0, 64),
+        }),
+      });
       const answer = await upload(headers, "a.mp3", audio());
       chmodSync(join(root, "music"), 0o755);
-      expect([answer.status, answer.json.code]).toEqual([409, "not-writable"]);
-      expect(answer.json.message).toContain("docs/radio.md");
+      for (const refused of [before, answer]) {
+        expect([refused.status, refused.json.code]).toEqual([409, "not-writable"]);
+        expect(refused.json.message).toContain("made over SSH");
+        expect(refused.json.message).toContain("docs/radio.md");
+      }
       expect(unfinished()).toEqual([]);
+      // Handed over, it works without a restart.
+      expect((await upload(headers, "a.mp3", audio())).status).toBe(201);
     },
   );
 
